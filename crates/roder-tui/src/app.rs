@@ -4,6 +4,7 @@ mod agent_backend;
 mod automations;
 mod chrome;
 mod claude_menu;
+mod clipboard;
 mod commands;
 mod compact;
 mod composer;
@@ -113,7 +114,6 @@ use roder_protocol::{
     WorkspaceRootInput,
 };
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tui_textarea::TextArea;
 
@@ -8933,66 +8933,6 @@ fn is_exec_session_tool(name: &str) -> bool {
     normalized == "exec_command"
         || normalized.ends_with(".exec_command")
         || normalized.ends_with("_exec_command")
-}
-
-async fn copy_selection_to_clipboards(text: String) -> anyhow::Result<()> {
-    let mut errors = Vec::new();
-    if let Err(err) = copy_to_system_clipboard(&text).await {
-        errors.push(err.to_string());
-    }
-    if std::env::var_os("TMUX").is_some()
-        && let Err(err) = copy_to_tmux_buffer(&text).await
-    {
-        errors.push(err.to_string());
-    }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        anyhow::bail!(errors.join("; "))
-    }
-}
-
-async fn copy_to_system_clipboard(text: &str) -> anyhow::Result<()> {
-    #[cfg(target_os = "macos")]
-    let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let candidates: &[(&str, &[&str])] = &[
-        ("wl-copy", &[]),
-        ("xclip", &["-selection", "clipboard"]),
-        ("xsel", &["--clipboard", "--input"]),
-    ];
-    #[cfg(windows)]
-    let candidates: &[(&str, &[&str])] = &[("clip", &[])];
-
-    for (program, args) in candidates {
-        if pipe_to_command(program, args, text).await.is_ok() {
-            return Ok(());
-        }
-    }
-    anyhow::bail!("no clipboard command available")
-}
-
-async fn copy_to_tmux_buffer(text: &str) -> anyhow::Result<()> {
-    pipe_to_command("tmux", &["load-buffer", "-"], text).await
-}
-
-async fn pipe_to_command(program: &str, args: &[&str], text: &str) -> anyhow::Result<()> {
-    let mut child = Command::new(program)
-        .kill_on_drop(true)
-        .args(args)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(text.as_bytes()).await?;
-    }
-    let status = child.wait().await?;
-    if status.success() {
-        Ok(())
-    } else {
-        anyhow::bail!("{program} exited with {status}")
-    }
 }
 
 fn truncate_for_transcript(text: &str, max_chars: usize) -> String {

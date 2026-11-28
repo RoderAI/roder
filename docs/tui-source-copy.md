@@ -26,10 +26,11 @@ refreshes as source text streams; clipboard input is captured when Enter is
 pressed. An unfinished streaming fence extends to the current end of its source.
 
 Copy mode pauses queued prompt dispatch and consumes composer input until it is
-closed. Approval and user-input dialogs take precedence. Clipboard success is
-shown only after the external clipboard command completes. A failure leaves the
-selected source available for retry and shows the error. Closing copy mode does
-not cancel an already requested clipboard operation.
+closed. Approval and user-input dialogs take precedence. In a Rex pane, Roder
+sends the text to Rex via OSC 52 for copying on the client device. Roder reports
+success after writing the terminal sequence or completing the system clipboard
+command. A failure leaves the selected source available for retry and shows the
+error. Closing copy mode does not cancel an already requested clipboard operation.
 
 The dialog uses the existing `#dialog` surface and semantic border, accent,
 text, muted, and error theme roles; it does not introduce unthemeable colors.
