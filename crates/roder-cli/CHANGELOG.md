@@ -1,3 +1,21 @@
+## 0.4.28 (2026-11-28)
+
+### Features
+
+#### OpenCode-style composer and Bypass as the default mode
+
+The prompt composer is now a borderless tinted surface with a thick mode-colored left bar and a mode/model info line under the input. Roder now starts in Bypass mode unless `[policy_modes].default` or `--mode` says otherwise; Bypass is shown unlabeled and in neutral colors, while the former "Default" mode is labeled "Approve" and colored as an alternate mode. The bypass startup warning is now opt-in via `warn_on_bypass = true`.
+
+### Fixes
+
+#### Keep Claude Code narration separate from tool calls
+
+Claude Code turns now save each text block as its own assistant message, in
+order between the turn's tool calls. Previously every narration line was merged
+into one final message after all tool calls, so clients showed one run-on
+paragraph. Text that streams after a completed message now opens a new item in
+live updates and in saved history.
+
 ## 0.4.27 (2026-11-28)
 
 ### Fixes
