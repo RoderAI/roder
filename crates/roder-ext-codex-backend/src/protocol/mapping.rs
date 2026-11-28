@@ -115,6 +115,7 @@ pub(super) fn snapshot_from_thread(thread: &Value) -> BackendThreadSnapshot {
                     .filter_map(history_item)
                     .collect();
                 Some(BackendHistoryTurn {
+                    usage: None,
                     id,
                     status: string_at(turn, "status"),
                     started_at: turn["startedAt"].as_i64(),

@@ -139,6 +139,14 @@ def api_scenario(binary, work, config, scratch, env, live, artifacts):
             return None
 
         snapshot = until(complete, "structured turn and user interactions", timeout=65)
+        progress = rpc.find("turn/progress", turn)
+        assert progress and "…" in progress["workingStatus"], progress
+        usage = rpc.find("turn/completed", turn)["turn"]["usage"]
+        assert usage["prompt_tokens"] > 0 and usage["completion_tokens"] > 0, usage
+        if not live:
+            assert progress["workingStatus"] == "Combobulating…"
+            assert (usage["prompt_tokens"], usage["completion_tokens"], usage["context_tokens"]) == (33, 8, 22)
+        assert snapshot["turns"][0]["usage"] == usage
         assert any(event.get("method") == "item/agentMessage/delta" for event in rpc.events)
         assert rpc.find("item/completed", turn, lambda p: p["event"]["item"]["type"] == "userMessage")
         message = rpc.find("item/completed", turn, lambda p: p["event"]["item"]["type"] == "agentMessage")
@@ -156,6 +164,16 @@ def api_scenario(binary, work, config, scratch, env, live, artifacts):
             until(lambda: "esc to interrupt" in " ".join(rpc.call("thread/terminal/read", identity)["lines"]), "running Claude")
             rpc.call("turn/interrupt", {**identity, "turnId": active})
             until(lambda: rpc.call("thread/read", {**identity, "includeTurns": True})["thread"]["turns"][-1]["status"] == "interrupted", "interrupted turn")
+        for command, heading in (("workflows", "Dynamic workflows"), ("tasks", "Background")):
+            rpc.call("thread/terminal/input", {**identity, "input": {"kind": "command", "command": command}})
+
+            def native_menu():
+                lines = rpc.call("thread/terminal/read", identity)["lines"]
+                return "\n".join(lines) if heading in " ".join(lines) else None
+
+            artifact(artifacts, f"api-{command}.txt", until(native_menu, heading))
+            rpc.call("thread/terminal/input", {**identity, "input": {"kind": "key", "key": "Escape"}})
+            until(lambda: rpc.call("thread/terminal/read", identity)["readyForTurn"], f"{heading} dismissal")
         rpc.call("thread/unload", identity)
         if not live:
             until(lambda: process_exited(pid), "Claude process after unload")
@@ -168,6 +186,8 @@ def api_scenario(binary, work, config, scratch, env, live, artifacts):
             resumed = rpc.call("thread/history/read", {**identity, "before": resumed["before"]})
         previous = resumed["thread"]["turns"][0]
         assert previous["id"] == turn
+        assert previous["usage"] == usage
+        assert resumed["thread"]["usage"]["total_tokens"] == usage["total_tokens"]
         assert any(marker in item.get("text", "") for item in previous["items"])
         artifact(artifacts, "api-resumed.json", json.dumps(previous, indent=2))
 
@@ -204,14 +224,17 @@ def tui_scenario(binary, work, config, env, live, artifacts):
         tmux("send-keys", "-t", "roder", "Enter", check=True)
         replied = "RODERCLAUDETUIOK" if live else "FIXTURE_REPLY"
         approved = False
+        working = None
 
         def reply():
-            nonlocal approved
+            nonlocal approved, working
             view = read()
+            if any("…" in line and "esc to interrupt" in line for line in view.splitlines()):
+                working = view
             if "Trust this workspace" in view and not approved:
                 tmux("send-keys", "-t", "roder", "y", check=True)
                 approved = True
-            if replied in view:
+            if replied in view and "Turn completed" in view:
                 return view
             return None
 
@@ -219,7 +242,30 @@ def tui_scenario(binary, work, config, env, live, artifacts):
         assert "Claude Code fixture" not in view and "bypass permissions on" not in view
         assert "F10 Backends" not in view and prompt in view, view
         assert any("Read" in line and "sample.txt" in line and "❯" not in line for line in view.splitlines()), view
+        assert "↑ 0  ↓ 0" not in view, view
+        assert working, "the native working caption did not reach the Roder TUI"
+        artifact(artifacts, "tui-working.txt", working)
         artifact(artifacts, "tui-turn.txt", view)
+        for command, title, body in (
+            ("/workflows", "Claude Code workflows", "Dynamic workflows"),
+            ("/subagents", "Claude Code subagents", "Background"),
+            ("/tasks", "Claude Code subagents", "Background"),
+        ):
+            tmux("send-keys", "-t", "roder", "-l", command, check=True)
+            until(lambda: "Open Claude Code's" in read(), f"{command} autocomplete")
+            tmux("send-keys", "-t", "roder", "Enter", check=True)
+            try:
+                menu = until(lambda: screen if title in (screen := read()) and body in screen else None, title)
+            except AssertionError as error:
+                screen = read()
+                artifact(artifacts, f"tui-{command[1:]}-failure.txt", screen)
+                raise AssertionError(f"{error}\n{screen}") from error
+            artifact(artifacts, f"tui-{command[1:]}.txt", menu)
+            if command == "/tasks" and not live:
+                tmux("send-keys", "-t", "roder", "Enter", check=True)
+                until(lambda: "Finished fixture subagent" in read(), "native subagent navigation")
+            tmux("send-keys", "-t", "roder", "Escape", check=True)
+            until(lambda: title not in read(), f"{title} dismissal")
     finally:
         tmux("kill-server")
 

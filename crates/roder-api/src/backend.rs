@@ -12,7 +12,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 mod terminal;
-pub use terminal::{BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput};
+pub use terminal::{
+    BackendTerminalCommand, BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput,
+};
 
 #[derive(Debug, Clone)]
 pub struct BackendStart {
@@ -102,6 +104,8 @@ pub struct BackendHistoryTurn {
     pub status: String,
     pub started_at: Option<i64>,
     pub completed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TokenUsage>,
     pub items: Vec<BackendHistoryItem>,
 }
 

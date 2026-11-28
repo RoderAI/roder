@@ -58,6 +58,9 @@ where
     /// Record which backend this process was started with.
     pub fn with_agent_backend(mut self, backend: AgentBackendChoice) -> Self {
         self.agent_backend = backend;
+        if backend == AgentBackendChoice::ClaudeCode {
+            super::claude_menu::add_commands(&mut self.command_catalog);
+        }
         self
     }
 

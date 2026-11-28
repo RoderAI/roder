@@ -16,3 +16,6 @@ roder-sdk-typescript: minor
 Roder owns a hidden PTY and renders Claude Code's assistant text, tools,
 permission requests, and supported questions in its ordinary chat UI.
 Desktop clients use the same structured app-server conversation protocol.
+
+Display Claude’s live working caption and token usage in Roder, and open its
+native workflow and background subagent menus from slash commands.

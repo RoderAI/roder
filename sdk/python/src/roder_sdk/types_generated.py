@@ -2471,7 +2471,10 @@ APP_SERVER_MANIFEST: dict[str, Any] = {
             "stability": "stable",
             "featureGroup": "turns",
             "idempotency": "nonIdempotent",
-            "sideEffect": "localState"
+            "sideEffect": "localState",
+            "notifications": [
+                "turn/progress"
+            ]
         },
         {
             "method": "turn/steer",

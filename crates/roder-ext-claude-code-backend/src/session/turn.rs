@@ -4,10 +4,14 @@ use roder_api::backend::{
     BackendEvent, BackendHistoryItem, BackendHistoryTurn, BackendTerminalFrame,
 };
 use serde_json::Value;
+use std::path::Path;
 use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{Composer, Event, now};
+
+mod usage;
+use usage::UsageCursor;
 
 pub(super) struct ActiveTurn {
     pub history: BackendHistoryTurn,
@@ -19,6 +23,8 @@ pub(super) struct ActiveTurn {
     stop: Option<String>,
     streamed: HashSet<(String, usize)>,
     previous_lines: HashSet<String>,
+    working_caption: Option<String>,
+    usage: UsageCursor,
 }
 
 impl ActiveTurn {
@@ -33,6 +39,7 @@ impl ActiveTurn {
                 status: "inProgress".into(),
                 started_at: Some(now()),
                 completed_at: None,
+                usage: None,
             },
             pending_prompt: Some(text),
             started: Instant::now(),
@@ -42,13 +49,30 @@ impl ActiveTurn {
             stop: None,
             streamed: HashSet::new(),
             previous_lines: HashSet::new(),
+            working_caption: None,
+            usage: UsageCursor::default(),
         }
     }
 
-    pub fn admitted(&mut self, frame: &BackendTerminalFrame) {
+    pub fn admitted(&mut self, frame: &BackendTerminalFrame, transcript: Option<&Path>) {
+        self.usage = UsageCursor::at_end(transcript);
         self.pending_prompt = None;
         self.submitted = Some(Instant::now());
         self.previous_lines = frame.lines.iter().cloned().collect();
+    }
+
+    pub fn observe_usage(&mut self, transcript: Option<&Path>, queue: &mut VecDeque<BackendEvent>) {
+        if self.submitted.is_some()
+            && let Some((usage, thinking)) = self.usage.read(transcript)
+        {
+            if let Some(tokens) = thinking {
+                queue.push_back(BackendEvent::ProviderMetadata(serde_json::json!({
+                    "usage": {"output_tokens_details": {"thinking_tokens": tokens}}
+                })));
+            }
+            self.history.usage = Some(usage.clone());
+            queue.push_back(BackendEvent::Usage(usage));
+        }
     }
 
     pub fn start_tool(
@@ -192,16 +216,26 @@ impl ActiveTurn {
         queue: &mut VecDeque<BackendEvent>,
     ) -> Option<String> {
         self.saw_busy |= composer.busy;
+        if let Some(caption) = &composer.caption
+            && self.working_caption.as_ref() != Some(caption)
+        {
+            self.working_caption = Some(caption.clone());
+            queue.push_back(BackendEvent::ProviderMetadata(serde_json::json!({
+                "claude_code_working_status": caption
+            })));
+        }
         if !composer.ready {
             self.settled = None;
             return None;
         }
-        if let Some(status) = self.stop.take() {
+        let settled = self.settled.get_or_insert_with(Instant::now).elapsed();
+        // The final transcript record can land just after the Stop hook.
+        if settled >= Duration::from_millis(300)
+            && let Some(status) = self.stop.take()
+        {
             return Some(status);
         }
-        if self.saw_busy
-            && self.settled.get_or_insert_with(Instant::now).elapsed() > Duration::from_millis(650)
-        {
+        if self.saw_busy && settled > Duration::from_millis(650) {
             if !self
                 .history
                 .items

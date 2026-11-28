@@ -49,6 +49,7 @@ def main():
     trusted = bool(args.resume)
     trust_chosen = False
     trust_moves = 0
+    menu = None
     dirty = True
     tty.setraw(sys.stdin.fileno())
     sys.stdout.write("\x1b[?2004h")
@@ -60,6 +61,16 @@ def main():
 
     signal.signal(signal.SIGWINCH, resized)
 
+    def usage(request, input_tokens, output_tokens, cache_read, cache_write):
+        record = {"type": "assistant", "isSidechain": False, "message": {
+            "id": request, "usage": {
+                "input_tokens": input_tokens, "output_tokens": output_tokens,
+                "cache_read_input_tokens": cache_read, "cache_creation_input_tokens": cache_write,
+            },
+        }}
+        with transcript.open("a") as file:
+            file.write(json.dumps(record) + "\n")
+
     def run_prompt(prompt):
         nonlocal busy_until
         hook("UserPromptSubmit", prompt=prompt)
@@ -68,6 +79,7 @@ def main():
             return
         hook("MessageDisplay", message_id="fixture-reply", index=0, delta="Fixture first line.\n", final=False)
         tool = {"tool_name": "Read", "tool_use_id": "fixture-read", "tool_input": {"file_path": "sample.txt"}}
+        usage("fixture-read", 8, 3, 6, 2)
         hook("PreToolUse", **tool)
         if "approval" in prompt:
             decision = hook("PermissionRequest", tool_name=tool["tool_name"], tool_input=tool["tool_input"])
@@ -86,7 +98,8 @@ def main():
         if busy_until is not None and time.monotonic() >= busy_until:
             busy_until = None
             info = "FIXTURE_REPLY"
-            transcript.write_text(json.dumps(info))
+            usage("fixture-answer", 10, 5, 7, 0)
+            usage("fixture-answer", 10, 5, 7, 0)
             hook("MessageDisplay", message_id="fixture-reply", index=1, delta=info, final=True)
             hook("Stop", last_assistant_message="Fixture first line.\n" + info)
             dirty = True
@@ -94,10 +107,19 @@ def main():
             width = os.get_terminal_size().columns
             border = "─" * width
             status = "esc to interrupt" if busy_until else "? for shortcuts"
-            if trusted:
+            if menu:
+                lines = ["Claude Code fixture", "▔" * width, menu]
+                if menu == "Background":
+                    lines.append("❯ Earlier in this session (1)")
+                elif menu == "Earlier in this session":
+                    lines.append("Finished fixture subagent")
+                lines.append("Esc to close")
+            elif trusted:
                 lines = [
                     "Claude Code fixture " + args.permission_mode,
-                    "WORKSPACE " + str(Path.cwd()), info, border,
+                    "WORKSPACE " + str(Path.cwd()), info,
+                    "✻ Combobulating… (thinking)" if busy_until else "",
+                    border,
                     "❯ " + draft.replace("\n", "↵"), border, status,
                 ]
             else:
@@ -134,14 +156,23 @@ def main():
             elif bracketed:
                 draft += ch
             elif ch == "\x1b":
-                if busy_until:
+                if menu:
+                    menu = None
+                elif busy_until:
                     busy_until, info = None, "FIXTURE_INTERRUPTED"
             elif ch == "\r":
+                if menu == "Background":
+                    menu = "Earlier in this session"
+                    continue
                 prompt, draft = draft, ""
                 if prompt == "/exit":
                     return
                 if prompt == "/help":
                     info = "NATIVE_HELP_PICKER"
+                elif prompt == "/workflows":
+                    menu = "Dynamic workflows"
+                elif prompt == "/tasks":
+                    menu = "Background"
                 elif prompt:
                     run_prompt(prompt)
             elif ch == "\x7f":

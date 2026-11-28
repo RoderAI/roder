@@ -22,7 +22,34 @@ pub struct BackendTerminalCursor {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum BackendTerminalInput {
-    Text { text: String },
-    Paste { text: String },
-    Key { key: String },
+    Text {
+        text: String,
+    },
+    Paste {
+        text: String,
+    },
+    Key {
+        key: String,
+    },
+    Command {
+        command: BackendTerminalCommand,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        arguments: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackendTerminalCommand {
+    Workflows,
+    Tasks,
+}
+
+impl BackendTerminalCommand {
+    pub fn slash_command(self) -> &'static str {
+        match self {
+            Self::Workflows => "/workflows",
+            Self::Tasks => "/tasks",
+        }
+    }
 }

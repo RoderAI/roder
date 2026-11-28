@@ -2467,7 +2467,10 @@ export const appServerManifest = {
       "stability": "stable",
       "featureGroup": "turns",
       "idempotency": "nonIdempotent",
-      "sideEffect": "localState"
+      "sideEffect": "localState",
+      "notifications": [
+        "turn/progress"
+      ]
     },
     {
       "method": "turn/steer",

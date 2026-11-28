@@ -125,6 +125,12 @@ impl Session {
 
     fn finish(&mut self, status: &str) {
         if let Some(mut turn) = self.turn.take() {
+            let transcript = self
+                .record
+                .native
+                .as_ref()
+                .map(|session| session.transcript_path.as_path());
+            turn.observe_usage(transcript, &mut self.events);
             for request in self.requests.drain().map(|(_, request)| request) {
                 match request {
                     Request::Trust => {}
@@ -228,13 +234,19 @@ impl Session {
         self.refresh_record()?;
         self.observe_hooks()?;
         let screen = Composer::from_frame(&frame);
+        let transcript = self
+            .record
+            .native
+            .as_ref()
+            .map(|session| session.transcript_path.as_path());
         if let Some(turn) = self.turn.as_mut() {
+            turn.observe_usage(transcript, &mut self.events);
             if frame.closed {
                 self.finish("Claude Code exited during the turn");
             } else if turn.pending_prompt.is_some() {
                 if screen.ready && screen.empty {
                     let prompt = turn.pending_prompt.take().expect("queued prompt");
-                    turn.admitted(&frame);
+                    turn.admitted(&frame, transcript);
                     if let Err(err) = self.pane.submit(&prompt).await {
                         self.finish(&format!("could not send the Claude Code prompt: {err}"));
                     }
@@ -425,6 +437,20 @@ impl AgentBackendSession for Session {
             !frame.closed,
             "Claude Code exited. Unload and resume the thread to reopen it."
         );
+        if let BackendTerminalInput::Command { command, arguments } = input {
+            ensure!(
+                frame.ready_for_turn,
+                "Claude's composer is unavailable for a menu command"
+            );
+            validate_text(&arguments, false)?;
+            let mut text = command.slash_command().to_owned();
+            if !arguments.trim().is_empty() {
+                text.push(' ');
+                text.push_str(arguments.trim());
+            }
+            self.pane.input(BackendTerminalInput::Text { text }).await?;
+            return self.pane.key("Enter").await;
+        }
         let interrupt =
             matches!(&input, BackendTerminalInput::Key { key } if key == "Escape" || key == "C-c");
         self.pane.input(input).await?;

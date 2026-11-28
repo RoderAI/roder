@@ -364,6 +364,7 @@ impl AgentBackendSession for Session {
         });
         self.snapshot.preview = text.chars().take(160).collect();
         self.snapshot.turns.push(BackendHistoryTurn {
+            usage: None,
             id: id.to_string(),
             status: "in_progress".into(),
             started_at: None,

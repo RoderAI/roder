@@ -153,6 +153,9 @@ impl Pane {
             }
             BackendTerminalInput::Paste { text } => self.paste(&text, false).await,
             BackendTerminalInput::Key { key } => self.key(&key).await,
+            BackendTerminalInput::Command { .. } => {
+                anyhow::bail!("terminal commands require an idle Claude session")
+            }
         }
     }
 

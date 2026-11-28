@@ -789,7 +789,13 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
     method_spec!("tools/resolve", "tools", LocalState, NonIdempotent),
     method_spec!("tools/unbind_executor", "tools", LocalState, NonIdempotent),
     method_spec!("turn/interrupt", "turns", LocalState, NonIdempotent),
-    method_spec!("turn/start", "turns", LocalState, NonIdempotent),
+    method_spec!(
+        "turn/start",
+        "turns",
+        LocalState,
+        NonIdempotent,
+        ["turn/progress"]
+    ),
     method_spec!("turn/steer", "turns", LocalState, NonIdempotent),
     method_spec!("turn/subagentTrace/read", "turns", ReadOnly, Idempotent),
     method_spec!("turn/subagentTraces/list", "turns", ReadOnly, Idempotent),

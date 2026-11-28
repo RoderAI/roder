@@ -226,10 +226,16 @@ impl AgentBackendBridge {
                 started_at: turn.started_at,
                 completed_at: turn.completed_at,
                 duration_ms: None,
-                usage: None,
+                usage: turn.usage,
                 finish_reason: None,
             })
             .collect::<Vec<_>>();
+        let mut usage = roder_api::thread::ThreadUsageMetadata::default();
+        for turn in &history {
+            if let Some(tokens) = &turn.usage {
+                usage.add_turn_token_usage(&turn.id, tokens);
+            }
+        }
         let thread = Thread {
             id: id.clone(),
             preview: snapshot.preview,
@@ -261,7 +267,7 @@ impl AgentBackendBridge {
             name: None,
             message_count: Some(history.len().try_into().unwrap_or(u32::MAX)),
             turns: Some(history),
-            usage: None,
+            usage: (!usage.is_empty()).then_some(usage),
             tool_allowlist: vec![],
             service_tier: None,
             developer_instructions: None,

@@ -1,4 +1,6 @@
-pub use roder_api::backend::{BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput};
+pub use roder_api::backend::{
+    BackendTerminalCommand, BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

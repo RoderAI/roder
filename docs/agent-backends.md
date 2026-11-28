@@ -37,7 +37,15 @@ a tmux installation or user tmux configuration.
 Roder maps `--yolo` to Claude Code's `bypassPermissions` mode. Use
 `--mode plan` for plan mode or `--mode accept_edits` for accepted edits.
 Claude owns its tools, login, and workspace configuration. Complete CLI
-sign-in separately when Claude has not authenticated on the host.
+sign-in separately when Claude has not authenticated on the host. Roder displays Claude's
+actual spinner wording and reports main-conversation input and output tokens
+when the native transcript includes usage. Cache reads and writes are
+included in input and available separately in the API.
+
+In Claude mode, `/workflows` opens Claude's Dynamic workflows menu.
+`/tasks`, `/agents`, and `/subagents` open Claude's Background view for its
+subagent activity. Open either menu from the idle composer. Use the menu's
+own navigation keys and Esc to return to chat.
 
 Use `roder --backend claude-code resume` to pick a saved conversation, or pass
 a Roder thread ID after `resume`. Roder saves its structured turn history in

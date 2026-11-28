@@ -1542,7 +1542,14 @@ TUI:
 4. Render `turn/started`, `item/started`, `item/agentMessage/delta`,
    `item/completed`, and `turn/completed`. Tool items contain the native
    name, arguments, output, and result state. Assistant text is delivered
-   incrementally when Claude supplies display batches.
+   incrementally when Claude supplies display batches. `turn/progress`
+   carries optional updates such as
+   `{"threadId":"<id>","turnId":"<turn>","workingStatus":"Combobulating…"}`.
+   Terminal turns and saved history include `turn.usage` when Claude reports
+   tokens for the main conversation. The totals sum the observed API requests
+   for that turn. Prompt tokens include cache reads and writes, with separate
+   `cached_prompt_tokens` and `cache_creation_prompt_tokens` fields.
+   `context_tokens` describes the most recent request.
 5. Handle `thread/approvalRequested` with `thread/resolve_approval`.
    The first prompt waits for a workspace trust decision if Claude requires
    one. Tool approvals use the same notification and response. Handle
@@ -1572,7 +1579,11 @@ Input supports single-line `{"kind":"text","text":"…"}`, bracketed
 `{"kind":"paste","text":"…"}`, and keys such as `Enter`, `Escape`,
 `Up`, `Down`, `BSpace`, `Tab`, and `C-c`. Text and paste each accept
 up to 256 KiB. The viewport is limited to 20–400 columns by 8–200 rows.
-For a Claude-specific slash menu, raw input affects the native session.
+Use `{"kind":"command","command":"workflows"}` to open Claude's Dynamic
+workflows menu and `{"kind":"command","command":"tasks"}` for Claude's
+Background view, which includes subagent activity. Wait for
+`readyForTurn: true` before opening a menu. Then read the screen and forward
+the menu's keys through the terminal methods.
 A structured turn uses the app-server's text, tool, and user interaction
 events. Invalid requests return JSON-RPC error `-32000`.
 
