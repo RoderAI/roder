@@ -142,11 +142,13 @@ pub(crate) fn update_events(update: &Value) -> Vec<BackendEvent> {
                     id: id.clone(),
                     label,
                     summary: text(&update["content"]),
+                    is_error: update["status"] == "failed",
                 }),
                 _ if update["sessionUpdate"] == "tool_call" => {
                     events.push(BackendEvent::ToolStarted {
                         id: id.clone(),
                         label,
+                        input: update.get("rawInput").cloned(),
                     })
                 }
                 _ => {}

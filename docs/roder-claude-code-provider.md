@@ -1,6 +1,6 @@
 # Roder Claude Code Provider
 
-For the native Claude Code terminal, use
+For the interactive Claude Code backend in Roder, use
 [`roder --backend claude-code`](agent-backends.md#claude-code).
 This page covers the Claude Agent SDK inference provider.
 

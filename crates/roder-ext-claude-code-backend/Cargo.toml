@@ -11,6 +11,8 @@ readme = "README.md"
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+portable-pty.workspace = true
+vt100.workspace = true
 roder-api.workspace = true
 semver.workspace = true
 serde = { workspace = true, features = ["derive"] }

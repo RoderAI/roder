@@ -2,7 +2,6 @@
 mod agent_activity;
 mod agent_backend;
 mod automations;
-mod backend_terminal;
 mod chrome;
 mod commands;
 mod compact;
@@ -2058,9 +2057,6 @@ where
     }
 
     pub async fn run_with_options(&mut self, options: TuiRunOptions) -> anyhow::Result<()> {
-        if self.agent_backend == AgentBackendChoice::ClaudeCode {
-            return self.run_backend_terminal(options).await;
-        }
         self.resume_browser_pairing().await;
         let mut session = TerminalSession::enter()?;
         let mut input = RecordingInputSource::new(
@@ -2721,8 +2717,11 @@ where
                             self.active_turn_timer.resume(clock.now());
                             self.progress.set(TerminalProgress::Working);
                         }
-                        if !ev.approved && ev.thread_id == self.thread_id {
-                            self.record_tool_completed(&ev.tool_id, true, None);
+                        if ev.thread_id == self.thread_id
+                            && (!ev.approved
+                                || self.agent_backend == AgentBackendChoice::ClaudeCode)
+                        {
+                            self.record_tool_completed(&ev.tool_id, !ev.approved, None);
                         }
                     }
                     RoderEvent::UserInputRequested(ev) => {

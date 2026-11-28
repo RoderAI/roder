@@ -1,4 +1,5 @@
-# Claude Code terminal backend
+# Interactive Claude Code backend
 
-Runs the installed interactive Claude Code CLI in a private, detached tmux pane.
-See [Agent backends](../../docs/agent-backends.md#claude-code) for usage.
+Runs the interactive Claude Code CLI in a private PTY and translates its
+activity into Roder conversation events. See
+[Agent backends](../../docs/agent-backends.md#claude-code) for usage.

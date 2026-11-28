@@ -1,28 +1,38 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::ensure;
 use roder_api::backend::{
-    AgentBackendSession, BackendEvent, BackendTerminalFrame, BackendTerminalInput,
-    BackendThreadSnapshot,
+    AgentBackendSession, BackendEvent, BackendHistoryTurn, BackendQuestion, BackendTerminalFrame,
+    BackendTerminalInput, BackendThreadSnapshot,
 };
 use roder_api::policy_mode::PolicyMode;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
-use tokio::time::{Instant, Interval, MissedTickBehavior};
+use tokio::time::{Interval, MissedTickBehavior};
 use uuid::Uuid;
 
+use crate::hooks::{self, Event, Observation};
 use crate::pane::{Pane, validate_text};
 use crate::store::{NativeSession, Record, Store, read_json};
 
-struct ActiveTurn {
-    id: String,
-    submitted: Instant,
-    saw_busy: bool,
+mod screen;
+mod turn;
+use screen::{Composer, trust, trust_selection};
+use turn::ActiveTurn;
+
+enum Request {
+    Trust,
+    Permission(PathBuf),
+    Question {
+        reply: PathBuf,
+        input: Value,
+        questions: Vec<BackendQuestion>,
+    },
 }
 
 pub(crate) struct Session {
@@ -32,8 +42,10 @@ pub(crate) struct Session {
     _lock: File,
     id: String,
     mode: PolicyMode,
+    history: Vec<BackendHistoryTurn>,
     turn: Option<ActiveTurn>,
     events: VecDeque<BackendEvent>,
+    requests: HashMap<String, Request>,
     poll: Interval,
 }
 
@@ -42,20 +54,15 @@ struct Prompt {
     prompt: String,
 }
 
-#[derive(Deserialize)]
-struct Stop {
-    hook_event_name: String,
-    last_assistant_message: Option<String>,
-}
-
 impl Session {
-    pub async fn start(
+    pub fn start(
         store: Arc<Store>,
         mut record: Record,
         lock: File,
         cli: &Path,
         mode: PolicyMode,
     ) -> anyhow::Result<Self> {
+        let history = store.history(record.id)?;
         let native = record
             .native
             .as_ref()
@@ -74,12 +81,11 @@ impl Session {
             &record.model,
             permission_mode(mode),
             (flag, &session_id),
-            &settings(),
-        )
-        .await?;
+            &hooks::settings(),
+        )?;
         record.updated_at = now();
         store.save(&record)?;
-        let mut poll = tokio::time::interval(Duration::from_millis(175));
+        let mut poll = tokio::time::interval(Duration::from_millis(110));
         poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
         Ok(Self {
             pane,
@@ -88,8 +94,10 @@ impl Session {
             record,
             _lock: lock,
             mode,
+            history,
             turn: None,
             events: VecDeque::new(),
+            requests: HashMap::new(),
             poll,
         })
     }
@@ -115,40 +123,144 @@ impl Session {
         Ok(())
     }
 
-    fn finish(&mut self, status: &str, output: Option<String>) {
-        if let Some(turn) = self.turn.take() {
-            if let Some(text) = output.filter(|text| !text.is_empty()) {
-                self.events.push_back(BackendEvent::Text(text));
+    fn finish(&mut self, status: &str) {
+        if let Some(mut turn) = self.turn.take() {
+            for request in self.requests.drain().map(|(_, request)| request) {
+                match request {
+                    Request::Trust => {}
+                    Request::Permission(reply) => {
+                        let _ = hooks::reply(&reply, permission(false));
+                    }
+                    Request::Question { reply, .. } => {
+                        let _ = hooks::reply(
+                            &reply,
+                            json!({"hookSpecificOutput":{
+                                "hookEventName":"PreToolUse","permissionDecision":"deny",
+                                "permissionDecisionReason":"The Roder turn ended",
+                            }}),
+                        );
+                    }
+                }
             }
+            turn.close(status);
+            let id = turn.history.id.clone();
+            let persisted = self.store.save_turn(self.record.id, &turn.history);
+            self.history.push(turn.history);
             self.events.push_back(BackendEvent::TurnFinished {
-                turn_id: turn.id,
-                status: status.into(),
+                turn_id: id,
+                status: persisted.map_or_else(
+                    |err| format!("could not save Claude Code turn: {err}"),
+                    |()| status.into(),
+                ),
             });
         }
     }
 
+    fn observe_hooks(&mut self) -> anyhow::Result<()> {
+        for Observation { event, request } in hooks::drain(self.pane.state_dir())? {
+            let Some(turn) = self
+                .turn
+                .as_mut()
+                .filter(|turn| turn.pending_prompt.is_none())
+            else {
+                if let Some(reply) = request {
+                    hooks::reply(&reply, json!({}))?;
+                }
+                continue;
+            };
+            if let Some(reply) = request {
+                let id = Uuid::new_v4().to_string();
+                match event {
+                    Event::PermissionRequest {
+                        tool_name,
+                        tool_input,
+                    } => {
+                        let description = format!(
+                            "Allow Claude Code to use {tool_name}?\n\n{}",
+                            turn::tool_text(&tool_input)
+                        );
+                        self.requests.insert(id.clone(), Request::Permission(reply));
+                        self.events.push_back(BackendEvent::Approval {
+                            request_id: id,
+                            description,
+                        });
+                    }
+                    Event::PreToolUse {
+                        tool_name,
+                        tool_use_id,
+                        tool_input,
+                    } if tool_name == "AskUserQuestion" => {
+                        turn.start_tool(
+                            &mut self.events,
+                            tool_use_id,
+                            tool_name,
+                            tool_input.clone(),
+                        );
+                        if let Some(questions) = hooks::questions(&tool_input) {
+                            self.requests.insert(
+                                id.clone(),
+                                Request::Question {
+                                    reply,
+                                    input: tool_input,
+                                    questions: questions.clone(),
+                                },
+                            );
+                            self.events.push_back(BackendEvent::Question {
+                                request_id: id,
+                                questions,
+                            });
+                        } else {
+                            hooks::reply(&reply, json!({}))?;
+                            self.events.push_back(BackendEvent::Notice("Claude Code opened a question that needs its native terminal controls.".into()));
+                        }
+                    }
+                    _ => hooks::reply(&reply, json!({}))?,
+                }
+            } else {
+                turn.observe(event, &mut self.events);
+            }
+        }
+        Ok(())
+    }
+
     async fn observe(&mut self) -> anyhow::Result<BackendTerminalFrame> {
-        let mut frame = self.pane.frame().await?;
+        let mut frame = self.pane.frame()?;
         self.refresh_record()?;
+        self.observe_hooks()?;
         let screen = Composer::from_frame(&frame);
         if let Some(turn) = self.turn.as_mut() {
-            turn.saw_busy |= screen.busy;
             if frame.closed {
-                self.finish("Claude Code exited during the turn", None);
-            } else if screen.ready {
-                let stop = read_json::<Stop>(&self.pane.state_dir().join("stop.json")).ok();
-                if let Some(stop) = stop {
-                    let status = if stop.hook_event_name == "StopFailure" {
-                        "Claude Code reported an API failure"
-                    } else {
-                        "completed"
-                    };
-                    self.finish(status, stop.last_assistant_message);
-                } else if turn.saw_busy {
-                    self.finish("completed", None);
-                } else if turn.submitted.elapsed() > Duration::from_secs(15) {
-                    self.finish("Claude Code did not confirm the submitted prompt", None);
+                self.finish("Claude Code exited during the turn");
+            } else if turn.pending_prompt.is_some() {
+                if screen.ready && screen.empty {
+                    let prompt = turn.pending_prompt.take().expect("queued prompt");
+                    turn.admitted(&frame);
+                    if let Err(err) = self.pane.submit(&prompt).await {
+                        self.finish(&format!("could not send the Claude Code prompt: {err}"));
+                    }
+                } else if trust_selection(&frame).is_some() {
+                    if !self
+                        .requests
+                        .values()
+                        .any(|request| matches!(request, Request::Trust))
+                    {
+                        let request_id = Uuid::new_v4().to_string();
+                        self.requests.insert(request_id.clone(), Request::Trust);
+                        self.events.push_back(BackendEvent::Approval {
+                            request_id,
+                            description: format!(
+                                "Trust this workspace in Claude Code?\n\n{}",
+                                self.record.cwd.display()
+                            ),
+                        });
+                    }
+                } else if turn.started.elapsed() > Duration::from_secs(20)
+                    && self.requests.is_empty()
+                {
+                    self.finish("Claude Code's composer is unavailable. Complete Claude Code setup or sign in with claude auth login.");
                 }
+            } else if let Some(status) = turn.check_completion(&frame, &screen, &mut self.events) {
+                self.finish(&status);
             }
         }
         frame.ready_for_turn = screen.ready && screen.empty && self.turn.is_none();
@@ -167,8 +279,12 @@ impl AgentBackendSession for Session {
     fn reasoning(&self) -> &str {
         "medium"
     }
+
     fn snapshot(&self) -> BackendThreadSnapshot {
-        self.record.snapshot()
+        BackendThreadSnapshot {
+            turns: self.history.clone(),
+            ..self.record.snapshot()
+        }
     }
 
     async fn send(
@@ -182,8 +298,8 @@ impl AgentBackendSession for Session {
         validate_text(&text, true)?;
         ensure!(!text.trim().is_empty(), "Claude Code prompt is empty");
         ensure!(
-            !text.trim_start().starts_with(['/', '!', '@']),
-            "use terminal input for Claude Code commands, shell mode, and native pickers"
+            !text.trim_start().starts_with(['/', '!']),
+            "use Claude Code's native terminal for slash commands and shell mode",
         );
         ensure!(
             model.as_deref().is_none_or(|model| model == self.model())
@@ -191,31 +307,24 @@ impl AgentBackendSession for Session {
                     .as_deref()
                     .is_none_or(|reasoning| reasoning == self.reasoning())
                 && policy_mode.is_none_or(|mode| mode == self.mode),
-            "set the model and permissions when opening the thread or use Claude Code's native controls"
+            "choose the Claude model and permissions when opening the thread",
         );
         ensure!(
             self.turn.is_none(),
             "Claude Code already has an active Roder turn"
         );
-        let frame = self.observe().await?;
-        let screen = Composer::from_frame(&frame);
         ensure!(
-            screen.ready && screen.empty,
-            "Claude Code's empty composer is unavailable; check the terminal for a dialog, active turn, or existing draft"
+            !self.observe().await?.closed,
+            "Claude Code exited. Unload and resume the thread to reopen it."
         );
-        let stop = self.pane.state_dir().join("stop.json");
-        match std::fs::remove_file(stop) {
-            Ok(()) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err.into()),
-        }
-        self.pane.submit(&text).await?;
         let id = Uuid::new_v4().to_string();
-        self.turn = Some(ActiveTurn {
-            id: id.clone(),
-            submitted: Instant::now(),
-            saw_busy: false,
-        });
+        let turn = ActiveTurn::new(id.clone(), text);
+        self.store.save_turn(self.record.id, &turn.history)?;
+        if self.record.preview.is_empty() {
+            self.record.preview = preview(turn.pending_prompt.as_deref().unwrap_or_default());
+            self.store.save(&self.record)?;
+        }
+        self.turn = Some(turn);
         self.events.push_back(BackendEvent::TurnStarted {
             turn_id: id.clone(),
         });
@@ -224,7 +333,7 @@ impl AgentBackendSession for Session {
 
     async fn interrupt(&mut self) -> anyhow::Result<()> {
         self.pane.key("Escape").await?;
-        self.finish("interrupted", None);
+        self.finish("interrupted");
         Ok(())
     }
 
@@ -235,12 +344,62 @@ impl AgentBackendSession for Session {
         self.store.save(&self.record)
     }
 
-    async fn approve(&mut self, _: &str, _: bool) -> anyhow::Result<()> {
-        anyhow::bail!("use terminal input to answer Claude Code permission prompts")
+    async fn approve(&mut self, request_id: &str, approved: bool) -> anyhow::Result<()> {
+        match self.requests.get(request_id) {
+            Some(Request::Trust) => trust(&mut self.pane, approved).await?,
+            Some(Request::Permission(reply)) => hooks::reply(reply, permission(approved))?,
+            _ => anyhow::bail!("Claude Code approval expired"),
+        }
+        let request = self.requests.remove(request_id);
+        if !approved && matches!(request, Some(Request::Trust)) {
+            self.finish("interrupted");
+        }
+        Ok(())
     }
 
-    async fn answer(&mut self, _: &str, _: Vec<(String, String)>) -> anyhow::Result<()> {
-        anyhow::bail!("use terminal input to answer Claude Code questions")
+    async fn answer(
+        &mut self,
+        request_id: &str,
+        answers: Vec<(String, String)>,
+    ) -> anyhow::Result<()> {
+        let Some(Request::Question {
+            reply,
+            input,
+            questions,
+        }) = self.requests.get(request_id)
+        else {
+            anyhow::bail!("Claude Code question expired");
+        };
+        ensure!(
+            answers.len() == questions.len(),
+            "answer every Claude Code question"
+        );
+        let mut result = serde_json::Map::new();
+        for (key, answer) in answers {
+            let question = questions
+                .iter()
+                .find(|q| q.id == key)
+                .ok_or_else(|| anyhow::anyhow!("unknown Claude Code question {key}"))?;
+            ensure!(
+                !answer.trim().is_empty() && answer.len() <= 4096,
+                "invalid Claude Code answer"
+            );
+            result.insert(question.text.clone(), json!(answer));
+        }
+        ensure!(
+            result.len() == questions.len(),
+            "answer each Claude Code question exactly once"
+        );
+        let mut input = input.clone();
+        input["answers"] = Value::Object(result);
+        hooks::reply(
+            reply,
+            json!({"hookSpecificOutput":{
+                "hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":input
+            }}),
+        )?;
+        self.requests.remove(request_id);
+        Ok(())
     }
 
     async fn next_event(&mut self) -> anyhow::Result<BackendEvent> {
@@ -264,25 +423,25 @@ impl AgentBackendSession for Session {
         let frame = self.observe().await?;
         ensure!(
             !frame.closed,
-            "Claude Code has exited; close and resume the thread to start a new pane"
+            "Claude Code exited. Unload and resume the thread to reopen it."
         );
-        let interrupt_key =
+        let interrupt =
             matches!(&input, BackendTerminalInput::Key { key } if key == "Escape" || key == "C-c");
         self.pane.input(input).await?;
-        if interrupt_key && Composer::from_frame(&frame).busy {
-            self.finish("interrupted", None);
+        if interrupt && Composer::from_frame(&frame).busy {
+            self.finish("interrupted");
         }
         Ok(())
     }
 
     async fn terminal_resize(&mut self, columns: u16, rows: u16) -> anyhow::Result<()> {
-        self.pane.resize(columns, rows).await
+        self.pane.resize(columns, rows)
     }
 
     async fn shutdown(&mut self) -> anyhow::Result<()> {
+        self.finish("interrupted");
         let saved = self.refresh_record();
-        let stopped = self.pane.stop().await;
-        stopped.and(saved)
+        self.pane.stop().await.and(saved)
     }
 }
 
@@ -300,57 +459,20 @@ fn preview(prompt: &str) -> String {
         .collect()
 }
 
+fn permission(approved: bool) -> Value {
+    let decision = if approved {
+        json!({"behavior":"allow"})
+    } else {
+        json!({"behavior":"deny","message":"The user denied permission in Roder"})
+    };
+    json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":decision}})
+}
+
 fn permission_mode(mode: PolicyMode) -> &'static str {
     match mode {
         PolicyMode::Default => "default",
         PolicyMode::AcceptAll => "acceptEdits",
         PolicyMode::Plan => "plan",
         PolicyMode::Bypass => "bypassPermissions",
-    }
-}
-
-fn settings() -> String {
-    fn hook(file: &str) -> serde_json::Value {
-        let command = format!(
-            "state=\"$RODER_CLAUDE_TERMINAL_STATE\"; test -d \"$state\" && cat > \"$state/{file}.$$\" && mv -f \"$state/{file}.$$\" \"$state/{file}\"",
-        );
-        json!([{"hooks":[{"type":"command","command":command,"timeout":5}]}])
-    }
-    json!({"hooks":{
-        "SessionStart": hook("session.json"),
-        "UserPromptSubmit": hook("prompt.json"),
-        "Stop": hook("stop.json"),
-        "StopFailure": hook("stop.json"),
-    }})
-    .to_string()
-}
-
-struct Composer {
-    ready: bool,
-    empty: bool,
-    busy: bool,
-}
-
-impl Composer {
-    fn from_frame(frame: &BackendTerminalFrame) -> Self {
-        let border = |line: &str| line.starts_with("────");
-        let composer = frame
-            .lines
-            .windows(3)
-            .rposition(|lines| border(&lines[0]) && lines[1].starts_with('❯') && border(&lines[2]));
-        let busy = composer.is_some_and(|row| {
-            frame
-                .lines
-                .iter()
-                .skip(row + 3)
-                .take(4)
-                .any(|line| line.contains("esc to interrupt"))
-        });
-        let empty = composer.is_some_and(|row| frame.lines[row + 1].trim() == "❯");
-        Self {
-            ready: !frame.closed && composer.is_some() && !busy,
-            empty,
-            busy,
-        }
     }
 }

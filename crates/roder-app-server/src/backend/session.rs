@@ -51,7 +51,7 @@ pub(super) async fn run_session(
                             thread.message_count = Some(thread.message_count.unwrap_or(0) + 1);
                             if thread.preview.is_empty() { thread.preview = text.chars().take(80).collect(); }
                             thread.turns.get_or_insert_with(Vec::new).push(Turn {
-                                id: id.clone(), items: vec![Item::UserMessage { id: format!("user-{id}"), text, images: vec![], status: None }],
+                                id: id.clone(), items: vec![Item::UserMessage { id: format!("{id}-user"), text, images: vec![], status: None }],
                                 items_view: "full".into(), status: "inProgress".into(), error: None,
                                 started_at: Some(OffsetDateTime::now_utc().unix_timestamp()), completed_at: None,
                                 duration_ms: None, usage: None, finish_reason: None,
@@ -103,19 +103,25 @@ pub(super) async fn run_session(
                     }
                     Command::Approve(id, approved, reply) => {
                         let result = session.approve(&id, approved).await;
-                        let _ = runtime.emit(RoderEvent::ApprovalResolved(ApprovalResolved {
+                        if result.is_ok() {
+                            routes.write().await.remove(&id);
+                            let _ = runtime.emit(RoderEvent::ApprovalResolved(ApprovalResolved {
                             thread_id: thread_id.clone(), turn_id: turn_id.clone(), approval_id: id.clone(),
                             tool_id: id, tool_name: "Agent tool".into(), approved,
                             timestamp: OffsetDateTime::now_utc(),
-                        })).await;
+                            })).await;
+                        }
                         let _ = reply.send(result);
                     }
                     Command::Answer(id, answers, reply) => {
                         let result = session.answer(&id, answers.clone()).await;
-                        let _ = runtime.emit(RoderEvent::UserInputResolved(UserInputResolved {
+                        if result.is_ok() {
+                            routes.write().await.remove(&id);
+                            let _ = runtime.emit(RoderEvent::UserInputResolved(UserInputResolved {
                             thread_id: thread_id.clone(), turn_id: turn_id.clone(), request_id: id,
                             answers: json!(answers), timestamp: OffsetDateTime::now_utc(),
-                        })).await;
+                            })).await;
+                        }
                         let _ = reply.send(result);
                     }
                 }

@@ -75,6 +75,9 @@ impl AgentBackendBridge {
         let result = match method {
             "thread/resume" if self.backend.has_terminal() => self.resume_terminal(params).await,
             "thread/unload" if self.backend.has_terminal() => self.unload_terminal(params).await,
+            "thread/history/read" if self.backend.has_terminal() => {
+                self.terminal_history(params).await
+            }
             _ if method.starts_with("thread/terminal/") && self.backend.has_terminal() => {
                 return self
                     .handle_terminal(method, params)
@@ -194,6 +197,7 @@ impl AgentBackendBridge {
                         BackendHistoryItem::Tool {
                             id,
                             name,
+                            input,
                             output,
                             status,
                         } => Item::ToolExecution {
@@ -206,7 +210,7 @@ impl AgentBackendBridge {
                             } else {
                                 ThreadItemStatus::Completed
                             },
-                            input: None,
+                            input,
                             error: None,
                         },
                         BackendHistoryItem::Other { id, payload } => Item::Raw {
@@ -465,9 +469,10 @@ impl AgentBackendBridge {
             .ok_or_else(|| anyhow::anyhow!("missing approvalId"))?;
         let thread_id = self
             .request_routes
-            .write()
+            .read()
             .await
-            .remove(id)
+            .get(id)
+            .cloned()
             .ok_or_else(|| anyhow::anyhow!("approval request expired"))?;
         let approved = params["approved"].as_bool().unwrap_or(false);
         self.command(&thread_id, |tx| {
@@ -483,9 +488,10 @@ impl AgentBackendBridge {
             .ok_or_else(|| anyhow::anyhow!("missing requestId"))?;
         let thread_id = self
             .request_routes
-            .write()
+            .read()
             .await
-            .remove(id)
+            .get(id)
+            .cloned()
             .ok_or_else(|| anyhow::anyhow!("question request expired"))?;
         let answers = params["answers"]
             .as_object()

@@ -1,9 +1,9 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, ensure};
-use roder_api::backend::{BackendThreadSnapshot, BackendThreadSummary};
+use roder_api::backend::{BackendHistoryTurn, BackendThreadSnapshot, BackendThreadSummary};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -122,6 +122,51 @@ impl Store {
         threads.sort_by_key(|thread| std::cmp::Reverse(thread.snapshot.updated_at));
         threads.truncate(limit.unwrap_or(usize::MAX));
         Ok(threads)
+    }
+
+    pub fn save_turn(&self, thread: Uuid, turn: &BackendHistoryTurn) -> anyhow::Result<()> {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.history_path(thread))?;
+        let mut entry = serde_json::to_vec(turn)?;
+        entry.push(b'\n');
+        file.write_all(&entry)?;
+        file.sync_data()?;
+        Ok(())
+    }
+
+    pub fn history(&self, thread: Uuid) -> anyhow::Result<Vec<BackendHistoryTurn>> {
+        const HISTORY_BYTES: u64 = 8 * 1024 * 1024;
+        let mut file = match File::open(self.history_path(thread)) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(err.into()),
+        };
+        let start = file.metadata()?.len().saturating_sub(HISTORY_BYTES);
+        file.seek(SeekFrom::Start(start))?;
+        let mut reader = BufReader::new(file.take(HISTORY_BYTES));
+        if start > 0 {
+            reader.skip_until(b'\n')?;
+        }
+        let mut turns: Vec<BackendHistoryTurn> = Vec::new();
+        for line in reader.lines() {
+            if let Ok(mut turn) = serde_json::from_str::<BackendHistoryTurn>(&line?) {
+                if turn.status == "inProgress" {
+                    turn.status = "interrupted".into();
+                }
+                if let Some(existing) = turns.iter_mut().find(|existing| existing.id == turn.id) {
+                    *existing = turn;
+                } else {
+                    turns.push(turn);
+                }
+            }
+        }
+        Ok(turns)
+    }
+
+    fn history_path(&self, id: Uuid) -> PathBuf {
+        self.root.join(format!("{id}.turns.jsonl"))
     }
 
     fn path(&self, id: Uuid) -> PathBuf {

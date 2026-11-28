@@ -1525,67 +1525,56 @@ Subsequent reads and appends process only the indexed records or new log suffix.
 Stores and provider-specific backends without this capability report an
 explicit unsupported error; there is no full-read paging fallback.
 
-### Claude Code terminal backend
+### Claude Code backend
 
-Start the app-server with `roder app-server --backend claude-code`.
-`initialize` returns `provider: "claude-code"` and
-`backendCapabilities: {"terminal": true}`. Use `thread/start` with
-`workspaceId`, an absolute `cwd`, and an optional `model` to open a pane.
-Use `thread/list` and `thread/resume` with the **Roder** thread ID to reopen
-a saved Claude conversation. The native transcript reappears in the terminal
-view. The resume response returns only canonical turns already observed by
-the current app-server, with `hasMore: false`.
+Launch `roder app-server --backend claude-code` on the machine where an
+authenticated `claude` CLI is installed. Use `--yolo` to select Claude
+Code bypass permissions, or the default policy for ordinary approvals.
+
+Build a conversation UI with the same calls and notifications as the Roder
+TUI:
+
+1. Call `initialize` to confirm `provider: "claude-code"`.
+2. Call `thread/start` with `workspaceId`, an absolute `cwd`, and optional
+   `model`. The response contains the Roder thread ID.
+3. Call `turn/start` with text items such as
+   `{"threadId":"<id>","input":[{"type":"text","text":"Explain this project."}]}`.
+4. Render `turn/started`, `item/started`, `item/agentMessage/delta`,
+   `item/completed`, and `turn/completed`. Tool items contain the native
+   name, arguments, output, and result state. Assistant text is delivered
+   incrementally when Claude supplies display batches.
+5. Handle `thread/approvalRequested` with `thread/resolve_approval`.
+   The first prompt waits for a workspace trust decision if Claude requires
+   one. Tool approvals use the same notification and response. Handle
+   supported single-choice questions using `thread/userInputRequested` and
+   `thread/resolve_user_input`; key the answers by the question IDs.
+6. Use `turn/interrupt` to stop, `thread/unload` to release the live PTY,
+   and `thread/resume` plus `thread/history/read` to reopen structured
+   history. History pages contain whole turns and use the first included
+   turn ID as the cursor for the previous page.
+
+Use one structured turn at a time. The model and Roder policy are chosen
+when opening the thread. Roder persists the submitted prompt and final
+structured turn. Claude maintains its own native session context.
+
+#### Terminal diagnostics
+
+`backendCapabilities.terminal` in `initialize` indicates these optional
+diagnostic methods. A conversation UI needs no terminal polling.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `thread/terminal/read` | `{"threadId":"<id>"}` | The current screen. See the example below. |
+| `thread/terminal/read` | `{"threadId":"<id>"}` | Plain-text screen with `columns`, `rows`, `lines`, zero-based `cursor`, `readyForTurn`, `closed`, and `exitCode`. |
 | `thread/terminal/input` | `{"threadId":"<id>","input":{"kind":"key","key":"Enter"}}` | `{"ok":true}` |
 | `thread/terminal/resize` | `{"threadId":"<id>","columns":100,"rows":30}` | `{"ok":true}` |
-| `thread/unload` | `{"threadId":"<id>"}` | `{}`. Repeated calls succeed. The thread remains resumable. |
-
-Send resize when terminal cell dimensions change. The supported viewport is
-20–400 columns by 8–200 rows. Poll read at a UI refresh cadence and replace the
-screen on each changed frame. Render the strings as monospaced text without
-wrapping. The example shows an abridged frame. A real response includes one
-line per row, including blank rows.
-
-```json
-{
-  "columns": 100,
-  "rows": 30,
-  "lines": ["Claude Code", "", "❯"],
-  "cursor": {"column": 2, "row": 2},
-  "readyForTurn": true,
-  "closed": false,
-  "exitCode": null
-}
-```
-
-Cursor coordinates are zero-based terminal cells. Frame text is plain UTF-8.
-On CLI exit, `closed` becomes true, `cursor` is null, and the last screen
-remains readable until close. The exit code is null when tmux has no code.
 
 Input supports single-line `{"kind":"text","text":"…"}`, bracketed
-`{"kind":"paste","text":"…"}` (multiline allowed), and
-`{"kind":"key","key":"Escape"}`. Keys include `Enter`, `Escape`,
-`BSpace`, `Tab`, `BTab`, arrows, `Home`, `End`, `PPage`, `NPage`,
-`Insert`, `Delete`, and `F1`–`F12`. Use tmux prefixes `C-`, `M-`,
-and `S-` for Control, Alt, and Shift. Text and paste each accept up to 256 KiB.
-Send input in order and wait for its acknowledgement before sending the next
-action. A dropped input response can leave delivery uncertain.
-
-For an ordinary text prompt, wait for `readyForTurn: true`, then call
-`turn/start`. It returns a turn ID and emits `turn/started` and
-`turn/completed`. `turn/interrupt` sends Escape to the native CLI.
-Use terminal input for slash commands, approvals, questions, native
-attachments, and queued steering. Use the live terminal for streaming display.
-Claude Code's hooks supply the final assistant message when available.
-
-Unknown active thread IDs, invalid input, unsupported sizes, and attempts to
-send input after CLI exit return JSON-RPC error `-32000`. Clients should
-display the message and re-read the current frame before deciding how to
-continue. Authentication and workspace trust are handled by the Claude Code
-CLI within the pane.
+`{"kind":"paste","text":"…"}`, and keys such as `Enter`, `Escape`,
+`Up`, `Down`, `BSpace`, `Tab`, and `C-c`. Text and paste each accept
+up to 256 KiB. The viewport is limited to 20–400 columns by 8–200 rows.
+For a Claude-specific slash menu, raw input affects the native session.
+A structured turn uses the app-server's text, tool, and user interaction
+events. Invalid requests return JSON-RPC error `-32000`.
 
 ### `thread/resume`
 

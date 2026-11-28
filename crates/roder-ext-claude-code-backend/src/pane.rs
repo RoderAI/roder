@@ -1,27 +1,34 @@
 use std::ffi::OsStr;
+use std::io::{Read, Write};
+use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use roder_api::backend::{BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput};
 use tempfile::TempDir;
-use tokio::io::AsyncWriteExt;
-use tokio::process::{Child, Command};
 
-const PANE: &str = "%0";
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_INPUT_BYTES: usize = 256 * 1024;
+const START_SIZE: PtySize = PtySize {
+    rows: 32,
+    cols: 100,
+    pixel_width: 0,
+    pixel_height: 0,
+};
 
 pub(crate) struct Pane {
-    tmux: PathBuf,
     dir: TempDir,
-    guard: Child,
-    stopped: bool,
+    master: Box<dyn MasterPty + Send>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    child: Box<dyn Child + Send + Sync>,
+    parser: Arc<Mutex<vt100::Parser>>,
+    exit_code: Option<i32>,
 }
 
 impl Pane {
-    pub async fn start(
+    pub fn start(
         claude: &Path,
         cwd: &Path,
         model: &str,
@@ -29,261 +36,199 @@ impl Pane {
         session: (&str, &str),
         settings: &str,
     ) -> anyhow::Result<Self> {
-        let tmux =
-            which::which("tmux").context("Claude Code terminal backend requires tmux on PATH")?;
         let dir = tempfile::Builder::new().prefix("roder-claude-").tempdir()?;
-        let guard = start_exit_guard(&tmux, &dir.path().join("s"))?;
-        let pane = Self {
-            tmux,
+        let pair = native_pty_system().openpty(START_SIZE)?;
+        let mut reader = pair.master.try_clone_reader()?;
+        let writer = Arc::new(Mutex::new(pair.master.take_writer()?));
+        let mut command = CommandBuilder::new(claude);
+        command.cwd(cwd);
+        for var in [
+            "CLAUDECODE",
+            "CLAUDE_CODE_ENTRYPOINT",
+            "TMUX",
+            "TMUX_PANE",
+            "STY",
+        ] {
+            command.env_remove(var);
+        }
+        command.env("TERM", "xterm-256color");
+        command.env("RODER_CLAUDE_TERMINAL_STATE", dir.path());
+        command.args([
+            &format!("--model={model}"),
+            &format!("--permission-mode={mode}"),
+            session.0,
+            session.1,
+            "--settings",
+            settings,
+        ]);
+        let parser = Arc::new(Mutex::new(vt100::Parser::new(
+            NonZeroU16::new(START_SIZE.rows).unwrap(),
+            NonZeroU16::new(START_SIZE.cols).unwrap(),
+            0,
+        )));
+        let parser_for_reader = parser.clone();
+        let mut child = pair
+            .slave
+            .spawn_command(command)
+            .context("launch Claude Code in a private PTY")?;
+        drop(pair.slave);
+        let thread = std::thread::Builder::new()
+            .name("roder-claude-pty".into())
+            .spawn(move || {
+                let mut buffer = [0; 8192];
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(size) => parser_for_reader.lock().unwrap().process(&buffer[..size]),
+                        Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+            });
+        if let Err(err) = thread {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err.into());
+        }
+        Ok(Self {
             dir,
-            guard,
-            stopped: false,
-        };
-        let config = pane.dir.path().join("tmux.conf");
-        tokio::fs::write(
-            &config,
-            "set -g remain-on-exit on\nset -g focus-events on\n",
-        )
-        .await?;
-        let mut cmd = pane.command();
-        cmd.args(["-f"]).arg(config)
-            .args(["new-session", "-d", "-s", "claude", "-x", "100", "-y", "32", "--"])
-            // Keep caller-controlled values out of tmux command parsing.
-            .args(["sh", "-c", concat!(
-                "exec \"$RODER_CLAUDE_TERMINAL_BIN\" \"--model=$RODER_CLAUDE_TERMINAL_MODEL\" ",
-                "\"--permission-mode=$RODER_CLAUDE_TERMINAL_MODE\" \"$RODER_CLAUDE_TERMINAL_SESSION_FLAG\" ",
-                "\"$RODER_CLAUDE_TERMINAL_SESSION_ID\" --settings \"$RODER_CLAUDE_TERMINAL_SETTINGS\"",
-            )])
-            .env("RODER_CLAUDE_TERMINAL_BIN", claude)
-            .env("RODER_CLAUDE_TERMINAL_MODEL", model)
-            .env("RODER_CLAUDE_TERMINAL_MODE", mode)
-            .env("RODER_CLAUDE_TERMINAL_SESSION_FLAG", session.0)
-            .env("RODER_CLAUDE_TERMINAL_SESSION_ID", session.1)
-            .env("RODER_CLAUDE_TERMINAL_SETTINGS", settings)
-            .current_dir(cwd)
-            .env("RODER_CLAUDE_TERMINAL_STATE", pane.dir.path());
-        checked(run(cmd).await?, "start")?;
-        Ok(pane)
+            master: pair.master,
+            writer,
+            child,
+            parser,
+            exit_code: None,
+        })
     }
 
     pub fn state_dir(&self) -> &Path {
         self.dir.path()
     }
 
-    fn socket(&self) -> PathBuf {
-        self.dir.path().join("s")
+    pub fn frame(&mut self) -> anyhow::Result<BackendTerminalFrame> {
+        self.check_exit()?;
+        let parser = self.parser.lock().unwrap();
+        let screen = parser.screen();
+        let (rows, columns) = screen.size();
+        let (rows, columns) = (rows.get(), columns.get());
+        let (row, column) = screen.cursor_position();
+        let closed = self.exit_code.is_some();
+        Ok(BackendTerminalFrame {
+            columns,
+            rows,
+            lines: screen
+                .rows(0, columns)
+                .map(|line| line.trim_end().to_owned())
+                .collect(),
+            cursor: (!closed && !screen.hide_cursor())
+                .then_some(BackendTerminalCursor { column, row }),
+            closed,
+            ready_for_turn: false,
+            exit_code: self.exit_code,
+        })
     }
 
-    fn command(&self) -> Command {
-        let mut cmd = Command::new(&self.tmux);
-        cmd.arg("-S")
-            .arg(self.socket())
-            .env_remove("TMUX")
-            .env_remove("TMUX_PANE")
-            .env_remove("CLAUDECODE")
-            .env_remove("CLAUDE_CODE_ENTRYPOINT")
-            .kill_on_drop(true);
-        cmd
-    }
-
-    async fn call(&self, args: &[&str]) -> anyhow::Result<Output> {
-        let mut cmd = self.command();
-        cmd.args(args);
-        run(cmd).await
-    }
-
-    pub async fn frame(&self) -> anyhow::Result<BackendTerminalFrame> {
-        let output = self.call(&[
-            "capture-pane", "-p", "-t", PANE, ";", "display-message", "-p", "-t", PANE,
-            "#{pane_width},#{pane_height},#{cursor_x},#{cursor_y},#{pane_dead},#{pane_dead_status}",
-        ]).await?;
-        parse_frame(&checked(output, "capture")?.stdout)
-    }
-
-    pub async fn resize(&self, columns: u16, rows: u16) -> anyhow::Result<()> {
+    pub fn resize(&self, columns: u16, rows: u16) -> anyhow::Result<()> {
         ensure!(
             (20..=400).contains(&columns) && (8..=200).contains(&rows),
             "terminal size must be 20–400 columns by 8–200 rows"
         );
-        checked(
-            self.call(&[
-                "resize-window",
-                "-t",
-                "claude:0",
-                "-x",
-                &columns.to_string(),
-                "-y",
-                &rows.to_string(),
-            ])
-            .await?,
-            "resize",
-        )?;
+        let mut parser = self.parser.lock().unwrap();
+        parser.set_size(
+            NonZeroU16::new(rows).unwrap(),
+            NonZeroU16::new(columns).unwrap(),
+        );
+        self.master.resize(PtySize {
+            rows,
+            cols: columns,
+            ..START_SIZE
+        })?;
         Ok(())
     }
 
-    pub async fn input(&self, input: BackendTerminalInput) -> anyhow::Result<()> {
+    pub async fn input(&mut self, input: BackendTerminalInput) -> anyhow::Result<()> {
         match input {
-            BackendTerminalInput::Text { text } => self.paste(&text, false).await?,
-            BackendTerminalInput::Paste { text } => self.paste(&text, true).await?,
-            BackendTerminalInput::Key { key } => self.key(&key).await?,
+            BackendTerminalInput::Text { text } => {
+                validate_text(&text, false)?;
+                self.write(text.into_bytes()).await
+            }
+            BackendTerminalInput::Paste { text } => self.paste(&text, false).await,
+            BackendTerminalInput::Key { key } => self.key(&key).await,
         }
-        Ok(())
     }
 
-    pub async fn submit(&self, text: &str) -> anyhow::Result<()> {
-        self.paste(text, true).await?;
-        self.key("Enter").await
+    pub async fn submit(&mut self, text: &str) -> anyhow::Result<()> {
+        self.paste(text, true).await
     }
 
-    pub async fn key(&self, key: &str) -> anyhow::Result<()> {
-        ensure!(valid_key(key), "unsupported terminal key {key:?}");
-        checked(
-            self.call(&["send-keys", "-t", PANE, "--", key]).await?,
-            "send key",
-        )?;
-        Ok(())
+    pub async fn key(&mut self, key: &str) -> anyhow::Result<()> {
+        let application = self.parser.lock().unwrap().screen().application_cursor();
+        let data = key_bytes(key, application)
+            .with_context(|| format!("unsupported terminal key {key:?}"))?;
+        self.write(data).await
     }
 
-    async fn paste(&self, text: &str, bracketed: bool) -> anyhow::Result<()> {
-        validate_text(text, bracketed)?;
-        if text.is_empty() {
-            return Ok(());
+    async fn paste(&mut self, text: &str, submit: bool) -> anyhow::Result<()> {
+        validate_text(text, true)?;
+        let bracketed = self.parser.lock().unwrap().screen().bracketed_paste();
+        ensure!(
+            !text.contains('\n') || bracketed,
+            "Claude Code has not enabled multiline paste"
+        );
+        let mut data = if bracketed {
+            format!("\x1b[200~{text}\x1b[201~").into_bytes()
+        } else {
+            text.as_bytes().to_vec()
+        };
+        if submit {
+            data.push(b'\r');
         }
-        let mut command = self.command();
-        command.args([
-            "load-buffer",
-            "-b",
-            "roder-input",
-            "-",
-            ";",
-            "paste-buffer",
-            "-d",
-            "-r",
-            "-b",
-            "roder-input",
-            "-t",
-            PANE,
-        ]);
-        if bracketed {
-            command.arg("-p");
-        }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        tokio::time::timeout(COMMAND_TIMEOUT, async {
-            child
-                .stdin
-                .take()
-                .context("missing tmux stdin")?
-                .write_all(text.as_bytes())
-                .await?;
-            checked(child.wait_with_output().await?, "paste")?;
-            anyhow::Ok(())
+        self.write(data).await
+    }
+
+    async fn write(&mut self, data: Vec<u8>) -> anyhow::Result<()> {
+        let writer = self.writer.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut writer = writer.lock().unwrap();
+            writer.write_all(&data)?;
+            writer.flush()
         })
-        .await
-        .context("tmux paste timed out")??;
+        .await??;
+        Ok(())
+    }
+
+    fn check_exit(&mut self) -> anyhow::Result<()> {
+        if self.exit_code.is_none()
+            && let Some(status) = self.child.try_wait()?
+        {
+            self.exit_code = i32::try_from(status.exit_code()).ok().or(Some(-1));
+        }
         Ok(())
     }
 
     pub async fn stop(&mut self) -> anyhow::Result<()> {
-        let output = self.call(&["kill-server"]).await?;
-        if self.socket().exists() {
-            checked(output, "stop")?;
+        self.check_exit()?;
+        if self.exit_code.is_some() {
+            return Ok(());
         }
-        self.stopped = true;
-        drop(self.guard.stdin.take());
-        tokio::time::timeout(COMMAND_TIMEOUT, self.guard.wait())
-            .await
-            .context("tmux exit guard timed out")??;
-        Ok(())
+        self.child.kill()?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline {
+            self.check_exit()?;
+            if self.exit_code.is_some() {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        anyhow::bail!("Claude Code did not exit after closing its private terminal")
     }
 }
 
 impl Drop for Pane {
     fn drop(&mut self) {
-        if !self.stopped && self.socket().exists() {
-            let _ = std::process::Command::new(&self.tmux)
-                .arg("-S")
-                .arg(self.socket())
-                .arg("kill-server")
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+        if self.exit_code.is_none() {
+            let _ = self.child.kill();
         }
     }
-}
-
-/// The pipe closes when Roder dies, even when Rust destructors cannot run.
-fn start_exit_guard(tmux: &Path, socket: &Path) -> anyhow::Result<Child> {
-    let mut command = Command::new("sh");
-    command
-        .arg("-c")
-        .arg(r#"
-            IFS= read -r unused || :
-            "$1" -S "$2" kill-server
-            state="${2%/*}"
-            for file in "$2" "$state/tmux.conf" "$state/session.json" "$state/prompt.json" "$state/stop.json"; do
-                unlink "$file" 2>/dev/null || :
-            done
-            rmdir "$state" 2>/dev/null || :
-        "#)
-        .arg("roder-claude-exit-guard")
-        .arg(tmux)
-        .arg(socket)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(unix)]
-    command.process_group(0);
-    command.spawn().context("start the tmux exit guard")
-}
-
-async fn run(mut command: Command) -> anyhow::Result<Output> {
-    tokio::time::timeout(COMMAND_TIMEOUT, command.output())
-        .await
-        .context("tmux command timed out")?
-        .context("run tmux")
-}
-
-fn checked(output: Output, operation: &str) -> anyhow::Result<Output> {
-    ensure!(
-        output.status.success(),
-        "tmux {operation} failed: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    Ok(output)
-}
-
-fn parse_frame(bytes: &[u8]) -> anyhow::Result<BackendTerminalFrame> {
-    let output = String::from_utf8_lossy(bytes);
-    let (screen, metadata) = output
-        .strip_suffix('\n')
-        .unwrap_or(&output)
-        .rsplit_once('\n')
-        .context("missing tmux pane metadata")?;
-    let fields = metadata.split(',').collect::<Vec<_>>();
-    let [columns, rows, x, y, dead, status] = fields.as_slice() else {
-        anyhow::bail!("invalid tmux pane metadata");
-    };
-    let closed = *dead == "1";
-    Ok(BackendTerminalFrame {
-        columns: columns.parse()?,
-        rows: rows.parse()?,
-        lines: screen.split('\n').map(str::to_owned).collect(),
-        cursor: if closed {
-            None
-        } else {
-            Some(BackendTerminalCursor {
-                column: x.parse()?,
-                row: y.parse()?,
-            })
-        },
-        closed,
-        ready_for_turn: false,
-        exit_code: status.parse().ok(),
-    })
 }
 
 pub(crate) fn validate_text(text: &str, multiline: bool) -> anyhow::Result<()> {
@@ -300,34 +245,57 @@ pub(crate) fn validate_text(text: &str, multiline: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn valid_key(mut key: &str) -> bool {
-    for modifier in ["C-", "M-", "S-"] {
-        if let Some(rest) = key.strip_prefix(modifier) {
-            key = rest;
+fn key_bytes(key: &str, application: bool) -> Option<Vec<u8>> {
+    let arrow = |ch| format!("\x1b{}{ch}", if application { "O" } else { "[" }).into_bytes();
+    let bytes: &[u8] = match key {
+        "Up" => return Some(arrow('A')),
+        "Down" => return Some(arrow('B')),
+        "Right" => return Some(arrow('C')),
+        "Left" => return Some(arrow('D')),
+        "Enter" => b"\r",
+        "Escape" => b"\x1b",
+        "BSpace" => b"\x7f",
+        "Tab" => b"\t",
+        "BTab" => b"\x1b[Z",
+        "Home" => b"\x1b[H",
+        "End" => b"\x1b[F",
+        "PPage" => b"\x1b[5~",
+        "NPage" => b"\x1b[6~",
+        "Insert" => b"\x1b[2~",
+        "Delete" => b"\x1b[3~",
+        "Space" => b" ",
+        "F1" => b"\x1bOP",
+        "F2" => b"\x1bOQ",
+        "F3" => b"\x1bOR",
+        "F4" => b"\x1bOS",
+        "F5" => b"\x1b[15~",
+        "F6" => b"\x1b[17~",
+        "F7" => b"\x1b[18~",
+        "F8" => b"\x1b[19~",
+        "F9" => b"\x1b[20~",
+        "F10" => b"\x1b[21~",
+        "F11" => b"\x1b[23~",
+        "F12" => b"\x1b[24~",
+        _ => {
+            if let Some([ch]) = key.strip_prefix("C-").map(str::as_bytes)
+                && ch.is_ascii_alphabetic()
+            {
+                return Some(vec![ch.to_ascii_uppercase() & 0x1f]);
+            }
+            if let Some([ch]) = key.strip_prefix("M-").map(str::as_bytes)
+                && ch.is_ascii_graphic()
+            {
+                return Some(vec![0x1b, *ch]);
+            }
+            if let [ch] = key.as_bytes()
+                && ch.is_ascii_graphic()
+            {
+                return Some(vec![*ch]);
+            }
+            return None;
         }
-    }
-    matches!(
-        key,
-        "Enter"
-            | "Escape"
-            | "BSpace"
-            | "Tab"
-            | "BTab"
-            | "Up"
-            | "Down"
-            | "Left"
-            | "Right"
-            | "Home"
-            | "End"
-            | "PPage"
-            | "NPage"
-            | "Insert"
-            | "Delete"
-            | "Space"
-    ) || matches!(
-        key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()),
-        Some(1..=12)
-    ) || (key.len() == 1 && key.as_bytes()[0].is_ascii_graphic() && key != ";")
+    };
+    Some(bytes.to_vec())
 }
 
 pub(crate) fn executable(cli_path: Option<&OsStr>) -> anyhow::Result<PathBuf> {
@@ -340,22 +308,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_key_tokens_can_reach_tmux() {
-        for key in [
-            "Enter",
-            "C-c",
-            "C-S-Left",
-            "M-Backspace",
-            ";",
-            "Enter ; kill-server",
-            "--",
-        ] {
-            assert_eq!(
-                valid_key(key),
-                matches!(key, "Enter" | "C-c" | "C-S-Left"),
-                "{key}"
-            );
-        }
+    fn terminal_input_keeps_keys_and_text_distinct() {
+        assert_eq!(key_bytes("Up", true).unwrap(), b"\x1bOA");
+        assert_eq!(key_bytes("C-c", false).unwrap(), b"\x03");
+        assert!(key_bytes("Enter ; kill-server", false).is_none());
         assert!(validate_text("first\nsecond", true).is_ok());
         assert!(validate_text("first\nsecond", false).is_err());
         assert!(validate_text("first\x1b[201~second", true).is_err());

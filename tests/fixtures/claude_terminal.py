@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interactive Claude CLI fixture. tmux and Roder remain real in the scenario."""
+"""A Claude CLI fixture that emits real PTY bytes and runs Roder's native hooks."""
 import argparse
 import json
 import os
@@ -24,23 +24,31 @@ def main():
     session_id = args.resume or args.session_id
     transcript = Path.cwd() / f"{session_id}.fixture.json"
     settings = json.loads(args.settings)
+    state = Path(os.environ["RODER_CLAUDE_TERMINAL_STATE"])
+    (state / "fixture.pid").write_text(str(os.getpid()))
 
     def hook(event, **fields):
         payload = json.dumps({
             "hook_event_name": event, "session_id": session_id,
             "transcript_path": str(transcript), "cwd": str(Path.cwd()), **fields,
         }).encode()
+        answer = {}
         for rule in settings["hooks"][event]:
+            if rule.get("matcher") not in (None, fields.get("tool_name")):
+                continue
             for command in rule["hooks"]:
-                subprocess.run(command["command"], input=payload, shell=True, check=True)
+                proc = subprocess.run(command["command"], input=payload, shell=True, check=True, capture_output=True)
+                if proc.stdout:
+                    answer.update(json.loads(proc.stdout)["hookSpecificOutput"])
+        return answer
 
-    info = ""
-    if args.resume:
-        info = "RESUMED " + json.loads(transcript.read_text())
+    info = "RESUMED" if args.resume else ""
     draft = ""
     busy_until = None
     bracketed = False
-    alive = True
+    trusted = bool(args.resume)
+    trust_chosen = False
+    trust_moves = 0
     dirty = True
     tty.setraw(sys.stdin.fileno())
     sys.stdout.write("\x1b[?2004h")
@@ -51,22 +59,54 @@ def main():
         dirty = True
 
     signal.signal(signal.SIGWINCH, resized)
-    while alive:
+
+    def run_prompt(prompt):
+        nonlocal busy_until
+        hook("UserPromptSubmit", prompt=prompt)
+        if "cancel" in prompt:
+            busy_until = time.monotonic() + 50
+            return
+        hook("MessageDisplay", message_id="fixture-reply", index=0, delta="Fixture first line.\n", final=False)
+        tool = {"tool_name": "Read", "tool_use_id": "fixture-read", "tool_input": {"file_path": "sample.txt"}}
+        hook("PreToolUse", **tool)
+        if "approval" in prompt:
+            decision = hook("PermissionRequest", tool_name=tool["tool_name"], tool_input=tool["tool_input"])
+            assert decision["decision"]["behavior"] == "allow"
+        hook("PostToolUse", **tool, tool_response="sample file contents")
+        if "question" in prompt:
+            question = "Which color?"
+            result = hook("PreToolUse", tool_name="AskUserQuestion", tool_use_id="fixture-question", tool_input={
+                "questions": [{"question": question, "options": [{"label": "Blue"}, {"label": "Green"}]}],
+            })
+            assert result["updatedInput"]["answers"][question] == "Blue"
+            hook("PostToolUse", tool_name="AskUserQuestion", tool_use_id="fixture-question", tool_response="Blue")
+        busy_until = time.monotonic() + 0.75
+
+    while True:
         if busy_until is not None and time.monotonic() >= busy_until:
             busy_until = None
             info = "FIXTURE_REPLY"
             transcript.write_text(json.dumps(info))
-            hook("Stop", last_assistant_message=info)
+            hook("MessageDisplay", message_id="fixture-reply", index=1, delta=info, final=True)
+            hook("Stop", last_assistant_message="Fixture first line.\n" + info)
             dirty = True
         if dirty:
             width = os.get_terminal_size().columns
             border = "─" * width
             status = "esc to interrupt" if busy_until else "? for shortcuts"
-            print("\x1b[2J\x1b[H" + "\r\n".join([
-                "Claude Code fixture " + args.permission_mode,
-                "WORKSPACE " + str(Path.cwd()), info, border,
-                "❯ " + draft.replace("\n", "↵"), border, status,
-            ]), end="", flush=True)
+            if trusted:
+                lines = [
+                    "Claude Code fixture " + args.permission_mode,
+                    "WORKSPACE " + str(Path.cwd()), info, border,
+                    "❯ " + draft.replace("\n", "↵"), border, status,
+                ]
+            else:
+                lines = [
+                    "Accessing workspace:", str(Path.cwd()),
+                    "  No, exit" if trust_chosen else "❯ No, exit",
+                    "❯ Yes, I trust this folder" if trust_chosen else "  Yes, I trust this folder",
+                ]
+            print("\x1b[2J\x1b[H" + "\r\n".join(lines), end="", flush=True)
             dirty = False
         readable, _, _ = select.select([sys.stdin], [], [], 0.05)
         if not readable:
@@ -81,25 +121,29 @@ def main():
             if data.startswith("\x1b[201~"):
                 bracketed, data = False, data[6:]
                 continue
+            if not trusted and data.startswith("\x1b[B"):
+                trust_moves += 1
+                trust_chosen, data = trust_moves >= 2, data[3:]
+                continue
             ch, data = data[0], data[1:]
-            if bracketed:
+            if not trusted:
+                if ch == "\r" and trust_chosen:
+                    trusted = True
+                elif ch == "\x1b" or ch == "\r":
+                    return
+            elif bracketed:
                 draft += ch
             elif ch == "\x1b":
                 if busy_until:
                     busy_until, info = None, "FIXTURE_INTERRUPTED"
-                else:
-                    info = ""
             elif ch == "\r":
                 prompt, draft = draft, ""
                 if prompt == "/exit":
-                    alive = False
-                elif prompt == "/help":
+                    return
+                if prompt == "/help":
                     info = "NATIVE_HELP_PICKER"
-                elif prompt.startswith("literal"):
-                    info = "LITERAL " + prompt.replace("\n", "↵")
                 elif prompt:
-                    hook("UserPromptSubmit", prompt=prompt)
-                    busy_until = time.monotonic() + (20 if "cancel" in prompt else 0.55)
+                    run_prompt(prompt)
             elif ch == "\x7f":
                 draft = draft[:-1]
             elif ch.isprintable():

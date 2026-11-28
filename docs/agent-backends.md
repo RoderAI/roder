@@ -18,7 +18,8 @@ setup on first use. A running turn must finish or be interrupted first.
 
 ## Claude Code
 
-Run the installed interactive Claude Code CLI in Roder:
+Run the installed interactive Claude Code CLI through Roder's normal composer
+and timeline:
 
 ```sh
 roder --backend claude-code
@@ -26,27 +27,27 @@ roder --backend claude-code --model haiku
 roder --backend claude-code --yolo
 ```
 
-Install `tmux` and an authenticated `claude` on the same machine as Roder.
-Set `RODER_CLAUDE_CODE_CLI_PATH` to use a specific executable. Roder launches
-Claude Code in a detached tmux pane with its own private socket and paints the
-pane's text inside Roder. Claude Code handles its own login, workspace trust,
-tools, policy prompts, commands, and conversation history.
+Sign in using the installed `claude` CLI. Set
+`RODER_CLAUDE_CODE_CLI_PATH` to select another installation. Roder owns a
+private PTY and terminal emulator for the interactive process. The composer,
+assistant text, tool activity, workspace trust, permission requests, and
+supported Claude questions appear in Roder's own UI. The backend runs without
+a tmux installation or user tmux configuration.
 
-Type and paste into the view to use the native composer and slash commands.
-Use the arrow keys and Enter in native dialogs, Esc to interrupt Claude, F10 to
-switch Roder backends, and F12 to close Roder. Roder sends `--yolo` as Claude
-Code's `bypassPermissions` mode. `--mode plan` starts in `plan`; other policy
-modes map to `default` and `acceptEdits`.
+Roder maps `--yolo` to Claude Code's `bypassPermissions` mode. Use
+`--mode plan` for plan mode or `--mode accept_edits` for accepted edits.
+Claude owns its tools, login, and workspace configuration. Complete CLI
+sign-in separately when Claude has not authenticated on the host.
 
-Use `roder --backend claude-code resume` to pick a previously opened Roder
-thread, or add the Roder thread ID after `resume`. Roder stores its thread
-metadata under `claude-code-threads` in the active Roder config directory.
-Claude Code owns the persisted transcript. A new thread without a saved
-Claude transcript opens a fresh conversation on resume.
+Use `roder --backend claude-code resume` to pick a saved conversation, or pass
+a Roder thread ID after `resume`. Roder saves its structured turn history in
+the active Roder config directory. Claude resumes its own native context in
+the private PTY.
 
 Desktop can launch `roder app-server --backend claude-code` and use the
-[terminal API](app-server/api.md#claude-code-terminal-backend). To run the
-scenario with a deterministic CLI fixture or the installed Claude Code:
+[standard conversation API](app-server/api.md#claude-code-backend). The
+optional terminal diagnostic methods can inspect a native menu that requires
+Claude-specific controls.
 
 ```sh
 make build
@@ -54,8 +55,9 @@ python3 scripts/roder-claude-terminal-smoke.py --binary bin/roder
 python3 scripts/roder-claude-terminal-smoke.py --binary bin/roder --live
 ```
 
-Both modes use real tmux panes. Live mode sends short inference prompts with
-bypass permissions in a temporary workspace.
+The app-server scenario can run with `--api-only`. tmux is used as the
+outer TUI test driver when that check is enabled. Live mode sends short
+inference prompts with bypass permissions in a temporary workspace.
 
 ## Codex
 

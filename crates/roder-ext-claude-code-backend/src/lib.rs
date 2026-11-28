@@ -1,3 +1,4 @@
+mod hooks;
 mod pane;
 mod session;
 mod store;
@@ -32,7 +33,7 @@ impl RoderExtension for ClaudeCodeBackendExtension {
             name: "Claude Code Agent Backend".into(),
             version: Version::new(0, 1, 0),
             api_version: "0.1.0".into(),
-            description: Some("Interactive Claude Code in a private tmux pane".into()),
+            description: Some("Interactive Claude Code in a private PTY".into()),
             provides: vec![ProvidedService::AgentBackend(ID.into())],
             required_capabilities: vec![CapabilityRequest::new("process.claude-code-terminal")],
         }
@@ -82,9 +83,13 @@ impl AgentBackend for ClaudeCodeBackend {
         };
         anyhow::ensure!(!record.archived, "Claude Code thread is archived");
         let cli = pane::executable(self.cli_path.as_deref().map(std::path::Path::as_os_str))?;
-        Ok(Box::new(
-            Session::start(self.store.clone(), record, lock, &cli, start.policy_mode).await?,
-        ))
+        Ok(Box::new(Session::start(
+            self.store.clone(),
+            record,
+            lock,
+            &cli,
+            start.policy_mode,
+        )?))
     }
 
     async fn list_threads(

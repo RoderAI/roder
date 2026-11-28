@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Drive the Claude terminal backend through app-server and Roder's tmux TUI."""
+"""Verify native Roder chat and JSON-RPC over the hidden Claude Code PTY."""
 import argparse
 import json
 import os
 from pathlib import Path
 import queue
-import re
 import shutil
 import subprocess
 import tempfile
@@ -15,7 +14,7 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def until(check, description, timeout=35):
+def until(check, description, timeout=30):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if result := check():
@@ -60,10 +59,20 @@ class Rpc:
                 return result["result"]
             self.events.append(result)
 
-    def close(self):
+    def find(self, method, turn, test=lambda _: True):
+        for event in self.events:
+            value = event.get("params", {})
+            if event.get("method") == method and (value.get("turnId") == turn or value.get("turn", {}).get("id") == turn) and test(value):
+                return value
+        return None
+
+    def close(self, kill=False):
+        if kill:
+            self.process.kill()
         self.process.stdin.close()
         try:
-            assert self.process.wait(timeout=10) == 0
+            result = self.process.wait(timeout=10)
+            assert kill or result == 0
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait(timeout=5)
@@ -79,21 +88,14 @@ class Rpc:
         self.close()
 
 
-def save(artifacts, name, text):
-    if artifacts:
-        (artifacts / name).write_text(text + "\n")
+def artifact(folder, name, content):
+    if folder:
+        (folder / name).write_text(content + "\n")
 
 
-def pane_sockets(scratch):
-    return set(scratch.glob("roder-claude-*/s"))
-
-
-def pane_pid(scratch):
-    [socket] = pane_sockets(scratch)
-    return int(subprocess.check_output(
-        ["tmux", "-S", socket, "display-message", "-p", "-t", "%0", "#{pane_pid}"],
-        text=True,
-    ))
+def fixture_pid(scratch):
+    [pid] = list(scratch.glob("roder-claude-*/fixture.pid"))
+    return int(pid.read_text())
 
 
 def process_exited(pid):
@@ -101,132 +103,86 @@ def process_exited(pid):
     return result.returncode != 0 or result.stdout.lstrip().startswith("Z")
 
 
-def screen_lines(frame):
-    return "\n".join(frame["lines"])
-
-
-def trust_if_requested(read, key):
-    screen = read()
-    if "Yes, I trust this folder" in screen:
-        if re.search(r"^\s*❯\s+Yes, I trust this folder", screen, re.MULTILINE):
-            key("Enter")
-        elif re.search(r"^\s*❯\s+No, exit", screen, re.MULTILINE):
-            key("Down")
-    elif "Bypass Permissions" in screen and "I accept" in screen:
-        if re.search(r"^\s*❯.*I accept", screen, re.MULTILINE):
-            key("Enter")
-        else:
-            key("Down")
-
-
-def owner_exit_scenario(binary, work, config, scratch, env):
-    rpc = Rpc(binary, work, config, env)
-    try:
-        rpc.call("thread/start", {"workspaceId": "smoke", "cwd": str(work), "model": "haiku"})
-        claude_pid = pane_pid(scratch)
-    finally:
-        rpc.process.kill()
-        rpc.process.wait(timeout=10)
-        rpc.process.stdin.close()
-        rpc.reader.join(timeout=5)
-        rpc.process.stdout.close()
-    until(lambda: not pane_sockets(scratch) and process_exited(claude_pid), "cleanup after app-server kill")
-
-
 def api_scenario(binary, work, config, scratch, env, live, artifacts):
+    params = {"workspaceId": "smoke", "cwd": str(work), "model": "haiku"}
+    marker = "RODER_CLAUDE_API_OK" if live else "FIXTURE_REPLY"
+    if live:
+        (work / "sample.txt").write_text(marker + "\n")
+        prompt = "Use the Read tool once to read sample.txt in this workspace. Then reply with exactly the line in that file. Do not modify any files."
+    else:
+        prompt = "fixture approval and question\nwith a multiline prompt"
     with Rpc(binary, work, config, env) as rpc:
-        init = rpc.call("initialize")
-        assert init["provider"] == "claude-code" and init["backendCapabilities"]["terminal"]
+        assert rpc.call("initialize")["provider"] == "claude-code"
         assert "haiku" in [model["id"] for model in rpc.call("model/list")["models"]]
-        thread = rpc.call("thread/start", {"workspaceId": "smoke", "cwd": str(work), "model": "haiku"})["thread"]
-        thread_id = thread["id"]
-        params = {"threadId": thread_id}
+        thread = rpc.call("thread/start", params)["thread"]["id"]
+        identity = {"threadId": thread}
+        turn = rpc.call("turn/start", {**identity, "input": [{"type": "text", "text": prompt}]})["turnId"]
+        responses = set()
 
-        def frame():
-            return rpc.call("thread/terminal/read", params)
-
-        def key(name):
-            rpc.call("thread/terminal/input", {**params, "input": {"kind": "key", "key": name}})
-
-        def paste(text, kind="paste"):
-            rpc.call("thread/terminal/input", {**params, "input": {"kind": kind, "text": text}})
-
-        def ready():
-            view = frame()
-            assert not view["closed"], screen_lines(view)
-            trust_if_requested(lambda: screen_lines(view), key)
-            return view if view["readyForTurn"] else None
-
-        rpc.call("thread/terminal/resize", {**params, "columns": 92, "rows": 27})
-        view = until(ready, "Claude composer")
-        assert (view["columns"], view["rows"], len(view["lines"])) == (92, 27, 27)
-        claude_pid = pane_pid(scratch)
-        assert "bypass" in screen_lines(view).lower(), screen_lines(view)
-        if not live:
-            assert f"WORKSPACE {work.resolve()}" in screen_lines(view)
-        rpc.call("thread/terminal/input", {**params, "input": {"kind": "key", "key": "Enter ; kill-server"}}, error="unsupported terminal key")
-        rpc.call("thread/terminal/resize", {**params, "columns": 5, "rows": 27}, error="terminal size")
-
-        if not live:
-            paste("literal;", "text")
-            paste("\nsecond")
-            key("Enter")
-            until(lambda: "LITERAL literal;↵second" in screen_lines(frame()), "literal multiline paste")
-        paste("/help", "text")
-        key("Enter")
-        marker = "native_help_picker" if not live else "esc to close"
-        until(lambda: marker in screen_lines(frame()).lower(), "native /help")
-        save(artifacts, "api-native-help.txt", screen_lines(frame()))
-        key("Escape")
-        until(ready, "composer after /help")
-
-        prompt = "Reply with exactly RODER_NATIVE_API_OK. Do not use tools." if live else "fixture response"
-        turn_id = rpc.call("turn/start", {**params, "prompt": prompt})["turnId"]
-        marker = "RODER_NATIVE_API_OK" if live else "FIXTURE_REPLY"
-
-        def completed():
-            view = frame()
-            for event in rpc.events:
-                if event.get("method") == "turn/completed" and event.get("params", {}).get("turn", {}).get("id") == turn_id:
-                    assert event["params"]["turn"]["status"] == "completed", event
-                    return view
+        def complete():
+            snapshot = rpc.call("thread/read", {**identity, "includeTurns": True})["thread"]
+            for event in list(rpc.events):
+                value = event.get("params", {})
+                if value.get("turnId") != turn:
+                    continue
+                if event["method"] == "thread/approvalRequested" and value["approvalId"] not in responses:
+                    rpc.call("thread/resolve_approval", {"approvalId": value["approvalId"], "approved": True})
+                    responses.add(value["approvalId"])
+                if event["method"] == "thread/userInputRequested" and value["requestId"] not in responses:
+                    rpc.call("thread/resolve_user_input", {"requestId": value["requestId"], "answers": {}}, error="answer every")
+                    rpc.call("thread/resolve_user_input", {"requestId": value["requestId"], "answers": {"1": "Blue"}})
+                    responses.add(value["requestId"])
+            result = rpc.find("turn/completed", turn)
+            if result:
+                assert result["turn"]["status"] == "completed", (result, snapshot)
+                return snapshot
             return None
 
-        until(completed, "structured turn completion", timeout=60)
-        until(lambda: f"● {marker}" in screen_lines(frame()) if live else marker in screen_lines(frame()), "response on terminal")
-        save(artifacts, "api-turn.txt", screen_lines(frame()))
-
+        snapshot = until(complete, "structured turn and user interactions", timeout=65)
+        assert any(event.get("method") == "item/agentMessage/delta" for event in rpc.events)
+        assert rpc.find("item/completed", turn, lambda p: p["event"]["item"]["type"] == "userMessage")
+        message = rpc.find("item/completed", turn, lambda p: p["event"]["item"]["type"] == "agentMessage")
+        assert marker in message["event"]["item"]["text"], message
+        assert rpc.find("thread/approvalRequested", turn, lambda p: "Trust this workspace" in p.get("reason", ""))
+        assert rpc.find("item/started", turn, lambda p: p["event"]["item"].get("toolName") == "Read" and p["event"]["item"]["input"]["file_path"].endswith("sample.txt"))
+        if live:
+            assert rpc.find("item/completed", turn, lambda p: marker in (p["event"]["item"].get("output") or ""))
+        else:
+            assert rpc.find("item/completed", turn, lambda p: p["event"]["item"].get("output") == "sample file contents")
+            assert rpc.find("thread/userInputResolved", turn)
+            assert snapshot["turns"][0]["items"][1]["text"] == "Fixture first line.\nFIXTURE_REPLY"
+            pid = until(lambda: fixture_pid(scratch), "fixture PID")
+            active = rpc.call("turn/start", {**identity, "prompt": "scenario cancel"})["turnId"]
+            until(lambda: "esc to interrupt" in " ".join(rpc.call("thread/terminal/read", identity)["lines"]), "running Claude")
+            rpc.call("turn/interrupt", {**identity, "turnId": active})
+            until(lambda: rpc.call("thread/read", {**identity, "includeTurns": True})["thread"]["turns"][-1]["status"] == "interrupted", "interrupted turn")
+        rpc.call("thread/unload", identity)
         if not live:
-            active = rpc.call("turn/start", {**params, "prompt": "scenario cancel"})["turnId"]
-            until(lambda: "esc to interrupt" in screen_lines(frame()), "running terminal")
-            rpc.call("turn/interrupt", {**params, "turnId": "different"}, error="active backend turn changed")
-            rpc.call("turn/interrupt", {**params, "turnId": active})
-            until(lambda: "FIXTURE_INTERRUPTED" in screen_lines(frame()), "native interruption")
-
-        rpc.call("thread/unload", params)
-        rpc.call("thread/unload", params)
-        assert not pane_sockets(scratch)
-        until(lambda: process_exited(claude_pid), "Claude exit on thread unload")
-        assert any(thread["id"] == thread_id for thread in rpc.call("thread/list", {})["data"])
+            until(lambda: process_exited(pid), "Claude process after unload")
+        artifact(artifacts, "api-events.json", json.dumps(rpc.events, indent=2))
 
     with Rpc(binary, work, config, env) as rpc:
-        assert rpc.call("thread/resume", params)["thread"]["id"] == thread_id
-        view = until(ready, "resumed composer")
-        assert marker in screen_lines(view), screen_lines(view)
-        save(artifacts, "api-resumed.txt", screen_lines(view))
-        claude_pid = pane_pid(scratch)
+        resumed = rpc.call("thread/resume", {**identity, "limit": 1})
         if not live:
-            paste("/exit", "text")
-            key("Enter")
-            exited = until(lambda: view if (view := frame())["closed"] else None, "native CLI exit")
-            assert exited["exitCode"] == 0 and exited["cursor"] is None
-            rpc.call("thread/terminal/input", {**params, "input": {"kind": "key", "key": "Enter"}}, error="Claude Code has exited")
-    assert not pane_sockets(scratch), "stdio EOF left a private tmux socket"
-    until(lambda: process_exited(claude_pid), "Claude exit on app-server EOF")
+            assert resumed["hasMore"]
+            resumed = rpc.call("thread/history/read", {**identity, "before": resumed["before"]})
+        previous = resumed["thread"]["turns"][0]
+        assert previous["id"] == turn
+        assert any(marker in item.get("text", "") for item in previous["items"])
+        artifact(artifacts, "api-resumed.json", json.dumps(previous, indent=2))
+
+    if not live:
+        rpc = Rpc(binary, work, config, env)
+        try:
+            rpc.call("thread/start", params)
+            pid = until(lambda: fixture_pid(scratch) if list(scratch.glob("roder-claude-*/fixture.pid")) else None, "child process")
+        finally:
+            rpc.close(kill=True)
+        until(lambda: process_exited(pid), "Claude process after abrupt app-server exit")
 
 
-def tui_scenario(binary, work, config, scratch, env, live, artifacts):
-    outer = ["tmux", "-S", str(work.parent / "outer.sock"), "-f", "/dev/null"]
+def tui_scenario(binary, work, config, env, live, artifacts):
+    outer = [shutil.which("tmux"), "-S", str(work.parent / "tui.sock"), "-f", "/dev/null"]
 
     def tmux(*args, **kwargs):
         return subprocess.run([*outer, *args], cwd=work, env=env, text=True, capture_output=True, **kwargs)
@@ -234,46 +190,36 @@ def tui_scenario(binary, work, config, scratch, env, live, artifacts):
     def read():
         return tmux("capture-pane", "-p", "-t", "roder", check=True).stdout
 
-    def key(name):
-        tmux("send-keys", "-t", "roder", name, check=True)
-
-    def text(value):
-        tmux("send-keys", "-t", "roder", "-l", value, check=True)
-        key("Enter")
-
-    tmux("new-session", "-d", "-s", "roder", "-x", "100", "-y", "32",
-         binary, "--backend", "claude-code", "--yolo", "--model", "haiku", "--config-dir", str(config), check=True)
+    tmux("new-session", "-d", "-s", "roder", "-x", "120", "-y", "36",
+         "env", "-u", "TMUX", "-u", "TMUX_PANE", binary, "--backend", "claude-code", "--yolo",
+         "--model", "haiku", "--config-dir", str(config), check=True)
     try:
-        def started():
-            trust_if_requested(read, key)
-            return "Roder · Claude Code" in read() and "❯" in read() and "bypass" in read().lower()
+        until(lambda: "Claude Code" in read() or "haiku" in read().lower(), "Roder composer")
+        if live:
+            (work / "tui-sample.txt").write_text("RODERCLAUDETUIOK\n")
+            prompt = "Read tui-sample.txt once with the Read tool and reply with exactly the line in the file."
+        else:
+            prompt = "fixture response through Roder"
+        tmux("send-keys", "-t", "roder", "-l", prompt, check=True)
+        tmux("send-keys", "-t", "roder", "Enter", check=True)
+        replied = "RODERCLAUDETUIOK" if live else "FIXTURE_REPLY"
+        approved = False
 
-        until(started, "Roder terminal view in bypass mode")
-        claude_pid = pane_pid(scratch)
-        key("F10")
-        until(lambda: "interactive Claude CLI via tmux" in read(), "Roder backend picker")
-        key("Escape")
-        until(lambda: "interactive Claude CLI via tmux" not in read(), "Roder backend picker closed")
-        text("/help")
-        marker = "esc to close" if live else "native_help_picker"
-        until(lambda: marker in read().lower(), "native /help through Roder")
-        save(artifacts, "tui-native-help.txt", read())
-        def dismiss_help():
-            screen = read()
-            if marker in screen.lower():
-                key("Escape")
-                return False
-            return re.search(r"^❯", screen, re.MULTILINE)
+        def reply():
+            nonlocal approved
+            view = read()
+            if "Trust this workspace" in view and not approved:
+                tmux("send-keys", "-t", "roder", "y", check=True)
+                approved = True
+            if replied in view:
+                return view
+            return None
 
-        until(dismiss_help, "composer after native help")
-        prompt = "Reply with exactly RODER_NATIVE_TUI_OK. Do not use tools." if live else "fixture response"
-        text(prompt)
-        reply = "● RODER_NATIVE_TUI_OK" if live else "FIXTURE_REPLY"
-        until(lambda: reply in read(), "Claude response rendered by Roder", timeout=60)
-        save(artifacts, "tui-turn.txt", read())
-        key("F12")
-        until(lambda: not pane_sockets(scratch) and process_exited(claude_pid), "TUI shutdown cleanup")
-        until(lambda: tmux("has-session", "-t", "roder").returncode != 0, "TUI process exit")
+        view = until(reply, "assistant reply in the Roder timeline", timeout=65)
+        assert "Claude Code fixture" not in view and "bypass permissions on" not in view
+        assert "F10 Backends" not in view and prompt in view, view
+        assert any("Read" in line and "sample.txt" in line and "❯" not in line for line in view.splitlines()), view
+        artifact(artifacts, "tui-turn.txt", view)
     finally:
         tmux("kill-server")
 
@@ -281,32 +227,38 @@ def tui_scenario(binary, work, config, scratch, env, live, artifacts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--live", action="store_true", help="use the installed authenticated Claude Code CLI")
+    parser.add_argument("--live", action="store_true", help="run the authenticated Claude Code CLI in bypass mode")
+    parser.add_argument("--api-only", action="store_true", help="run without an outer tmux test driver")
     parser.add_argument("--artifacts", type=Path)
     args = parser.parse_args()
-    if not shutil.which("tmux"):
-        parser.error("tmux is required")
+    if not args.api_only and not shutil.which("tmux"):
+        parser.error("tmux is used by the outer TUI test driver. Use --api-only without it.")
     binary = str(args.binary.resolve(strict=True))
     artifacts = args.artifacts.resolve() if args.artifacts else None
     if artifacts:
         artifacts.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="roder-cc-") as temp:
+    with tempfile.TemporaryDirectory(prefix="roder-claude-smoke-") as temp:
         root = Path(temp)
         work = root / "workspace"
         scratch = root / "scratch"
-        work.mkdir()
-        scratch.mkdir()
-        env = dict(os.environ, TMPDIR=str(scratch))
+        tools = root / "tools"
+        for folder in (work, scratch, tools):
+            folder.mkdir()
+        fake_tmux = tools / "tmux"
+        tmux_called = root / "tmux-called"
+        fake_tmux.write_text(f"#!/bin/sh\ntouch '{tmux_called}'\nexit 123\n")
+        fake_tmux.chmod(0o700)
+        env = dict(os.environ, TMPDIR=str(scratch), PATH=os.pathsep.join([str(tools), os.environ["PATH"]]))
         if not args.live:
             env["RODER_CLAUDE_CODE_CLI_PATH"] = str(ROOT / "tests/fixtures/claude_terminal.py")
         api_scenario(binary, work, root / "api", scratch, env, args.live, artifacts)
-        print("Claude terminal app-server scenario passed", flush=True)
-        if not args.live:
-            owner_exit_scenario(binary, work, root / "api", scratch, env)
-            print("Claude terminal abrupt-owner cleanup passed", flush=True)
-        tui_scenario(binary, work, root / "tui", scratch, env, args.live, artifacts)
-        print("Claude terminal TUI tmux scenario passed")
+        assert not tmux_called.exists(), "app-server tried to call tmux"
+        print("Structured Claude Code app-server scenario passed without tmux", flush=True)
+        if not args.api_only:
+            tui_scenario(binary, work, root / "tui", env, args.live, artifacts)
+            assert not tmux_called.exists(), "Roder tried to call tmux inside the outer test driver"
+            print("Claude Code rendered in Roder's normal TUI")
 
 
 if __name__ == "__main__":

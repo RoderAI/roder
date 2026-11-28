@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use crate::inference::TokenUsage;
 use crate::policy_mode::PolicyMode;
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 
 mod terminal;
 pub use terminal::{BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput};
@@ -32,6 +33,7 @@ pub enum BackendEvent {
     ToolStarted {
         id: String,
         label: String,
+        input: Option<serde_json::Value>,
     },
     ToolOutput {
         id: String,
@@ -41,6 +43,7 @@ pub enum BackendEvent {
         id: String,
         label: String,
         summary: String,
+        is_error: bool,
     },
     FileChanged {
         path: String,
@@ -93,7 +96,7 @@ pub struct BackendModel {
     pub reasoning_efforts: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackendHistoryTurn {
     pub id: String,
     pub status: String,
@@ -102,7 +105,7 @@ pub struct BackendHistoryTurn {
     pub items: Vec<BackendHistoryItem>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum BackendHistoryItem {
     User {
         id: String,
@@ -115,6 +118,7 @@ pub enum BackendHistoryItem {
     Tool {
         id: String,
         name: String,
+        input: Option<serde_json::Value>,
         output: Option<String>,
         status: String,
     },

@@ -1,10 +1,11 @@
 use roder_api::backend::BackendEvent;
 use roder_api::events::{
     ApprovalRequested, FileChanged, InferenceEventReceived, RoderEvent, ToolCallCompleted,
-    ToolCallRequested, ToolOutputDelta, TurnCompleted, TurnFailed, TurnInterrupted, TurnStarted,
-    UserInputRequested,
+    ToolCallRequested, ToolOutputDelta, TranscriptItemAppended, TurnCompleted, TurnFailed,
+    TurnInterrupted, TurnStarted, UserInputRequested,
 };
 use roder_api::inference::{InferenceEvent, MessageDelta, TokenUsage};
+use roder_api::transcript::{AssistantMessage, TranscriptItem, UserMessage};
 use roder_core::Runtime;
 use roder_protocol::{Item, Thread, ThreadItemStatus, Turn};
 use serde_json::json;
@@ -31,6 +32,7 @@ pub(super) async fn emit_event(
     let now = OffsetDateTime::now_utc();
     update_history(&event, thread, turn_id, now).await;
     let id = turn_id.clone();
+    let mut user_item = None;
     let event = match event {
         BackendEvent::TurnStarted { turn_id: started } => {
             *usage = None;
@@ -39,6 +41,20 @@ pub(super) async fn emit_event(
                 let mut thread = thread.write().await;
                 thread.status.kind = "active".into();
                 thread.status.active_turn_id = Some(started.clone());
+                user_item = thread
+                    .turns
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|turn| turn.id == started)
+                    .and_then(|turn| {
+                        turn.items.iter().find_map(|item| match item {
+                            Item::UserMessage { text, .. } => {
+                                Some(TranscriptItem::UserMessage(UserMessage::text(text)))
+                            }
+                            _ => None,
+                        })
+                    });
             }
             RoderEvent::TurnStarted(TurnStarted {
                 thread_id: thread_id.into(),
@@ -70,16 +86,18 @@ pub(super) async fn emit_event(
                 timestamp: now,
             })
         }
-        BackendEvent::ToolStarted { id: tool_id, label } => {
-            RoderEvent::ToolCallRequested(ToolCallRequested {
-                thread_id: thread_id.into(),
-                turn_id: id,
-                tool_id,
-                tool_name: label,
-                display_payload: None,
-                timestamp: now,
-            })
-        }
+        BackendEvent::ToolStarted {
+            id: tool_id,
+            label,
+            input,
+        } => RoderEvent::ToolCallRequested(ToolCallRequested {
+            thread_id: thread_id.into(),
+            turn_id: id,
+            tool_id,
+            tool_name: label,
+            display_payload: input,
+            timestamp: now,
+        }),
         BackendEvent::ToolOutput { id: tool_id, text } => {
             output.entry(tool_id.clone()).or_default().push_str(&text);
             runtime
@@ -97,13 +115,14 @@ pub(super) async fn emit_event(
             id: tool_id,
             label,
             summary,
+            is_error,
         } => RoderEvent::ToolCallCompleted(ToolCallCompleted {
             thread_id: thread_id.into(),
-            turn_id: id,
+            turn_id: id.clone(),
             tool_id: tool_id.clone(),
             tool_name: Some(label),
-            display_payload: None,
-            is_error: summary.contains("failed"),
+            display_payload: tool_input(&*thread.read().await, &id, &tool_id),
+            is_error,
             output: output.remove(&tool_id).or(Some(summary)),
             timestamp: now,
         }),
@@ -156,19 +175,37 @@ pub(super) async fn emit_event(
             turn_id: finished,
             status,
         } => {
+            let assistant_item;
             {
                 let mut thread = thread.write().await;
                 thread.status.kind = "idle".into();
+                thread.status.active_flags.clear();
                 thread.status.active_turn_id = None;
-                if let Some(turn) = thread
+                assistant_item = thread
                     .turns
-                    .as_mut()
-                    .and_then(|turns| turns.iter_mut().find(|turn| turn.id == finished))
-                {
-                    turn.status = status.clone();
-                    turn.completed_at = Some(now.unix_timestamp());
-                }
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|turn| turn.id == finished)
+                    .and_then(|turn| {
+                        turn.items.iter().find_map(|item| match item {
+                            Item::AgentMessage { text, .. } => {
+                                Some(TranscriptItem::AssistantMessage(AssistantMessage {
+                                    text: text.clone(),
+                                    phase: None,
+                                }))
+                            }
+                            _ => None,
+                        })
+                    });
             }
+            if let Some(item) = assistant_item {
+                emit_transcript_item(runtime, thread_id, &finished, item, now).await;
+            }
+            routes
+                .write()
+                .await
+                .retain(|_, routed_thread| routed_thread != thread_id);
             *turn_id = String::new();
             match status.as_str() {
                 "interrupted" => RoderEvent::TurnInterrupted(TurnInterrupted {
@@ -210,6 +247,46 @@ pub(super) async fn emit_event(
         }
     };
     runtime.emit(event).await;
+    if let Some(item) = user_item {
+        emit_transcript_item(runtime, thread_id, turn_id, item, now).await;
+    }
+}
+
+fn tool_input(thread: &Thread, turn: &str, tool: &str) -> Option<serde_json::Value> {
+    thread
+        .turns
+        .as_ref()?
+        .iter()
+        .find(|item| item.id == turn)?
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::ToolExecution { id, input, .. } if id == tool => input.clone(),
+            _ => None,
+        })
+}
+
+async fn emit_transcript_item(
+    runtime: &Runtime,
+    thread_id: &str,
+    turn_id: &str,
+    item: TranscriptItem,
+    timestamp: OffsetDateTime,
+) {
+    let item_type = match &item {
+        TranscriptItem::UserMessage(_) => "user_message",
+        _ => "assistant_message",
+    };
+    runtime
+        .emit(RoderEvent::TranscriptItemAppended(TranscriptItemAppended {
+            thread_id: thread_id.into(),
+            turn_id: turn_id.into(),
+            item_type: item_type.into(),
+            item_index: Some(0),
+            item: Some(item),
+            timestamp,
+        }))
+        .await;
 }
 
 async fn update_history(
@@ -242,7 +319,7 @@ async fn update_history(
     };
     match event {
         BackendEvent::Text(text) => {
-            let id = format!("agent-{active_turn_id}");
+            let id = format!("{active_turn_id}-agent-final_answer");
             if let Some(Item::AgentMessage { text: existing, .. }) = turn.items.iter_mut().find(
                 |item| matches!(item, Item::AgentMessage { id: item_id, .. } if *item_id == id),
             ) {
@@ -256,12 +333,12 @@ async fn update_history(
                 });
             }
         }
-        BackendEvent::ToolStarted { id, label } => turn.items.push(Item::ToolExecution {
+        BackendEvent::ToolStarted { id, label, input } => turn.items.push(Item::ToolExecution {
             id: id.clone(),
             tool_call_id: id.clone(),
             tool_name: label.clone(),
             status: ThreadItemStatus::InProgress,
-            input: None,
+            input: input.clone(),
             output: None,
             error: None,
         }),
@@ -272,11 +349,16 @@ async fn update_history(
                 output.get_or_insert_with(String::new).push_str(text);
             }
         }
-        BackendEvent::ToolFinished { id, summary, .. } => {
+        BackendEvent::ToolFinished {
+            id,
+            summary,
+            is_error,
+            ..
+        } => {
             if let Some(Item::ToolExecution { status, output, .. }) = turn.items.iter_mut().find(
                 |item| matches!(item, Item::ToolExecution { id: item_id, .. } if item_id == id),
             ) {
-                *status = if summary.contains("failed") {
+                *status = if *is_error {
                     ThreadItemStatus::Failed
                 } else {
                     ThreadItemStatus::Completed
@@ -293,7 +375,13 @@ async fn update_history(
         }),
         BackendEvent::Usage(usage) => turn.usage = Some(usage.clone()),
         BackendEvent::TurnFinished { status, .. } => {
-            turn.status = status.clone();
+            turn.status = match status.as_str() {
+                "completed" | "interrupted" => status.clone(),
+                _ => "failed".into(),
+            };
+            if turn.status == "failed" {
+                turn.error = Some(json!(status));
+            }
             turn.completed_at = Some(now.unix_timestamp());
             for item in &mut turn.items {
                 if let Item::AgentMessage { status, .. } = item {

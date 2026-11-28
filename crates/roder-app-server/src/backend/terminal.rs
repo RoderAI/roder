@@ -1,6 +1,6 @@
 use roder_protocol::{
-    ModelSelectChoice, ThreadHistoryReadResult, ThreadResumeParams, ThreadResumeResult,
-    ThreadTerminalAck, ThreadTerminalInputParams, ThreadTerminalReadParams,
+    ModelSelectChoice, ThreadHistoryReadParams, ThreadHistoryReadResult, ThreadResumeParams,
+    ThreadResumeResult, ThreadTerminalAck, ThreadTerminalInputParams, ThreadTerminalReadParams,
     ThreadTerminalResizeParams, ThreadUnloadParams,
 };
 
@@ -62,16 +62,82 @@ impl AgentBackendBridge {
 
     pub(super) async fn resume_terminal(&self, params: Value) -> anyhow::Result<Value> {
         let params: ThreadResumeParams = serde_json::from_value(params)?;
-        let read: ThreadReadResult =
-            serde_json::from_value(self.read(json!({"threadId": params.thread_id})).await?)?;
-        Ok(serde_json::to_value(ThreadResumeResult {
-            history: ThreadHistoryReadResult {
-                thread: read.thread,
+        let (history, lifecycle) = self
+            .terminal_history_page(ThreadHistoryReadParams {
+                thread_id: params.thread_id,
                 before: None,
-                has_more: false,
-            },
-            lifecycle: read.lifecycle,
+                limit: params.limit,
+                max_bytes: params.max_bytes,
+            })
+            .await?;
+        Ok(serde_json::to_value(ThreadResumeResult {
+            history,
+            lifecycle,
         })?)
+    }
+
+    pub(super) async fn terminal_history(&self, params: Value) -> anyhow::Result<Value> {
+        let (history, _) = self
+            .terminal_history_page(serde_json::from_value(params)?)
+            .await?;
+        Ok(serde_json::to_value(history)?)
+    }
+
+    async fn terminal_history_page(
+        &self,
+        params: ThreadHistoryReadParams,
+    ) -> anyhow::Result<(
+        ThreadHistoryReadResult,
+        roder_api::lifecycle::TurnLifecycleSnapshot,
+    )> {
+        let mut read: ThreadReadResult = serde_json::from_value(
+            self.read(json!({
+                "threadId": params.thread_id, "includeTurns": true,
+            }))
+            .await?,
+        )?;
+        let mut before = None;
+        if let Some(turns) = read
+            .thread
+            .as_mut()
+            .and_then(|thread| thread.turns.as_mut())
+        {
+            let end = match params.before {
+                Some(anchor) => turns
+                    .iter()
+                    .position(|turn| turn.id == anchor)
+                    .ok_or_else(|| anyhow::anyhow!("unknown Claude Code history cursor"))?,
+                None => turns.len(),
+            };
+            let limit = params.limit.unwrap_or(160).clamp(1, 200);
+            let max_bytes = params
+                .max_bytes
+                .unwrap_or(2 * 1024 * 1024)
+                .clamp(1, 2 * 1024 * 1024);
+            let mut start = end;
+            let mut items = 0usize;
+            let mut bytes = 0usize;
+            for turn in turns[..end].iter().rev() {
+                let next_items = items + turn.items.len().max(1);
+                let next_bytes = bytes + serde_json::to_vec(turn)?.len();
+                if start < end && (next_items > limit || next_bytes > max_bytes) {
+                    break;
+                }
+                start -= 1;
+                items = next_items;
+                bytes = next_bytes;
+            }
+            before = (start > 0).then(|| turns[start].id.clone());
+            *turns = turns.drain(start..end).collect();
+        }
+        Ok((
+            ThreadHistoryReadResult {
+                thread: read.thread,
+                has_more: before.is_some(),
+                before,
+            },
+            read.lifecycle,
+        ))
     }
 
     async fn terminal_read(&self, params: Value) -> anyhow::Result<Value> {
