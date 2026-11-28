@@ -13,7 +13,7 @@ repository = "https://github.com/RoderAI/roder"
 readme = "README.md"
 
 [workspace.dependencies]
-roder-ext-claude-code-backend = { path = "crates/roder-ext-claude-code-backend", version = "0.1.1" }
+roder-ext-claude-code-backend = { path = "crates/roder-ext-claude-code-backend", version = "0.1.2" }
 roder-ext-codex-backend = { path = "crates/roder-ext-codex-backend", version = "0.3.4" }
 roder-ext-antigravity-backend = { path = "crates/roder-ext-antigravity-backend", version = "0.1.3" }
 anyhow = "1.0.104"
@@ -178,7 +178,7 @@ roder-skills = { path = "crates/roder-skills", version = "0.3.0" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.0" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.0" }
 roder-tools = { path = "crates/roder-tools", version = "0.3.5" }
-roder-tui = { path = "crates/roder-tui", version = "0.4.12" }
+roder-tui = { path = "crates/roder-tui", version = "0.4.13" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.3" }
 
 [profile.dev]

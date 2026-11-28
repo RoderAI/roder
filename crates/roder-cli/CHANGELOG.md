@@ -1,3 +1,17 @@
+## 0.4.27 (2026-11-28)
+
+### Fixes
+
+#### Fix Claude Code prompts stalling on composer suggestions
+
+Disable prompt suggestions only in Roder-managed Claude Code sessions so
+placeholder text does not block new turns. Standalone Claude Code settings are
+unchanged.
+
+#### Copy Roder selections to the Rex client clipboard
+
+Send mouse selections and `/copy` text through Rex to the clipboard on the device displaying the terminal.
+
 ## 0.4.26 (2026-11-28)
 
 ### Features

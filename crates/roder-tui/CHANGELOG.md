@@ -1,3 +1,11 @@
+## 0.4.13 (2026-11-28)
+
+### Fixes
+
+#### Copy Roder selections to the Rex client clipboard
+
+Send mouse selections and `/copy` text through Rex to the clipboard on the device displaying the terminal.
+
 ## 0.4.12 (2026-11-28)
 
 ### Features
