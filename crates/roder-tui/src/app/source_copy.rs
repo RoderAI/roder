@@ -2,6 +2,7 @@ use ratatui::widgets::Padding;
 
 use crate::transcript::source_copy::{SourceCopyAction, SourceCopyMode, preview_lines};
 
+use super::clipboard::copy_selection_to_clipboards;
 use super::*;
 
 const CLIPBOARD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -77,7 +78,7 @@ impl<C: AppClient> TuiApp<C> {
     }
 
     /// Also used by mouse selection, so success is never shown before the
-    /// external clipboard process has actually accepted the text.
+    /// clipboard command or terminal write completes.
     pub(super) fn start_clipboard_copy(&mut self, text: String) {
         if self.source_copy.pending.is_some() {
             return;
@@ -90,7 +91,7 @@ impl<C: AppClient> TuiApp<C> {
                 .as_ref()
                 .map(|_| self.source_copy.epoch),
             handle: tokio::spawn(async move {
-                tokio::time::timeout(CLIPBOARD_TIMEOUT, copy_selection_to_clipboards(text))
+                tokio::time::timeout(CLIPBOARD_TIMEOUT, copy_selection_to_clipboards(&text))
                     .await
                     .map_err(|_| anyhow::anyhow!("clipboard command timed out"))?
             }),
