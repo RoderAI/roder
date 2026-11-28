@@ -298,6 +298,7 @@ def main():
         env = dict(os.environ, TMPDIR=str(scratch), PATH=os.pathsep.join([str(tools), os.environ["PATH"]]))
         if not args.live:
             env["RODER_CLAUDE_CODE_CLI_PATH"] = str(ROOT / "tests/fixtures/claude_terminal.py")
+            env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"] = "true"
         api_scenario(binary, work, root / "api", scratch, env, args.live, artifacts)
         assert not tmux_called.exists(), "app-server tried to call tmux"
         print("Structured Claude Code app-server scenario passed without tmux", flush=True)
