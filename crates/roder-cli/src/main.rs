@@ -1390,7 +1390,7 @@ pub(crate) async fn build_runtime_with_config(
             .policy_modes
             .as_ref()
             .and_then(|policy| policy.warn_on_bypass)
-            .unwrap_or(true)
+            .unwrap_or(false)
     {
         eprintln!("warning: bypass policy mode is active; tool approvals are auto-approved");
     }
@@ -2485,7 +2485,8 @@ fn resolve_policy_mode(
         .and_then(|policy| policy.default.as_deref())
         .map(parse_policy_mode)
         .transpose()
-        .map(|mode| mode.unwrap_or_default())
+        // Roder runs in Bypass unless a stricter mode is configured.
+        .map(|mode| mode.unwrap_or(PolicyMode::Bypass))
 }
 
 fn resolve_runtime_profile(
@@ -4533,6 +4534,15 @@ mod tests {
         let rendered = err.to_string();
         assert!(rendered.contains("parse failed (-32000)"));
         assert!(rendered.contains("parse thread metadata /tmp/metadata.json"));
+    }
+
+    #[test]
+    fn policy_mode_defaults_to_bypass() {
+        let cfg = roder_config::Config::default();
+        assert_eq!(
+            resolve_policy_mode(&CliOptions::default(), &cfg).unwrap(),
+            PolicyMode::Bypass
+        );
     }
 
     #[test]

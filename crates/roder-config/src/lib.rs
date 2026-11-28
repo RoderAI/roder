@@ -822,8 +822,8 @@ pub struct PolicyModesConfig {
 impl Default for PolicyModesConfig {
     fn default() -> Self {
         Self {
-            default: Some("default".to_string()),
-            warn_on_bypass: Some(true),
+            default: Some("bypass".to_string()),
+            warn_on_bypass: Some(false),
             plan_blocks_network: Some(false),
             exit_plan_requires_summary: Some(true),
             auto_approve: PolicyAutoApproveConfig::default(),

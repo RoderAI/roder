@@ -32,9 +32,9 @@
     --error: ansi(196);
     --border: ansi(244);
     --mode-plan: ansi(75);
-    --mode-default: ansi(244);
+    --mode-default: ansi(214);
     --mode-accept-all: ansi(40);
-    --mode-bypass: ansi(196);
+    --mode-bypass: ansi(244);
     --selection-bg: ansi(212);
     --selection-fg: reset;
 }

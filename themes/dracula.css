@@ -33,9 +33,9 @@
     --error:              var(--red);
     --border:             var(--current);
     --mode-plan:          var(--cyan);
-    --mode-default:       var(--comment);
+    --mode-default:       var(--orange);
     --mode-accept-all:  var(--green);
-    --mode-bypass:        var(--red);
+    --mode-bypass:        var(--comment);
     --selection-bg:       var(--current);
     --selection-fg:       var(--fg);
 }

@@ -217,18 +217,47 @@ const HELP_DIALOG_GROUPS: &[ShortcutGroup] = &[
     },
 ];
 
+/// Compact footer hints: only what you can't discover elsewhere. The full
+/// catalogs above stay in the `?` dialog.
+const FOOTER_IDLE_SHORTCUTS: &[Shortcut] = &[];
+
+const FOOTER_RUNNING_SHORTCUTS: &[Shortcut] = &[
+    Shortcut {
+        keys: "esc",
+        action: "interrupt",
+    },
+    Shortcut {
+        keys: "tab",
+        action: "queue",
+    },
+];
+
+const FOOTER_TIMELINE_SHORTCUTS: &[Shortcut] = &[
+    Shortcut {
+        keys: "j/k",
+        action: "navigate",
+    },
+    Shortcut {
+        keys: "enter",
+        action: "expand",
+    },
+];
+
 pub(super) fn footer_hint(context: FooterShortcutContext, has_todos: bool) -> String {
     let shortcuts = match context {
-        FooterShortcutContext::ComposerIdle => COMPOSER_IDLE_SHORTCUTS,
-        FooterShortcutContext::ComposerRunning => COMPOSER_RUNNING_SHORTCUTS,
-        FooterShortcutContext::Timeline => TIMELINE_SHORTCUTS,
+        FooterShortcutContext::ComposerIdle => FOOTER_IDLE_SHORTCUTS,
+        FooterShortcutContext::ComposerRunning => FOOTER_RUNNING_SHORTCUTS,
+        FooterShortcutContext::Timeline => FOOTER_TIMELINE_SHORTCUTS,
     };
     let mut hint = shortcuts
         .iter()
         .map(footer_shortcut)
         .collect::<Vec<_>>()
         .join("  ");
-    hint.push_str("  ? shortcuts");
+    if !hint.is_empty() {
+        hint.push_str("  ");
+    }
+    hint.push_str("? shortcuts");
     if has_todos {
         hint.push_str("  ");
         hint.push_str(&footer_shortcut(&TODO_SHORTCUTS[0]));
@@ -329,10 +358,10 @@ mod tests {
     #[test]
     fn footer_hints_are_derived_from_shortcut_catalog() {
         let hint = footer_hint(FooterShortcutContext::ComposerIdle, true);
+        assert_eq!(hint, "? shortcuts  ctrl+t toggle todos");
 
-        assert!(hint.contains("enter send"));
-        assert!(hint.contains("? shortcuts"));
-        assert!(hint.contains("ctrl+t toggle todos"));
+        let running = footer_hint(FooterShortcutContext::ComposerRunning, false);
+        assert_eq!(running, "esc interrupt  tab queue  ? shortcuts");
     }
 
     #[test]
