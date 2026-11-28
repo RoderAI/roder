@@ -191,6 +191,14 @@ impl AppServer {
         self
     }
 
+    /// Stop private terminal panes before the embedding process exits.
+    pub async fn shutdown_terminal_backends(&self) -> anyhow::Result<()> {
+        if let Some(backend) = &self.agent_backend {
+            backend.shutdown_terminals().await?;
+        }
+        Ok(())
+    }
+
     pub fn with_user_config_persistence(mut self) -> Self {
         self.persist_user_config = true;
         self
@@ -1938,6 +1946,7 @@ impl AppServer {
     async fn handle_initialize(&self) -> Result<serde_json::Value, JsonRpcError> {
         let cfg = self.runtime.status().await;
         Ok(serde_json::to_value(InitializeResult {
+            backend_capabilities: None,
             provider: cfg.default_provider,
             model: cfg.default_model,
             cwd: std::env::current_dir()

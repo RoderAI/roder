@@ -9,16 +9,23 @@ pub enum AgentBackendChoice {
     Roder,
     Codex,
     Antigravity,
+    ClaudeCode,
 }
 
 impl AgentBackendChoice {
-    pub const ALL: [Self; 3] = [Self::Roder, Self::Codex, Self::Antigravity];
+    pub const ALL: [Self; 4] = [
+        Self::Roder,
+        Self::Codex,
+        Self::Antigravity,
+        Self::ClaudeCode,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Roder => "roder",
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
+            Self::ClaudeCode => "claude-code",
         }
     }
 
@@ -31,6 +38,7 @@ impl AgentBackendChoice {
             Self::Roder => "Roder - native runtime with your configured providers",
             Self::Codex => "Codex - ChatGPT subscription via the Codex CLI",
             Self::Antigravity => "Antigravity - Google subscription via the agy CLI",
+            Self::ClaudeCode => "Claude Code - interactive Claude CLI via tmux",
         }
     }
 

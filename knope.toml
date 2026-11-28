@@ -179,6 +179,14 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-claude-code/CHANGELOG.md"
 
+[packages."roder-ext-claude-code-backend"]
+versioned_files = [
+    "crates/roder-ext-claude-code-backend/Cargo.toml",
+    "Cargo.lock",
+    { path = "Cargo.toml", dependency = "roder-ext-claude-code-backend" },
+]
+changelog = "crates/roder-ext-claude-code-backend/CHANGELOG.md"
+
 [packages."roder-ext-codex-backend"]
 versioned_files = [
     "crates/roder-ext-codex-backend/Cargo.toml",

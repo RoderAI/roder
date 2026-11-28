@@ -10,6 +10,9 @@ use crate::inference::TokenUsage;
 use crate::policy_mode::PolicyMode;
 use async_trait::async_trait;
 
+mod terminal;
+pub use terminal::{BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput};
+
 #[derive(Debug, Clone)]
 pub struct BackendStart {
     pub cwd: PathBuf,
@@ -124,6 +127,9 @@ pub enum BackendHistoryItem {
 #[async_trait]
 pub trait AgentBackend: Send + Sync {
     fn id(&self) -> &'static str;
+    fn has_terminal(&self) -> bool {
+        false
+    }
 
     async fn connect(&self, start: BackendStart) -> anyhow::Result<Box<dyn AgentBackendSession>>;
     async fn list_threads(
@@ -165,4 +171,17 @@ pub trait AgentBackendSession: Send {
         answers: Vec<(String, String)>,
     ) -> anyhow::Result<()>;
     async fn next_event(&mut self) -> anyhow::Result<BackendEvent>;
+
+    async fn terminal_frame(&mut self) -> anyhow::Result<BackendTerminalFrame> {
+        anyhow::bail!("this backend has no interactive terminal")
+    }
+    async fn terminal_input(&mut self, _input: BackendTerminalInput) -> anyhow::Result<()> {
+        anyhow::bail!("this backend has no interactive terminal")
+    }
+    async fn terminal_resize(&mut self, _columns: u16, _rows: u16) -> anyhow::Result<()> {
+        anyhow::bail!("this backend has no interactive terminal")
+    }
+    async fn shutdown(&mut self) -> anyhow::Result<()> {
+        Ok(())
+    }
 }

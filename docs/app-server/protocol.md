@@ -16,6 +16,13 @@ The provider ID is `antigravity`, and available models come from the signed-in
 account. See [Agent backends](../agent-backends.md#google-antigravity-subscriptions)
 for prerequisites and the distinction from Roder's Gemini API-key provider.
 
+`roder app-server --backend claude-code` advertises
+`backendCapabilities.terminal` in `initialize`. Use the normal thread
+methods to open or resume sessions, then render the screen from
+`thread/terminal/read`. Forward native keyboard and paste input, send the
+viewport size, and call `thread/unload` when the client closes the session. See the
+[terminal API](api.md#claude-code-terminal-backend) for request shapes.
+
 ## Required Client Methods
 
 | Method | Client caller | Roder backing behavior | Notes |

@@ -76,6 +76,7 @@ use roder_core::{
 };
 #[cfg(feature = "antigravity")]
 use roder_ext_antigravity_backend::AntigravityBackendExtension;
+use roder_ext_claude_code_backend::ClaudeCodeBackendExtension;
 use roder_ext_codex_backend::CodexBackendExtension;
 use roder_ext_subagents::{AgentLoadConfig, load_agent_definitions};
 use roder_extension_host::{
@@ -322,11 +323,14 @@ async fn run_cli() -> anyhow::Result<()> {
         )
         .await?
         .with_agent_backend(tui_backend);
-        tui.run_with_options(TuiRunOptions {
-            transcript_recorder: Some(recorder.clone()),
-            record_ui_frames,
-        })
-        .await?;
+        let run = tui
+            .run_with_options(TuiRunOptions {
+                transcript_recorder: Some(recorder.clone()),
+                record_ui_frames,
+            })
+            .await;
+        app_server.shutdown_terminal_backends().await?;
+        run?;
         let outcome = app_server.drain_runtime(tui_shutdown_drain_timeout).await;
         print_tui_exit_summary(&tui);
         write_transcript(&path, &recorder)?;
@@ -336,7 +340,9 @@ async fn run_cli() -> anyhow::Result<()> {
         let mut tui = TuiApp::new_with_startup(client, default_model, startup)
             .await?
             .with_agent_backend(tui_backend);
-        tui.run().await?;
+        let run = tui.run().await;
+        app_server.shutdown_terminal_backends().await?;
+        run?;
         let outcome = app_server.drain_runtime(tui_shutdown_drain_timeout).await;
         if tui.requested_agent_backend().is_none() {
             print_tui_exit_summary(&tui);
@@ -1137,6 +1143,7 @@ enum Backend {
     Codex,
     #[cfg(feature = "antigravity")]
     Antigravity,
+    ClaudeCode,
 }
 
 impl Backend {
@@ -1146,6 +1153,7 @@ impl Backend {
             Backend::Codex => "codex",
             #[cfg(feature = "antigravity")]
             Backend::Antigravity => "antigravity",
+            Backend::ClaudeCode => "claude-code",
         }
     }
 }
@@ -1192,6 +1200,16 @@ fn selected_agent_backend(backend: Backend) -> anyhow::Result<Option<Arc<dyn Age
             );
             "antigravity"
         }
+        Backend::ClaudeCode => {
+            registry.install(ClaudeCodeBackendExtension {
+                state_dir: roder_config::config_dir().join("claude-code-threads"),
+            })?;
+            registry.grant_capability(
+                roder_ext_claude_code_backend::EXTENSION_ID,
+                CapabilityGrant::new("process.claude-code-terminal"),
+            );
+            roder_ext_claude_code_backend::ID
+        }
     };
     Ok(registry.build()?.agent_backend(backend_id))
 }
@@ -1225,14 +1243,17 @@ fn parse_backend(value: &str) -> anyhow::Result<Backend> {
         "codex" => Ok(Backend::Codex),
         #[cfg(feature = "antigravity")]
         "antigravity" => Ok(Backend::Antigravity),
+        "claude-code" => Ok(Backend::ClaudeCode),
         #[cfg(not(feature = "antigravity"))]
         "antigravity" => {
             anyhow::bail!("the antigravity backend is not built into this Roder distribution")
         }
         #[cfg(feature = "antigravity")]
-        _ => anyhow::bail!("unknown backend {value:?}; expected roder, codex, or antigravity"),
+        _ => anyhow::bail!(
+            "unknown backend {value:?}; expected roder, codex, antigravity, or claude-code"
+        ),
         #[cfg(not(feature = "antigravity"))]
-        _ => anyhow::bail!("unknown backend {value:?}; expected roder or codex"),
+        _ => anyhow::bail!("unknown backend {value:?}; expected roder, codex, or claude-code"),
     }
 }
 
@@ -2417,6 +2438,7 @@ async fn run_stdio_app_server(app_server: Arc<AppServer>) -> anyhow::Result<()> 
     }
     drop(tx);
     notification_writer.abort();
+    app_server.shutdown_terminal_backends().await?;
     writer.await??;
     Ok(())
 }
@@ -3894,7 +3916,7 @@ mod tests {
     #[test]
     fn external_backends_have_independent_startup_models() {
         #[allow(unused_mut)]
-        let mut backends = vec![Backend::Codex];
+        let mut backends = vec![Backend::Codex, Backend::ClaudeCode];
         #[cfg(feature = "antigravity")]
         backends.push(Backend::Antigravity);
         for backend in backends {
@@ -3918,7 +3940,10 @@ mod tests {
     fn external_backend_extensions_are_wired_without_starting_processes() {
         assert!(selected_agent_backend(Backend::Roder).unwrap().is_none());
         #[allow(unused_mut)]
-        let mut backends = vec![(Backend::Codex, "codex")];
+        let mut backends = vec![
+            (Backend::Codex, "codex"),
+            (Backend::ClaudeCode, "claude-code"),
+        ];
         #[cfg(feature = "antigravity")]
         backends.push((Backend::Antigravity, "antigravity"));
         for (selection, id) in backends {
@@ -3929,7 +3954,7 @@ mod tests {
     #[tokio::test]
     async fn unsupported_commands_reject_external_backends_instead_of_falling_back() {
         #[allow(unused_mut)]
-        let mut backends = vec!["codex"];
+        let mut backends = vec!["codex", "claude-code"];
         #[cfg(feature = "antigravity")]
         backends.push("antigravity");
         for backend in backends {

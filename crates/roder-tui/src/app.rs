@@ -2,6 +2,7 @@
 mod agent_activity;
 mod agent_backend;
 mod automations;
+mod backend_terminal;
 mod chrome;
 mod commands;
 mod compact;
@@ -1251,7 +1252,9 @@ impl ProviderMenuItem {
             }
             Self::Models => "Models".to_string(),
             Self::Providers => "Providers".to_string(),
-            Self::AgentBackends => "Agent backend (Roder, Codex, Antigravity)".to_string(),
+            Self::AgentBackends => {
+                "Agent backend (Roder, Codex, Antigravity, Claude Code)".to_string()
+            }
             Self::AgentBackend { choice, active } => choice.menu_label(*active),
             Self::Settings => "Settings".to_string(),
             Self::RoadmapMode => "Roadmaps".to_string(),
@@ -2055,6 +2058,9 @@ where
     }
 
     pub async fn run_with_options(&mut self, options: TuiRunOptions) -> anyhow::Result<()> {
+        if self.agent_backend == AgentBackendChoice::ClaudeCode {
+            return self.run_backend_terminal(options).await;
+        }
         self.resume_browser_pairing().await;
         let mut session = TerminalSession::enter()?;
         let mut input = RecordingInputSource::new(

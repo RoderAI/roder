@@ -3713,6 +3713,7 @@ dependencies = [
  "roder-evals",
  "roder-ext-antigravity-backend",
  "roder-ext-browser-use",
+ "roder-ext-claude-code-backend",
  "roder-ext-codex-backend",
  "roder-ext-kimi-code",
  "roder-ext-mysql-session",
@@ -4138,6 +4139,23 @@ dependencies = [
  "semver",
  "serde_json",
  "tokio",
+ "which 8.0.6",
+]
+
+[[package]]
+name = "roder-ext-claude-code-backend"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "roder-api",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "uuid",
  "which 8.0.6",
 ]
 

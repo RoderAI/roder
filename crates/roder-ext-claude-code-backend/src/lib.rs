@@ -1,0 +1,114 @@
+mod pane;
+mod session;
+mod store;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use roder_api::backend::{
+    AgentBackend, AgentBackendSession, BackendModel, BackendStart, BackendThreadSummary,
+};
+use roder_api::capabilities::CapabilityRequest;
+use roder_api::extension::{
+    ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
+};
+use semver::Version;
+use uuid::Uuid;
+
+use crate::session::Session;
+use crate::store::{Record, Store};
+
+pub const ID: &str = "claude-code";
+pub const EXTENSION_ID: &str = "roder-ext-claude-code-backend";
+
+pub struct ClaudeCodeBackendExtension {
+    pub state_dir: PathBuf,
+}
+
+impl RoderExtension for ClaudeCodeBackendExtension {
+    fn manifest(&self) -> ExtensionManifest {
+        ExtensionManifest {
+            id: EXTENSION_ID.into(),
+            name: "Claude Code Agent Backend".into(),
+            version: Version::new(0, 1, 0),
+            api_version: "0.1.0".into(),
+            description: Some("Interactive Claude Code in a private tmux pane".into()),
+            provides: vec![ProvidedService::AgentBackend(ID.into())],
+            required_capabilities: vec![CapabilityRequest::new("process.claude-code-terminal")],
+        }
+    }
+
+    fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
+        registry.agent_backend(Arc::new(ClaudeCodeBackend {
+            store: Arc::new(Store::new(self.state_dir.clone())),
+            cli_path: std::env::var_os("RODER_CLAUDE_CODE_CLI_PATH").map(PathBuf::from),
+        }));
+        Ok(())
+    }
+}
+
+struct ClaudeCodeBackend {
+    store: Arc<Store>,
+    cli_path: Option<PathBuf>,
+}
+
+#[async_trait::async_trait]
+impl AgentBackend for ClaudeCodeBackend {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn has_terminal(&self) -> bool {
+        true
+    }
+
+    async fn connect(&self, start: BackendStart) -> anyhow::Result<Box<dyn AgentBackendSession>> {
+        let (record, lock) = match start.resume_thread {
+            Some(id) => {
+                let id = Uuid::parse_str(&id)?;
+                // Check existence before creating a lock for an arbitrary ID.
+                self.store.read(id)?;
+                let lock = self.store.lock(id)?;
+                (self.store.read(id)?, lock)
+            }
+            None => {
+                let record = Record::new(
+                    start.cwd.canonicalize()?,
+                    start.model.unwrap_or_else(|| "sonnet".into()),
+                );
+                let lock = self.store.lock(record.id)?;
+                (record, lock)
+            }
+        };
+        anyhow::ensure!(!record.archived, "Claude Code thread is archived");
+        let cli = pane::executable(self.cli_path.as_deref().map(std::path::Path::as_os_str))?;
+        Ok(Box::new(
+            Session::start(self.store.clone(), record, lock, &cli, start.policy_mode).await?,
+        ))
+    }
+
+    async fn list_threads(
+        &self,
+        _cwd: PathBuf,
+        limit: Option<usize>,
+    ) -> anyhow::Result<Vec<BackendThreadSummary>> {
+        self.store.list(limit)
+    }
+
+    async fn list_models(&self, _cwd: PathBuf) -> anyhow::Result<Vec<BackendModel>> {
+        Ok([
+            ("sonnet", "Claude Sonnet"),
+            ("opus", "Claude Opus"),
+            ("haiku", "Claude Haiku"),
+        ]
+        .into_iter()
+        .map(|(id, name)| BackendModel {
+            id: id.into(),
+            name: name.into(),
+            is_default: id == "sonnet",
+            default_reasoning: "medium".into(),
+            reasoning_efforts: vec![],
+        })
+        .collect())
+    }
+}

@@ -11,6 +11,7 @@ use roder_protocol::{
 fn backend_name(id: &str) -> &str {
     match id {
         "codex" => "Codex",
+        "claude-code" => "Claude Code",
         "antigravity" => "Antigravity",
         other => other,
     }
@@ -40,9 +41,15 @@ impl AgentBackendBridge {
 
     pub(super) async fn initialize(&self) -> anyhow::Result<Value> {
         let (_, model, _) = self.catalog().await?;
-        Ok(
-            json!({"provider":self.backend.id(),"model":model,"cwd":std::env::current_dir()?.display().to_string()}),
-        )
+        Ok(serde_json::to_value(roder_protocol::InitializeResult {
+            provider: self.backend.id().into(),
+            model,
+            cwd: Some(std::env::current_dir()?.display().to_string()),
+            backend_capabilities: self
+                .backend
+                .has_terminal()
+                .then_some(roder_protocol::AgentBackendCapabilities { terminal: true }),
+        })?)
     }
 
     pub(super) async fn models(&self) -> anyhow::Result<Value> {
@@ -145,8 +152,13 @@ impl AgentBackendBridge {
             .find(|candidate| candidate.id == model)
             .ok_or_else(|| anyhow::anyhow!("unknown {} model {model}", self.backend.id()))?;
         let reasoning = reasoning.unwrap_or_else(|| selected.default_reasoning.clone());
+        anyhow::ensure!(
+            !self.backend.has_terminal() || reasoning == selected.default_reasoning,
+            "use Claude Code's native controls to change effort",
+        );
         *self.selected_model.write().await = Some((model.clone(), reasoning.clone()));
-        if let Some(thread_id) = thread_id
+        if !self.backend.has_terminal()
+            && let Some(thread_id) = thread_id
             && let Some(handle) = self.threads.read().await.get(&thread_id).cloned()
         {
             handle.thread.write().await.model = model.clone();

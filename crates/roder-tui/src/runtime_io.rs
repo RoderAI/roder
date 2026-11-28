@@ -230,6 +230,10 @@ impl TerminalSession {
         if let Err(err) = tmux_ensure_extended_keys_for_shift_enter() {
             eprintln!("roder: could not enable tmux extended keys: {err}");
         }
+        Self::enter_existing_pane()
+    }
+
+    pub(crate) fn enter_existing_pane() -> anyhow::Result<Self> {
         let tmux_keys = TmuxExtendedKeysGuard::apply();
         enable_raw_mode()?;
         let mut stdout = io::stdout();
