@@ -10,10 +10,6 @@ sccache = "0.19.0"
 # the checkout path) rebuild per worktree. Matches ~/.zshenv and vex-git.
 CARGO_TARGET_DIR = "{{env.HOME}}/.cargo-target.noindex"
 
-# Off for the same reason as .cargo/config.toml: incremental state is per
-# worktree path and unbounded in a shared target dir.
-CARGO_INCREMENTAL = "0"
-
 # sccache keeps compiled output outside any target dir, so a deleted or wiped
 # target dir (or a fresh worktree) costs a warm rebuild instead of a cold one,
 # and all worktrees share one cache. The name is emitted only once sccache is

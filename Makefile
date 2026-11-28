@@ -26,7 +26,7 @@ else
   ENSURE_SCCACHE = sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 endif
 
-.PHONY: fmt fmt-check clippy check-distributions build install run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache
+.PHONY: fmt fmt-check clippy check-distributions build install run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
 
 # Wipe the cargo target dir. Incremental builds accumulate session artifacts
 # unboundedly (cargo does not GC them on stable); once target/ grows to hundreds
@@ -52,6 +52,16 @@ clean-target:
 	esac
 	$(CARGO) clean
 
+# Incremental state lives in the shared target dir, one directory per crate per
+# checkout path, so deleted or idle worktrees would leave it behind forever.
+# Delete crate dirs that no build has touched in INCREMENTAL_MAX_AGE_DAYS; an
+# active checkout rewrites its dirs on every build. Cheap; `make build` runs it.
+INCREMENTAL_MAX_AGE_DAYS ?= 7
+prune-incremental:
+	@find "$(CARGO_TARGET_DIR)" -maxdepth 3 -type d -name incremental 2>/dev/null | while read -r dir; do \
+		find "$$dir" -mindepth 1 -maxdepth 1 -type d -mtime +$(INCREMENTAL_MAX_AGE_DAYS) -exec rm -rf {} +; \
+	done
+
 # Drop stale target locks when no cargo/rustc is using this repo (see `make cargo-unlock-help`).
 cargo-unlock:
 	@if pgrep -f "$(CURDIR)/target" >/dev/null 2>&1; then \
@@ -75,7 +85,7 @@ TEST_FAST_ARGS ?= --workspace --lib
 # Full workspace test; uses nextest when installed. Enables app-server e2e integration tests.
 TEST_ARGS ?= --workspace --features roder-app-server/e2e-tests,roder/full
 
-build: ensure-sccache
+build: ensure-sccache prune-incremental
 	@mkdir -p $(dir $(BINARY))
 	$(CARGO) build -p roder --bin roder
 	rm -f "$(BINARY)"
