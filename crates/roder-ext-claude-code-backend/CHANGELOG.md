@@ -1,17 +1,8 @@
----
-roder: minor
-roder-api: major
-roder-app-server: minor
-roder-ext-antigravity-backend: patch
-roder-ext-claude-code-backend: minor
-roder-ext-codex-backend: patch
-roder-protocol: minor
-roder-tui: minor
-roder-sdk-python: minor
-roder-sdk-typescript: minor
----
+## 0.1.1 (2026-11-28)
 
-# Run interactive Claude Code in the Roder conversation UI
+### Features
+
+#### Run interactive Claude Code in the Roder conversation UI
 
 Roder owns a hidden PTY and renders Claude Code's assistant text, tools,
 permission requests, and supported questions in its ordinary chat UI.
