@@ -184,6 +184,11 @@ roder-web-search = { path = "crates/roder-web-search", version = "0.1.3" }
 [profile.dev]
 # Fast local builds: no debug info.
 debug = 0
+# Editing roder-tui and rebuilding `roder` takes ~3s with incremental vs ~11s
+# without (measured 2026-11-28, 16 cores). Only workspace crates are compiled
+# incrementally; sccache still caches dependencies. Stale per-worktree state is
+# removed by `make prune-incremental`.
+incremental = true
 # Abort on panic instead of unwinding. Drops ~30MB of unwind/exception tables
 # (__eh_frame/__gcc_except_tab/__unwind_info) from the ~190MB dev binary, cutting
 # both codegen and the final link write. The codebase has no catch_unwind, so the

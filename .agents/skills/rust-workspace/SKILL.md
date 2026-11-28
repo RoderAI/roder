@@ -23,10 +23,12 @@ Local build acceleration (already configured; do not duplicate in per-crate file
 | `lld` (Linux) | `.cargo/config.toml` → `clang` + `-fuse-ld=lld` |
 | macOS linker | system `ld-prime` |
 | Dev profiles | root `Cargo.toml` → `debug = 0`, `panic = "abort"`, `split-debuginfo = "unpacked"` |
-| Incremental | off (`.cargo/config.toml` and `.mise.toml`) because the shared target dir would grow one incremental cache per worktree |
-| `sccache` | `.mise.toml` `RUSTC_WRAPPER`, shared across worktrees; do not also turn incremental back on |
+| Incremental | on for dev/test (`Cargo.toml` `[profile.dev]`); workspace crates only. `make prune-incremental` (run by `make build`) deletes per-worktree state untouched for 7 days |
+| `sccache` | `.mise.toml` `RUSTC_WRAPPER`, shared across worktrees; caches dependencies and passes incremental workspace crates through. Do not set `CARGO_INCREMENTAL=1` (sccache rejects it); use the profile setting |
 
-Measured 2026-10-24 on x86_64 Linux, `cargo build -p roder --bin roder -j 4`, sccache off, incremental off. mold 3.0.0 was faster on the old 1.95 objects (warm link 0.70s vs lld 1.30s) but slower and larger after the 1.99 upgrade (2.41s / 331MB vs lld 1.48s / 239MB). Keep lld. The edit loop is still dominated by rustc, not the linker.
+Edit loop measured 2026-11-28 (x86_64 Linux, 16 cores, sccache on): editing `roder-tui` and rebuilding `roder` takes ~3.1s with incremental vs ~11s without. Do not turn incremental off again; a stale shell with `CARGO_INCREMENTAL=0` exported silently brings back the slow path.
+
+Linker measured 2026-10-24 on x86_64 Linux, `cargo build -p roder --bin roder -j 4`, sccache off, incremental off. mold 3.0.0 was faster on the old 1.95 objects (warm link 0.70s vs lld 1.30s) but slower and larger after the 1.99 upgrade (2.41s / 331MB vs lld 1.48s / 239MB). Keep lld. The edit loop is still dominated by rustc, not the linker.
 
 Do not enable nightly-only compile speedups in committed config (`-Zthreads`, Cranelift). They require nightly and Cranelift makes the dev binary slower. The experimental `wild` linker is less compatible than lld; leave it out.
 
