@@ -18,7 +18,14 @@ use crate::theme::{discover_themes, discovery::default_directories};
 use roder_protocol::{MarketplacesListResult, PackagesListResult};
 
 pub(super) fn is_palette_open_key(key: crossterm::event::KeyEvent) -> bool {
-    key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('k')
+    is_palette_open_key_in(&crate::keymap::Keymap::default(), key)
+}
+
+pub(super) fn is_palette_open_key_in(
+    keymap: &crate::keymap::Keymap,
+    key: crossterm::event::KeyEvent,
+) -> bool {
+    keymap.matches(crate::keymap::Action::OpenPalette, key)
 }
 
 fn is_palette_close_key(key: crossterm::event::KeyEvent) -> bool {

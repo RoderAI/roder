@@ -26,7 +26,7 @@ Launch `roder`, press `Ctrl+P`, choose **Themes**, select `my-theme`. The active
 You can also pin a theme without the menu:
 
 ```sh
-ROADER_THEME=midnight cargo run -p roder
+RODER_THEME=midnight roder
 ```
 
 ---
@@ -44,9 +44,14 @@ Discovery dedups by basename — a `.roder/themes/midnight.css` shadows a `~/.ro
 
 ### Selection precedence
 
-1. `ROADER_THEME` environment variable
+1. `RODER_THEME` environment variable (the older `ROADER_THEME` spelling is still accepted)
 2. `[tui] active_theme` in `~/.roder/state.toml` (written by the picker)
-3. `[tui.theme] active` in `~/.roder/config.toml`
+3. `[tui.theme] active` in `~/.roder/config.toml`:
+
+   ```toml
+   [tui.theme]
+   active = "midnight"
+   ```
 4. `"default"` if it exists, otherwise the compiled-in baseline
 
 ---

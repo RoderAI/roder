@@ -513,8 +513,11 @@ impl Theme {
     /// `.roder/themes/` directory, or the repo's `themes/` directory.
     fn for_terminal_themed() -> Self {
         let base = Self::for_terminal();
-        match crate::theme::load_active_theme(&crate::theme::discovery::default_directories(), None)
-        {
+        let configured = crate::theme::discovery::configured_active_theme();
+        match crate::theme::load_active_theme(
+            &crate::theme::discovery::default_directories(),
+            configured.as_deref(),
+        ) {
             Some(overrides) => base.apply_overrides(&overrides),
             None => base,
         }
@@ -1128,8 +1131,19 @@ fn swarm_policy_switch_target(_from: PolicyMode) -> PolicyMode {
 }
 
 fn is_policy_mode_shortcut_key(key: KeyEvent) -> bool {
-    key.code == KeyCode::BackTab
-        || (key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT))
+    is_policy_mode_shortcut_key_in(&crate::keymap::Keymap::default(), key)
+}
+
+fn is_policy_mode_shortcut_key_in(keymap: &crate::keymap::Keymap, key: KeyEvent) -> bool {
+    keymap.matches(crate::keymap::Action::CycleMode, key)
+        || (key.code == KeyCode::Tab
+            && key.modifiers.contains(KeyModifiers::SHIFT)
+            && keymap
+                .bindings_for(crate::keymap::Action::CycleMode)
+                .iter()
+                .any(|binding| {
+                    binding.matches(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT))
+                }))
 }
 
 fn is_plan_panel_toggle_key(key: KeyEvent) -> bool {
@@ -1254,9 +1268,7 @@ impl ProviderMenuItem {
             }
             Self::Models => "Models".to_string(),
             Self::Providers => "Providers".to_string(),
-            Self::AgentBackends => {
-                "Agent backend (Roder, Codex, Antigravity, Claude Code)".to_string()
-            }
+            Self::AgentBackends => "Agent backend".to_string(),
             Self::AgentBackend { choice, active } => choice.menu_label(*active),
             Self::Settings => "Settings".to_string(),
             Self::RoadmapMode => "Roadmaps".to_string(),
@@ -1489,6 +1501,8 @@ where
     hovered_queued_prompt_button: Option<(usize, QueuedPromptAction)>,
     queued_prompts: PromptQueue,
     agent_backend: AgentBackendChoice,
+    /// Backends this binary can relaunch into; build features decide the set.
+    available_agent_backends: Vec<AgentBackendChoice>,
     requested_agent_backend: Option<AgentBackendChoice>,
     claude_menu: Option<claude_menu::Menu>,
     last_user_prompt: Option<PendingPrompt>,
@@ -1499,6 +1513,10 @@ where
     inline_completion_selection: usize,
     mention: mention::MentionState,
     voice: VoiceState,
+    /// Shortcuts from `[tui.keymap]`, layered over the defaults.
+    keymap: crate::keymap::Keymap,
+    /// Config warnings shown once the transcript is visible.
+    startup_warnings: Vec<String>,
     workflows: workflows::WorkflowUiState,
     policy_mode: PolicyMode,
     pending_plan_exit: Option<PendingPlanExitDescriptor>,
@@ -1837,7 +1855,11 @@ where
         let active_theme_id = {
             let dirs = crate::theme::discovery::default_directories();
             let entries = crate::theme::discover_themes(&dirs);
-            crate::theme::discovery::active_theme(&entries, None).map(|e| e.id.clone())
+            {
+                let configured = crate::theme::discovery::configured_active_theme();
+                crate::theme::discovery::active_theme(&entries, configured.as_deref())
+                    .map(|e| e.id.clone())
+            }
         };
         let policy_state = thread_state(&client).await.ok();
         let settings_state = settings_get(&client).await.ok();
@@ -1989,6 +2011,7 @@ where
             hovered_queued_prompt_button: None,
             queued_prompts: PromptQueue::default(),
             agent_backend: AgentBackendChoice::default(),
+            available_agent_backends: AgentBackendChoice::ALL.to_vec(),
             requested_agent_backend: None,
             claude_menu: None,
             last_user_prompt: None,
@@ -1999,6 +2022,8 @@ where
             inline_completion_selection: 0,
             mention: mention::MentionState::default(),
             voice: VoiceState::from_config(tui_config.voice.clone().unwrap_or_default()),
+            keymap: tui_config.keymap.clone(),
+            startup_warnings: tui_config.keymap_warnings.clone(),
             workflows: workflows::WorkflowUiState::default(),
             policy_mode: policy_state
                 .as_ref()
@@ -2063,6 +2088,9 @@ where
 
     pub async fn run_with_options(&mut self, options: TuiRunOptions) -> anyhow::Result<()> {
         self.resume_browser_pairing().await;
+        for warning in std::mem::take(&mut self.startup_warnings) {
+            self.push_event(warning);
+        }
         let mut session = TerminalSession::enter()?;
         let mut input = RecordingInputSource::new(
             CrosstermInputSource,
@@ -2159,7 +2187,7 @@ where
                         } else if self.user_input_dialog.is_some() {
                             self.handle_user_input_key(key).await;
                         } else if self.confirm_dialog_allows_policy_switch()
-                            && is_policy_mode_shortcut_key(key)
+                            && is_policy_mode_shortcut_key_in(&self.keymap, key)
                         {
                             self.cycle_policy_mode().await;
                         } else if self.confirm_dialog.is_some() {
@@ -2216,7 +2244,7 @@ where
                             }
                         } else if self.show_palette {
                             self.handle_palette_key(key).await;
-                        } else if palette_ui::is_palette_open_key(key) {
+                        } else if palette_ui::is_palette_open_key_in(&self.keymap, key) {
                             self.open_palette().await;
                         } else if key.modifiers.contains(KeyModifiers::CONTROL)
                             && key.code == KeyCode::Char('p')
@@ -2246,7 +2274,9 @@ where
                         {
                             self.confirm_dialog =
                                 Some(ConfirmDialogState::new(ConfirmDialog::Exit));
-                        } else if is_policy_mode_shortcut_key(key) && self.roadmap_mode.is_none() {
+                        } else if is_policy_mode_shortcut_key_in(&self.keymap, key)
+                            && self.roadmap_mode.is_none()
+                        {
                             // In roadmap mode shift-tab navigates panes instead
                             // of cycling policy modes.
                             self.cycle_policy_mode().await;
@@ -7417,6 +7447,8 @@ fn advance_top_status_animation(frame: &mut u64, next_tick: &mut Instant, now: I
 #[derive(Debug, Default)]
 struct TuiUserConfig {
     spinner: Option<String>,
+    keymap: crate::keymap::Keymap,
+    keymap_warnings: Vec<String>,
     scroll_acceleration: Option<TuiScrollAccelerationConfig>,
     scroll_speed: Option<f32>,
     timeline: Option<TuiTimelineConfig>,
@@ -7464,6 +7496,29 @@ impl TuiUserConfig {
     }
 }
 
+/// Read `[tui.keymap]` (`"action/id" = ["ctrl+k", ...]` or a single string).
+fn keymap_from_config_value(value: &toml::Value) -> (crate::keymap::Keymap, Vec<String>) {
+    let Some(table) = value
+        .get("tui")
+        .and_then(|tui| tui.get("keymap"))
+        .and_then(|keymap| keymap.as_table())
+    else {
+        return (crate::keymap::Keymap::default(), Vec::new());
+    };
+    let entries = table.iter().map(|(action, keys)| {
+        let keys = match keys {
+            toml::Value::String(key) => vec![key.clone()],
+            toml::Value::Array(keys) => keys
+                .iter()
+                .filter_map(|key| key.as_str().map(str::to_string))
+                .collect(),
+            _ => Vec::new(),
+        };
+        (action.as_str(), keys)
+    });
+    crate::keymap::Keymap::from_config(entries)
+}
+
 fn load_tui_config() -> anyhow::Result<TuiUserConfig> {
     let path = tui_config_path();
     if !path.exists() {
@@ -7479,7 +7534,10 @@ fn load_tui_config() -> anyhow::Result<TuiUserConfig> {
             });
         }
     };
+    let (keymap, keymap_warnings) = keymap_from_config_value(&value);
     Ok(TuiUserConfig {
+        keymap,
+        keymap_warnings,
         spinner: value
             .get("tui")
             .and_then(|tui| tui.get("spinner"))
@@ -10666,6 +10724,7 @@ mod tests {
             hovered_queued_prompt_button: None,
             queued_prompts: PromptQueue::default(),
             agent_backend: AgentBackendChoice::default(),
+            available_agent_backends: AgentBackendChoice::ALL.to_vec(),
             requested_agent_backend: None,
             claude_menu: None,
             last_user_prompt: None,
@@ -10676,6 +10735,8 @@ mod tests {
             inline_completion_selection: 0,
             mention: mention::MentionState::default(),
             voice: VoiceState::default(),
+            keymap: crate::keymap::Keymap::default(),
+            startup_warnings: Vec::new(),
             workflows: workflows::WorkflowUiState::default(),
             policy_mode: PolicyMode::Default,
             pending_plan_exit: None,

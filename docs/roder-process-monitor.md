@@ -5,7 +5,7 @@ Roder tracks processes it owns: `command/exec`, process-backed background tasks,
 ## Surfaces
 
 - TUI slash command: `/ps`, `/ps all`, `/ps <process-id>`, `/ps stop <process-id>`, `/ps stop-all --confirm`
-- Ctrl+P: `Processes` opens the same inventory, with detail and stop actions for individual processes
+- Ctrl+K command palette: `Processes` opens the same inventory, with detail and stop actions for individual processes
 - CLI: `roder ps`, `roder ps --all`, `roder ps show <process-id>`, `roder ps stop <process-id>`, `roder ps stop-all --confirm`
 
 `/tasks` remains task-centric history. `/ps` is for process ownership, output tails, and stop controls. Process-backed tasks include their task id so both views can be correlated.

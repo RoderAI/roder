@@ -9,9 +9,9 @@
 //! ```
 //!
 //! Resolution order for the active theme is (highest first):
-//!   1. `ROADER_THEME` env var
+//!   1. `RODER_THEME` env var (legacy `ROADER_THEME` also accepted)
 //!   2. `~/.roder/state.toml` `[tui].active_theme`
-//!   3. config-provided value (none today)
+//!   3. `[tui.theme] active` in `~/.roder/config.toml`
 //!   4. `"default"` if discoverable
 //!
 //! Failures (missing file, bad TOML, unwritable directory) are non-fatal —

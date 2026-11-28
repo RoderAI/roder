@@ -2,8 +2,9 @@
 //!
 //! Scans configured directories for `*.css`, deduplicating by basename so a
 //! project-local override wins over a user-global file. The active theme is
-//! selected either by the `ROADER_THEME` environment variable (handy for
-//! development) or by the persisted `tui.theme.active` config field.
+//! selected by the `RODER_THEME` environment variable (handy for
+//! development), the picker's persisted state, or `[tui.theme] active` in
+//! `~/.roder/config.toml`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -81,8 +82,35 @@ pub fn discover_themes(directories: &[PathBuf]) -> Vec<ThemeEntry> {
     entries
 }
 
+/// Theme pinned by environment: `RODER_THEME`, or the legacy misspelled
+/// `ROADER_THEME` that earlier releases documented.
+pub fn env_theme() -> Option<String> {
+    ["RODER_THEME", "ROADER_THEME"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|value| value.trim().to_string())
+        .find(|value| !value.is_empty())
+}
+
+/// `[tui.theme] active` from `~/.roder/config.toml` (or `$RODER_CONFIG_DIR`).
+pub fn configured_active_theme() -> Option<String> {
+    let dir = std::env::var_os("RODER_CONFIG_DIR")
+        .or_else(|| std::env::var_os("RODER_DATA_DIR"))
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".roder")))?;
+    let contents = fs::read_to_string(dir.join("config.toml")).ok()?;
+    configured_active_theme_from(&contents)
+}
+
+fn configured_active_theme_from(contents: &str) -> Option<String> {
+    let value = toml::from_str::<toml::Value>(contents).ok()?;
+    let active = value.get("tui")?.get("theme")?.get("active")?.as_str()?;
+    let active = active.trim();
+    (!active.is_empty()).then(|| active.to_string())
+}
+
 /// Resolve the active theme. Order:
-/// 1. `ROADER_THEME` env var (basename, no extension).
+/// 1. `RODER_THEME` (or legacy `ROADER_THEME`) env var (basename, no extension).
 /// 2. The persisted `~/.roder/state.toml` `[tui].active_theme` value.
 /// 3. The `config_active` argument (typically read from config).
 /// 4. `"default"` if discoverable, else `None`.
@@ -90,7 +118,7 @@ pub fn active_theme<'a>(
     entries: &'a [ThemeEntry],
     config_active: Option<&str>,
 ) -> Option<&'a ThemeEntry> {
-    let preferred = std::env::var("ROADER_THEME").ok();
+    let preferred = env_theme();
     let persisted = super::state::read_active_theme();
     let want = preferred
         .as_deref()
@@ -197,5 +225,32 @@ mod tests {
             .position(|dir| dir == &project)
             .expect(".roder/themes present");
         assert_eq!(project_pos, dirs.len() - 2);
+    }
+}
+
+#[cfg(test)]
+mod config_theme_tests {
+    use super::configured_active_theme_from;
+
+    #[test]
+    fn reads_tui_theme_active_from_config() {
+        let toml = "[tui.theme]\nactive = \"midnight\"\n";
+        assert_eq!(
+            configured_active_theme_from(toml).as_deref(),
+            Some("midnight")
+        );
+    }
+
+    #[test]
+    fn ignores_missing_or_blank_theme() {
+        assert_eq!(
+            configured_active_theme_from("[tui]\nspinner = \"dots\"\n"),
+            None
+        );
+        assert_eq!(
+            configured_active_theme_from("[tui.theme]\nactive = \" \"\n"),
+            None
+        );
+        assert_eq!(configured_active_theme_from("not toml ["), None);
     }
 }

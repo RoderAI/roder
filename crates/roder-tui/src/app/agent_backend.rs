@@ -64,6 +64,26 @@ where
         self
     }
 
+    /// Limit the backend menu to backends built into this binary. The active
+    /// backend always stays listed.
+    pub fn with_available_agent_backends(
+        mut self,
+        backends: impl IntoIterator<Item = AgentBackendChoice>,
+    ) -> Self {
+        let mut available: Vec<_> = backends.into_iter().collect();
+        if !available.contains(&self.agent_backend) {
+            available.push(self.agent_backend);
+        }
+        available.sort_by_key(|choice| {
+            AgentBackendChoice::ALL
+                .iter()
+                .position(|candidate| candidate == choice)
+        });
+        available.dedup();
+        self.available_agent_backends = available;
+        self
+    }
+
     /// The backend the user chose to relaunch into, if they switched.
     pub fn requested_agent_backend(&self) -> Option<AgentBackendChoice> {
         self.requested_agent_backend
@@ -72,15 +92,18 @@ where
     pub(super) fn open_agent_backend_submenu(&mut self) {
         self.provider_popup_screen = ProviderPopupScreen::AgentBackends;
         self.provider_menu_filter.clear();
-        self.provider_menu_items = AgentBackendChoice::ALL
-            .into_iter()
+        self.provider_menu_items = self
+            .available_agent_backends
+            .iter()
+            .copied()
             .map(|choice| ProviderMenuItem::AgentBackend {
                 choice,
                 active: choice == self.agent_backend,
             })
             .chain(std::iter::once(ProviderMenuItem::Back))
             .collect();
-        let selected = AgentBackendChoice::ALL
+        let selected = self
+            .available_agent_backends
             .iter()
             .position(|choice| *choice == self.agent_backend)
             .unwrap_or(0);
@@ -91,6 +114,13 @@ where
         if choice == self.agent_backend {
             self.show_provider_popup = false;
             self.push_event(format!("already using the {} backend", choice.id()));
+            return;
+        }
+        if !self.available_agent_backends.contains(&choice) {
+            self.record_error(format!(
+                "the {} backend is not built into this Roder distribution",
+                choice.id()
+            ));
             return;
         }
         if self.active_turn_id.is_some() {
@@ -150,6 +180,47 @@ mod tests {
         assert_eq!(
             app.requested_agent_backend(),
             Some(AgentBackendChoice::Codex)
+        );
+    }
+
+    #[test]
+    fn backend_menu_lists_only_built_in_backends() {
+        let mut app = test_app().with_available_agent_backends([
+            AgentBackendChoice::Roder,
+            AgentBackendChoice::Codex,
+            AgentBackendChoice::ClaudeCode,
+        ]);
+        app.show_provider_popup = true;
+        app.open_agent_backend_submenu();
+        let listed: Vec<_> = app
+            .provider_menu_items
+            .iter()
+            .filter_map(|item| match item {
+                ProviderMenuItem::AgentBackend { choice, .. } => Some(*choice),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                AgentBackendChoice::Roder,
+                AgentBackendChoice::Codex,
+                AgentBackendChoice::ClaudeCode
+            ]
+        );
+
+        app.request_agent_backend_switch(AgentBackendChoice::Antigravity);
+        assert_eq!(app.requested_agent_backend(), None);
+    }
+
+    #[test]
+    fn active_backend_stays_listed_even_when_not_offered() {
+        let app = test_app()
+            .with_agent_backend(AgentBackendChoice::Antigravity)
+            .with_available_agent_backends([AgentBackendChoice::Roder]);
+        assert_eq!(
+            app.available_agent_backends,
+            [AgentBackendChoice::Roder, AgentBackendChoice::Antigravity]
         );
     }
 

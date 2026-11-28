@@ -11,7 +11,7 @@ mode = "live" # default is "cached", which uses cached hosted search
 
 Set `RODER_WEB_SEARCH_MODE=live`, `cached`, `external`, or `disabled` to override this from the environment.
 
-The TUI command palette (`Ctrl+P`) exposes hosted web search choices under Settings: Cached hosted, Live hosted, and Disabled. External provider-router mode still requires config because those local tools are installed when the registry is built.
+The TUI menu (`Ctrl+P`) exposes hosted web search choices under Settings: Cached hosted, Live hosted, and Disabled. External provider-router mode still requires config because those local tools are installed when the registry is built.
 
 ## Managing Providers In The TUI
 
@@ -29,7 +29,7 @@ surfaces in one place:
   tools are installed during extension-host registration.
 
 The same hosted modes and external providers are also exposed in the `Ctrl+P`
-command palette under Settings (search for "web search"), each labelled with its
+menu under Settings (search for "web search"), each labelled with its
 key-configured status. When the app-server settings cannot be fetched, the menu
 and palette fall back to reading the providers directly from
 `~/.roder/config.toml`, so the list is always available.
