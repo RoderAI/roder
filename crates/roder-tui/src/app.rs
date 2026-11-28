@@ -8,6 +8,7 @@ mod clipboard;
 mod commands;
 mod compact;
 mod composer;
+mod composer_render;
 mod context_settings;
 mod dialog;
 mod forks;
@@ -132,8 +133,9 @@ use crate::runtime_io::{
 pub use agent_backend::AgentBackendChoice;
 use composer::{
     ComposerKeyAction, composer_mode, composer_text, composer_textarea, handle_composer_key,
-    shell_command_from_input, style_composer_for_current_mode,
+    shell_command_from_input,
 };
+use composer_render::{ComposerChrome, apply_composer_style, composer_height, render_composer};
 use input_queue::{PendingPrompt, PromptQueue, queue_status};
 use plan_panel::{
     PlanPanelState, plan_counter_area, plan_panel_height, render_plan_counter, render_plan_panel,
@@ -361,10 +363,10 @@ impl Theme {
                 shell: Color::Indexed(220),
                 error: Color::Indexed(196),
                 border: Color::Indexed(244),
-                mode_default: Color::Indexed(244),
+                mode_default: Color::Indexed(214),
                 mode_accept_all: Color::Indexed(40),
                 mode_plan: Color::Indexed(75),
-                mode_bypass: Color::Indexed(196),
+                mode_bypass: Color::Indexed(244),
                 dialog: Color::Indexed(62),
                 dialog_bg: Color::Reset,
                 dialog_shadow: Color::Reset,
@@ -400,10 +402,10 @@ impl Theme {
             shell: Color::Indexed(160),
             error: Color::Indexed(160),
             border: Color::Indexed(240),
-            mode_default: Color::Indexed(240),
+            mode_default: Color::Indexed(166),
             mode_accept_all: Color::Indexed(28),
             mode_plan: Color::Indexed(25),
-            mode_bypass: Color::Indexed(160),
+            mode_bypass: Color::Indexed(240),
             dialog: Color::Indexed(62),
             dialog_bg: Color::Reset,
             dialog_shadow: Color::Reset,
@@ -4748,12 +4750,15 @@ where
             return;
         }
         let active_agent_mode = self.active_agent_mode_label();
-        style_composer_for_current_mode(
-            &mut self.composer,
-            self.theme,
-            self.policy_mode,
-            active_agent_mode,
-        );
+        let composer_model = self.model.clone();
+        let composer_chrome = ComposerChrome {
+            theme: self.theme,
+            mode: composer_mode(&self.composer),
+            policy_mode: self.policy_mode,
+            agent_mode: active_agent_mode,
+            model: &composer_model,
+        };
+        apply_composer_style(&mut self.composer, composer_chrome);
         let event_height = event_log_height(self.show_event_log, self.events.len());
         let attachment_height = image_attachment_height(self.image_attachments.len());
         let queue_height = queued_prompt_height(self.queued_prompt_count());
@@ -4777,7 +4782,7 @@ where
             .as_ref()
             .map(|(_, matches, _)| mention::mention_menu_height(Some(matches)))
             .unwrap_or(0);
-        let composer_height = self.composer.measure(area.width).preferred_rows;
+        let composer_height = composer_height(&mut self.composer, area.width);
         let mut constraints = top_layout_constraints().to_vec();
         if event_height > 0 {
             constraints.push(Constraint::Length(event_height));
@@ -4888,7 +4893,7 @@ where
             composer_index += 1;
         }
         self.render_copied_helper(f, chunks[composer_index], Instant::now());
-        f.render_widget(&self.composer, chunks[composer_index]);
+        render_composer(f, chunks[composer_index], &self.composer, composer_chrome);
         self.render_voice_transcribing_helper(f, chunks[composer_index]);
         self.render_plan_counter(f, chunks[composer_index]);
         composer_index += 1;
@@ -9749,7 +9754,7 @@ fn web_search_provider_label(status: &WebSearchProviderStatus) -> String {
 
 fn pretty_policy_mode_label(mode: PolicyMode) -> &'static str {
     match mode {
-        PolicyMode::Default => "Default",
+        PolicyMode::Default => "Approve",
         PolicyMode::AcceptAll => "Accept All",
         PolicyMode::Plan => "Plan",
         PolicyMode::Bypass => "Bypass",
@@ -9758,7 +9763,7 @@ fn pretty_policy_mode_label(mode: PolicyMode) -> &'static str {
 
 fn settings_policy_mode_label(mode: PolicyMode) -> &'static str {
     match mode {
-        PolicyMode::Default => "Default",
+        PolicyMode::Default => "Approve",
         PolicyMode::AcceptAll => "Accept edits",
         PolicyMode::Plan => "Plan",
         PolicyMode::Bypass => "Bypass",
@@ -13443,7 +13448,7 @@ mod tests {
 
     #[test]
     fn pretty_policy_mode_labels_are_human_readable() {
-        assert_eq!(pretty_policy_mode_label(PolicyMode::Default), "Default");
+        assert_eq!(pretty_policy_mode_label(PolicyMode::Default), "Approve");
         assert_eq!(
             pretty_policy_mode_label(PolicyMode::AcceptAll),
             "Accept All"
@@ -14221,7 +14226,7 @@ mod tests {
             ProviderMenuItem::FileBackedDynamicContextToggle(true).label(),
             "File-backed dynamic context: on"
         );
-        assert_eq!(settings_policy_mode_label(PolicyMode::Default), "Default");
+        assert_eq!(settings_policy_mode_label(PolicyMode::Default), "Approve");
     }
 
     #[test]

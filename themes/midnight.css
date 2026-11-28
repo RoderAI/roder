@@ -21,9 +21,9 @@
     --error: #ff6363;
     --border: #4f7c9a;
     --mode-plan: #6ccaff;
-    --mode-default: #82aaff;
+    --mode-default: #f78c6c;
     --mode-accept-all: #addb67;
-    --mode-bypass: #ff6363;
+    --mode-bypass: #82aaff;
     --selection-bg: #1a3a5a;
     --selection-fg: #d6deeb;
 }

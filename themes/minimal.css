@@ -18,9 +18,9 @@
     --error: #ff0033;
     --border: ansi(238);
     --mode-plan: ansi(244);
-    --mode-default: ansi(244);
+    --mode-default: ansi(214);
     --mode-accept-all: ansi(244);
-    --mode-bypass: #ff0033;
+    --mode-bypass: ansi(244);
     --selection-bg: ansi(238);
     --selection-fg: reset;
 }

@@ -189,7 +189,7 @@ fn dialog_copy(dialog: &ConfirmDialog) -> DialogCopy {
 /// Short, human-facing policy-mode name used in dialog copy.
 fn policy_mode_name(mode: super::PolicyMode) -> &'static str {
     match mode {
-        super::PolicyMode::Default => "Default",
+        super::PolicyMode::Default => "Approve",
         super::PolicyMode::AcceptAll => "Accept All",
         super::PolicyMode::Plan => "Plan",
         super::PolicyMode::Bypass => "Bypass",
@@ -342,7 +342,7 @@ mod tests {
 
         assert_eq!(copy.title, "Agent-swarm policy");
         assert!(copy.heading.contains("Accept All"));
-        assert!(copy.detail.contains("Default"));
+        assert!(copy.detail.contains("Approve"));
         assert!(copy.detail.contains("Accept All"));
         assert_eq!(copy.confirm_label, "Switch to Accept All");
     }

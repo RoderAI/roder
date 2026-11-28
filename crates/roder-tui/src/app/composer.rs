@@ -1,12 +1,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders},
-};
+use ratatui::style::{Color, Style};
 use roder_api::policy_mode::PolicyMode;
 use tui_textarea::{CursorMove, TextArea, WrapMode};
 
+use super::composer_render::{ComposerChrome, apply_composer_style};
 use super::{Theme, pretty_policy_mode_label};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,101 +24,44 @@ impl ComposerMode {
         matches!(self, Self::Shell)
     }
 
-    fn placeholder(self) -> &'static str {
+    pub(super) fn placeholder(self) -> &'static str {
         match self {
             Self::Chat => "Ask Roder to work on this repo",
             Self::Shell => "Run a shell command",
         }
     }
+}
 
-    fn title_style(self, theme: Theme) -> Style {
-        match self {
-            Self::Chat => theme.muted(),
-            Self::Shell => theme.shell(),
-        }
-    }
-
-    fn title_spans(
-        self,
-        theme: Theme,
-        policy_mode: PolicyMode,
-        agent_mode: Option<&str>,
-    ) -> Option<Line<'static>> {
-        // Combine the security/policy label (e.g. "Bypass") with an active
-        // agent mode (e.g. "Swarm" or "Review") so the composer title reads
-        // "Bypass - Swarm". When the policy mode is Default but an agent mode
-        // is active, show just the agent mode.
-        let policy_label = match policy_mode {
-            PolicyMode::Default => "",
-            _ => pretty_policy_mode_label(policy_mode),
-        };
-        let mode_label = match (policy_label.is_empty(), agent_mode) {
-            (true, None) => String::new(),
-            (true, Some(agent)) => agent.to_string(),
-            (false, None) => policy_label.to_string(),
-            (false, Some(agent)) => format!("{policy_label} - {agent}"),
-        };
-
-        Some(match self {
-            Self::Chat if mode_label.is_empty() => return None,
-            Self::Chat => Line::from(Span::styled(
-                format!(" {} ", mode_label),
-                theme.policy_mode(policy_mode),
-            )),
-            Self::Shell if mode_label.is_empty() => {
-                Line::from(Span::styled(" shell ", self.title_style(theme)))
-            }
-            Self::Shell => Line::from(vec![
-                Span::styled(" shell ", self.title_style(theme)),
-                Span::styled(format!("{} ", mode_label), theme.policy_mode(policy_mode)),
-            ]),
-        })
-    }
-
-    #[cfg(test)]
-    fn title_text(self, policy_mode: PolicyMode, agent_mode: Option<&str>) -> String {
-        self.title_spans(Theme::for_dark_background(true), policy_mode, agent_mode)
-            .unwrap_or_default()
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect()
-    }
-
-    fn border_style(self, theme: Theme, policy_mode: PolicyMode) -> Style {
-        match self {
-            Self::Chat => theme.policy_mode(policy_mode),
-            Self::Shell => theme.policy_mode(policy_mode),
-        }
+/// Policy + agent mode label ("Plan - Swarm"). Empty in Bypass, the default
+/// mode, unless an agent mode is active.
+pub(super) fn composer_mode_label(policy_mode: PolicyMode, agent_mode: Option<&str>) -> String {
+    let policy_label = match policy_mode {
+        PolicyMode::Bypass => "",
+        _ => pretty_policy_mode_label(policy_mode),
+    };
+    match (policy_label.is_empty(), agent_mode) {
+        (true, None) => String::new(),
+        (true, Some(agent)) => agent.to_string(),
+        (false, None) => policy_label.to_string(),
+        (false, Some(agent)) => format!("{policy_label} - {agent}"),
     }
 }
 
 pub(super) fn composer_textarea(theme: Theme) -> TextArea<'static> {
     let mut composer = TextArea::default();
-    style_composer_for_mode(
+    apply_composer_style(
         &mut composer,
-        theme,
-        ComposerMode::Chat,
-        PolicyMode::Default,
-        None,
+        ComposerChrome {
+            theme,
+            mode: ComposerMode::Chat,
+            policy_mode: PolicyMode::Bypass,
+            agent_mode: None,
+            model: "",
+        },
     );
     composer.set_wrap_mode(WrapMode::WordOrGlyph);
-    composer.set_min_rows(3);
-    composer.set_max_rows(8);
-    composer.set_style(theme.text());
-    composer.set_cursor_line_style(theme.text());
     composer.set_cursor_style(Style::default().fg(theme.text).bg(cursor_color(theme)));
     composer
-}
-
-pub(super) fn style_composer_for_current_mode(
-    composer: &mut TextArea<'static>,
-    theme: Theme,
-    policy_mode: PolicyMode,
-    agent_mode: Option<&str>,
-) {
-    let mode = composer_mode(composer);
-    style_composer_for_mode(composer, theme, mode, policy_mode, agent_mode);
 }
 
 pub(super) fn composer_mode(composer: &TextArea<'_>) -> ComposerMode {
@@ -234,39 +174,6 @@ fn action_from_modified(modified: bool) -> ComposerKeyAction {
     }
 }
 
-fn style_composer_for_mode(
-    composer: &mut TextArea<'static>,
-    theme: Theme,
-    mode: ComposerMode,
-    policy_mode: PolicyMode,
-    agent_mode: Option<&str>,
-) {
-    let borders = if theme.borders_visible {
-        Borders::ALL
-    } else {
-        Borders::NONE
-    };
-    // Inherit the body background on the border glyphs so the composer
-    // frame blends into the body fill instead of stamping the terminal
-    // default through each corner cell.
-    let mut border_style = mode.border_style(theme, policy_mode);
-    if let Some(bg) = theme.body_background {
-        border_style = border_style.bg(bg);
-    }
-    let mut block = Block::default()
-        .borders(borders)
-        .border_type(theme.border_type)
-        .border_style(border_style);
-
-    if let Some(title) = mode.title_spans(theme, policy_mode, agent_mode) {
-        block = block.title(title);
-    }
-
-    composer.set_block(block);
-    composer.set_placeholder_text(mode.placeholder());
-    composer.set_placeholder_style(mode.title_style(theme).add_modifier(Modifier::ITALIC));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,58 +192,30 @@ mod tests {
     }
 
     #[test]
-    fn default_chat_mode_has_no_composer_title() {
-        assert_eq!(ComposerMode::Chat.title_text(PolicyMode::Default, None), "");
+    fn bypass_is_the_unlabeled_default_mode() {
+        assert_eq!(composer_mode_label(PolicyMode::Bypass, None), "");
     }
 
     #[test]
-    fn non_default_chat_mode_title_only_shows_policy_mode() {
+    fn alternate_modes_are_labeled() {
+        assert_eq!(composer_mode_label(PolicyMode::Default, None), "Approve");
+        assert_eq!(composer_mode_label(PolicyMode::Plan, None), "Plan");
         assert_eq!(
-            ComposerMode::Chat.title_text(PolicyMode::Plan, None),
-            " Plan "
-        );
-        assert_eq!(
-            ComposerMode::Chat.title_text(PolicyMode::AcceptAll, None),
-            " Accept All "
-        );
-    }
-
-    #[test]
-    fn shell_mode_title_is_not_labeled_as_chat() {
-        assert_eq!(
-            ComposerMode::Shell.title_text(PolicyMode::Plan, None),
-            " shell Plan "
+            composer_mode_label(PolicyMode::AcceptAll, None),
+            "Accept All"
         );
     }
 
     #[test]
     fn active_agent_mode_appends_to_policy_label() {
-        // Bypass + Swarm -> "Bypass - Swarm".
         assert_eq!(
-            ComposerMode::Chat.title_text(PolicyMode::Bypass, Some("Swarm")),
-            " Bypass - Swarm "
+            composer_mode_label(PolicyMode::Plan, Some("Swarm")),
+            "Plan - Swarm"
         );
+        // In Bypass the agent mode surfaces by itself.
         assert_eq!(
-            ComposerMode::Chat.title_text(PolicyMode::Bypass, Some("Review")),
-            " Bypass - Review "
-        );
-    }
-
-    #[test]
-    fn active_agent_mode_shows_alone_in_default_policy() {
-        // Default policy mode normally has no title, but an active agent mode
-        // still surfaces by itself.
-        assert_eq!(
-            ComposerMode::Chat.title_text(PolicyMode::Default, Some("Swarm")),
-            " Swarm "
-        );
-    }
-
-    #[test]
-    fn shell_mode_combines_policy_and_agent_mode() {
-        assert_eq!(
-            ComposerMode::Shell.title_text(PolicyMode::Bypass, Some("Swarm")),
-            " shell Bypass - Swarm "
+            composer_mode_label(PolicyMode::Bypass, Some("Swarm")),
+            "Swarm"
         );
     }
 
