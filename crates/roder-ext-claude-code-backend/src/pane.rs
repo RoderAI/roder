@@ -52,6 +52,9 @@ impl Pane {
             command.env_remove(var);
         }
         command.env("TERM", "xterm-256color");
+        // The PTY sees ghost suggestions as text. Keep them out of the
+        // composer so the empty-draft check cannot mistake them for input.
+        command.env("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false");
         command.env("RODER_CLAUDE_TERMINAL_STATE", dir.path());
         command.args([
             &format!("--model={model}"),

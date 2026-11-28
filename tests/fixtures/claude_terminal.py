@@ -44,6 +44,7 @@ def main():
 
     info = "RESUMED" if args.resume else ""
     draft = ""
+    prompt_suggestions = os.environ.get("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION") != "false"
     busy_until = None
     bracketed = False
     trusted = bool(args.resume)
@@ -115,12 +116,15 @@ def main():
                     lines.append("Finished fixture subagent")
                 lines.append("Esc to close")
             elif trusted:
+                composer = draft.replace("\n", "↵")
+                if prompt_suggestions and not draft and busy_until is None:
+                    composer = '\x1b[2mTry "fix lint errors"\x1b[0m'
                 lines = [
                     "Claude Code fixture " + args.permission_mode,
                     "WORKSPACE " + str(Path.cwd()), info,
                     "✻ Combobulating… (thinking)" if busy_until else "",
                     border,
-                    "❯ " + draft.replace("\n", "↵"), border, status,
+                    "❯ " + composer, border, status,
                 ]
             else:
                 lines = [
