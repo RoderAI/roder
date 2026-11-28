@@ -402,14 +402,30 @@ fn input_has_content(input: &UserMessageInput) -> bool {
 }
 
 /// Index of the first transcript item the CLI session has NOT seen yet: the
-/// position just after the previous turn's final assistant message. Returns 0
-/// when there is no prior assistant message (first turn -> send everything).
+/// position just after the previous turn's last assistant message and any
+/// provider output that directly follows it (tool calls after its last text
+/// segment, thinking, metadata). Returns 0 when there is no prior assistant
+/// message (first turn -> send everything).
 fn delta_boundary(transcript: &[TranscriptItem]) -> usize {
-    transcript
+    let Some(last_assistant) = transcript
         .iter()
         .rposition(|item| matches!(item, TranscriptItem::AssistantMessage(_)))
-        .map(|index| index + 1)
-        .unwrap_or(0)
+    else {
+        return 0;
+    };
+    let trailing_output = transcript[last_assistant + 1..]
+        .iter()
+        .take_while(|item| {
+            matches!(
+                item,
+                TranscriptItem::ToolCall(_)
+                    | TranscriptItem::ToolResult(_)
+                    | TranscriptItem::ReasoningSummary(_)
+                    | TranscriptItem::ProviderMetadata(_)
+            )
+        })
+        .count();
+    last_assistant + 1 + trailing_output
 }
 
 fn transcript_fingerprints(transcript: &[TranscriptItem]) -> Vec<u64> {
@@ -444,6 +460,12 @@ fn map_stream_events(
         // any genuinely new text, since echoes only ever arrive contiguously at
         // the end of the message.
         let mut echo_match_pos = 0usize;
+        // Text streamed since the last message boundary. The CLI runs a whole
+        // agent loop in one inference stream, so each text block is committed
+        // as its own assistant message; otherwise every narration line before
+        // a tool call would be merged into one final message, ordered after
+        // all of the turn's tool calls.
+        let mut segment_text = String::new();
         let mut completed = false;
         // Set when the CLI started a new conversation mid-turn
         // (`conversation_reset`): its history no longer matches the synced
@@ -490,12 +512,18 @@ fn map_stream_events(
                     saw_partial_text = true;
                     echo_match_pos = 0;
                     accumulated_text.push_str(&text);
+                    segment_text.push_str(&text);
                     yield InferenceEvent::MessageDelta(MessageDelta { text, phase: None });
                 }
                 StreamEvent::ThinkingChunk { thinking, .. } => {
                     yield InferenceEvent::ReasoningDelta(ReasoningDelta { text: thinking });
                 }
                 StreamEvent::ToolUseStart { id, name, input } => {
+                    if !completed && !segment_text.is_empty() {
+                        yield InferenceEvent::OutputItemCompleted(assistant_segment_item(
+                            std::mem::take(&mut segment_text),
+                        ));
+                    }
                     if name.starts_with("mcp__roder__") {
                         // Executed in-process via the MCP handler; the executor
                         // owns the canonical tool-call events. Skip emission.
@@ -586,11 +614,17 @@ fn map_stream_events(
                         last_request.observe(&usage);
                         yield InferenceEvent::Usage(usage);
                     }
+                    if !response.content.is_empty() && !saw_partial_text {
+                        segment_text.push_str(&response.content);
+                        yield InferenceEvent::MessageDelta(MessageDelta { text: response.content.clone(), phase: None });
+                    }
+                    if !segment_text.is_empty() {
+                        yield InferenceEvent::OutputItemCompleted(assistant_segment_item(
+                            std::mem::take(&mut segment_text),
+                        ));
+                    }
                     if response.content.is_empty() {
                         continue;
-                    }
-                    if !saw_partial_text {
-                        yield InferenceEvent::MessageDelta(MessageDelta { text: response.content.clone(), phase: None });
                     }
                     last_session_id = Some(response.session_id);
                     last_stop_reason = response.stop_reason;
@@ -674,6 +708,18 @@ fn map_stream_events(
                 provider_response_id: last_session_id,
             });
         }
+    })
+}
+
+/// A completed assistant text segment. It deliberately has no `id`: the
+/// runtime persists id-less assistant messages as plain transcript messages
+/// without raw provider output, so other providers never replay it as a
+/// native output item.
+fn assistant_segment_item(text: String) -> serde_json::Value {
+    json!({
+        "type": "message",
+        "role": "assistant",
+        "content": [{ "type": "output_text", "text": text }],
     })
 }
 
@@ -1234,6 +1280,96 @@ mod tests {
             .filter(|event| matches!(event, InferenceEvent::Completed(_)))
             .count();
         assert_eq!(completions, 1, "turn must complete exactly once");
+        let segments = events
+            .iter()
+            .filter_map(|event| match event {
+                InferenceEvent::OutputItemCompleted(item) => {
+                    Some(item["content"][0]["text"].as_str().unwrap().to_string())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            segments,
+            ["I'll read the file.", "The magic word is pomegranate."],
+            "each assistant text block is committed as its own message"
+        );
+    }
+
+    /// Narration before a tool call must be committed before the tool runs so
+    /// the transcript stays chronological (text, tool, text) instead of
+    /// merging every text block into one message after all tool calls.
+    #[tokio::test]
+    async fn text_segment_is_committed_before_the_following_tool_use() {
+        let engine = ClaudeCodeEngine::new_with_runner(
+            ClaudeCodeConfig::default(),
+            Arc::new(FakeRunner {
+                events: vec![
+                    // No assistant-message completion before the tool starts.
+                    StreamEvent::ContentChunk("Checking.".to_string()),
+                    StreamEvent::ToolUseStart {
+                        id: "toolu_1".to_string(),
+                        name: "Bash".to_string(),
+                        input: serde_json::Map::from_iter([("command".to_string(), json!("ls"))]),
+                    },
+                    StreamEvent::ContentChunk("Done.".to_string()),
+                    StreamEvent::TurnComplete(MessageResponse {
+                        content: String::new(),
+                        blocks: Vec::new(),
+                        model: String::new(),
+                        stop_reason: Some("end_turn".to_string()),
+                        session_id: "session-1".to_string(),
+                        usage: None,
+                    }),
+                ],
+            }),
+        );
+        let events = collect_events(&engine, request()).await;
+        let order = events
+            .iter()
+            .filter_map(|event| match event {
+                InferenceEvent::OutputItemCompleted(item) => Some(format!(
+                    "segment:{}",
+                    item["content"][0]["text"].as_str().unwrap()
+                )),
+                InferenceEvent::ToolCallCompleted(call) => Some(format!("tool:{}", call.name)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        // The trailing text is left to the runtime's terminal completion.
+        assert_eq!(order, ["segment:Checking.", "tool:Bash"]);
+        assert!(
+            events
+                .iter()
+                .filter_map(|event| match event {
+                    InferenceEvent::OutputItemCompleted(item) => item.get("id"),
+                    _ => None,
+                })
+                .next()
+                .is_none(),
+            "segments carry no provider item id"
+        );
+    }
+
+    #[test]
+    fn resume_boundary_skips_tool_output_after_the_last_text_segment() {
+        let transcript = vec![
+            TranscriptItem::UserMessage(UserMessage::text("q1")),
+            TranscriptItem::AssistantMessage(AssistantMessage {
+                text: "Checking.".to_string(),
+                phase: None,
+            }),
+            TranscriptItem::ToolCall(roder_api::transcript::ToolCallRecord {
+                id: "call".to_string(),
+                name: "shell".to_string(),
+                arguments: "{}".to_string(),
+            }),
+            TranscriptItem::ProviderMetadata(json!({})),
+            TranscriptItem::UserMessage(UserMessage::text("q2")),
+        ];
+        assert_eq!(delta_boundary(&transcript), 4);
+        assert_eq!(delta_boundary(&transcript[..2]), 2);
+        assert_eq!(delta_boundary(&transcript[..1]), 0);
     }
 
     /// Claude-in-Chrome browser tools are executed by the CLI itself, not by
