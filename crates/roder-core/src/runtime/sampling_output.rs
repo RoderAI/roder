@@ -25,12 +25,16 @@ impl SamplingOutput {
         item: serde_json::Value,
         transcript: &mut Vec<TranscriptItem>,
     ) -> anyhow::Result<()> {
-        let key = item
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .map(String::from)
-            .unwrap_or_else(|| item.to_string());
-        if !self.item_ids.insert(key) {
+        let id = item.get("id").and_then(serde_json::Value::as_str);
+        // Native provider messages always carry ids. An id-less assistant
+        // message is a plain text segment from a provider that runs its own
+        // agent loop in one stream (Claude Code): identical segments are
+        // distinct messages, and there is no raw output worth replaying.
+        let text_segment = id.is_none()
+            && item.get("type").and_then(serde_json::Value::as_str) == Some("message")
+            && item["role"] == "assistant";
+        let key = id.map(String::from).unwrap_or_else(|| item.to_string());
+        if !text_segment && !self.item_ids.insert(key) {
             return Ok(());
         }
         match item.get("type").and_then(serde_json::Value::as_str) {
@@ -72,6 +76,9 @@ impl SamplingOutput {
                 }
             }
             _ => {}
+        }
+        if text_segment {
+            return Ok(());
         }
         // Preserve opaque reasoning, completed tool calls and item ids even
         // when the HTTP stream never reaches response.completed.

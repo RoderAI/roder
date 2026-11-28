@@ -18,6 +18,9 @@ pub(crate) struct ThreadItemCacheEntry {
     current_reasoning_item_ids: HashMap<TurnId, String>,
     next_item_event_seq: u64,
     item_ids: HashSet<(TurnId, String)>,
+    /// Items whose latest lifecycle event is a completion. Turn-scoped ids
+    /// (agent messages) are reused, so a later delta opens a new item.
+    completed_item_ids: HashSet<(TurnId, String)>,
     transcript_item_counts: HashMap<TurnId, usize>,
 }
 
@@ -27,6 +30,7 @@ impl Default for ThreadItemCacheEntry {
             current_reasoning_item_ids: HashMap::new(),
             next_item_event_seq: 1,
             item_ids: HashSet::new(),
+            completed_item_ids: HashSet::new(),
             transcript_item_counts: HashMap::new(),
         }
     }
@@ -53,6 +57,10 @@ impl ThreadItemCacheEntry {
                 )
             })
             .collect();
+        let mut completed_item_ids = HashSet::new();
+        for event in &snapshot.item_events {
+            track_completion(&mut completed_item_ids, event);
+        }
         let mut current_reasoning_item_ids = HashMap::new();
         for event in &snapshot.item_events {
             if thread_item_event_kind_is_reasoning(&event.event) {
@@ -74,6 +82,7 @@ impl ThreadItemCacheEntry {
             current_reasoning_item_ids,
             next_item_event_seq,
             item_ids,
+            completed_item_ids,
             transcript_item_counts,
         }
     }
@@ -116,6 +125,7 @@ impl ThreadItemCache {
                 item_event.turn_id.clone(),
                 thread_item_event_kind_item_id(&item_event.event).to_string(),
             ));
+            track_completion(&mut entry.completed_item_ids, item_event);
             if thread_item_event_kind_is_reasoning(&item_event.event) {
                 entry.current_reasoning_item_ids.insert(
                     item_event.turn_id.clone(),
@@ -136,6 +146,20 @@ impl ThreadItemCache {
         self.threads
             .get(thread_id)
             .and_then(|entry| entry.current_reasoning_item_ids.get(turn_id).cloned())
+    }
+
+    pub(crate) fn thread_item_completed(
+        &mut self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        item_id: &str,
+    ) -> bool {
+        self.touch(thread_id);
+        self.threads.get(thread_id).is_some_and(|entry| {
+            entry
+                .completed_item_ids
+                .contains(&(turn_id.clone(), item_id.to_string()))
+        })
     }
 
     pub(crate) fn thread_item_exists(
@@ -206,6 +230,22 @@ impl ThreadItemCache {
             };
             self.threads.remove(&thread_id);
         }
+    }
+}
+
+fn track_completion(completed: &mut HashSet<(TurnId, String)>, event: &ThreadItemEvent) {
+    let key = (
+        event.turn_id.clone(),
+        thread_item_event_kind_item_id(&event.event).to_string(),
+    );
+    match event.event {
+        ThreadItemEventKind::ItemCompleted { .. } => {
+            completed.insert(key);
+        }
+        ThreadItemEventKind::ItemStarted { .. } => {
+            completed.remove(&key);
+        }
+        ThreadItemEventKind::ItemDelta { .. } => {}
     }
 }
 

@@ -84,9 +84,21 @@ async fn item_event_kinds_for_event(
                 };
                 item_id
             };
-            let item_exists = runtime
+            let mut item_exists = runtime
                 .thread_item_exists(&event.thread_id, &event.turn_id, &item_id)
                 .await?;
+            // Agent message ids are turn-scoped. Text that streams after the
+            // previous message with this id completed (for example after a
+            // tool call) is a new message, so start a fresh item rather than
+            // appending to the finished one.
+            if item_exists
+                && matches!(event.event, InferenceEvent::MessageDelta(_))
+                && runtime
+                    .thread_item_completed(&event.thread_id, &event.turn_id, &item_id)
+                    .await?
+            {
+                item_exists = false;
+            }
             let kinds = item_event_kinds_from_inference_event(&event.event, &item_id, item_exists);
             Ok(Some((
                 event.thread_id.clone(),
@@ -693,6 +705,86 @@ mod tests {
                     },
                 },
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn message_delta_after_completed_message_starts_a_new_item() {
+        let mut builder = ExtensionRegistryBuilder::new();
+        builder.inference_engine(Arc::new(FakeInferenceEngine));
+        let runtime = Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap();
+        let thread_id = "thread-1".to_string();
+        let turn_id = "turn-1".to_string();
+        let timestamp = OffsetDateTime::UNIX_EPOCH;
+        let message_event = |text: &str| EventEnvelope {
+            event_id: format!("event-{text}"),
+            seq: 1,
+            timestamp,
+            source: EventSource::Core,
+            kind: "inference.event_received".to_string(),
+            thread_id: Some(thread_id.clone()),
+            turn_id: Some(turn_id.clone()),
+            event: RoderEvent::InferenceEventReceived(InferenceEventReceived {
+                thread_id: thread_id.clone(),
+                turn_id: turn_id.clone(),
+                event: InferenceEvent::MessageDelta(MessageDelta {
+                    text: text.to_string(),
+                    phase: None,
+                }),
+                timestamp,
+            }),
+        };
+        let started = |events: &[ThreadItemEventKind]| {
+            events
+                .iter()
+                .any(|event| matches!(event, ThreadItemEventKind::ItemStarted { .. }))
+        };
+        let record = |events: Vec<ThreadItemEventKind>| {
+            let runtime = &runtime;
+            let thread_id = &thread_id;
+            let turn_id = &turn_id;
+            async move {
+                for kind in events {
+                    runtime
+                        .record_thread_item_event_kind(thread_id, turn_id, timestamp, kind)
+                        .await
+                        .unwrap();
+                }
+            }
+        };
+
+        let (_, _, _, first) = item_event_kinds_for_event(&runtime, &message_event("Checking."))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(started(&first));
+        record(first).await;
+
+        // Still streaming: deltas append to the open item.
+        let (_, _, _, more) = item_event_kinds_for_event(&runtime, &message_event(" More."))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!started(&more));
+        record(more).await;
+
+        record(vec![ThreadItemEventKind::ItemCompleted {
+            item: ThreadItem::AgentMessage {
+                id: "turn-1-agent-final_answer".to_string(),
+                text: "Checking. More.".to_string(),
+                phase: Some("final_answer".to_string()),
+                status: Some(ThreadItemStatus::Completed),
+            },
+        }])
+        .await;
+
+        let (_, _, _, next) = item_event_kinds_for_event(&runtime, &message_event("Done."))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            started(&next),
+            "text after a completed message must open a new item: {next:?}"
         );
     }
 

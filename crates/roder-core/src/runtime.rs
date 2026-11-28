@@ -5558,6 +5558,21 @@ impl Runtime {
             .thread_item_exists(thread_id, turn_id, item_id))
     }
 
+    /// True when the item's latest lifecycle event in this turn is a completion.
+    pub async fn thread_item_completed(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        item_id: &str,
+    ) -> anyhow::Result<bool> {
+        self.ensure_thread_item_cache(thread_id).await?;
+        Ok(self
+            .thread_item_cache
+            .lock()
+            .await
+            .thread_item_completed(thread_id, turn_id, item_id))
+    }
+
     pub async fn current_reasoning_item_id(
         &self,
         thread_id: &ThreadId,
@@ -7920,6 +7935,135 @@ mod tests {
         // The mid-turn tool_use stop reason must not leak; the terminal
         // end_turn step decides the turn's finish reason.
         assert_eq!(completed.finish_reason.as_deref(), Some("stop"));
+    }
+
+    /// A provider that runs its own agent loop (Claude Code) commits each text
+    /// block as an id-less assistant message mid-stream.
+    struct SegmentedTextEngine;
+
+    #[async_trait::async_trait]
+    impl InferenceEngine for SegmentedTextEngine {
+        fn id(&self) -> String {
+            roder_api::catalog::PROVIDER_MOCK.to_string()
+        }
+
+        fn capabilities(&self) -> InferenceCapabilities {
+            InferenceCapabilities::coding_agent_default()
+        }
+
+        async fn list_models(
+            &self,
+            _ctx: InferenceProviderContext<'_>,
+        ) -> anyhow::Result<Vec<roder_api::inference::ModelDescriptor>> {
+            Ok(roder_api::catalog::models_for_provider(
+                roder_api::catalog::PROVIDER_MOCK,
+                true,
+            ))
+        }
+
+        async fn stream_turn(
+            &self,
+            _ctx: InferenceTurnContext<'_>,
+            _request: AgentInferenceRequest,
+        ) -> anyhow::Result<InferenceEventStream> {
+            let delta = |text: &str| {
+                Ok(InferenceEvent::MessageDelta(MessageDelta {
+                    text: text.to_string(),
+                    phase: None,
+                }))
+            };
+            let segment = |text: &str| {
+                Ok(InferenceEvent::OutputItemCompleted(serde_json::json!({
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{ "type": "output_text", "text": text }],
+                })))
+            };
+            Ok(Box::pin(stream::iter(vec![
+                delta("Checking."),
+                segment("Checking."),
+                delta("Checking."),
+                segment("Checking."),
+                delta("Done."),
+                Ok(InferenceEvent::Completed(CompletionMetadata {
+                    stop_reason: Some("end_turn".to_string()),
+                    provider_response_id: None,
+                })),
+            ])))
+        }
+    }
+
+    #[tokio::test]
+    async fn id_less_assistant_segments_persist_as_separate_messages() {
+        let mut builder = ExtensionRegistryBuilder::new();
+        builder.inference_engine(Arc::new(SegmentedTextEngine));
+        let runtime = Arc::new(
+            Runtime::new(
+                builder.build().unwrap(),
+                RuntimeConfig {
+                    policy_mode: PolicyMode::Bypass,
+                    agent_swarm_mode: false,
+                    ultra_mode: false,
+                    ..RuntimeConfig::default()
+                },
+            )
+            .unwrap(),
+        );
+        let mut rx = runtime.subscribe_events();
+        let turn_id = runtime
+            .start_turn(StartTurnRequest {
+                thread_id: "thread-segments".to_string(),
+                message: "go".to_string(),
+                images: Vec::new(),
+                provider_override: None,
+                model_override: None,
+                reasoning_override: None,
+                workspace: test_workspace(),
+                instructions: InstructionBundle {
+                    system: None,
+                    developer: None,
+                    developer_context: None,
+                },
+                developer_context: None,
+                task_ledger_required: false,
+                service_tier_override: None,
+            })
+            .await
+            .unwrap();
+
+        let (messages, metadata) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let mut messages = Vec::new();
+            let mut metadata = 0;
+            loop {
+                let envelope = rx.recv().await.unwrap();
+                if envelope.turn_id.as_deref() != Some(&turn_id) {
+                    continue;
+                }
+                match envelope.event {
+                    RoderEvent::TranscriptItemAppended(event) => match event.item {
+                        Some(TranscriptItem::AssistantMessage(message)) => {
+                            messages.push(message.text)
+                        }
+                        Some(TranscriptItem::ProviderMetadata(value))
+                            if value.get("output").is_some() =>
+                        {
+                            metadata += 1
+                        }
+                        _ => {}
+                    },
+                    RoderEvent::TurnCompleted(_) => break (messages, metadata),
+                    RoderEvent::TurnFailed(event) => panic!("turn failed: {}", event.error),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+
+        // Identical segments are distinct messages; only the uncommitted tail is
+        // persisted at completion, and no raw output is kept for replay.
+        assert_eq!(messages, ["Checking.", "Checking.", "Done."]);
+        assert_eq!(metadata, 0);
     }
 
     #[tokio::test]
