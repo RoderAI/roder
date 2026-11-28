@@ -1,3 +1,13 @@
+## 0.1.2 (2026-11-28)
+
+### Fixes
+
+#### Fix Claude Code prompts stalling on composer suggestions
+
+Disable prompt suggestions only in Roder-managed Claude Code sessions so
+placeholder text does not block new turns. Standalone Claude Code settings are
+unchanged.
+
 ## 0.1.1 (2026-11-28)
 
 ### Features
