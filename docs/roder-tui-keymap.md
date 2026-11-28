@@ -6,7 +6,8 @@ The TUI keeps keyboard actions aligned with mouse interactions so clickable regi
 
 | Action | Default keys |
 | --- | --- |
-| Open palette | `ctrl+p` |
+| Open command palette | `ctrl+k` |
+| Open model, provider, backend, and settings menu | `ctrl+p` |
 | Cycle policy mode (`default` -> `accept_all` -> `plan` -> `bypass`) | `shift+tab` |
 | Focus next region | `tab` |
 | Focus previous region | `shift+tab` |
@@ -23,15 +24,31 @@ The TUI keeps keyboard actions aligned with mouse interactions so clickable regi
 
 ## Configuration
 
-Key bindings can be overridden in the user config under `[tui.keymap]`.
+Global shortcuts can be overridden in `~/.roder/config.toml` under `[tui.keymap]`.
+Each entry maps an action id to one key or a list of keys:
 
 ```toml
 [tui.keymap]
-"palette/open" = ["ctrl+k"]
-"selection/copy" = ["y"]
+"palette/open" = ["ctrl+o", "f1"]
+"mode/cycle" = "alt+m"
 ```
 
-Action ids are defined by `roder_tui::keymap::Action`.
+Rebindable actions:
+
+| Action id | Default |
+| --- | --- |
+| `palette/open` | `ctrl+k` |
+| `mode/cycle` | `shift+tab` |
+
+Keys are written as optional `ctrl+`, `shift+`, or `alt+` modifiers followed by
+a character or a named key: `enter`, `esc`, `tab`, `space`, `backspace`,
+`delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`,
+or `f1`..`f24`. An override replaces that action's default keys.
+
+Other action ids in `roder_tui::keymap::Action` are context-specific and keep
+their built-in keys. Unknown action ids, actions that cannot be rebound yet, and
+keys that do not parse are ignored, and the TUI shows a warning for each one
+when it starts.
 
 Command execution shell can be configured under `[tools]`; it is also exposed
 from the Ctrl+P settings menu.

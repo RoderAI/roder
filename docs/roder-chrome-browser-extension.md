@@ -40,7 +40,7 @@ There are four layers, connected in a single chain:
 4. **Model `chrome_*` tools + TUI/CLI.** The `roder-ext-chrome` crate registers
    policy-gated, model-facing tools (`chrome_tabs_list`, `chrome_page_snapshot`,
    `chrome_click`, `chrome_console_read`, …). The TUI exposes a control panel
-   (`/chrome` slash command, plus a ctrl+p palette entry) and the CLI exposes
+   (`/chrome` slash command, plus a Ctrl+K command palette entry) and the CLI exposes
    `roder --chrome` / `roder chrome status|enable|disable|reconnect`.
 
 ### Computer-use primitive repairs in the audit branches
@@ -359,7 +359,7 @@ clear "No Chrome extension is connected" error instead of prompting for a
 separate enable step.
 
 - In the TUI: run `/chrome` to open the control panel (also reachable via the
-  ctrl+p command palette as "Chrome browser plugin") for pairing status and
+  Ctrl+K command palette as "Chrome browser plugin") for pairing status and
   mode controls.
 - From the CLI: `roder chrome status`; `roder chrome enable|disable` remain
   available for inspecting a fresh in-process app-server. These commands do

@@ -14,7 +14,10 @@ Antigravity, and Claude Code. A backend is bound when the app-server starts, so 
 different one restarts Roder with `--backend <id>` and keeps your other flags,
 such as `--yolo` and `--config-dir`. The restart drops `--model` and `resume`
 because models and threads belong to a backend. Antigravity runs its guided
-setup on first use. A running turn must finish or be interrupted first.
+setup on first use. A running turn must finish or be interrupted first. The
+menu lists only backends built into the running binary; Antigravity needs the
+`antigravity` Cargo feature, which the released `base` build leaves out (see
+[Distributions](distributions.md)).
 
 ## Claude Code
 

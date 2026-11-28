@@ -66,7 +66,7 @@ roder plugin disable local-cursor:repo-tools
 roder plugin list
 ```
 
-The Ctrl+P command palette includes a `Marketplaces` source with default
+The Ctrl+K command palette includes a `Marketplaces` source with default
 marketplace metadata, one/all default install rows, a custom add row, refresh,
 search, plugin preview, selected install, all-variants install, installed list,
 disable, and uninstall actions. The provider picker also includes a plugin

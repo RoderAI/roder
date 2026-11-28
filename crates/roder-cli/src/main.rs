@@ -322,7 +322,8 @@ async fn run_cli() -> anyhow::Result<()> {
             app_server.clone(),
         )
         .await?
-        .with_agent_backend(tui_backend);
+        .with_agent_backend(tui_backend)
+        .with_available_agent_backends(built_in_agent_backends());
         let run = tui
             .run_with_options(TuiRunOptions {
                 transcript_recorder: Some(recorder.clone()),
@@ -339,7 +340,8 @@ async fn run_cli() -> anyhow::Result<()> {
     } else {
         let mut tui = TuiApp::new_with_startup(client, default_model, startup)
             .await?
-            .with_agent_backend(tui_backend);
+            .with_agent_backend(tui_backend)
+            .with_available_agent_backends(built_in_agent_backends());
         let run = tui.run().await;
         app_server.shutdown_terminal_backends().await?;
         run?;
@@ -3838,6 +3840,16 @@ fn provider_can_be_registered(
         PROVIDER_XAI => keys.xai.is_some(),
         provider => custom_providers.iter().any(|custom| custom.id == provider),
     }
+}
+
+/// Agent backends compiled into this binary, offered by the TUI's backend menu.
+fn built_in_agent_backends() -> Vec<roder_tui::AgentBackendChoice> {
+    roder_tui::AgentBackendChoice::ALL
+        .into_iter()
+        .filter(|choice| {
+            cfg!(feature = "antigravity") || *choice != roder_tui::AgentBackendChoice::Antigravity
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -175,7 +175,7 @@ Nothing is written to `packages.json`; the package disappears after the run.
 - CLI: `roder install/remove/update` and `roder packages
   list|resources|enable|disable|approve|revoke|sync|init`.
 - Composer: `/packages ...` mirrors the CLI verbs.
-- Ctrl+P palette: a Packages section lists installed packages with
+- Ctrl+K command palette: a Packages section lists installed packages with
   enable/disable toggles, pending-approval actions, and install/update/sync
   rows.
 - App-server JSON-RPC: `packages/list`, `packages/install`,

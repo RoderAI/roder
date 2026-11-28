@@ -1,5 +1,7 @@
 use std::{collections::BTreeMap, str::FromStr};
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Action {
     ExpandToolCall,
@@ -94,6 +96,13 @@ impl Action {
     pub fn keyboard_dispatchable() -> &'static [Action] {
         Self::all()
     }
+
+    /// Actions whose bindings drive live key handling and can be overridden
+    /// with `[tui.keymap]`. Other actions are context-specific and keep their
+    /// built-in keys.
+    pub fn rebindable() -> &'static [Action] {
+        &[Self::OpenPalette, Self::CycleMode]
+    }
 }
 
 impl FromStr for Action {
@@ -117,6 +126,85 @@ impl KeyBinding {
     pub fn new(key: impl Into<String>) -> Self {
         Self { key: key.into() }
     }
+
+    /// Whether this binding (for example `ctrl+k`, `shift+tab`, `f2`, `esc`)
+    /// matches a key event. Non-key bindings such as `wheel` never match.
+    pub fn matches(&self, event: KeyEvent) -> bool {
+        parse_key(&self.key)
+            .is_some_and(|(code, modifiers)| key_event_matches(event, code, modifiers))
+    }
+}
+
+/// Parse a binding such as `ctrl+shift+k` into a key code and modifiers.
+pub fn parse_key(spec: &str) -> Option<(KeyCode, KeyModifiers)> {
+    let spec = spec.trim().to_ascii_lowercase();
+    let mut parts: Vec<&str> = spec.split('+').map(str::trim).collect();
+    // A trailing "+" (e.g. "ctrl++") binds the plus key itself.
+    if spec.ends_with("++") {
+        parts.retain(|part| !part.is_empty());
+        parts.push("+");
+    }
+    let key = parts.pop().filter(|key| !key.is_empty())?;
+    let mut modifiers = KeyModifiers::NONE;
+    for part in parts {
+        modifiers |= match part {
+            "ctrl" | "control" => KeyModifiers::CONTROL,
+            "shift" => KeyModifiers::SHIFT,
+            "alt" | "option" | "meta" => KeyModifiers::ALT,
+            _ => return None,
+        };
+    }
+    let code = match key {
+        "enter" | "return" => KeyCode::Enter,
+        "esc" | "escape" => KeyCode::Esc,
+        "tab" if modifiers.contains(KeyModifiers::SHIFT) => KeyCode::BackTab,
+        "tab" => KeyCode::Tab,
+        "backtab" => KeyCode::BackTab,
+        "space" => KeyCode::Char(' '),
+        "backspace" => KeyCode::Backspace,
+        "delete" | "del" => KeyCode::Delete,
+        "up" => KeyCode::Up,
+        "down" => KeyCode::Down,
+        "left" => KeyCode::Left,
+        "right" => KeyCode::Right,
+        "home" => KeyCode::Home,
+        "end" => KeyCode::End,
+        "pageup" => KeyCode::PageUp,
+        "pagedown" => KeyCode::PageDown,
+        other if other.len() > 1 && other.starts_with('f') => {
+            KeyCode::F(other[1..].parse().ok().filter(|n| (1..=24).contains(n))?)
+        }
+        other => {
+            let mut chars = other.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            KeyCode::Char(c)
+        }
+    };
+    Some((code, modifiers))
+}
+
+fn key_event_matches(event: KeyEvent, code: KeyCode, modifiers: KeyModifiers) -> bool {
+    let relevant = KeyModifiers::CONTROL | KeyModifiers::SHIFT | KeyModifiers::ALT;
+    let mut event_modifiers = event.modifiers & relevant;
+    let mut wanted = modifiers;
+    match (event.code, code) {
+        // Terminals report shift+tab as BackTab with or without SHIFT.
+        (KeyCode::BackTab, KeyCode::BackTab) => {
+            event_modifiers.remove(KeyModifiers::SHIFT);
+            wanted.remove(KeyModifiers::SHIFT);
+        }
+        // Letters: shift is already encoded in the character's case.
+        (KeyCode::Char(a), KeyCode::Char(b)) => {
+            event_modifiers.remove(KeyModifiers::SHIFT);
+            wanted.remove(KeyModifiers::SHIFT);
+            return a.eq_ignore_ascii_case(&b) && event_modifiers == wanted;
+        }
+        _ => {}
+    }
+    event.code == code && event_modifiers == wanted
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,7 +237,7 @@ impl Keymap {
             (Action::PasteToComposer, &["p"][..]),
             (Action::ApproveHunk, &["a"][..]),
             (Action::RejectHunk, &["r"][..]),
-            (Action::OpenPalette, &["ctrl+p"][..]),
+            (Action::OpenPalette, &["ctrl+k"][..]),
             (Action::CycleMode, &["shift+tab"][..]),
             (Action::FocusNextRegion, &["tab"][..]),
             (Action::FocusPreviousRegion, &["shift+tab"][..]),
@@ -192,6 +280,54 @@ impl Keymap {
 
     pub fn bindings_for(&self, action: Action) -> &[KeyBinding] {
         self.bindings.get(&action).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Whether any binding for `action` matches the key event.
+    pub fn matches(&self, action: Action, event: KeyEvent) -> bool {
+        self.bindings_for(action)
+            .iter()
+            .any(|binding| binding.matches(event))
+    }
+
+    /// Build a keymap from `[tui.keymap]` entries (`action id -> keys`).
+    /// Returns warnings for unknown actions, actions that cannot be rebound
+    /// yet, and keys that do not parse; those entries are ignored.
+    pub fn from_config<'a>(
+        entries: impl IntoIterator<Item = (&'a str, Vec<String>)>,
+    ) -> (Self, Vec<String>) {
+        let mut warnings = Vec::new();
+        let mut overrides = Vec::new();
+        for (id, keys) in entries {
+            let Ok(action) = Action::from_str(id) else {
+                warnings.push(format!("[tui.keymap] ignored unknown action {id:?}"));
+                continue;
+            };
+            if !Action::rebindable().contains(&action) {
+                warnings.push(format!(
+                    "[tui.keymap] {id:?} cannot be rebound yet; rebindable actions: {}",
+                    Action::rebindable()
+                        .iter()
+                        .map(|action| action.id())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                continue;
+            }
+            let (valid, invalid): (Vec<_>, Vec<_>) =
+                keys.into_iter().partition(|key| parse_key(key).is_some());
+            for key in invalid {
+                warnings.push(format!(
+                    "[tui.keymap] ignored unrecognized key {key:?} for {id:?}"
+                ));
+            }
+            if !valid.is_empty() {
+                overrides.push(KeyBindingOverride {
+                    action,
+                    keys: valid,
+                });
+            }
+        }
+        (Self::default().with_overrides(overrides), warnings)
     }
 }
 
@@ -243,6 +379,72 @@ mod tests {
                 action.id()
             );
         }
+    }
+
+    fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn default_shortcuts_match_live_keys() {
+        let keymap = Keymap::default();
+        assert!(keymap.matches(
+            Action::OpenPalette,
+            key(KeyCode::Char('k'), KeyModifiers::CONTROL)
+        ));
+        assert!(!keymap.matches(
+            Action::OpenPalette,
+            key(KeyCode::Char('p'), KeyModifiers::CONTROL)
+        ));
+        assert!(keymap.matches(
+            Action::CycleMode,
+            key(KeyCode::BackTab, KeyModifiers::SHIFT)
+        ));
+        assert!(keymap.matches(Action::CycleMode, key(KeyCode::BackTab, KeyModifiers::NONE)));
+        assert!(!keymap.matches(Action::CycleMode, key(KeyCode::Tab, KeyModifiers::NONE)));
+    }
+
+    #[test]
+    fn parses_modifiers_named_keys_and_function_keys() {
+        assert_eq!(
+            parse_key("Ctrl+Shift+K"),
+            Some((
+                KeyCode::Char('k'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT
+            ))
+        );
+        assert_eq!(
+            parse_key("alt+enter"),
+            Some((KeyCode::Enter, KeyModifiers::ALT))
+        );
+        assert_eq!(parse_key("f2"), Some((KeyCode::F(2), KeyModifiers::NONE)));
+        assert_eq!(parse_key("wheel"), None);
+        assert_eq!(parse_key("hyper+k"), None);
+    }
+
+    #[test]
+    fn config_overrides_rebindable_actions_and_reports_the_rest() {
+        let (keymap, warnings) = Keymap::from_config([
+            (
+                "palette/open",
+                vec!["ctrl+o".to_string(), "bogus-key".to_string()],
+            ),
+            ("workflow/pause", vec!["z".to_string()]),
+            ("not/an_action", vec!["x".to_string()]),
+        ]);
+        assert!(keymap.matches(
+            Action::OpenPalette,
+            key(KeyCode::Char('o'), KeyModifiers::CONTROL)
+        ));
+        assert!(!keymap.matches(
+            Action::OpenPalette,
+            key(KeyCode::Char('k'), KeyModifiers::CONTROL)
+        ));
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert_eq!(
+            keymap.bindings_for(Action::PauseWorkflow),
+            &[KeyBinding::new("p")]
+        );
     }
 
     #[test]
