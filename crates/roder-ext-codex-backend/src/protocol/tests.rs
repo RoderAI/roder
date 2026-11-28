@@ -9,6 +9,7 @@ fn maps_codex_tool_and_text_events() {
         Some(BackendEvent::ToolStarted {
             id: "i1".into(),
             label: "cargo test".into(),
+            input: None,
         })
     );
     assert_eq!(
@@ -17,6 +18,7 @@ fn maps_codex_tool_and_text_events() {
             id: "i1".into(),
             label: "cargo test".into(),
             summary: "cargo test: inProgress".into(),
+            is_error: false,
         })
     );
     assert_eq!(

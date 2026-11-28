@@ -194,7 +194,7 @@ pub(super) fn selected_invocation(
     Some((command.name.clone(), String::new()))
 }
 
-pub(super) fn help_text(commands: &[CommandDescriptor]) -> String {
+pub(super) fn help_text(commands: &[CommandDescriptor], claude_mode: bool) -> String {
     let mut lines = vec![
         "Slash commands:".to_string(),
         "/clear - Clear the visible conversation state.".to_string(),
@@ -202,8 +202,6 @@ pub(super) fn help_text(commands: &[CommandDescriptor]) -> String {
         "/goal [pause|resume|edit|clear|<objective>] - Manage the thread goal.".to_string(),
         "/retry - Resubmit the last user message.".to_string(),
         "/model - Show or change the active model.".to_string(),
-        "/agents - List configured subagents.".to_string(),
-        "/tasks - Open the background task monitor.".to_string(),
         "/ps [all|stop <id>|stop-all --confirm] - Inspect and stop Roder-owned processes."
             .to_string(),
         "/snapshot [path-or-message] - Create a scoped VCS snapshot.".to_string(),
@@ -214,13 +212,27 @@ pub(super) fn help_text(commands: &[CommandDescriptor]) -> String {
         "/agent-swarm [on|off|status|<prompt>] - Toggle agent-swarm mode or run one swarm task (alias: /swarm).".to_string(),
         "/ultra [on|off|status|<prompt>] - Toggle ultra mode (proactive multi-agent) for any model.".to_string(),
         "/deep-research <question> - Run a multi-agent deep research workflow.".to_string(),
-        "/workflows [list|<run-id>|pause|resume|stop|save|restart-agent|scripts] - Open workflow runs and controls.".to_string(),
         "/webwright [inspect|tail] <workspace> - Inspect Webwright progress and artifacts."
             .to_string(),
         "/webwright:run <task> - Run a one-shot Webwright browser task.".to_string(),
         "/webwright:craft <task> - Craft a reusable Webwright CLI script.".to_string(),
     ];
+    if !claude_mode {
+        lines.extend([
+            "/agents - List configured subagents.".to_string(),
+            "/tasks - Open the background task monitor.".to_string(),
+            "/workflows [list|<run-id>|pause|resume|stop|save|restart-agent|scripts] - Open workflow runs and controls.".to_string(),
+        ]);
+    }
     for command in commands {
+        if claude_mode && super::claude_menu::native_command(&command.name).is_some() {
+            let description = command
+                .description
+                .as_deref()
+                .unwrap_or("Open Claude Code menu.");
+            lines.push(format!("/{} - {description}", command.name));
+            continue;
+        }
         if matches!(
             command.name.as_str(),
             "clear"
@@ -323,7 +335,7 @@ mod tests {
 
     #[test]
     fn help_text_lists_commands() {
-        let help = help_text(&sample_commands());
+        let help = help_text(&sample_commands(), false);
 
         assert!(help.contains("Slash commands:"));
         assert!(

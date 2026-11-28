@@ -768,6 +768,19 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
     method_spec!("thread/set_ultra_mode", "thread", LocalState, NonIdempotent),
     method_spec!("thread/start", "thread", LocalState, NonIdempotent),
     method_spec!("thread/state", "thread", ReadOnly, Idempotent),
+    method_spec!(
+        "thread/terminal/input",
+        "thread",
+        ExternalProcess,
+        NonIdempotent
+    ),
+    method_spec!("thread/terminal/read", "thread", ReadOnly, Idempotent),
+    method_spec!(
+        "thread/terminal/resize",
+        "thread",
+        ExternalProcess,
+        Idempotent
+    ),
     method_spec!("thread/unload", "thread", LocalState, NonIdempotent),
     method_spec!("tools/bind_executor", "tools", LocalState, NonIdempotent),
     method_spec!("tools/call", "tools", LocalState, NonIdempotent),
@@ -776,7 +789,13 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
     method_spec!("tools/resolve", "tools", LocalState, NonIdempotent),
     method_spec!("tools/unbind_executor", "tools", LocalState, NonIdempotent),
     method_spec!("turn/interrupt", "turns", LocalState, NonIdempotent),
-    method_spec!("turn/start", "turns", LocalState, NonIdempotent),
+    method_spec!(
+        "turn/start",
+        "turns",
+        LocalState,
+        NonIdempotent,
+        ["turn/progress"]
+    ),
     method_spec!("turn/steer", "turns", LocalState, NonIdempotent),
     method_spec!("turn/subagentTrace/read", "turns", ReadOnly, Idempotent),
     method_spec!("turn/subagentTraces/list", "turns", ReadOnly, Idempotent),

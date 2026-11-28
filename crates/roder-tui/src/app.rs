@@ -3,6 +3,7 @@ mod agent_activity;
 mod agent_backend;
 mod automations;
 mod chrome;
+mod claude_menu;
 mod commands;
 mod compact;
 mod composer;
@@ -1251,7 +1252,9 @@ impl ProviderMenuItem {
             }
             Self::Models => "Models".to_string(),
             Self::Providers => "Providers".to_string(),
-            Self::AgentBackends => "Agent backend (Roder, Codex, Antigravity)".to_string(),
+            Self::AgentBackends => {
+                "Agent backend (Roder, Codex, Antigravity, Claude Code)".to_string()
+            }
             Self::AgentBackend { choice, active } => choice.menu_label(*active),
             Self::Settings => "Settings".to_string(),
             Self::RoadmapMode => "Roadmaps".to_string(),
@@ -1485,6 +1488,7 @@ where
     queued_prompts: PromptQueue,
     agent_backend: AgentBackendChoice,
     requested_agent_backend: Option<AgentBackendChoice>,
+    claude_menu: Option<claude_menu::Menu>,
     last_user_prompt: Option<PendingPrompt>,
     command_catalog: Vec<CommandDescriptor>,
     slash_command_selection: usize,
@@ -1984,6 +1988,7 @@ where
             queued_prompts: PromptQueue::default(),
             agent_backend: AgentBackendChoice::default(),
             requested_agent_backend: None,
+            claude_menu: None,
             last_user_prompt: None,
             command_catalog,
             slash_command_selection: 0,
@@ -2087,7 +2092,10 @@ where
             needs_redraw |= self.poll_prompt_receipt().await;
             needs_redraw |= self.poll_source_copy_completion().await;
             needs_redraw |= self.poll_older_resume_history().await;
-            needs_redraw |= self.submit_next_queued_prompt().await;
+            needs_redraw |= self.poll_claude_menu(now).await;
+            if self.claude_menu.is_none() {
+                needs_redraw |= self.submit_next_queued_prompt().await;
+            }
             let images_visible = self.image_previews_visible();
             needs_redraw |= self.timeline.set_image_previews_visible(images_visible);
             needs_redraw |= self.timeline.update_image_previews(self.last_frame_width);
@@ -2120,7 +2128,9 @@ where
             // idle, block on input for longer instead of spinning. Backend
             // events are still drained within this interval, and any keystroke
             // wakes the poll immediately.
-            let poll_timeout = if live {
+            let poll_timeout = if self.claude_menu.is_some() {
+                IDLE_POLL_TIMEOUT.min(Duration::from_millis(100))
+            } else if live {
                 self.animation_poll_timeout(next_animation_tick, clock.now())
             } else {
                 IDLE_POLL_TIMEOUT
@@ -2129,6 +2139,10 @@ where
                 needs_redraw = true;
                 match input.read()? {
                     Event::Key(key) => {
+                        if self.claude_menu.is_some() && should_handle_key_event(key) {
+                            self.handle_claude_menu_key(key).await;
+                            continue;
+                        }
                         if self.handle_voice_key(key).await {
                             continue;
                         }
@@ -2436,8 +2450,15 @@ where
                             }
                         }
                     }
+                    Event::Paste(text) if self.claude_menu.is_some() => {
+                        self.paste_claude_menu(text).await;
+                    }
                     Event::Paste(text) => self.handle_paste(text),
-                    Event::Mouse(mouse) if !self.source_copy_active() => self.handle_mouse(mouse),
+                    Event::Mouse(mouse)
+                        if self.claude_menu.is_none() && !self.source_copy_active() =>
+                    {
+                        self.handle_mouse(mouse)
+                    }
                     _ => {}
                 }
             }
@@ -2715,8 +2736,11 @@ where
                             self.active_turn_timer.resume(clock.now());
                             self.progress.set(TerminalProgress::Working);
                         }
-                        if !ev.approved && ev.thread_id == self.thread_id {
-                            self.record_tool_completed(&ev.tool_id, true, None);
+                        if ev.thread_id == self.thread_id
+                            && (!ev.approved
+                                || self.agent_backend == AgentBackendChoice::ClaudeCode)
+                        {
+                            self.record_tool_completed(&ev.tool_id, !ev.approved, None);
                         }
                     }
                     RoderEvent::UserInputRequested(ev) => {
@@ -3518,6 +3542,12 @@ where
     async fn run_slash_command_invocation(&mut self, name: String, args: String) {
         self.composer = composer_textarea(self.theme);
         self.slash_command_selection = 0;
+        if self.agent_backend == AgentBackendChoice::ClaudeCode
+            && let Some(command) = claude_menu::native_command(&name)
+        {
+            self.open_claude_menu(command, args);
+            return;
+        }
         match name.as_str() {
             "clear" => {
                 self.timeline = TimelineState::new(self.scroll_settings, self.timeline_settings);
@@ -3528,8 +3558,10 @@ where
                 self.run_compact_slash_command(&args).await;
             }
             "help" => {
-                self.timeline
-                    .push_system(commands::help_text(&self.command_catalog));
+                self.timeline.push_system(commands::help_text(
+                    &self.command_catalog,
+                    self.agent_backend == AgentBackendChoice::ClaudeCode,
+                ));
                 self.push_event("slash command: /help".to_string());
             }
             "fork" => {
@@ -3805,6 +3837,9 @@ where
     async fn refresh_command_catalog(&mut self) {
         if let Ok(commands) = thread_resume::commands_list(&self.client).await {
             self.command_catalog = commands::with_local_commands(commands);
+            if self.agent_backend == AgentBackendChoice::ClaudeCode {
+                claude_menu::add_commands(&mut self.command_catalog);
+            }
         }
     }
 
@@ -4899,6 +4934,9 @@ where
             self.render_provider_popup(f, area);
         }
         self.workflows.render_overlay(f, area, self.theme);
+        if let Some(menu) = &self.claude_menu {
+            menu.render(f, area, self.theme);
+        }
         if self.plugin_browser.is_some() {
             self.render_plugin_browser(f, area);
         }
@@ -7282,6 +7320,13 @@ where
     }
 
     fn record_provider_metadata(&mut self, metadata: &serde_json::Value) {
+        if self.agent_backend == AgentBackendChoice::ClaudeCode
+            && let Some(caption) = metadata
+                .get("claude_code_working_status")
+                .and_then(serde_json::Value::as_str)
+        {
+            self.working_status_override = Some(caption.to_owned());
+        }
         if let Some(tokens) = reasoning_tokens_from_provider_metadata(metadata) {
             self.current_turn_reasoning_tokens = Some(
                 self.current_turn_reasoning_tokens
@@ -10677,6 +10722,7 @@ mod tests {
             queued_prompts: PromptQueue::default(),
             agent_backend: AgentBackendChoice::default(),
             requested_agent_backend: None,
+            claude_menu: None,
             last_user_prompt: None,
             command_catalog: built_in_command_catalog(),
             slash_command_selection: 0,

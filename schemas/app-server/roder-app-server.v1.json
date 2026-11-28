@@ -2360,6 +2360,33 @@
       "sideEffect": "readOnly"
     },
     {
+      "method": "thread/terminal/input",
+      "paramsType": "ThreadTerminalInputParams",
+      "resultType": "ThreadTerminalInputResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
+      "method": "thread/terminal/read",
+      "paramsType": "ThreadTerminalReadParams",
+      "resultType": "ThreadTerminalReadResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/terminal/resize",
+      "paramsType": "ThreadTerminalResizeParams",
+      "resultType": "ThreadTerminalResizeResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
       "method": "thread/unload",
       "paramsType": "ThreadUnloadParams",
       "resultType": "ThreadUnloadResult",
@@ -2438,7 +2465,10 @@
       "stability": "stable",
       "featureGroup": "turns",
       "idempotency": "nonIdempotent",
-      "sideEffect": "localState"
+      "sideEffect": "localState",
+      "notifications": [
+        "turn/progress"
+      ]
     },
     {
       "method": "turn/steer",

@@ -73,6 +73,24 @@ pub(crate) fn thread_started_notification(thread: Thread) -> JsonRpcNotification
 
 pub(crate) fn protocol_notifications_for_event(event: &RoderEvent) -> Vec<JsonRpcNotification> {
     match event {
+        RoderEvent::InferenceEventReceived(event) => {
+            let roder_api::inference::InferenceEvent::ProviderMetadata(metadata) = &event.event
+            else {
+                return Vec::new();
+            };
+            let Some(caption) = metadata
+                .get("claude_code_working_status")
+                .and_then(serde_json::Value::as_str)
+            else {
+                return Vec::new();
+            };
+            vec![protocol_notification(
+                "turn/progress",
+                serde_json::json!({
+                    "threadId": event.thread_id, "turnId": event.turn_id, "workingStatus": caption,
+                }),
+            )]
+        }
         RoderEvent::ToolOutputDelta(event) => vec![protocol_notification(
             "thread/toolOutputDelta",
             serde_json::json!({

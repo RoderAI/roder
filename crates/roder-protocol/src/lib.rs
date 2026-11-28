@@ -1,3 +1,5 @@
+mod thread_terminal;
+pub use thread_terminal::*;
 mod thread_events;
 pub use thread_events::*;
 mod thread_history;
@@ -140,6 +142,13 @@ pub struct InitializeResult {
     pub provider: String,
     pub model: String,
     pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_capabilities: Option<AgentBackendCapabilities>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentBackendCapabilities {
+    pub terminal: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

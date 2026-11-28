@@ -16,6 +16,12 @@ The provider ID is `antigravity`, and available models come from the signed-in
 account. See [Agent backends](../agent-backends.md#google-antigravity-subscriptions)
 for prerequisites and the distinction from Roder's Gemini API-key provider.
 
+`roder app-server --backend claude-code` launches an interactive Claude Code
+CLI in a Roder-owned PTY. Use the same thread, turn, item, approval, and
+question contracts as the Roder TUI. The optional terminal endpoints are for
+Claude-specific diagnostics. See the
+[Claude Code backend API](api.md#claude-code-backend).
+
 ## Required Client Methods
 
 | Method | Client caller | Roder backing behavior | Notes |

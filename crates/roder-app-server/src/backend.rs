@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use roder_api::backend::{AgentBackend, AgentBackendSession, BackendHistoryItem, BackendStart};
+use roder_api::backend::{
+    AgentBackend, AgentBackendSession, BackendHistoryItem, BackendStart, BackendTerminalFrame,
+    BackendTerminalInput,
+};
 use roder_api::events::{ApprovalResolved, RoderEvent, TurnFailed, UserInputResolved};
 use roder_api::policy_mode::PolicyMode;
 use roder_core::Runtime;
@@ -15,7 +18,7 @@ use roder_protocol::{
 };
 use serde_json::{Value, json};
 use time::OffsetDateTime;
-use tokio::sync::{RwLock, mpsc, oneshot};
+use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 
 #[derive(Clone)]
 struct ThreadHandle {
@@ -31,7 +34,11 @@ enum Command {
         Option<String>,
         oneshot::Sender<anyhow::Result<String>>,
     ),
-    Interrupt(oneshot::Sender<anyhow::Result<()>>),
+    Interrupt(Option<String>, oneshot::Sender<anyhow::Result<()>>),
+    TerminalRead(oneshot::Sender<anyhow::Result<BackendTerminalFrame>>),
+    TerminalInput(BackendTerminalInput, oneshot::Sender<anyhow::Result<()>>),
+    TerminalResize(u16, u16, oneshot::Sender<anyhow::Result<()>>),
+    Shutdown(oneshot::Sender<anyhow::Result<()>>),
     Archive(oneshot::Sender<anyhow::Result<()>>),
     Approve(String, bool, oneshot::Sender<anyhow::Result<()>>),
     Answer(
@@ -47,6 +54,7 @@ pub(crate) struct AgentBackendBridge {
     threads: RwLock<HashMap<String, ThreadHandle>>,
     request_routes: Arc<RwLock<HashMap<String, String>>>,
     selected_model: RwLock<Option<(String, String)>>,
+    terminal_lifecycle: Mutex<()>,
 }
 
 impl AgentBackendBridge {
@@ -57,12 +65,25 @@ impl AgentBackendBridge {
             threads: RwLock::new(HashMap::new()),
             request_routes: Arc::new(RwLock::new(HashMap::new())),
             selected_model: RwLock::new(None),
+            terminal_lifecycle: Mutex::new(()),
         }
     }
 
     pub async fn handle(&self, req: &JsonRpcRequest) -> Option<Result<Value, JsonRpcError>> {
         let params = req.params.clone().unwrap_or(Value::Null);
-        let result = match req.method.as_str() {
+        let method = req.method.as_str();
+        let result = match method {
+            "thread/resume" if self.backend.has_terminal() => self.resume_terminal(params).await,
+            "thread/unload" if self.backend.has_terminal() => self.unload_terminal(params).await,
+            "thread/history/read" if self.backend.has_terminal() => {
+                self.terminal_history(params).await
+            }
+            _ if method.starts_with("thread/terminal/") && self.backend.has_terminal() => {
+                return self
+                    .handle_terminal(method, params)
+                    .await
+                    .map(|result| result.map_err(backend_rpc_error));
+            }
             "initialize" => self.initialize().await,
             "model/list" => self.models().await,
             "providers/list" => self.providers().await,
@@ -84,26 +105,36 @@ impl AgentBackendBridge {
             "thread/resolve_user_input" => self.answer(params).await,
             _ => return None,
         };
-        Some(result.map_err(|err| JsonRpcError {
-            code: -32000,
-            message: err.to_string(),
-            data: None,
-        }))
+        Some(result.map_err(backend_rpc_error))
     }
 
     async fn start(&self, params: Value) -> anyhow::Result<Value> {
         let params: ThreadStartParams = serde_json::from_value(params)?;
+        let _terminal_lifecycle = if self.backend.has_terminal() {
+            Some(self.terminal_lifecycle.lock().await)
+        } else {
+            None
+        };
         let cwd = params
             .cwd
             .as_deref()
             .map(std::path::PathBuf::from)
             .unwrap_or(std::env::current_dir()?);
-        let model = params.model.clone().or_else(|| {
-            self.selected_model
-                .try_read()
-                .ok()
-                .and_then(|selection| selection.as_ref().map(|(model, _)| model.clone()))
-        });
+        anyhow::ensure!(
+            !self.backend.has_terminal() || cwd.is_absolute(),
+            "Claude Code requires an absolute working directory",
+        );
+        let selected = self
+            .selected_model
+            .read()
+            .await
+            .as_ref()
+            .map(|(model, _)| model.clone());
+        let model = if self.backend.has_terminal() {
+            self.terminal_start_model(&params)?.or(selected)
+        } else {
+            params.model.clone().or(selected)
+        };
         let workspace_id = params.workspace_id.clone();
         let root_id = params.root_id.clone().unwrap_or_default();
         let (thread, reasoning) = self
@@ -123,7 +154,7 @@ impl AgentBackendBridge {
             model_provider: self.backend.id().to_owned(),
             reasoning,
             selection_mode: None,
-            cwd: cwd.display().to_string(),
+            cwd: thread.cwd.clone(),
             workspace_id,
             root_id,
             thread,
@@ -166,6 +197,7 @@ impl AgentBackendBridge {
                         BackendHistoryItem::Tool {
                             id,
                             name,
+                            input,
                             output,
                             status,
                         } => Item::ToolExecution {
@@ -178,7 +210,7 @@ impl AgentBackendBridge {
                             } else {
                                 ThreadItemStatus::Completed
                             },
-                            input: None,
+                            input,
                             error: None,
                         },
                         BackendHistoryItem::Other { id, payload } => Item::Raw {
@@ -194,10 +226,16 @@ impl AgentBackendBridge {
                 started_at: turn.started_at,
                 completed_at: turn.completed_at,
                 duration_ms: None,
-                usage: None,
+                usage: turn.usage,
                 finish_reason: None,
             })
             .collect::<Vec<_>>();
+        let mut usage = roder_api::thread::ThreadUsageMetadata::default();
+        for turn in &history {
+            if let Some(tokens) = &turn.usage {
+                usage.add_turn_token_usage(&turn.id, tokens);
+            }
+        }
         let thread = Thread {
             id: id.clone(),
             preview: snapshot.preview,
@@ -229,7 +267,7 @@ impl AgentBackendBridge {
             name: None,
             message_count: Some(history.len().try_into().unwrap_or(u32::MAX)),
             turns: Some(history),
-            usage: None,
+            usage: (!usage.is_empty()).then_some(usage),
             tool_allowlist: vec![],
             service_tier: None,
             developer_instructions: None,
@@ -259,6 +297,11 @@ impl AgentBackendBridge {
 
     async fn read(&self, params: Value) -> anyhow::Result<Value> {
         let params: ThreadReadParams = serde_json::from_value(params)?;
+        let _terminal_lifecycle = if self.backend.has_terminal() {
+            Some(self.terminal_lifecycle.lock().await)
+        } else {
+            None
+        };
         let handle = if let Some(handle) = self.threads.read().await.get(&params.thread_id).cloned()
         {
             handle
@@ -362,8 +405,24 @@ impl AgentBackendBridge {
 
     async fn turn_start(&self, params: Value) -> anyhow::Result<Value> {
         let params: TurnStartParams = serde_json::from_value(params)?;
+        if self.backend.has_terminal() {
+            anyhow::ensure!(
+                params.input.iter().all(|item| item.kind == "text"
+                    && item.path.is_none()
+                    && item.image_url.is_none())
+                    && params.developer_context.is_none()
+                    && params.mcp_auth_token.is_none()
+                    && params.service_tier.is_none()
+                    && !params.task_ledger_required,
+                "Claude Code turn/start accepts text prompts; use the terminal for native attachments and configuration"
+            );
+        }
         let text = prompt_text(params.prompt, params.input);
-        let selected = self.selected_model.read().await.clone();
+        let selected = if self.backend.has_terminal() {
+            None
+        } else {
+            self.selected_model.read().await.clone()
+        };
         let model = params
             .model
             .or_else(|| selected.as_ref().map(|(model, _)| model.clone()));
@@ -379,6 +438,10 @@ impl AgentBackendBridge {
     }
 
     async fn turn_steer(&self, params: Value) -> anyhow::Result<Value> {
+        anyhow::ensure!(
+            !self.backend.has_terminal(),
+            "use terminal input for native Claude Code steering"
+        );
         let params: TurnSteerParams = serde_json::from_value(params)?;
         let text = prompt_text(params.prompt, params.input);
         let turn_id = self
@@ -394,7 +457,15 @@ impl AgentBackendBridge {
 
     async fn turn_interrupt(&self, params: Value) -> anyhow::Result<Value> {
         let params: TurnInterruptParams = serde_json::from_value(params)?;
-        self.command(&params.thread_id, Command::Interrupt).await?;
+        let expected = if self.backend.has_terminal() {
+            params.turn_id.clone()
+        } else {
+            None
+        };
+        self.command(&params.thread_id, |reply| {
+            Command::Interrupt(expected, reply)
+        })
+        .await?;
         Ok(json!({"turnId":params.turn_id}))
     }
 
@@ -404,9 +475,10 @@ impl AgentBackendBridge {
             .ok_or_else(|| anyhow::anyhow!("missing approvalId"))?;
         let thread_id = self
             .request_routes
-            .write()
+            .read()
             .await
-            .remove(id)
+            .get(id)
+            .cloned()
             .ok_or_else(|| anyhow::anyhow!("approval request expired"))?;
         let approved = params["approved"].as_bool().unwrap_or(false);
         self.command(&thread_id, |tx| {
@@ -422,9 +494,10 @@ impl AgentBackendBridge {
             .ok_or_else(|| anyhow::anyhow!("missing requestId"))?;
         let thread_id = self
             .request_routes
-            .write()
+            .read()
             .await
-            .remove(id)
+            .get(id)
+            .cloned()
             .ok_or_else(|| anyhow::anyhow!("question request expired"))?;
         let answers = params["answers"]
             .as_object()
@@ -465,4 +538,13 @@ impl AgentBackendBridge {
 mod catalog;
 mod events;
 mod session;
+mod terminal;
+
+fn backend_rpc_error(err: anyhow::Error) -> JsonRpcError {
+    JsonRpcError {
+        code: -32000,
+        message: format!("{err:#}"),
+        data: None,
+    }
+}
 use session::{prompt_text, run_session};

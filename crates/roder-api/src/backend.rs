@@ -9,6 +9,12 @@ use std::path::PathBuf;
 use crate::inference::TokenUsage;
 use crate::policy_mode::PolicyMode;
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+mod terminal;
+pub use terminal::{
+    BackendTerminalCommand, BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput,
+};
 
 #[derive(Debug, Clone)]
 pub struct BackendStart {
@@ -29,6 +35,7 @@ pub enum BackendEvent {
     ToolStarted {
         id: String,
         label: String,
+        input: Option<serde_json::Value>,
     },
     ToolOutput {
         id: String,
@@ -38,6 +45,7 @@ pub enum BackendEvent {
         id: String,
         label: String,
         summary: String,
+        is_error: bool,
     },
     FileChanged {
         path: String,
@@ -90,16 +98,18 @@ pub struct BackendModel {
     pub reasoning_efforts: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackendHistoryTurn {
     pub id: String,
     pub status: String,
     pub started_at: Option<i64>,
     pub completed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TokenUsage>,
     pub items: Vec<BackendHistoryItem>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum BackendHistoryItem {
     User {
         id: String,
@@ -112,6 +122,7 @@ pub enum BackendHistoryItem {
     Tool {
         id: String,
         name: String,
+        input: Option<serde_json::Value>,
         output: Option<String>,
         status: String,
     },
@@ -124,6 +135,9 @@ pub enum BackendHistoryItem {
 #[async_trait]
 pub trait AgentBackend: Send + Sync {
     fn id(&self) -> &'static str;
+    fn has_terminal(&self) -> bool {
+        false
+    }
 
     async fn connect(&self, start: BackendStart) -> anyhow::Result<Box<dyn AgentBackendSession>>;
     async fn list_threads(
@@ -165,4 +179,17 @@ pub trait AgentBackendSession: Send {
         answers: Vec<(String, String)>,
     ) -> anyhow::Result<()>;
     async fn next_event(&mut self) -> anyhow::Result<BackendEvent>;
+
+    async fn terminal_frame(&mut self) -> anyhow::Result<BackendTerminalFrame> {
+        anyhow::bail!("this backend has no interactive terminal")
+    }
+    async fn terminal_input(&mut self, _input: BackendTerminalInput) -> anyhow::Result<()> {
+        anyhow::bail!("this backend has no interactive terminal")
+    }
+    async fn terminal_resize(&mut self, _columns: u16, _rows: u16) -> anyhow::Result<()> {
+        anyhow::bail!("this backend has no interactive terminal")
+    }
+    async fn shutdown(&mut self) -> anyhow::Result<()> {
+        Ok(())
+    }
 }

@@ -1525,6 +1525,68 @@ Subsequent reads and appends process only the indexed records or new log suffix.
 Stores and provider-specific backends without this capability report an
 explicit unsupported error; there is no full-read paging fallback.
 
+### Claude Code backend
+
+Launch `roder app-server --backend claude-code` on the machine where an
+authenticated `claude` CLI is installed. Use `--yolo` to select Claude
+Code bypass permissions, or the default policy for ordinary approvals.
+
+Build a conversation UI with the same calls and notifications as the Roder
+TUI:
+
+1. Call `initialize` to confirm `provider: "claude-code"`.
+2. Call `thread/start` with `workspaceId`, an absolute `cwd`, and optional
+   `model`. The response contains the Roder thread ID.
+3. Call `turn/start` with text items such as
+   `{"threadId":"<id>","input":[{"type":"text","text":"Explain this project."}]}`.
+4. Render `turn/started`, `item/started`, `item/agentMessage/delta`,
+   `item/completed`, and `turn/completed`. Tool items contain the native
+   name, arguments, output, and result state. Assistant text is delivered
+   incrementally when Claude supplies display batches. `turn/progress`
+   carries optional updates such as
+   `{"threadId":"<id>","turnId":"<turn>","workingStatus":"Combobulating…"}`.
+   Terminal turns and saved history include `turn.usage` when Claude reports
+   tokens for the main conversation. The totals sum the observed API requests
+   for that turn. Prompt tokens include cache reads and writes, with separate
+   `cached_prompt_tokens` and `cache_creation_prompt_tokens` fields.
+   `context_tokens` describes the most recent request.
+5. Handle `thread/approvalRequested` with `thread/resolve_approval`.
+   The first prompt waits for a workspace trust decision if Claude requires
+   one. Tool approvals use the same notification and response. Handle
+   supported single-choice questions using `thread/userInputRequested` and
+   `thread/resolve_user_input`; key the answers by the question IDs.
+6. Use `turn/interrupt` to stop, `thread/unload` to release the live PTY,
+   and `thread/resume` plus `thread/history/read` to reopen structured
+   history. History pages contain whole turns and use the first included
+   turn ID as the cursor for the previous page.
+
+Use one structured turn at a time. The model and Roder policy are chosen
+when opening the thread. Roder persists the submitted prompt and final
+structured turn. Claude maintains its own native session context.
+
+#### Terminal diagnostics
+
+`backendCapabilities.terminal` in `initialize` indicates these optional
+diagnostic methods. A conversation UI needs no terminal polling.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `thread/terminal/read` | `{"threadId":"<id>"}` | Plain-text screen with `columns`, `rows`, `lines`, zero-based `cursor`, `readyForTurn`, `closed`, and `exitCode`. |
+| `thread/terminal/input` | `{"threadId":"<id>","input":{"kind":"key","key":"Enter"}}` | `{"ok":true}` |
+| `thread/terminal/resize` | `{"threadId":"<id>","columns":100,"rows":30}` | `{"ok":true}` |
+
+Input supports single-line `{"kind":"text","text":"…"}`, bracketed
+`{"kind":"paste","text":"…"}`, and keys such as `Enter`, `Escape`,
+`Up`, `Down`, `BSpace`, `Tab`, and `C-c`. Text and paste each accept
+up to 256 KiB. The viewport is limited to 20–400 columns by 8–200 rows.
+Use `{"kind":"command","command":"workflows"}` to open Claude's Dynamic
+workflows menu and `{"kind":"command","command":"tasks"}` for Claude's
+Background view, which includes subagent activity. Wait for
+`readyForTurn: true` before opening a menu. Then read the screen and forward
+the menu's keys through the terminal methods.
+A structured turn uses the app-server's text, tool, and user interaction
+events. Invalid requests return JSON-RPC error `-32000`.
+
 ### `thread/resume`
 
 Open a stored session and return the first bounded page of its transcript.

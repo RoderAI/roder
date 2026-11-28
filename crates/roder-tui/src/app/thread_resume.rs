@@ -119,6 +119,21 @@ where
         if !thread.model.trim().is_empty() {
             self.model = thread.model.clone();
         }
+        if self.provider == roder_api::catalog::PROVIDER_CLAUDE_CODE {
+            self.thread_tokens = thread.usage.as_ref().map_or(0, |usage| usage.total_tokens);
+            self.context_window_tokens = thread
+                .turns
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .rev()
+                .find_map(|turn| {
+                    turn.usage
+                        .as_ref()
+                        .map(|usage| u64::from(usage.context_window_tokens()))
+                })
+                .unwrap_or_default();
+        }
         self.thread_title = thread
             .name
             .clone()

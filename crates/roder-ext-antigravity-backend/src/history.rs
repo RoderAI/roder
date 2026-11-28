@@ -12,6 +12,7 @@ fn turn(snapshot: &mut BackendThreadSnapshot) -> &mut BackendHistoryTurn {
 
 fn new_turn(snapshot: &mut BackendThreadSnapshot) {
     snapshot.turns.push(BackendHistoryTurn {
+        usage: None,
         id: format!("antigravity-replay-{}", snapshot.turns.len() + 1),
         status: "completed".into(),
         started_at: None,
@@ -105,6 +106,7 @@ pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
                 turn(snapshot).items.push(BackendHistoryItem::Tool {
                     id: id.into(),
                     name: name.unwrap_or("Antigravity tool").into(),
+                    input: update.get("rawInput").cloned(),
                     output,
                     status: status.unwrap_or("pending").into(),
                 });
@@ -178,7 +180,7 @@ mod tests {
         chunk(&mut snapshot, "agent_message_chunk", "done");
         assert_eq!(snapshot.turns[0].items.len(), 3);
         assert!(matches!(&snapshot.turns[0].items[1],
-            BackendHistoryItem::Tool { id, name, output: Some(output), status }
+            BackendHistoryItem::Tool { id, name, output: Some(output), status, .. }
             if id == "test-1" && name == "Run tests" && output == "passed" && status == "completed"));
         chunk(&mut snapshot, "user_message_chunk", "next");
         record(
@@ -196,6 +198,7 @@ mod tests {
     fn live_turn_keeps_user_message_and_records_assistant_once() {
         let mut snapshot = BackendThreadSnapshot::default();
         snapshot.turns.push(BackendHistoryTurn {
+            usage: None,
             id: "rpc-5".into(),
             status: "in_progress".into(),
             started_at: None,

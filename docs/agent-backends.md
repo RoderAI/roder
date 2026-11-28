@@ -9,12 +9,63 @@ the Roder protocol.
 
 ## Switching backends in the TUI
 
-Press Ctrl+P and choose **Agent backend** to switch between Roder, Codex, and
-Antigravity. A backend is bound when the app-server starts, so choosing a
+Press Ctrl+P and choose **Agent backend** to switch between Roder, Codex,
+Antigravity, and Claude Code. A backend is bound when the app-server starts, so choosing a
 different one restarts Roder with `--backend <id>` and keeps your other flags,
 such as `--yolo` and `--config-dir`. The restart drops `--model` and `resume`
 because models and threads belong to a backend. Antigravity runs its guided
 setup on first use. A running turn must finish or be interrupted first.
+
+## Claude Code
+
+Run the installed interactive Claude Code CLI through Roder's normal composer
+and timeline:
+
+```sh
+roder --backend claude-code
+roder --backend claude-code --model haiku
+roder --backend claude-code --yolo
+```
+
+Sign in using the installed `claude` CLI. Set
+`RODER_CLAUDE_CODE_CLI_PATH` to select another installation. Roder owns a
+private PTY and terminal emulator for the interactive process. The composer,
+assistant text, tool activity, workspace trust, permission requests, and
+supported Claude questions appear in Roder's own UI. The backend runs without
+a tmux installation or user tmux configuration.
+
+Roder maps `--yolo` to Claude Code's `bypassPermissions` mode. Use
+`--mode plan` for plan mode or `--mode accept_edits` for accepted edits.
+Claude owns its tools, login, and workspace configuration. Complete CLI
+sign-in separately when Claude has not authenticated on the host. Roder displays Claude's
+actual spinner wording and reports main-conversation input and output tokens
+when the native transcript includes usage. Cache reads and writes are
+included in input and available separately in the API.
+
+In Claude mode, `/workflows` opens Claude's Dynamic workflows menu.
+`/tasks`, `/agents`, and `/subagents` open Claude's Background view for its
+subagent activity. Open either menu from the idle composer. Use the menu's
+own navigation keys and Esc to return to chat.
+
+Use `roder --backend claude-code resume` to pick a saved conversation, or pass
+a Roder thread ID after `resume`. Roder saves its structured turn history in
+the active Roder config directory. Claude resumes its own native context in
+the private PTY.
+
+Desktop can launch `roder app-server --backend claude-code` and use the
+[standard conversation API](app-server/api.md#claude-code-backend). The
+optional terminal diagnostic methods can inspect a native menu that requires
+Claude-specific controls.
+
+```sh
+make build
+python3 scripts/roder-claude-terminal-smoke.py --binary bin/roder
+python3 scripts/roder-claude-terminal-smoke.py --binary bin/roder --live
+```
+
+The app-server scenario can run with `--api-only`. tmux is used as the
+outer TUI test driver when that check is enabled. Live mode sends short
+inference prompts with bypass permissions in a temporary workspace.
 
 ## Codex
 

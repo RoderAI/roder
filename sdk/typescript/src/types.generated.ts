@@ -2362,6 +2362,33 @@ export const appServerManifest = {
       "sideEffect": "readOnly"
     },
     {
+      "method": "thread/terminal/input",
+      "paramsType": "ThreadTerminalInputParams",
+      "resultType": "ThreadTerminalInputResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
+      "method": "thread/terminal/read",
+      "paramsType": "ThreadTerminalReadParams",
+      "resultType": "ThreadTerminalReadResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/terminal/resize",
+      "paramsType": "ThreadTerminalResizeParams",
+      "resultType": "ThreadTerminalResizeResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
       "method": "thread/unload",
       "paramsType": "ThreadUnloadParams",
       "resultType": "ThreadUnloadResult",
@@ -2440,7 +2467,10 @@ export const appServerManifest = {
       "stability": "stable",
       "featureGroup": "turns",
       "idempotency": "nonIdempotent",
-      "sideEffect": "localState"
+      "sideEffect": "localState",
+      "notifications": [
+        "turn/progress"
+      ]
     },
     {
       "method": "turn/steer",
@@ -3186,6 +3216,9 @@ export const appServerMethods = [
   "thread/set_ultra_mode",
   "thread/start",
   "thread/state",
+  "thread/terminal/input",
+  "thread/terminal/read",
+  "thread/terminal/resize",
   "thread/unload",
   "tools/bind_executor",
   "tools/call",

@@ -1,5 +1,9 @@
 # Roder Claude Code Provider
 
+For the interactive Claude Code backend in Roder, use
+[`roder --backend claude-code`](agent-backends.md#claude-code).
+This page covers the Claude Agent SDK inference provider.
+
 Roder exposes Claude Code as a first-class inference provider id:
 
 ```text

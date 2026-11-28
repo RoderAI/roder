@@ -81,6 +81,7 @@ pub(super) fn tool_event(item: &Value, completed: bool) -> Option<BackendEvent> 
         Some(BackendEvent::ToolFinished {
             id,
             label: label.to_owned(),
+            is_error: item["status"] == "failed",
             summary: format!(
                 "{label}: {}",
                 item.get("status").and_then(Value::as_str).unwrap_or("done")
@@ -90,6 +91,7 @@ pub(super) fn tool_event(item: &Value, completed: bool) -> Option<BackendEvent> 
         Some(BackendEvent::ToolStarted {
             id,
             label: label.to_owned(),
+            input: None,
         })
     }
 }
@@ -113,6 +115,7 @@ pub(super) fn snapshot_from_thread(thread: &Value) -> BackendThreadSnapshot {
                     .filter_map(history_item)
                     .collect();
                 Some(BackendHistoryTurn {
+                    usage: None,
                     id,
                     status: string_at(turn, "status"),
                     started_at: turn["startedAt"].as_i64(),
@@ -149,6 +152,7 @@ fn history_item(item: &Value) -> Option<BackendHistoryItem> {
                     .or_else(|| item["tool"].as_str())
                     .unwrap_or_else(|| item["type"].as_str().unwrap_or("Tool"))
                     .to_owned(),
+                input: None,
                 output: item["aggregatedOutput"]
                     .as_str()
                     .or_else(|| item["output"].as_str())
