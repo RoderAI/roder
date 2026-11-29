@@ -1,18 +1,8 @@
----
-roder: minor
-roder-api: patch
-roder-app-server: patch
-roder-ext-antigravity-backend: patch
-roder-ext-claude-code-backend: patch
-roder-ext-codex-backend: patch
-roder-ext-pi-backend: minor
-roder-protocol: minor
-roder-sdk-python: minor
-roder-sdk-typescript: minor
-roder-tui: minor
----
+## 0.1.1 (2026-11-29)
 
-# Use Pi as a Roder agent backend
+### Features
+
+#### Use Pi as a Roder agent backend
 
 Run the installed Pi coding agent through the TUI or app-server. Pi owns its
 models, credentials, and tools; Roder exposes its streamed text and tool
