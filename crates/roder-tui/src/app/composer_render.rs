@@ -1,5 +1,5 @@
 //! Composer frame: a thick mode-colored bar on the left of a tinted surface,
-//! with a mode/model info line under the input (OpenCode-style).
+//! with mode, model and key hints under the input.
 //!
 //! ```text
 //! ▌
@@ -115,6 +115,7 @@ pub(super) fn render_composer(
     area: Rect,
     composer: &TextArea<'static>,
     chrome: ComposerChrome<'_>,
+    hints: &[String],
 ) {
     f.render_widget(composer, area);
 
@@ -135,6 +136,14 @@ pub(super) fn render_composer(
         chrome.model.to_string(),
         chrome.theme.muted().patch(surface),
     ));
+    let mut width = spans.iter().map(Span::width).sum::<usize>();
+    for hint in hints {
+        let span = Span::styled(format!("  {hint}"), chrome.theme.muted().patch(surface));
+        if width + span.width() <= usize::from(inner.width) {
+            width += span.width();
+            spans.push(span);
+        }
+    }
     f.buffer_mut()
         .set_line(inner.x, y, &Line::from(spans), inner.width);
 }

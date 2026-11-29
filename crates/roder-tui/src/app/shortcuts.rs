@@ -9,9 +9,9 @@ use ratatui::{
 use super::{Theme, centered_rect};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub(super) enum FooterShortcutContext {
-    ComposerIdle,
-    ComposerRunning,
+pub(super) enum ComposerShortcutContext {
+    Idle,
+    Running,
     Timeline,
 }
 
@@ -217,22 +217,7 @@ const HELP_DIALOG_GROUPS: &[ShortcutGroup] = &[
     },
 ];
 
-/// Compact footer hints: only what you can't discover elsewhere. The full
-/// catalogs above stay in the `?` dialog.
-const FOOTER_IDLE_SHORTCUTS: &[Shortcut] = &[];
-
-const FOOTER_RUNNING_SHORTCUTS: &[Shortcut] = &[
-    Shortcut {
-        keys: "esc",
-        action: "interrupt",
-    },
-    Shortcut {
-        keys: "tab",
-        action: "queue",
-    },
-];
-
-const FOOTER_TIMELINE_SHORTCUTS: &[Shortcut] = &[
+const COMPOSER_TIMELINE_HINTS: &[Shortcut] = &[
     Shortcut {
         keys: "j/k",
         action: "navigate",
@@ -243,26 +228,24 @@ const FOOTER_TIMELINE_SHORTCUTS: &[Shortcut] = &[
     },
 ];
 
-pub(super) fn footer_hint(context: FooterShortcutContext, has_todos: bool) -> String {
-    let shortcuts = match context {
-        FooterShortcutContext::ComposerIdle => FOOTER_IDLE_SHORTCUTS,
-        FooterShortcutContext::ComposerRunning => FOOTER_RUNNING_SHORTCUTS,
-        FooterShortcutContext::Timeline => FOOTER_TIMELINE_SHORTCUTS,
+/// Keep shortcuts separate so the composer can omit whole hints on narrow panes.
+pub(super) fn composer_hints(
+    context: ComposerShortcutContext,
+    has_todos: bool,
+) -> impl Iterator<Item = String> {
+    let shortcuts: &[Shortcut] = match context {
+        ComposerShortcutContext::Idle => &[],
+        ComposerShortcutContext::Running => &[Shortcut {
+            keys: "tab",
+            action: "queue",
+        }],
+        ComposerShortcutContext::Timeline => COMPOSER_TIMELINE_HINTS,
     };
-    let mut hint = shortcuts
+    shortcuts
         .iter()
-        .map(footer_shortcut)
-        .collect::<Vec<_>>()
-        .join("  ");
-    if !hint.is_empty() {
-        hint.push_str("  ");
-    }
-    hint.push_str("? shortcuts");
-    if has_todos {
-        hint.push_str("  ");
-        hint.push_str(&footer_shortcut(&TODO_SHORTCUTS[0]));
-    }
-    hint
+        .map(shortcut_hint)
+        .chain(std::iter::once("? shortcuts".to_string()))
+        .chain(has_todos.then(|| shortcut_hint(&TODO_SHORTCUTS[0])))
 }
 
 pub(super) fn should_open_shortcuts_dialog(
@@ -347,7 +330,7 @@ fn controls_line(theme: Theme) -> Paragraph<'static> {
     .style(theme.dialog_surface())
 }
 
-fn footer_shortcut(shortcut: &Shortcut) -> String {
+fn shortcut_hint(shortcut: &Shortcut) -> String {
     format!("{} {}", shortcut.keys, shortcut.action)
 }
 
@@ -356,12 +339,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn footer_hints_are_derived_from_shortcut_catalog() {
-        let hint = footer_hint(FooterShortcutContext::ComposerIdle, true);
-        assert_eq!(hint, "? shortcuts  ctrl+t toggle todos");
-
-        let running = footer_hint(FooterShortcutContext::ComposerRunning, false);
-        assert_eq!(running, "esc interrupt  tab queue  ? shortcuts");
+    fn composer_hints_match_focus_and_do_not_repeat_interrupt() {
+        assert_eq!(
+            composer_hints(ComposerShortcutContext::Idle, true).collect::<Vec<_>>(),
+            ["? shortcuts", "ctrl+t toggle todos"]
+        );
+        assert_eq!(
+            composer_hints(ComposerShortcutContext::Running, false).collect::<Vec<_>>(),
+            ["tab queue", "? shortcuts"]
+        );
+        assert_eq!(
+            composer_hints(ComposerShortcutContext::Timeline, false).collect::<Vec<_>>(),
+            ["j/k navigate", "enter expand", "? shortcuts"]
+        );
     }
 
     #[test]
