@@ -1,3 +1,10 @@
+## 0.3.3 (2026-11-29)
+
+### Fixes
+
+- Release completed WebSocket sessions before same-thread compaction starts.
+- Retry on a fresh connection when a Responses WebSocket reaches its 60-minute limit.
+
 ## 0.3.2 (2026-11-27)
 
 ### Fixes

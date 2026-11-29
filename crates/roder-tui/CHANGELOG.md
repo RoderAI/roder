@@ -1,3 +1,21 @@
+## 0.4.16 (2026-11-29)
+
+### Features
+
+#### Show Roder thread titles and turn activity in Rex
+
+Rex can show which Roder thread is open and whether a turn is working, waiting
+for approval or an answer, finished, or failed.
+
+### Fixes
+
+- Enable proactive delegation in Agent Swarm mode independently of reasoning effort and guide workers toward coordinated, verified results.
+
+#### Simplify the TUI composer and footer
+
+Show agent count and shortcut hints alongside the model, and use a single
+footer for turn activity without repeating the interrupt hint or event count.
+
 ## 0.4.15 (2026-11-29)
 
 ### Features

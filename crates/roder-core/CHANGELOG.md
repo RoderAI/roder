@@ -1,3 +1,12 @@
+## 0.5.7 (2026-11-29)
+
+### Fixes
+
+- Continue interrupted active goals when reopening a thread without reviving explicitly paused goals.
+- Keep hosted search settings consistent between compaction and sampling on resumed threads.
+- Enable proactive delegation in Agent Swarm mode independently of reasoning effort and guide workers toward coordinated, verified results.
+- Avoid rejecting new input when the previous turn finishes during turn/start.
+
 ## 0.5.6 (2026-11-28)
 
 ### Fixes
