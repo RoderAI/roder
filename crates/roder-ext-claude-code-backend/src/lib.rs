@@ -109,6 +109,7 @@ impl AgentBackend for ClaudeCodeBackend {
         .into_iter()
         .map(|(id, name)| BackendModel {
             id: id.into(),
+            context_window: None,
             name: name.into(),
             is_default: id == "sonnet",
             default_reasoning: "medium".into(),

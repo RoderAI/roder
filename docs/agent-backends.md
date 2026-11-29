@@ -10,14 +10,86 @@ the Roder protocol.
 ## Switching backends in the TUI
 
 Press Ctrl+P and choose **Agent backend** to switch between Roder, Codex,
-Antigravity, and Claude Code. A backend is bound when the app-server starts, so choosing a
-different one restarts Roder with `--backend <id>` and keeps your other flags,
+Antigravity, Claude Code, and Pi. A backend is bound when the app-server starts,
+so choosing a different one restarts Roder with `--backend <id>` and keeps your other flags,
 such as `--yolo` and `--config-dir`. The restart drops `--model` and `resume`
 because models and threads belong to a backend. Antigravity runs its guided
 setup on first use. A running turn must finish or be interrupted first. The
 menu lists only backends built into the running binary; Antigravity needs the
 `antigravity` Cargo feature, which the released `base` build leaves out (see
 [Distributions](distributions.md)).
+
+## Pi
+
+Install the [Pi coding agent](https://pi.dev/) so `pi` is on your `PATH`.
+Open `pi` and use `/login`, or configure a provider in Pi. Roder uses Pi's
+credentials and model catalog, not credentials from Roder's native providers.
+This adapter was developed against Pi 1.7.0's `--mode rpc` protocol.
+
+```sh
+roder --backend pi --yolo
+roder --backend pi --yolo --model 'anthropic/claude-sonnet-4-5'
+roder app-server --backend pi --yolo
+```
+
+Launching with `--yolo` starts in Roder's Bypass mode; you can also select
+Bypass in the TUI before sending. Pi owns its tools and runs with your account's
+permissions. Since Roder cannot enforce approvals or sandboxing in Pi, Pi
+turns are rejected in other Roder policy modes. Pi still applies its own
+project-trust settings; Roder does not pass `--approve`.
+
+The normal Roder composer and timeline support text and inline image prompts,
+streaming text, tool output, token usage, steering, and interruption. Models
+are identified by `<provider>/<model-id>`. The model and thinking level shown
+by Roder update when a Pi extension changes them and the turn finishes.
+Pi extension commands and tools can
+open choice, confirmation, text, and multiline editor dialogs in Roder.
+Pi extensions can also show notices, footer status, and text widgets, set
+the terminal title, and suggest text when the composer is empty.
+Terminal-only extension interfaces still require Pi's own TUI.
+
+Roder displays Pi's streamed thinking separately from answer text. Pi
+manages automatic context compaction with its own settings. In Bypass mode,
+use `/compact [instructions]` while idle to ask Pi to compact manually.
+The slash-command picker also lists Pi's loaded extension commands, prompt
+templates, and skills. Roder shortcuts retain their names; Pi commands
+selected during a turn are queued to run when it finishes.
+
+Use `roder --backend pi resume` or the TUI's thread picker to reopen a saved
+Pi conversation in its original workspace. Roder reads Pi's own JSONL
+history, including text, inline images, visible thinking, and tool results
+on the saved branch. The thread picker uses Pi's display name when set,
+without replacing the first-prompt preview. Discovery checks Pi's
+default session tree and the effective custom session directory for the
+Roder process's working directory. Unloading or archiving a session in
+Roder does not delete the Pi file. If Pi exits mid-turn, Roder ends the
+turn and shows the partial output. Reopen the saved conversation from the
+thread picker to reconnect; only history already saved by Pi is restored.
+
+Use `/branch` in the TUI to search Pi's eligible prompts and branch before
+a selected one. Choose **Clone entire conversation** or run `/branch clone`
+to copy the full history. `/branch <saved-turn-id>` selects a prompt
+directly. The original stays open in the same workspace.
+The TUI puts the prompt and its saved images in the composer for editing
+without sending them.
+Unlike Roder's `/fork`, this does not create a Git worktree.
+Use `/rename <name>` to change the current Pi conversation's display name.
+Use `/stats` while idle to see Pi's cumulative usage, estimated cost, and
+current context-window estimate.
+Use `/queue-mode` while idle to inspect Pi's queue delivery modes, or
+`/queue-mode follow-up all` and `/queue-mode steering one-at-a-time` to
+change them. These settings do not alter the TUI's local prompt queue.
+Interrupting a Pi turn restores unsent native queue text to the composer
+after any existing draft. Pi does not return queued attachments.
+Use `/queue-clear` during a Pi turn to get the same text back without
+interrupting the turn.
+The footer shows Pi's pending steering and follow-up counts separately
+from the TUI's local queue.
+Use `/pi-automation` to inspect automatic compaction and retry, or
+`/pi-automation compaction off` and `/pi-automation retry on` to change
+them while idle. Pi saves these settings for future sessions.
+Use `/export <file.html>` while idle to save a Pi-generated transcript
+locally. Roder does not overwrite an existing file.
 
 ## Claude Code
 

@@ -35,7 +35,10 @@ where
     Ok(threads)
 }
 
-pub(super) async fn commands_list<C>(client: &C) -> anyhow::Result<Vec<CommandDescriptor>>
+pub(super) async fn commands_list<C>(
+    client: &C,
+    thread_id: &str,
+) -> anyhow::Result<Vec<CommandDescriptor>>
 where
     C: AppClient,
 {
@@ -44,7 +47,7 @@ where
             jsonrpc: "2.0".to_string(),
             id: Some(serde_json::json!("commands/list")),
             method: "commands/list".to_string(),
-            params: None,
+            params: Some(serde_json::json!({"threadId": thread_id})),
         })
         .await;
     Ok(decode_response::<CommandsListResult>(res)?.commands)
@@ -86,6 +89,7 @@ where
         let active_turn_id = thread.status.active_turn_id.clone();
         if self.thread_id != thread_id {
             self.agent_activity = super::agent_activity::AgentActivityState::default();
+            self.backend_ui.reset();
             self.welcome = super::welcome::Welcome::default();
         }
         self.thread_id = thread_id.clone();
@@ -120,6 +124,21 @@ where
         if !thread.model.trim().is_empty() {
             self.model = thread.model.clone();
         }
+        if self.provider == "pi" {
+            self.model_context_window = super::context_window_from_options(
+                &self.model_options,
+                &self.provider,
+                &self.model,
+            );
+        }
+        if self.provider == "pi"
+            && let Some(roder_api::inference_routing::ModelSelectionMode::Manual {
+                reasoning: Some(level),
+                ..
+            }) = &thread.selection_mode
+        {
+            self.reasoning_effort.clone_from(level);
+        }
         if self.provider == roder_api::catalog::PROVIDER_CLAUDE_CODE {
             self.thread_tokens = thread.usage.as_ref().map_or(0, |usage| usage.total_tokens);
             self.context_window_tokens = thread
@@ -145,7 +164,7 @@ where
         let mut seen = HashSet::new();
         let items = take_unseen_items(thread.turns.as_deref().unwrap_or_default(), &mut seen);
         let item_count = items.len();
-        let (older_items, visible_items) = split_resume_items(items);
+        let (older_items, visible_items) = split_resume_items(items, self.provider != "pi");
         self.resume_history = ResumeHistoryState {
             older_items,
             loaded_items: visible_items.len(),
@@ -461,7 +480,7 @@ fn resume_item_id(item: &Item) -> &str {
     }
 }
 
-fn split_resume_items(items: Vec<Item>) -> (Vec<Item>, Vec<Item>) {
+fn split_resume_items(items: Vec<Item>, use_compaction_boundary: bool) -> (Vec<Item>, Vec<Item>) {
     if items.len() <= RESUME_VISIBLE_TAIL_ITEMS {
         return (Vec::new(), items);
     }
@@ -470,7 +489,9 @@ fn split_resume_items(items: Vec<Item>) -> (Vec<Item>, Vec<Item>) {
         .enumerate()
         .rev()
         .find_map(|(index, item)| matches!(item, Item::Compaction { .. }).then_some(index + 1))
-        .filter(|start| items.len().saturating_sub(*start) <= RESUME_VISIBLE_TAIL_ITEMS);
+        // Pi writes the summary after the entries it keeps. The position of
+        // the marker in the transcript is not a boundary for display.
+        .filter(|start| use_compaction_boundary && items.len().saturating_sub(*start) <= RESUME_VISIBLE_TAIL_ITEMS);
     let start = latest_compaction_tail_start
         .unwrap_or_else(|| items.len().saturating_sub(RESUME_VISIBLE_TAIL_ITEMS));
     let mut older = items;
@@ -741,6 +762,32 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::*;
+
+    #[test]
+    fn pi_compaction_marker_does_not_hide_retained_history() {
+        let mut items: Vec<_> = (0..RESUME_VISIBLE_TAIL_ITEMS + 2)
+            .map(|i| Item::AgentMessage {
+                id: format!("reply-{i}"),
+                text: format!("Reply {i}"),
+                phase: None,
+                status: Some(roder_protocol::ThreadItemStatus::Completed),
+            })
+            .collect();
+        items.push(Item::Compaction {
+            id: "compaction".into(),
+            summary: "Pi summary".into(),
+            status: Some(roder_protocol::ThreadItemStatus::Completed),
+        });
+
+        let (older, visible) = split_resume_items(items.clone(), false);
+        assert_eq!(older.len(), 3);
+        assert_eq!(visible.len(), RESUME_VISIBLE_TAIL_ITEMS);
+        assert!(matches!(visible.first(), Some(Item::AgentMessage { id, .. }) if id == "reply-3"));
+        assert!(matches!(visible.last(), Some(Item::Compaction { .. })));
+
+        let (_, native_tail) = split_resume_items(items, true);
+        assert!(native_tail.is_empty());
+    }
 
     fn test_thread(items: Vec<Item>) -> Thread {
         Thread {

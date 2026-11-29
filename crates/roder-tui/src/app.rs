@@ -2,6 +2,7 @@
 mod agent_activity;
 mod agent_backend;
 mod automations;
+mod backend_ui;
 mod bottom_bar;
 mod chrome;
 mod claude_menu;
@@ -53,7 +54,12 @@ mod subagent_trace_tests;
 mod team_panes;
 mod team_ui;
 mod terminal_theme;
+mod thread_automation;
+mod thread_export;
+mod thread_queue;
+mod thread_rename;
 mod thread_resume;
+mod thread_stats;
 mod tool_detail;
 mod tool_timeline;
 mod turn_timer;
@@ -113,9 +119,9 @@ use roder_protocol::{
     ThreadResolveApprovalParams, ThreadResolveApprovalResult, ThreadResolveUserInputParams,
     ThreadResolveUserInputResult, ThreadSetAgentSwarmModeResult, ThreadSetModeParams,
     ThreadSetModeResult, ThreadSetUltraModeResult, ThreadStartParams, ThreadStartResult,
-    ThreadStateResult, Turn, TurnInputItem, TurnInterruptParams, TurnStartParams, TurnSteerParams,
-    WebSearchProviderStatus, WebSearchSettings, WorkspaceCreateParams, WorkspaceCreateResult,
-    WorkspaceRootInput,
+    ThreadStateResult, Turn, TurnInputItem, TurnInterruptParams, TurnInterruptResult,
+    TurnStartParams, TurnSteerParams, WebSearchProviderStatus, WebSearchSettings,
+    WorkspaceCreateParams, WorkspaceCreateResult, WorkspaceRootInput,
 };
 use serde_json::Value;
 use tokio::process::Command;
@@ -766,8 +772,9 @@ impl ProviderAuthFlow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ImageAttachment {
-    path: PathBuf,
+enum ImageAttachment {
+    File(PathBuf),
+    Inline(InputImage),
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -822,15 +829,25 @@ struct SelectableLine {
 
 impl ImageAttachment {
     fn new(path: PathBuf) -> Self {
-        Self { path }
+        Self::File(path)
+    }
+
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Self::File(path) => Some(path),
+            Self::Inline(_) => None,
+        }
     }
 
     fn label(&self) -> String {
-        self.path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| self.path.display().to_string())
+        match self.path() {
+            Some(path) => path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| path.display().to_string()),
+            None => "Saved image".into(),
+        }
     }
 }
 
@@ -928,13 +945,14 @@ struct UserInputQuestion {
     header: String,
     question: String,
     options: Vec<UserInputOption>,
+    text_input: Option<roder_api::backend::BackendTextInput>,
 }
 
 /// Modal state for answering one or more `request_user_input` questions. The
 /// runtime blocks the tool call until the client resolves it, so the TUI must
 /// present the options and send `thread/resolve_user_input` with the chosen
 /// answers (keyed by question id).
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Debug, Clone)]
 struct UserInputDialogState {
     request_id: String,
     turn_id: String,
@@ -945,11 +963,12 @@ struct UserInputDialogState {
     selected: usize,
     /// Accumulated answers: question id -> chosen option label.
     answers: serde_json::Map<String, serde_json::Value>,
+    editor: Option<TextArea<'static>>,
 }
 
 impl UserInputDialogState {
     /// Parses the raw `questions` payload from a `UserInputRequested` event.
-    /// Returns `None` when no answerable question (with options) is present.
+    /// Returns `None` when no answerable question is present.
     fn from_event(request_id: String, turn_id: String, questions: &Value) -> Option<Self> {
         let parsed: Vec<UserInputQuestion> = questions
             .as_array()
@@ -958,6 +977,7 @@ impl UserInputDialogState {
         if parsed.is_empty() {
             return None;
         }
+        let editor = dialog::user_input_editor(&parsed[0]);
         Some(Self {
             request_id,
             turn_id,
@@ -965,6 +985,7 @@ impl UserInputDialogState {
             current: 0,
             selected: 0,
             answers: serde_json::Map::new(),
+            editor,
         })
     }
 
@@ -993,13 +1014,17 @@ impl UserInputDialogState {
     /// `answers` ready to send.
     fn commit_current(&mut self) -> bool {
         let question = &self.questions[self.current];
-        if let Some(option) = question.options.get(self.selected) {
+        if let Some(editor) = &self.editor {
+            self.answers
+                .insert(question.id.clone(), Value::String(composer_text(editor)));
+        } else if let Some(option) = question.options.get(self.selected) {
             self.answers
                 .insert(question.id.clone(), Value::String(option.label.clone()));
         }
         if self.current + 1 < self.questions.len() {
             self.current += 1;
             self.selected = 0;
+            self.editor = dialog::user_input_editor(self.current_question());
             false
         } else {
             true
@@ -1026,7 +1051,10 @@ fn parse_user_input_question(value: &Value) -> Option<UserInputQuestion> {
                 .collect()
         })
         .unwrap_or_default();
-    if options.is_empty() {
+    let text_input = value
+        .get("textInput")
+        .and_then(|input| serde_json::from_value(input.clone()).ok());
+    if options.is_empty() && text_input.is_none() {
         return None;
     }
     let id = value
@@ -1047,6 +1075,7 @@ fn parse_user_input_question(value: &Value) -> Option<UserInputQuestion> {
             .unwrap_or("Select an option")
             .to_string(),
         options,
+        text_input,
     })
 }
 
@@ -1391,6 +1420,7 @@ where
     C: AppClient,
 {
     client: C,
+    startup_events: Option<C::EventReceiver>,
     thread_id: String,
     /// Workspace/root the TUI created at startup. Sent with `skills/list` so the
     /// server resolves the full workspace skill registry (not just the global
@@ -1398,6 +1428,7 @@ where
     workspace_id: Option<String>,
     root_id: Option<String>,
     thread_title: Option<String>,
+    backend_ui: backend_ui::BackendUiState,
     thread_message_count: usize,
     active_turn_id: Option<String>,
     pending_turn_requests: Vec<PendingTurnRequest>,
@@ -1631,6 +1662,9 @@ where
         startup: TuiStartup,
         remote_panel_server: Arc<AppServer>,
     ) -> anyhow::Result<Self> {
+        // Pi emits extension UI updates during thread/start and thread/resume.
+        // Keep the subscription alive until the event loop starts.
+        let startup_events = client.subscribe_events();
         if let TuiStartup::TeamAttach { team_id, member_id } = startup.clone() {
             let team = team_read(&client, &team_id)
                 .await?
@@ -1690,6 +1724,7 @@ where
                 },
             )
             .await?;
+            app.retain_startup_events(startup_events);
             app.team_ui.set_team(team.id, team.members);
             app.team_ui.focus_member(&member_id);
             app.load_focused_team_timeline();
@@ -1742,6 +1777,7 @@ where
                 },
             )
             .await?;
+            app.retain_startup_events(startup_events);
             app.apply_resumed_thread(thread, thread_read.lifecycle, thread_read.before);
             return Ok(app);
         }
@@ -1804,6 +1840,7 @@ where
             },
         )
         .await?;
+        app.retain_startup_events(startup_events);
         app.timeline.set_image_origin(image_origin);
         app.workspace_id = Some(skills_workspace_id);
         app.root_id = Some(skills_root_id);
@@ -1823,6 +1860,12 @@ where
         }
 
         Ok(app)
+    }
+
+    fn retain_startup_events(&mut self, events: C::EventReceiver) {
+        if self.provider == "pi" {
+            self.startup_events = Some(events);
+        }
     }
 
     async fn from_thread_parts(
@@ -1868,7 +1911,7 @@ where
             .map(|settings| settings.shell.clone())
             .unwrap_or_else(default_shell_settings);
         let tui_config = load_tui_config().unwrap_or_default();
-        let selected_model = if requested_model.is_empty() {
+        let selected_model = if requested_model.is_empty() || provider == "pi" {
             thread_model
         } else {
             requested_model
@@ -1878,13 +1921,22 @@ where
                 .as_ref()
                 .and_then(|settings| settings.model_context_window),
         );
+        let model_options = if provider == "pi" {
+            request_provider_list(&client)
+                .await
+                .map(|list| provider_options_from_list(&list))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let model_context_window = context_settings.effective_window(
             &provider,
             &selected_model,
-            context_window_for_provider_model(&provider, &selected_model),
+            context_window_from_options(&model_options, &provider, &selected_model)
+                .or_else(|| context_window_for_provider_model(&provider, &selected_model)),
         );
 
-        let command_catalog = thread_resume::commands_list(&client)
+        let command_catalog = thread_resume::commands_list(&client, &thread_id)
             .await
             .map(commands::with_local_commands)
             .unwrap_or_else(|_| built_in_command_catalog());
@@ -1908,10 +1960,12 @@ where
 
         Ok(Self {
             client,
+            startup_events: None,
             thread_id,
             workspace_id: None,
             root_id: None,
             thread_title,
+            backend_ui: backend_ui::BackendUiState::default(),
             thread_message_count,
             active_turn_id: None,
             pending_turn_requests: Vec::new(),
@@ -1965,7 +2019,7 @@ where
             show_shortcuts_dialog: false,
             provider_popup_screen: ProviderPopupScreen::Main,
             provider_choices: Vec::new(),
-            model_options: Vec::new(),
+            model_options,
             pending_reasoning_model: None,
             pending_api_key_provider: None,
             provider_menu_items: Vec::new(),
@@ -2102,7 +2156,10 @@ where
         );
         let clock = SystemClock;
 
-        let mut rx = self.client.subscribe_events();
+        let mut rx = self
+            .startup_events
+            .take()
+            .unwrap_or_else(|| self.client.subscribe_events());
         let mut next_animation_tick = clock.now() + top_status_animation_interval();
 
         let mut needs_redraw = true;
@@ -2136,6 +2193,9 @@ where
             // Reflect the latest turn state onto the terminal's native progress
             // indicator (OSC 9;4). No-op when the state is unchanged.
             let _ = self.progress.flush(session.terminal_mut().backend_mut());
+            let _ = self
+                .backend_ui
+                .flush_title(session.terminal_mut().backend_mut());
             if let Some(rex_status) = &mut rex_status {
                 let _ = rex_status.report(
                     self.thread_title.as_deref(),
@@ -2491,6 +2551,11 @@ where
                             }
                         }
                     }
+                    Event::Paste(text) if self.user_input_dialog.is_some() => {
+                        if let Some(state) = self.user_input_dialog.as_mut() {
+                            dialog::paste_user_input(state, &text);
+                        }
+                    }
                     Event::Paste(text) if self.claude_menu.is_some() => {
                         self.paste_claude_menu(text).await;
                     }
@@ -2561,6 +2626,11 @@ where
                             ev.duration_ms,
                         );
                     }
+                    RoderEvent::ContextCompactionSkipped(ev) if self.compaction_active => {
+                        self.timeline
+                            .push_system(format!("Context compaction skipped: {}", ev.reason));
+                        self.clear_compaction_progress();
+                    }
                     RoderEvent::TurnLifecycleUpdated(ev)
                         if self.active_turn_id.as_deref() == Some(&ev.turn_id) =>
                     {
@@ -2582,6 +2652,7 @@ where
                     RoderEvent::TurnCompleted(ev)
                         if self.active_turn_id.as_deref() == Some(&ev.turn_id) =>
                     {
+                        self.clear_user_input_for_turn(&ev.turn_id);
                         self.flush_streaming_animation_for_thread(&ev.thread_id);
                         let elapsed = self.active_turn_timer.finish(clock.now());
                         self.active_turn_id = None;
@@ -2605,6 +2676,7 @@ where
                     RoderEvent::TurnInterrupted(ev)
                         if self.active_turn_id.as_deref() == Some(&ev.turn_id) =>
                     {
+                        self.clear_user_input_for_turn(&ev.turn_id);
                         self.flush_streaming_animation_for_thread(&ev.thread_id);
                         self.active_turn_id = None;
                         self.lagged_during_active_turn = false;
@@ -2700,6 +2772,7 @@ where
                         }
                     }
                     RoderEvent::TurnFailed(ev) => {
+                        self.clear_user_input_for_turn(&ev.turn_id);
                         self.flush_streaming_animation_for_thread(&ev.thread_id);
                         if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
                             self.active_turn_id = None;
@@ -2788,6 +2861,9 @@ where
                             self.record_tool_completed(&ev.tool_id, !ev.approved, None);
                         }
                     }
+                    RoderEvent::BackendUiUpdated(update) => self.apply_backend_ui(update),
+                    RoderEvent::BackendQueueUpdated(update) => self.apply_backend_queue(update),
+                    RoderEvent::BackendModelUpdated(update) => self.apply_backend_model(update),
                     RoderEvent::UserInputRequested(ev) => {
                         let question = ev
                             .questions
@@ -2813,7 +2889,7 @@ where
                                 self.user_input_dialog = Some(dialog);
                             }
                             None => {
-                                // No answerable options: resolve immediately with
+                                // No answerable questions: resolve immediately with
                                 // an empty object so the blocked tool call does
                                 // not hang the turn.
                                 self.resolve_user_input(
@@ -2979,6 +3055,10 @@ where
         // Clear the progress indicator before we tear down the terminal so we
         // never leave a stale loader in the tab bar / Dock after exit.
         let _ = self.progress.clear(session.terminal_mut().backend_mut());
+        self.backend_ui.reset();
+        let _ = self
+            .backend_ui
+            .flush_title(session.terminal_mut().backend_mut());
         if let Some(rex_status) = &mut rex_status {
             let _ = rex_status.clear();
         }
@@ -3090,6 +3170,13 @@ where
         if let Some(err) = res.error {
             self.record_error(format!("interrupt failed: {}", err.message));
         } else {
+            if let Some(cleared) = res
+                .result
+                .and_then(|result| serde_json::from_value::<TurnInterruptResult>(result).ok())
+                .and_then(|result| result.cleared_queue)
+            {
+                self.restore_pi_queue(cleared);
+            }
             self.push_event("interrupt requested".to_string());
         }
     }
@@ -3256,10 +3343,15 @@ where
     }
 
     async fn handle_user_input_key(&mut self, key: crossterm::event::KeyEvent) {
-        let Some(mut state) = self.user_input_dialog.clone() else {
+        let Some(mut state) = self.user_input_dialog.take() else {
             return;
         };
-        match user_input_action_for_key(key) {
+        let action = if state.editor.is_some() {
+            dialog::text_user_input_action(&mut state, key)
+        } else {
+            user_input_action_for_key(key)
+        };
+        match action {
             UserInputKeyAction::SelectPrevious => {
                 state.select_previous();
                 self.user_input_dialog = Some(state);
@@ -3271,8 +3363,8 @@ where
             UserInputKeyAction::SelectIndex(index) => {
                 if index < state.current_question().options.len() {
                     state.selected = index;
-                    self.user_input_dialog = Some(state);
                 }
+                self.user_input_dialog = Some(state);
             }
             UserInputKeyAction::Confirm => {
                 if state.commit_current() {
@@ -3292,7 +3384,17 @@ where
                 self.resolve_user_input(state.request_id.clone(), answers)
                     .await;
             }
-            UserInputKeyAction::Ignore => {}
+            UserInputKeyAction::Ignore => self.user_input_dialog = Some(state),
+        }
+    }
+
+    fn clear_user_input_for_turn(&mut self, turn_id: &str) {
+        if self
+            .user_input_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.turn_id == turn_id)
+        {
+            self.user_input_dialog = None;
         }
     }
 
@@ -3636,6 +3738,27 @@ where
             "fork" => {
                 self.run_fork_slash_command(&args).await;
             }
+            "branch" if self.agent_backend == AgentBackendChoice::Pi => {
+                self.run_pi_branch_slash_command(&args).await;
+            }
+            "rename" if self.agent_backend == AgentBackendChoice::Pi => {
+                self.run_pi_rename_slash_command(&args).await;
+            }
+            "stats" if self.agent_backend == AgentBackendChoice::Pi => {
+                self.run_pi_stats_slash_command(&args).await;
+            }
+            "queue-mode" if self.agent_backend == AgentBackendChoice::Pi => {
+                self.run_pi_queue_mode_slash_command(&args).await;
+            }
+            "queue-clear" if self.agent_backend == AgentBackendChoice::Pi => {
+                self.run_pi_queue_clear_slash_command(&args).await;
+            }
+            "pi-automation" if self.agent_backend == AgentBackendChoice::Pi => {
+                self.run_pi_automation_slash_command(&args).await;
+            }
+            "export" if self.agent_backend == AgentBackendChoice::Pi => {
+                self.run_pi_export_slash_command(&args).await;
+            }
             "goal" => {
                 self.run_goal_slash_command(&args).await;
             }
@@ -3695,6 +3818,23 @@ where
 
     async fn run_custom_slash_command(&mut self, name: String, args: String) {
         let suffix = slash_command_suffix(&args);
+        if self.agent_backend == AgentBackendChoice::Pi
+            && self
+                .command_catalog
+                .iter()
+                .any(|command| command.name == name && commands::is_pi_command(command))
+        {
+            let prompt = format!("/{name}{suffix}");
+            // Pi's steering RPC cannot execute extension commands. Use normal
+            // prompt admission so commands submitted mid-turn run once idle.
+            self.start_prepared_prompt(PendingPrompt::with_images(
+                prompt.clone(),
+                prompt,
+                Vec::new(),
+            ))
+            .await;
+            return;
+        }
         match self.expand_slash_command(&name, &args).await {
             Ok(expanded) => {
                 let pending = PendingPrompt::with_images(
@@ -3903,11 +4043,15 @@ where
         }));
     }
 
-    async fn refresh_command_catalog(&mut self) {
-        if let Ok(commands) = thread_resume::commands_list(&self.client).await {
+    pub(super) async fn refresh_command_catalog(&mut self) {
+        if let Ok(commands) =
+            thread_resume::commands_list(&self.client, self.focused_thread_id()).await
+        {
             self.command_catalog = commands::with_local_commands(commands);
             if self.agent_backend == AgentBackendChoice::ClaudeCode {
                 claude_menu::add_commands(&mut self.command_catalog);
+            } else if self.agent_backend == AgentBackendChoice::Pi {
+                commands::add_pi_commands(&mut self.command_catalog);
             }
         }
     }
@@ -4433,8 +4577,8 @@ where
         // prompt and the sent message stay identical here.
         let mut pending = PendingPrompt::with_images(display, message, images);
         pending.preview_paths = attachments
-            .into_iter()
-            .map(|attachment| attachment.path)
+            .iter()
+            .filter_map(|attachment| attachment.path().map(Path::to_owned))
             .collect();
         Some(pending)
     }
@@ -4564,7 +4708,7 @@ where
                 if !self
                     .image_attachments
                     .iter()
-                    .any(|existing| existing.path == attachment.path)
+                    .any(|existing| existing == &attachment)
                 {
                     self.image_attachments.push(attachment);
                     added += 1;
@@ -4851,6 +4995,14 @@ where
             .map(|(_, matches, _)| mention::mention_menu_height(Some(matches)))
             .unwrap_or(0);
         let composer_height = composer_height(&mut self.composer, area.width);
+        use roder_api::backend::BackendWidgetPlacement::{AboveEditor, BelowEditor};
+        let max_widget_lines = usize::from(area.height.saturating_sub(16) / 2);
+        let (above_widget, above_height) =
+            self.backend_ui
+                .widget(AboveEditor, self.theme, max_widget_lines);
+        let (below_widget, below_height) =
+            self.backend_ui
+                .widget(BelowEditor, self.theme, max_widget_lines);
         let mut constraints = top_layout_constraints().to_vec();
         if event_height > 0 {
             constraints.push(Constraint::Length(event_height));
@@ -4873,7 +5025,13 @@ where
         if slash_preview_height > 0 {
             constraints.push(Constraint::Length(slash_preview_height));
         }
+        if above_height > 0 {
+            constraints.push(Constraint::Length(above_height));
+        }
         constraints.push(Constraint::Length(composer_height));
+        if below_height > 0 {
+            constraints.push(Constraint::Length(below_height));
+        }
         if workflow_progress_height > 0 {
             constraints.push(Constraint::Length(workflow_progress_height));
         }
@@ -4961,6 +5119,10 @@ where
             );
             composer_index += 1;
         }
+        if above_height > 0 {
+            f.render_widget(above_widget, chunks[composer_index]);
+            composer_index += 1;
+        }
         self.render_copied_helper(f, chunks[composer_index], Instant::now());
         render_composer(
             f,
@@ -4972,6 +5134,10 @@ where
         self.render_voice_transcribing_helper(f, chunks[composer_index]);
         self.render_plan_counter(f, chunks[composer_index]);
         composer_index += 1;
+        if below_height > 0 {
+            f.render_widget(below_widget, chunks[composer_index]);
+            composer_index += 1;
+        }
         if workflow_progress_height > 0 {
             f.render_widget(
                 self.workflows
@@ -5222,7 +5388,9 @@ where
                     Span::styled("image ", self.theme.accent_soft()),
                     Span::styled(attachment.label(), self.theme.text()),
                     Span::styled(
-                        format!("  {}", attachment.path.display()),
+                        attachment
+                            .path()
+                            .map_or_else(String::new, |path| format!("  {}", path.display())),
                         self.theme.muted(),
                     ),
                 ])
@@ -5636,9 +5804,7 @@ where
     async fn open_provider_popup(&mut self) {
         match self.providers_list().await {
             Ok(list) => {
-                self.provider = list.active_provider.clone();
-                self.model = list.active_model.clone();
-                self.reasoning_effort = list.active_reasoning.clone();
+                self.apply_provider_list_defaults(&list);
                 self.provider_choices = provider_choices_from_list(&list);
                 self.model_options = provider_options_from_list(&list);
                 self.model_context_window =
@@ -5667,29 +5833,26 @@ where
     }
 
     async fn providers_list(&self) -> anyhow::Result<ProvidersListResult> {
-        let res = self
-            .client
-            .send_request(JsonRpcRequest {
-                jsonrpc: "2.0".to_string(),
-                id: Some(serde_json::json!("providers/list")),
-                method: "providers/list".to_string(),
-                params: None,
-            })
-            .await;
-        decode_response(res)
+        request_provider_list(&self.client).await
     }
 
     async fn refresh_providers_list(&mut self) -> anyhow::Result<()> {
         let list = self.providers_list().await?;
-        self.provider = list.active_provider.clone();
-        self.model = list.active_model.clone();
-        self.reasoning_effort = list.active_reasoning.clone();
+        self.apply_provider_list_defaults(&list);
         self.provider_choices = provider_choices_from_list(&list);
         self.model_options = provider_options_from_list(&list);
         self.model_context_window =
             context_window_from_options(&self.model_options, &self.provider, &self.model)
                 .or_else(|| context_window_for_provider_model(&self.provider, &self.model));
         Ok(())
+    }
+
+    fn apply_provider_list_defaults(&mut self, list: &ProvidersListResult) {
+        if self.agent_backend != AgentBackendChoice::Pi {
+            self.provider.clone_from(&list.active_provider);
+            self.model.clone_from(&list.active_model);
+            self.reasoning_effort.clone_from(&list.active_reasoning);
+        }
     }
 
     async fn clear_or_logout_provider(&mut self, provider: ProviderChoice) {
@@ -6983,6 +7146,15 @@ where
         mut params: ModelSelectParams,
         persist_as_default: bool,
     ) {
+        if self.agent_backend == AgentBackendChoice::Pi {
+            // A Pi selection is applied to the running thread. Use the
+            // confirmed settings from that request for the model picker.
+            if params.thread_id.is_none() {
+                params.thread_id = Some(self.focused_thread_id().to_owned());
+            }
+            self.apply_model_selection(params, None).await;
+            return;
+        }
         let focused_thread_id = persist_as_default
             .then(|| params.thread_id.take())
             .flatten();
@@ -8661,7 +8833,7 @@ fn image_attachments_from_paste(text: &str) -> Option<Vec<ImageAttachment>> {
         let path = image_path_from_token(&token)?;
         if !attachments
             .iter()
-            .any(|existing: &ImageAttachment| existing.path == path)
+            .any(|existing: &ImageAttachment| existing.path() == Some(path.as_path()))
         {
             attachments.push(ImageAttachment::new(path));
         }
@@ -8800,14 +8972,15 @@ fn image_inputs_from_attachments(
     attachments
         .iter()
         .map(|attachment| {
-            let bytes = std::fs::read(&attachment.path)
-                .map_err(|err| anyhow::anyhow!("{}: {err}", attachment.path.display()))?;
+            let path = match attachment {
+                ImageAttachment::File(path) => path,
+                ImageAttachment::Inline(image) => return Ok(image.clone()),
+            };
+            let bytes =
+                std::fs::read(path).map_err(|err| anyhow::anyhow!("{}: {err}", path.display()))?;
             let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
             Ok(InputImage {
-                image_url: format!(
-                    "data:{};base64,{encoded}",
-                    mime_type_for_image_path(&attachment.path)
-                ),
+                image_url: format!("data:{};base64,{encoded}", mime_type_for_image_path(path)),
             })
         })
         .collect()
@@ -10329,6 +10502,18 @@ fn context_window_for_model(model: &str) -> Option<u32> {
     lookup_model(model).and_then(|entry| (entry.context_window > 0).then_some(entry.context_window))
 }
 
+async fn request_provider_list(client: &impl AppClient) -> anyhow::Result<ProvidersListResult> {
+    let response = client
+        .send_request(JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(serde_json::json!("providers/list")),
+            method: "providers/list".into(),
+            params: None,
+        })
+        .await;
+    decode_response(response)
+}
+
 fn context_window_for_provider_model(provider: &str, model: &str) -> Option<u32> {
     lookup_model_for_provider(provider, model)
         .and_then(|entry| (entry.context_window > 0).then_some(entry.context_window))
@@ -10573,10 +10758,12 @@ mod tests {
         let theme = Theme::for_dark_background(true);
         TuiApp {
             client,
+            startup_events: None,
             thread_id: "thread-test".to_string(),
             workspace_id: None,
             root_id: None,
             thread_title: None,
+            backend_ui: backend_ui::BackendUiState::default(),
             thread_message_count: 0,
             active_turn_id: None,
             pending_turn_requests: Vec::new(),
@@ -10803,6 +10990,8 @@ mod tests {
     struct RecordingClient {
         requests: Arc<StdMutex<Vec<JsonRpcRequest>>>,
         response_error: Option<roder_protocol::JsonRpcError>,
+        branch_result: Option<roder_protocol::ThreadBranchResult>,
+        pi_resume_thread: Option<Thread>,
         events: tokio::sync::broadcast::Sender<roder_api::events::EventEnvelope>,
         notifications: tokio::sync::broadcast::Sender<roder_protocol::JsonRpcNotification>,
     }
@@ -10814,6 +11003,8 @@ mod tests {
             Self {
                 requests: Arc::new(StdMutex::new(Vec::new())),
                 response_error: None,
+                branch_result: None,
+                pi_resume_thread: None,
                 events,
                 notifications,
             }
@@ -10841,14 +11032,51 @@ mod tests {
 
         async fn send_request(&self, request: JsonRpcRequest) -> JsonRpcResponse {
             let id = request.id.clone();
+            let result = match request.method.as_str() {
+                "thread/resume" if let Some(thread) = &self.pi_resume_thread => {
+                    use roder_api::backend::{BackendUiAction, BackendUiUpdate};
+                    let event = RoderEvent::BackendUiUpdated(BackendUiUpdate {
+                        thread_id: thread.id.clone(),
+                        turn_id: None,
+                        action: BackendUiAction::ComposerText {
+                            text: "startup suggestion".into(),
+                        },
+                    });
+                    self.events
+                        .send(roder_api::events::EventEnvelope {
+                            event_id: "startup-ui".into(),
+                            seq: 1,
+                            timestamp: time::OffsetDateTime::UNIX_EPOCH,
+                            source: event.source(),
+                            kind: event.kind().into(),
+                            thread_id: Some(thread.id.clone()),
+                            turn_id: None,
+                            event,
+                        })
+                        .expect("subscribe before resuming Pi");
+                    Some(serde_json::json!({"thread":thread,"hasMore":false}))
+                }
+                "thread/branch_points" if self.branch_result.is_some() => Some(
+                    serde_json::json!({"points":[{"turnId":"saved-1","text":"original prompt"}]}),
+                ),
+                "thread/branch" => self
+                    .branch_result
+                    .as_ref()
+                    .map(|result| serde_json::to_value(result).expect("branch result serializes")),
+                "thread/rename" => Some(serde_json::json!({
+                    "threadId": request.params.as_ref().unwrap()["threadId"],
+                    "name": request.params.as_ref().unwrap()["name"],
+                })),
+                "commands/list" if self.branch_result.is_some() => {
+                    Some(serde_json::json!({"commands":[]}))
+                }
+                _ => Some(serde_json::json!({ "turnId": "turn-recorded" })),
+            };
             self.requests.lock().unwrap().push(request);
             JsonRpcResponse {
                 jsonrpc: "2.0".to_string(),
                 id,
-                result: self
-                    .response_error
-                    .is_none()
-                    .then(|| serde_json::json!({ "turnId": "turn-recorded" })),
+                result: result.filter(|_| self.response_error.is_none()),
                 error: self.response_error.clone(),
             }
         }
@@ -10860,6 +11088,129 @@ mod tests {
         fn subscribe_notifications(&self) -> Self::NotificationReceiver {
             self.notifications.subscribe()
         }
+    }
+
+    #[tokio::test]
+    async fn pi_backend_ui_receives_resume_events_before_the_event_loop() {
+        let mut client = RecordingClient::new();
+        let mut thread = test_thread_with_items("pi-saved", Vec::new());
+        thread.model_provider = "pi".into();
+        client.pi_resume_thread = Some(thread);
+        let server = Arc::new(AppServer::new(Arc::new(
+            Runtime::fake().expect("fake runtime"),
+        )));
+        let mut app = TuiApp::new_with_startup_and_remote(
+            client,
+            String::new(),
+            TuiStartup::ResumeThread("pi-saved".into()),
+            server,
+        )
+        .await
+        .unwrap()
+        .with_agent_backend(AgentBackendChoice::Pi);
+        let envelope = app.startup_events.as_mut().unwrap().try_recv().unwrap();
+        let RoderEvent::BackendUiUpdated(update) = envelope.event else {
+            panic!("expected the Pi extension's startup update");
+        };
+        app.apply_backend_ui(update);
+        assert_eq!(composer_text(&app.composer), "startup suggestion");
+    }
+
+    #[test]
+    fn pi_resume_uses_the_resumed_models_context_limit() {
+        let mut app = test_app().with_agent_backend(AgentBackendChoice::Pi);
+        for (model, limit) in [("custom/a", 32768), ("custom/b", 196608)] {
+            app.model_options.push(ProviderOption {
+                provider_id: "pi".into(),
+                provider_name: "Pi".into(),
+                provider_auth_type: ProviderAuthType::None,
+                provider_authenticated: true,
+                model_id: model.into(),
+                routing_option_id: None,
+                label: model.into(),
+                context_window: Some(limit),
+                default_reasoning: None,
+                reasoning_options: Vec::new(),
+            });
+            let mut thread = test_thread_with_items(model, Vec::new());
+            thread.model_provider = "pi".into();
+            thread.model = model.into();
+            app.apply_thread(thread);
+            assert_eq!(app.model_context_window, Some(limit));
+        }
+    }
+
+    #[tokio::test]
+    async fn pi_branch_switches_threads_and_prefills_without_sending() {
+        let mut client = RecordingClient::new();
+        let mut child = test_thread_with_items("pi-child", Vec::new());
+        child.model_provider = "pi".into();
+        client.branch_result = Some(roder_protocol::ThreadBranchResult {
+            thread: child,
+            prompt: Some("original\nprompt".into()),
+            images: vec![InputImage {
+                image_url: "data:image/png;base64,YWJj".into(),
+            }],
+        });
+        let server = Arc::new(AppServer::new(Arc::new(
+            Runtime::fake().expect("fake runtime"),
+        )));
+        let mut app =
+            test_app_with_client(client.clone(), server).with_agent_backend(AgentBackendChoice::Pi);
+        assert!(
+            app.command_catalog
+                .iter()
+                .any(|command| command.name == "branch")
+        );
+        let source = app.thread_id.clone();
+        app.run_slash_command_invocation("branch".into(), String::new())
+            .await;
+        assert!(app.show_palette);
+        assert_eq!(app.palette_entries.len(), 2);
+        app.palette_query = "original prompt".into();
+        app.handle_palette_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .await;
+        assert_eq!(app.thread_id, "pi-child");
+        assert_eq!(composer_text(&app.composer), "original\nprompt");
+        assert_eq!(app.image_attachments.len(), 1);
+        let draft = app.take_prepared_prompt().expect("editable branch draft");
+        assert_eq!(draft.images[0].image_url, "data:image/png;base64,YWJj");
+        assert!(draft.preview_paths.is_empty());
+        let requests = client.requests.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0].method, "thread/branch_points");
+        assert_eq!(requests[1].method, "thread/branch");
+        assert_eq!(
+            requests[1].params,
+            Some(serde_json::json!({"threadId":source,"fromTurnId":"saved-1"}))
+        );
+        assert_eq!(requests[2].method, "commands/list");
+    }
+
+    #[tokio::test]
+    async fn pi_rename_updates_current_title_without_sending_a_turn() {
+        let client = RecordingClient::new();
+        let server = Arc::new(AppServer::new(Arc::new(
+            Runtime::fake().expect("fake runtime"),
+        )));
+        let mut app =
+            test_app_with_client(client.clone(), server).with_agent_backend(AgentBackendChoice::Pi);
+        assert!(
+            app.command_catalog
+                .iter()
+                .any(|command| command.name == "rename")
+        );
+        let thread_id = app.thread_id.clone();
+        app.run_slash_command_invocation("rename".into(), "  Release planning  ".into())
+            .await;
+        assert_eq!(app.thread_title.as_deref(), Some("Release planning"));
+        let requests = client.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "thread/rename");
+        assert_eq!(
+            requests[0].params,
+            Some(serde_json::json!({"threadId":thread_id,"name":"Release planning"}))
+        );
     }
 
     #[test]
@@ -12443,6 +12794,29 @@ mod tests {
     }
 
     #[test]
+    fn user_input_dialog_edits_and_submits_multiline_text() {
+        let questions = serde_json::json!([{
+            "id": "body",
+            "question": "Edit text",
+            "textInput": {"placeholder": "", "prefill": "one\ntwo", "multiline": true}
+        }]);
+        let mut state = UserInputDialogState::from_event("req".into(), "turn".into(), &questions)
+            .expect("text questions are answerable");
+        let key = |code| crossterm::event::KeyEvent::new(code, KeyModifiers::NONE);
+        assert!(matches!(
+            dialog::text_user_input_action(&mut state, key(KeyCode::Enter)),
+            UserInputKeyAction::Ignore,
+        ));
+        dialog::paste_user_input(&mut state, "three");
+        assert!(matches!(
+            dialog::text_user_input_action(&mut state, key(KeyCode::F(2))),
+            UserInputKeyAction::Confirm,
+        ));
+        assert!(state.commit_current());
+        assert_eq!(state.answers["body"], "one\ntwo\nthree");
+    }
+
+    #[test]
     fn user_input_dialog_navigation_wraps() {
         let mut state = UserInputDialogState::from_event(
             "req-1".to_string(),
@@ -13889,8 +14263,8 @@ mod tests {
         let attachments = image_attachments_from_paste(paste).expect("expected image attachments");
 
         assert_eq!(attachments.len(), 2);
-        assert_eq!(attachments[0].path, first);
-        assert_eq!(attachments[1].path, second);
+        assert_eq!(attachments[0].path(), Some(first.as_path()));
+        assert_eq!(attachments[1].path(), Some(second.as_path()));
     }
 
     #[test]
@@ -13908,7 +14282,7 @@ mod tests {
 
         let attachments = image_attachments_from_paste(paste).expect("expected image attachment");
 
-        assert_eq!(attachments[0].path, path);
+        assert_eq!(attachments[0].path(), Some(path.as_path()));
     }
 
     #[test]

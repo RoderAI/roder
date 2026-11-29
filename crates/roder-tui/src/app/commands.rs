@@ -114,15 +114,90 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
 
 pub(super) fn with_local_commands(mut commands: Vec<CommandDescriptor>) -> Vec<CommandDescriptor> {
     for command in built_in_command_catalog() {
-        if !commands
-            .iter()
-            .any(|existing| existing.name == command.name)
+        match commands
+            .iter_mut()
+            .find(|existing| existing.name == command.name)
         {
-            commands.push(command);
+            Some(existing) if is_pi_command(existing) => *existing = command,
+            Some(_) => {}
+            None => commands.push(command),
         }
     }
     commands.sort_by(|a, b| a.name.cmp(&b.name));
     commands
+}
+
+pub(super) fn is_pi_command(command: &CommandDescriptor) -> bool {
+    matches!(
+        command.source.as_str(),
+        "pi:extension" | "pi:prompt" | "pi:skill"
+    )
+}
+
+pub(super) fn add_pi_commands(commands: &mut Vec<CommandDescriptor>) {
+    commands.retain(|command| {
+        !matches!(
+            command.name.as_str(),
+            "branch"
+                | "export"
+                | "pi-automation"
+                | "queue-clear"
+                | "queue-mode"
+                | "rename"
+                | "stats"
+        )
+    });
+    commands.extend(
+        [
+            (
+                "branch",
+                "Pick a Pi branch point or clone the conversation in the same workspace.",
+                Some("[clone|saved-turn-id]"),
+            ),
+            (
+                "export",
+                "Save the Pi conversation as an HTML file.",
+                Some("<file.html>"),
+            ),
+            (
+                "pi-automation",
+                "Show or change Pi's automatic compaction and retry.",
+                Some("[compaction|retry on|off]"),
+            ),
+            (
+                "queue-clear",
+                "Recover pending Pi input without interrupting the active turn.",
+                None,
+            ),
+            (
+                "queue-mode",
+                "Show or change Pi's native queue delivery modes.",
+                Some("[steering|follow-up all|one-at-a-time]"),
+            ),
+            (
+                "rename",
+                "Change the Pi conversation's display name.",
+                Some("<name>"),
+            ),
+            (
+                "stats",
+                "Show Pi's session usage and current context.",
+                None,
+            ),
+        ]
+        .into_iter()
+        .map(|(name, description, argument_hint)| CommandDescriptor {
+            name: name.into(),
+            description: Some(description.into()),
+            argument_hint: argument_hint.map(str::to_owned),
+            source: "built-in".into(),
+            model: None,
+            agent: None,
+            has_shell_includes: false,
+            has_url_includes: false,
+        }),
+    );
+    commands.sort_by(|a, b| a.name.cmp(&b.name));
 }
 
 pub(super) fn slash_query(input: &str) -> Option<&str> {

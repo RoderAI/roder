@@ -22,6 +22,10 @@ question contracts as the Roder TUI. The optional terminal endpoints are for
 Claude-specific diagnostics. See the
 [Claude Code backend API](api.md#claude-code-backend).
 
+`roder app-server --backend pi` delegates to the installed Pi CLI in JSONL
+RPC mode. Its provider ID is `pi`. See [Pi](../agent-backends.md#pi) for
+setup and the Bypass policy requirement.
+
 ## Required Client Methods
 
 | Method | Client caller | Roder backing behavior | Notes |

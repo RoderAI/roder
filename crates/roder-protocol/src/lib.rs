@@ -2,8 +2,14 @@ mod thread_terminal;
 pub use thread_terminal::*;
 mod thread_events;
 pub use thread_events::*;
+mod thread_automation;
 mod thread_history;
+mod thread_queue;
+mod thread_session_entries;
+pub use thread_automation::*;
 pub use thread_history::*;
+pub use thread_queue::*;
+pub use thread_session_entries::*;
 pub mod agent_node;
 pub mod chrome;
 pub mod external_tools;
@@ -740,6 +746,79 @@ pub struct ThreadUnloadParams {
     pub thread_id: ThreadId,
 }
 
+/// Copy a conversation without creating a new workspace or worktree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadBranchParams {
+    pub thread_id: ThreadId,
+    /// Branch immediately before this saved user turn; omit to copy all history.
+    pub from_turn_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadBranchResult {
+    pub thread: Thread,
+    /// The original prompt at the branch point, if supplied by the backend.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// Original inline images at the branch point, for the unsent draft.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<InputImage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadBranchPointsParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadBranchPointsResult {
+    pub points: Vec<roder_api::backend::BackendBranchPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadRenameParams {
+    pub thread_id: ThreadId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadRenameResult {
+    pub thread_id: ThreadId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadStatsParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadStatsResult {
+    pub thread_id: ThreadId,
+    pub stats: roder_api::backend::BackendSessionStats,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadExportParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadExportResult {
+    pub thread_id: ThreadId,
+    pub html: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadArchiveParams {
@@ -1023,6 +1102,24 @@ pub struct TurnSteerResult {
     pub turn_id: TurnId,
 }
 
+/// Queue input after a delegated agent finishes its current work.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnFollowUpParams {
+    pub thread_id: ThreadId,
+    pub expected_turn_id: TurnId,
+    #[serde(default)]
+    pub input: Vec<TurnInputItem>,
+    pub prompt: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnFollowUpResult {
+    pub turn_id: TurnId,
+    pub disposition: roder_api::backend::QueuedInputDisposition,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnInterruptParams {
@@ -1034,6 +1131,8 @@ pub struct TurnInterruptParams {
 #[serde(rename_all = "camelCase")]
 pub struct TurnInterruptResult {
     pub turn_id: Option<TurnId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleared_queue: Option<roder_api::backend::BackendQueuedText>,
 }
 
 /// Requests a bounded runtime shutdown drain. It is intentionally distinct

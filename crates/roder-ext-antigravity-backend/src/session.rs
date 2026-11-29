@@ -214,6 +214,7 @@ impl Session {
                         .iter()
                         .filter_map(|option| option["name"].as_str().map(str::to_owned))
                         .collect(),
+                    text_input: None,
                 }],
             });
             self.permissions.insert(key, request);
@@ -372,6 +373,7 @@ impl AgentBackendSession for Session {
             items: vec![BackendHistoryItem::User {
                 id: format!("{id}-user"),
                 text,
+                images: Vec::new(),
             }],
         });
         Ok(id.to_string())

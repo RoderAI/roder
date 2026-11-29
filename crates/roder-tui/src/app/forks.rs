@@ -4,16 +4,93 @@
 
 use roder_app_server::AppClient;
 use roder_protocol::{
-    JsonRpcRequest, ThreadForkParams, ThreadForkResult, ThreadForkStatusParams,
+    JsonRpcRequest, ThreadBranchParams, ThreadBranchPointsParams, ThreadBranchPointsResult,
+    ThreadBranchResult, ThreadForkParams, ThreadForkResult, ThreadForkStatusParams,
     ThreadForkStatusResult, ThreadRemoveForkParams, ThreadRemoveForkResult,
 };
 
-use super::{TuiApp, decode_response, truncate};
+use crate::palette::{PaletteAction, PaletteEntry, PaletteItem};
+
+use super::{AgentBackendChoice, ImageAttachment, TuiApp, decode_response, truncate};
 
 impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    pub(super) async fn run_pi_branch_slash_command(&mut self, args: &str) {
+        let thread_id = self.thread_id.clone();
+        match args.trim() {
+            "" => self.open_pi_branch_picker(thread_id).await,
+            "clone" => self.branch_pi_thread(thread_id, None).await,
+            id => self.branch_pi_thread(thread_id, Some(id.to_owned())).await,
+        }
+    }
+
+    async fn open_pi_branch_picker(&mut self, thread_id: String) {
+        if self.active_turn_id.is_some() {
+            self.record_error("Wait for the active Pi turn before branching.".into());
+            return;
+        }
+        let response = self
+            .client
+            .send_request(JsonRpcRequest {
+                jsonrpc: "2.0".into(),
+                id: Some(serde_json::json!("thread/branch_points")),
+                method: "thread/branch_points".into(),
+                params: Some(serde_json::json!(ThreadBranchPointsParams {
+                    thread_id: thread_id.clone(),
+                })),
+            })
+            .await;
+        match decode_response::<ThreadBranchPointsResult>(response) {
+            Ok(result) => {
+                self.show_provider_popup = false;
+                self.palette_query.clear();
+                self.palette_source_filter = Some("pi-branches".into());
+                self.palette_entries = pi_branch_entries(&thread_id, result);
+                self.palette_state.select(Some(0));
+                self.show_palette = true;
+            }
+            Err(error) => self.record_error(format!("thread/branch_points failed: {error}")),
+        }
+    }
+
+    pub(super) async fn branch_pi_thread(
+        &mut self,
+        thread_id: String,
+        from_turn_id: Option<String>,
+    ) {
+        if self.agent_backend != AgentBackendChoice::Pi || thread_id != self.thread_id {
+            self.record_error("The Pi branch picker no longer matches the current thread.".into());
+            return;
+        }
+        if self.queued_prompt_count() > 0 {
+            self.record_error("Finish or remove queued prompts before branching.".into());
+            return;
+        }
+        let params = ThreadBranchParams {
+            thread_id,
+            from_turn_id,
+        };
+        match branch_thread(&self.client, params).await {
+            Ok(branch) => {
+                let summary = format!(
+                    "Branched into {} in the same workspace.",
+                    truncate(&branch.thread.id, 12)
+                );
+                self.apply_thread(branch.thread);
+                if let Some(prompt) = branch.prompt {
+                    self.composer.insert_str(prompt);
+                }
+                self.image_attachments
+                    .extend(branch.images.into_iter().map(ImageAttachment::Inline));
+                self.timeline.push_system(summary);
+                self.refresh_command_catalog().await;
+            }
+            Err(err) => self.record_error(format!("thread/branch failed: {err}")),
+        }
+    }
+
     pub(super) async fn run_fork_slash_command(&mut self, args: &str) {
         let args = args.trim();
         if args == "status" || args.is_empty() {
@@ -136,6 +213,63 @@ where
             Err(err) => self.record_error(format!("thread/remove_fork failed: {err}")),
         }
     }
+}
+
+fn pi_branch_entries(thread_id: &str, result: ThreadBranchPointsResult) -> Vec<PaletteEntry> {
+    let entry = |title, from_turn_id: Option<String>, keywords| {
+        let id = from_turn_id.clone().unwrap_or_else(|| "clone".into());
+        PaletteEntry {
+            source_id: "pi-branches".into(),
+            source_label: "Pi branches".into(),
+            item: PaletteItem {
+                id,
+                title,
+                subtitle: from_turn_id.clone(),
+                keywords,
+                icon: None,
+            },
+            action: PaletteAction::BranchPiThread {
+                thread_id: thread_id.to_owned(),
+                from_turn_id,
+            },
+        }
+    };
+    std::iter::once(entry(
+        "Clone entire conversation".into(),
+        None,
+        vec!["copy".into()],
+    ))
+    .chain(result.points.into_iter().map(|point| {
+        let preview: String = point
+            .text
+            .chars()
+            .take(2048)
+            .filter(|value| !value.is_control() || value.is_whitespace())
+            .collect();
+        let preview = preview.split_whitespace().collect::<Vec<_>>().join(" ");
+        let title = if preview.is_empty() {
+            "Branch before saved prompt".into()
+        } else {
+            format!("Branch before: {}", truncate(&preview, 100))
+        };
+        entry(title, Some(point.turn_id), vec![preview])
+    }))
+    .collect()
+}
+
+async fn branch_thread<C: AppClient>(
+    client: &C,
+    params: ThreadBranchParams,
+) -> anyhow::Result<ThreadBranchResult> {
+    let response = client
+        .send_request(JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(serde_json::json!("thread/branch")),
+            method: "thread/branch".into(),
+            params: Some(serde_json::to_value(params)?),
+        })
+        .await;
+    decode_response(response)
 }
 
 async fn fork_thread<C: AppClient>(

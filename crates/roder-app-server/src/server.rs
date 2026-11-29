@@ -1269,7 +1269,7 @@ impl AppServer {
                 .await
             }
             "automations/status" => self.handle_automations_status().await,
-            "commands/list" => self.handle_commands_list().await,
+            "commands/list" => self.handle_commands_list(req.params).await,
             "skills/list" => {
                 self.decode_and(
                     req.params,
@@ -3580,6 +3580,7 @@ impl AppServer {
             .map_err(internal_error)?;
         Ok(serde_json::to_value(TurnInterruptResult {
             turn_id: Some(turn_id),
+            cleared_queue: None,
         })
         .unwrap())
     }
@@ -4186,15 +4187,33 @@ impl AppServer {
         Ok(response)
     }
 
-    async fn handle_commands_list(&self) -> Result<serde_json::Value, JsonRpcError> {
+    async fn handle_commands_list(
+        &self,
+        params: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value, JsonRpcError> {
         let registry = self.command_registry().await.map_err(internal_error)?;
-        Ok(serde_json::to_value(CommandsListResult {
-            commands: registry
-                .iter()
-                .map(|(_, spec)| command_descriptor(spec))
-                .collect(),
-        })
-        .unwrap())
+        let mut commands: Vec<_> = registry
+            .iter()
+            .map(|(_, spec)| command_descriptor(spec))
+            .collect();
+        if let Some(backend) = &self.agent_backend
+            && let Some(thread_id) = params.as_ref().and_then(|p| p["threadId"].as_str())
+            && !thread_id.is_empty()
+        {
+            for command in backend
+                .list_commands(thread_id)
+                .await
+                .map_err(internal_error)?
+            {
+                if !commands
+                    .iter()
+                    .any(|existing| existing.name == command.name)
+                {
+                    commands.push(command);
+                }
+            }
+        }
+        Ok(serde_json::to_value(CommandsListResult { commands }).unwrap())
     }
 
     async fn handle_commands_expand(

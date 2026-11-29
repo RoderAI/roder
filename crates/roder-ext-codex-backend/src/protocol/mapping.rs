@@ -99,6 +99,9 @@ pub(super) fn tool_event(item: &Value, completed: bool) -> Option<BackendEvent> 
 pub(super) fn snapshot_from_thread(thread: &Value) -> BackendThreadSnapshot {
     BackendThreadSnapshot {
         preview: string_at(thread, "preview"),
+        name: thread["name"].as_str().map(str::to_owned),
+        parent_thread_id: thread["parentThreadId"].as_str().map(str::to_owned),
+        reasoning: None,
         cwd: string_at(thread, "cwd"),
         created_at: thread["createdAt"].as_i64().unwrap_or_default(),
         updated_at: thread["updatedAt"].as_i64().unwrap_or_default(),
@@ -139,6 +142,7 @@ fn history_item(item: &Value) -> Option<BackendHistoryItem> {
                 .filter_map(|content| content["text"].as_str())
                 .collect::<Vec<_>>()
                 .join("\n"),
+            images: Vec::new(),
         },
         "agentMessage" => BackendHistoryItem::Agent {
             id,

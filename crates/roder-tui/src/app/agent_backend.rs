@@ -10,14 +10,16 @@ pub enum AgentBackendChoice {
     Codex,
     Antigravity,
     ClaudeCode,
+    Pi,
 }
 
 impl AgentBackendChoice {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Roder,
         Self::Codex,
         Self::Antigravity,
         Self::ClaudeCode,
+        Self::Pi,
     ];
 
     pub fn id(self) -> &'static str {
@@ -26,6 +28,7 @@ impl AgentBackendChoice {
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
             Self::ClaudeCode => "claude-code",
+            Self::Pi => "pi",
         }
     }
 
@@ -39,6 +42,7 @@ impl AgentBackendChoice {
             Self::Codex => "Codex - ChatGPT subscription via the Codex CLI",
             Self::Antigravity => "Antigravity - Google subscription via the agy CLI",
             Self::ClaudeCode => "Claude Code - interactive Claude Code CLI",
+            Self::Pi => "Pi - coding agent using the Pi CLI (Bypass mode)",
         }
     }
 
@@ -60,6 +64,8 @@ where
         self.agent_backend = backend;
         if backend == AgentBackendChoice::ClaudeCode {
             super::claude_menu::add_commands(&mut self.command_catalog);
+        } else if backend == AgentBackendChoice::Pi {
+            super::commands::add_pi_commands(&mut self.command_catalog);
         }
         self
     }

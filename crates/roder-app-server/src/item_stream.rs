@@ -172,6 +172,30 @@ async fn item_event_kinds_for_event(
                 },
             }],
         ))),
+        RoderEvent::ContextCompactionSkipped(event) => {
+            let id = compaction_item_id(&event.turn_id);
+            if !runtime
+                .thread_item_exists(&event.thread_id, &event.turn_id, &id)
+                .await?
+                || runtime
+                    .thread_item_completed(&event.thread_id, &event.turn_id, &id)
+                    .await?
+            {
+                return Ok(None);
+            }
+            Ok(Some((
+                event.thread_id.clone(),
+                event.turn_id.clone(),
+                event.timestamp,
+                vec![ThreadItemEventKind::ItemCompleted {
+                    item: ThreadItem::Compaction {
+                        id,
+                        summary: format!("Context compaction skipped: {}", event.reason),
+                        status: Some(ThreadItemStatus::Failed),
+                    },
+                }],
+            )))
+        }
         _ => Ok(None),
     }
 }
@@ -355,6 +379,14 @@ fn item_event_kind_from_transcript_item(
     }
 }
 
+pub(crate) fn streamed_user_item_id(turn_id: &str, index: usize) -> String {
+    if index == 0 {
+        format!("{turn_id}-user")
+    } else {
+        format!("{turn_id}-user-{index}")
+    }
+}
+
 fn thread_item_from_transcript_item(
     turn_id: &TurnId,
     index: usize,
@@ -362,7 +394,7 @@ fn thread_item_from_transcript_item(
 ) -> ThreadItem {
     match item {
         TranscriptItem::UserMessage(message) => ThreadItem::UserMessage {
-            id: format!("{turn_id}-user"),
+            id: streamed_user_item_id(turn_id, index),
             text: message.text.clone(),
             images: message.images.clone(),
             status: Some(ThreadItemStatus::Completed),

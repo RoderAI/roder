@@ -55,6 +55,7 @@ pub(crate) fn models(state: &Value) -> Vec<BackendModel> {
                 let id = entry["value"].as_str()?;
                 Some(BackendModel {
                     id: id.into(),
+                    context_window: None,
                     name: entry["name"].as_str().unwrap_or(id).into(),
                     is_default: option["currentValue"].as_str() == Some(id),
                     default_reasoning: if option["currentValue"].as_str() == Some(id) {
@@ -79,6 +80,7 @@ pub(crate) fn models(state: &Value) -> Vec<BackendModel> {
             let id = entry["modelId"].as_str()?;
             Some(BackendModel {
                 id: id.into(),
+                context_window: None,
                 name: entry["name"].as_str().unwrap_or(id).into(),
                 is_default: state["models"]["currentModelId"].as_str() == Some(id),
                 default_reasoning: if state["models"]["currentModelId"].as_str() == Some(id) {

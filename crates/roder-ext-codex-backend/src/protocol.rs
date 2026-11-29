@@ -122,6 +122,7 @@ impl AgentBackend for CodexBackend {
             .filter_map(|model| {
                 Some(BackendModel {
                     id: model["model"].as_str()?.to_owned(),
+                    context_window: None,
                     name: model["displayName"]
                         .as_str()
                         .unwrap_or_else(|| model["model"].as_str().unwrap_or(""))

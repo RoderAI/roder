@@ -1,0 +1,236 @@
+//! Pi's JSONL RPC agent runtime.
+
+mod automation;
+mod branch;
+mod dialog;
+mod events;
+mod export;
+mod queue;
+mod rpc;
+mod session;
+mod session_entries;
+mod storage;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{Context, ensure};
+use async_trait::async_trait;
+use roder_api::backend::{
+    AgentBackend, AgentBackendSession, BackendBranch, BackendModel, BackendStart,
+    BackendThreadSummary,
+};
+use roder_api::capabilities::CapabilityRequest;
+use roder_api::extension::{
+    ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
+};
+use roder_api::policy_mode::PolicyMode;
+use serde_json::{Value, json};
+
+use crate::rpc::{Mode, Rpc};
+use crate::session::Session;
+
+pub const ID: &str = "pi";
+pub const EXTENSION_ID: &str = "roder-ext-pi-backend";
+pub const CAPABILITY: &str = "process.pi";
+
+pub struct PiBackendExtension;
+
+impl RoderExtension for PiBackendExtension {
+    fn manifest(&self) -> ExtensionManifest {
+        ExtensionManifest {
+            id: EXTENSION_ID.into(),
+            name: "Pi Agent Backend".into(),
+            version: semver::Version::parse(env!("CARGO_PKG_VERSION"))
+                .expect("Cargo package version is valid semver"),
+            api_version: "0.1.0".into(),
+            description: Some("Pi coding agent via JSONL RPC".into()),
+            provides: vec![ProvidedService::AgentBackend(ID.into())],
+            required_capabilities: vec![CapabilityRequest::new(CAPABILITY)],
+        }
+    }
+
+    fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
+        registry.agent_backend(Arc::new(PiBackend::default()));
+        Ok(())
+    }
+}
+
+pub struct PiBackend {
+    program: PathBuf,
+}
+
+impl Default for PiBackend {
+    fn default() -> Self {
+        Self::with_program("pi")
+    }
+}
+
+impl PiBackend {
+    pub fn with_program(program: impl Into<PathBuf>) -> Self {
+        Self {
+            program: program.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl AgentBackend for PiBackend {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn supports_thread_lifecycle(&self) -> bool {
+        true
+    }
+
+    async fn connect(
+        &self,
+        mut start: BackendStart,
+    ) -> anyhow::Result<Box<dyn AgentBackendSession>> {
+        let saved = if let Some(id) = start.resume_thread.as_deref() {
+            let saved = storage::find(&start.cwd, id).await?;
+            start.cwd = PathBuf::from(&saved.summary.snapshot.cwd);
+            ensure!(
+                start.cwd.is_absolute(),
+                "Pi session has no absolute workspace path"
+            );
+            Some(saved)
+        } else {
+            None
+        };
+        let rpc = Rpc::spawn(
+            &self.program,
+            &start.cwd,
+            Mode::Persistent,
+            saved.as_ref().map(|session| session.path.as_path()),
+        )?;
+        let snapshot = saved.map(|session| session.summary.snapshot);
+        Ok(Box::new(Session::connect(rpc, start, snapshot).await?))
+    }
+
+    async fn connect_ephemeral(
+        &self,
+        start: BackendStart,
+    ) -> anyhow::Result<Box<dyn AgentBackendSession>> {
+        ensure!(
+            start.resume_thread.is_none(),
+            "an ephemeral Pi session cannot resume history"
+        );
+        let rpc = Rpc::spawn(&self.program, &start.cwd, Mode::Ephemeral, None)?;
+        Ok(Box::new(Session::connect(rpc, start, None).await?))
+    }
+
+    async fn list_threads(
+        &self,
+        cwd: PathBuf,
+        limit: Option<usize>,
+    ) -> anyhow::Result<Vec<BackendThreadSummary>> {
+        storage::list(&cwd, limit).await
+    }
+
+    async fn read_saved_thread(
+        &self,
+        cwd: PathBuf,
+        id: &str,
+    ) -> anyhow::Result<Option<BackendThreadSummary>> {
+        Ok(Some(storage::find(&cwd, id).await?.summary))
+    }
+
+    async fn branch_thread(
+        &self,
+        cwd: PathBuf,
+        thread_id: &str,
+        from_turn_id: Option<&str>,
+        policy_mode: PolicyMode,
+    ) -> anyhow::Result<BackendBranch> {
+        branch::create(&self.program, &cwd, thread_id, from_turn_id, policy_mode).await
+    }
+
+    async fn list_models(&self, cwd: PathBuf) -> anyhow::Result<Vec<BackendModel>> {
+        let mut rpc = Rpc::spawn(&self.program, &cwd, Mode::Probe, None)?;
+        let state = rpc.request(json!({"type": "get_state"})).await?;
+        let default = model_id(&state["model"]).ok();
+        let default_reasoning = state["thinkingLevel"].as_str().unwrap_or("off");
+        let active_levels = if state["model"]["reasoning"] == true {
+            let data = rpc
+                .request(json!({"type": "get_available_thinking_levels"}))
+                .await?;
+            data["levels"]
+                .as_array()
+                .context("Pi did not return the active model's thinking levels")?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        } else {
+            vec!["off".into()]
+        };
+        let models = rpc.request(json!({"type": "get_available_models"})).await?;
+        let models = models["models"]
+            .as_array()
+            .context("Pi did not return a model list")?;
+        let models = models
+            .iter()
+            .map(|model| {
+                let id = model_id(model)?;
+                let is_default = default.as_ref() == Some(&id);
+                let reasoning_efforts = if is_default {
+                    active_levels.clone()
+                } else {
+                    model_thinking_levels(model)
+                };
+                let default_reasoning = if is_default
+                    && reasoning_efforts
+                        .iter()
+                        .any(|level| level == default_reasoning)
+                {
+                    default_reasoning.into()
+                } else {
+                    reasoning_efforts
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "off".into())
+                };
+                Ok(BackendModel {
+                    name: model["name"].as_str().unwrap_or(&id).into(),
+                    context_window: model["contextWindow"]
+                        .as_u64()
+                        .and_then(|value| u32::try_from(value).ok())
+                        .filter(|value| *value > 0),
+                    id,
+                    is_default,
+                    default_reasoning,
+                    reasoning_efforts,
+                })
+            })
+            .collect();
+        rpc.shutdown().await?;
+        models
+    }
+}
+
+fn model_thinking_levels(model: &Value) -> Vec<String> {
+    if model["reasoning"] != true {
+        return vec!["off".into()];
+    }
+    let levels = &model["thinkingLevelMap"];
+    ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        .into_iter()
+        .filter(|level| match *level {
+            "xhigh" | "max" => levels[*level].is_string(),
+            _ => !levels.get(*level).is_some_and(Value::is_null),
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+fn model_id(model: &Value) -> anyhow::Result<String> {
+    let provider = model["provider"]
+        .as_str()
+        .context("Pi did not report a model provider")?;
+    let id = model["id"]
+        .as_str()
+        .context("Pi did not report a model ID")?;
+    Ok(format!("{provider}/{id}"))
+}
