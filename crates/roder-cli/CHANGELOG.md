@@ -1,3 +1,9 @@
+## 0.4.30 (2026-11-29)
+
+### Fixes
+
+- Ship session recovery, WebSocket compaction, turn handoff, and swarm coordination fixes in the CLI.
+
 ## 0.4.29 (2026-11-29)
 
 ### Fixes

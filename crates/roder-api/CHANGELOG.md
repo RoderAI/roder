@@ -1,3 +1,9 @@
+## 0.4.1 (2026-11-29)
+
+### Fixes
+
+- Enable proactive delegation in Agent Swarm mode independently of reasoning effort and guide workers toward coordinated, verified results.
+
 ## 0.4.0 (2026-11-28)
 
 ### Breaking Changes

@@ -1,3 +1,10 @@
+## 0.7.12 (2026-11-29)
+
+### Fixes
+
+- Continue interrupted active goals when reopening a thread without reviving explicitly paused goals.
+- Avoid rejecting new input when the previous turn finishes during turn/start.
+
 ## 0.7.11 (2026-11-28)
 
 ### Fixes
