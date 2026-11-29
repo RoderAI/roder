@@ -364,3 +364,80 @@ async fn account_probes_and_logout_never_skip_permissions() {
     fixture.backend().logout(fixture.0.clone()).await.unwrap();
     assert_eq!(fixture.argv(), vec![vec!["acp"]; 3]);
 }
+
+#[tokio::test]
+async fn hung_cancellation_times_out_and_stops_acp_process() {
+    let fixture = Fixture::new("hung-cancel");
+    let mut session = fixture.backend().connect(fixture.start()).await.unwrap();
+    session
+        .send("hung-cancel".into(), None, None, None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        session.next_event().await.unwrap(),
+        BackendEvent::TurnStarted { .. }
+    ));
+    session.interrupt().await.unwrap();
+
+    let error = session.next_event().await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Antigravity turn cancellation timed out; ACP process was stopped"),
+        "unexpected error: {error:#}"
+    );
+}
+
+#[tokio::test]
+async fn single_completed_tool_call_with_args_emits_start_and_finish() {
+    let fixture = Fixture::new("");
+    let mut session = fixture.backend().connect(fixture.start()).await.unwrap();
+    session
+        .send("completed-tool".into(), None, None, None)
+        .await
+        .unwrap();
+
+    let mut events = Vec::new();
+    loop {
+        let event = session.next_event().await.unwrap();
+        let finished = matches!(event, BackendEvent::TurnFinished { .. });
+        events.push(event);
+        if finished {
+            break;
+        }
+    }
+
+    let start_pos = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                BackendEvent::ToolStarted {
+                    id,
+                    label,
+                    input: Some(input),
+                } if id == "subagent-1"
+                    && label == "invoke_subagent"
+                    && input == &serde_json::json!({"task": "audit"})
+            )
+        })
+        .expect("expected ToolStarted event");
+    let finish_pos = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                BackendEvent::ToolFinished {
+                    id,
+                    label,
+                    summary,
+                    is_error: false,
+                } if id == "subagent-1"
+                    && label == "invoke_subagent"
+                    && summary == "all clear"
+            )
+        })
+        .expect("expected ToolFinished event");
+    assert!(start_pos < finish_pos);
+    session.archive().await.unwrap();
+}

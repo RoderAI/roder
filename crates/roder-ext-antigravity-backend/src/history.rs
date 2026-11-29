@@ -78,10 +78,11 @@ pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
             let Some(id) = update["toolCallId"].as_str().filter(|id| !id.is_empty()) else {
                 return;
             };
-            let name = update["title"].as_str();
+            let name = mapping::tool_label(update);
             let status = update["status"].as_str();
+            let input = mapping::tool_input(update);
             // ACP tool updates replace supplied fields; absent fields retain prior values.
-            let output = update.get("content").map(mapping::text);
+            let output = mapping::tool_output(update);
             let existing = snapshot.turns.iter_mut().rev().find_map(|turn| {
                 turn.items.iter_mut().find(|item| {
                     matches!(item, BackendHistoryItem::Tool { id: existing, .. } if existing == id)
@@ -89,6 +90,7 @@ pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
             });
             if let Some(BackendHistoryItem::Tool {
                 name: existing_name,
+                input: existing_input,
                 output: existing_output,
                 status: existing_status,
                 ..
@@ -96,6 +98,11 @@ pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
             {
                 if let Some(name) = name {
                     *existing_name = name.into();
+                }
+                if existing_input.is_none()
+                    && let Some(input) = input
+                {
+                    *existing_input = Some(input);
                 }
                 if let Some(status) = status {
                     *existing_status = status.into();
@@ -107,7 +114,7 @@ pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
                 turn(snapshot).items.push(BackendHistoryItem::Tool {
                     id: id.into(),
                     name: name.unwrap_or("Antigravity tool").into(),
-                    input: update.get("rawInput").cloned(),
+                    input,
                     output,
                     status: status.unwrap_or("pending").into(),
                 });
@@ -236,5 +243,43 @@ mod tests {
         assert_eq!(snapshot.turns[0].items.len(), 2);
         assert!(matches!(&snapshot.turns[0].items[0],
             BackendHistoryItem::Tool { id, .. } if id == "late-tool"));
+    }
+
+    #[test]
+    fn tool_args_and_late_input_update_existing_tool_item() {
+        let mut snapshot = BackendThreadSnapshot::default();
+        record(
+            &mut snapshot,
+            &json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "sub-1",
+                "name": "invoke_subagent",
+                "status": "in_progress"
+            }),
+        );
+        record(
+            &mut snapshot,
+            &json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "sub-1",
+                "args": {"task": "investigate"},
+                "rawOutput": {"output": "found root cause"},
+                "status": "completed"
+            }),
+        );
+        assert!(matches!(
+            &snapshot.turns[0].items[0],
+            BackendHistoryItem::Tool {
+                id,
+                name,
+                input: Some(input),
+                output: Some(output),
+                status,
+            } if id == "sub-1"
+                && name == "invoke_subagent"
+                && input == &json!({"task": "investigate"})
+                && output == "found root cause"
+                && status == "completed"
+        ));
     }
 }

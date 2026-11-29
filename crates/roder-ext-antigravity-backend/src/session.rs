@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
@@ -10,8 +10,17 @@ use roder_api::backend::{
 use roder_api::policy_mode::PolicyMode;
 use serde_json::{Value, json};
 
-use crate::transport::{RPC_TIMEOUT, Transport, result};
+use crate::transport::{CANCEL_TIMEOUT, RPC_TIMEOUT, STARTUP_RPC_TIMEOUT, Transport, result};
 use crate::{history, mapping};
+
+pub(crate) fn rpc_timeout(method: &str) -> Duration {
+    match method {
+        "initialize" | "authenticate" | "session/new" | "session/load" | "session/list" => {
+            STARTUP_RPC_TIMEOUT
+        }
+        _ => RPC_TIMEOUT,
+    }
+}
 
 pub(crate) struct Session {
     pub(crate) transport: Transport,
@@ -24,6 +33,7 @@ pub(crate) struct Session {
     policy: PolicyMode,
     native_bypass: bool,
     events: VecDeque<BackendEvent>,
+    started_tools: HashSet<String>,
     permissions: HashMap<String, Value>,
     prompt: Option<u64>,
     deadline: Option<tokio::time::Instant>,
@@ -42,6 +52,7 @@ impl Session {
             policy: PolicyMode::Default,
             native_bypass,
             events: VecDeque::new(),
+            started_tools: HashSet::new(),
             permissions: HashMap::new(),
             prompt: None,
             deadline: None,
@@ -50,7 +61,7 @@ impl Session {
 
     pub(crate) async fn rpc(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
         let id = self.transport.request(method, params).await?;
-        let deadline = tokio::time::Instant::now() + RPC_TIMEOUT;
+        let deadline = tokio::time::Instant::now() + rpc_timeout(method);
         loop {
             let message = tokio::time::timeout_at(deadline, self.transport.receive())
                 .await
@@ -82,6 +93,7 @@ impl Session {
         // session/load replay is already in snapshot; do not stream historical
         // chunks again as orphan live events after connecting.
         self.events.clear();
+        self.started_tools.clear();
     }
 
     async fn config_option(&mut self, option: Value, value: &str) -> anyhow::Result<()> {
@@ -269,13 +281,22 @@ impl Session {
                 } else if update["sessionUpdate"] == "current_mode_update" {
                     self.state["modes"]["currentModeId"] = update["currentModeId"].clone();
                 }
-                self.events.extend(mapping::update_events(update));
+                for event in mapping::update_events(update) {
+                    if let BackendEvent::ToolStarted { ref id, .. } = event
+                        && !id.is_empty()
+                        && !self.started_tools.insert(id.clone())
+                    {
+                        continue;
+                    }
+                    self.events.push_back(event);
+                }
             }
             return Ok(());
         }
         if self.prompt.is_some_and(|id| message["id"] == id) {
             let id = self.prompt.take().unwrap();
             self.deadline = None;
+            self.started_tools.clear();
             let response = result(message, "session/prompt");
             let status = match response {
                 Ok(ref value) => {
@@ -359,7 +380,8 @@ impl AgentBackendSession for Session {
             )
             .await?;
         self.prompt = Some(id);
-        self.deadline = Some(tokio::time::Instant::now() + Duration::from_secs(600));
+        self.deadline = None;
+        self.started_tools.clear();
         self.events.push_back(BackendEvent::TurnStarted {
             turn_id: id.to_string(),
         });
@@ -387,7 +409,7 @@ impl AgentBackendSession for Session {
             self.transport
                 .notification("session/cancel", json!({"sessionId":self.id}))
                 .await?;
-            self.deadline = Some(tokio::time::Instant::now() + RPC_TIMEOUT);
+            self.deadline = Some(tokio::time::Instant::now() + CANCEL_TIMEOUT);
         }
         Ok(())
     }
@@ -461,7 +483,9 @@ impl AgentBackendSession for Session {
                         Ok(result) => result?,
                         Err(_) => {
                             self.transport.stop().await?;
-                            bail!("Antigravity turn timed out; ACP process was stopped");
+                            bail!(
+                                "Antigravity turn cancellation timed out; ACP process was stopped"
+                            );
                         }
                     }
                 }
@@ -469,5 +493,140 @@ impl AgentBackendSession for Session {
             };
             self.dispatch(message).await?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    struct DummyAcp {
+        _scratch: crate::transport::Scratch,
+        program: std::path::PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl DummyAcp {
+        fn new() -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let scratch = crate::transport::Scratch::create().unwrap();
+            let program = scratch.path().join("agy");
+            std::fs::write(&program, "#!/bin/sh\nexec cat\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+            Self {
+                _scratch: scratch,
+                program,
+            }
+        }
+    }
+
+    #[test]
+    fn rpc_timeout_uses_startup_and_control_deadlines() {
+        for method in [
+            "initialize",
+            "authenticate",
+            "session/new",
+            "session/load",
+            "session/list",
+        ] {
+            assert_eq!(rpc_timeout(method), STARTUP_RPC_TIMEOUT, "{method}");
+        }
+        for method in [
+            "session/set_config_option",
+            "session/set_model",
+            "session/set_mode",
+            "logout",
+        ] {
+            assert_eq!(rpc_timeout(method), RPC_TIMEOUT, "{method}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn active_turn_has_no_deadline_until_interrupted() {
+        let dummy = DummyAcp::new();
+        let transport = Transport::spawn(&dummy.program, dummy._scratch.path(), false)
+            .await
+            .unwrap();
+        let mut session = Session::new(transport, false);
+        session.id = "sess-1".into();
+
+        session
+            .send("long orchestrator turn".into(), None, None, None)
+            .await
+            .unwrap();
+        assert!(session.deadline.is_none());
+
+        session.interrupt().await.unwrap();
+        assert!(session.deadline.is_some());
+
+        session.transport.stop().await.unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn duplicate_tool_call_start_is_suppressed_within_turn_and_reset_on_completion() {
+        let dummy = DummyAcp::new();
+        let transport = Transport::spawn(&dummy.program, dummy._scratch.path(), false)
+            .await
+            .unwrap();
+        let mut session = Session::new(transport, false);
+        session.id = "sess-1".into();
+        session.prompt = Some(1);
+
+        session
+            .dispatch(json!({
+                "method": "session/update",
+                "params": {
+                    "sessionId": "sess-1",
+                    "update": {
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": "call-1",
+                        "title": "invoke_subagent",
+                        "status": "in_progress",
+                        "args": {"task": "check"}
+                    }
+                }
+            }))
+            .await
+            .unwrap();
+        session
+            .dispatch(json!({
+                "method": "session/update",
+                "params": {
+                    "sessionId": "sess-1",
+                    "update": {
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": "call-1",
+                        "title": "invoke_subagent",
+                        "status": "completed",
+                        "rawOutput": "ok"
+                    }
+                }
+            }))
+            .await
+            .unwrap();
+
+        let started_count = session
+            .events
+            .iter()
+            .filter(|event| matches!(event, BackendEvent::ToolStarted { .. }))
+            .count();
+        let finished_count = session
+            .events
+            .iter()
+            .filter(|event| matches!(event, BackendEvent::ToolFinished { .. }))
+            .count();
+        assert_eq!(started_count, 1);
+        assert_eq!(finished_count, 1);
+
+        session
+            .dispatch(json!({"id": 1, "result": {"stopReason": "end_turn"}}))
+            .await
+            .unwrap();
+        assert!(session.started_tools.is_empty());
+
+        session.transport.stop().await.unwrap();
     }
 }

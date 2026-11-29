@@ -91,9 +91,20 @@ for line in sys.stdin:
     elif method == "session/prompt":
         text = params["prompt"][0]["text"]
         pending = request_id
-        if text == "cancel":
+        if text in ("cancel", "hung-cancel"):
             continue
-        if text in ("approval", "question"):
+        if text == "completed-tool":
+            update({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "subagent-1",
+                "name": "invoke_subagent",
+                "status": "completed",
+                "args": {"task": "audit"},
+                "rawOutput": {"output": "all clear"},
+            })
+            finish(request_id)
+            pending = None
+        elif text in ("approval", "question"):
             emit({"id": 99, "method": "session/request_permission", "params": {
                 "sessionId": session_id,
                 "toolCall": {"toolCallId": "interaction_question" if text == "question" else "tool",
@@ -108,7 +119,7 @@ for line in sys.stdin:
             finish(request_id)
             pending = None
     elif method == "session/cancel":
-        if pending is not None:
+        if pending is not None and scenario != "hung-cancel":
             result(pending, {"stopReason": "cancelled"})
             pending = None
     elif method is None and request_id in (99, 100):

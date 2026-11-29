@@ -286,3 +286,147 @@ fn update_thread_model(
             reasoning: session.reasoning().to_owned(),
         }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use roder_api::backend::BackendThreadSnapshot;
+    use roder_api::extension::ExtensionRegistryBuilder;
+    use roder_core::{RuntimeConfig, fake_provider::FakeInferenceEngine};
+    use std::collections::VecDeque;
+
+    struct FailingSession {
+        events: VecDeque<anyhow::Result<BackendEvent>>,
+    }
+
+    #[async_trait]
+    impl AgentBackendSession for FailingSession {
+        fn thread_id(&self) -> &str {
+            "thread-1"
+        }
+        fn model(&self) -> &str {
+            "model-1"
+        }
+        fn reasoning(&self) -> &str {
+            ""
+        }
+        fn snapshot(&self) -> BackendThreadSnapshot {
+            BackendThreadSnapshot::default()
+        }
+        async fn send(
+            &mut self,
+            _text: String,
+            _policy_mode: Option<PolicyMode>,
+            _model: Option<String>,
+            _reasoning: Option<String>,
+        ) -> anyhow::Result<String> {
+            self.events.push_back(Ok(BackendEvent::TurnStarted {
+                turn_id: "turn-1".into(),
+            }));
+            self.events
+                .push_back(Err(anyhow::anyhow!("ACP stream disconnected")));
+            Ok("turn-1".into())
+        }
+        async fn interrupt(&mut self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn archive(&mut self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn approve(&mut self, _request_id: &str, _approved: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn answer(
+            &mut self,
+            _request_id: &str,
+            _answers: Vec<(String, String)>,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn next_event(&mut self) -> anyhow::Result<BackendEvent> {
+            match self.events.pop_front() {
+                Some(item) => item,
+                None => std::future::pending().await,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn backend_stream_error_marks_thread_idle_and_records_turn_error() {
+        let mut builder = ExtensionRegistryBuilder::new();
+        builder.inference_engine(Arc::new(FakeInferenceEngine));
+        let runtime =
+            Arc::new(Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap());
+        let mut events = runtime.subscribe_events();
+        let thread: Thread = serde_json::from_value(json!({
+            "id": "thread-1",
+            "preview": "",
+            "modelProvider": "antigravity",
+            "model": "model-1",
+            "createdAt": 0,
+            "updatedAt": 0,
+            "status": {"type": "idle", "activeTurnId": null, "activeFlags": []},
+            "cwd": "/tmp"
+        }))
+        .unwrap();
+        let thread = Arc::new(RwLock::new(thread));
+        let routes = Arc::new(RwLock::new(HashMap::new()));
+        let (tx, rx) = mpsc::channel(8);
+
+        let handle = tokio::spawn(run_session(
+            Box::new(FailingSession {
+                events: VecDeque::new(),
+            }),
+            rx,
+            thread.clone(),
+            runtime,
+            routes,
+            false,
+        ));
+
+        let (reply_tx, reply_rx) = oneshot::channel();
+        tx.send(Command::Send(
+            UserMessage::text("hello"),
+            None,
+            None,
+            None,
+            reply_tx,
+        ))
+        .await
+        .unwrap();
+        assert_eq!(reply_rx.await.unwrap().unwrap(), "turn-1");
+
+        handle.await.unwrap();
+
+        let thread = thread.read().await;
+        assert_eq!(thread.status.kind, "idle");
+        assert!(thread.status.active_flags.is_empty());
+        assert_eq!(thread.status.active_turn_id, None);
+        let turn = thread
+            .turns
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|turn| turn.id == "turn-1")
+            .unwrap();
+        assert_eq!(turn.status, "failed");
+        assert_eq!(turn.error, Some(json!("ACP stream disconnected")));
+        assert!(turn.completed_at.is_some());
+
+        let mut failed_event = None;
+        while let Ok(envelope) = events.try_recv() {
+            if let RoderEvent::TurnFailed(failed) = envelope.event {
+                failed_event = Some(failed);
+            }
+        }
+        let failed_event = failed_event.expect("TurnFailed event emitted");
+        assert_eq!(failed_event.thread_id, "thread-1");
+        assert_eq!(failed_event.turn_id, "turn-1");
+        assert_eq!(failed_event.error, "ACP stream disconnected");
+        assert_eq!(
+            failed_event.error_kind.as_deref(),
+            Some("backend_disconnected")
+        );
+    }
+}
