@@ -4,8 +4,10 @@ roder-ext-antigravity-backend: patch
 roder-app-server: patch
 ---
 
-# Fix Antigravity ACP turn/startup timeouts and tool event recording
+# Fix Antigravity ACP timeouts and missing tool details
 
-- Remove the forced 600s turn deadline in `roder-ext-antigravity-backend`, keep a 30s cancellation deadline on `interrupt()`, and raise startup/control ACP RPC timeouts to 90s/60s.
-- Emit `ToolStarted` before `ToolFinished` for single completed `tool_call` events, fall back to `args`/`name`/`rawOutput`, and backfill missing tool inputs in history.
-- Mark threads idle and record turn failure details in `roder-app-server` when a backend event stream terminates with an error.
+- Long-running Antigravity turns no longer time out after 10 minutes. Cancellation still times out after 30 seconds, and startup and control requests have more time to finish.
+- Completed tool calls show up even when Antigravity sends no separate start event. Restored history recovers tool inputs when Antigravity provides them in a later update.
+- Added app-server regression coverage for restoring idle status and recording the failure after a backend disconnect.
+
+Antigravity is available in builds with the `antigravity` feature, not the stock Base binary.
