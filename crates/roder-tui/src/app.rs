@@ -2,6 +2,7 @@
 mod agent_activity;
 mod agent_backend;
 mod automations;
+mod bottom_bar;
 mod chrome;
 mod claude_menu;
 mod clipboard;
@@ -149,7 +150,6 @@ use review_panel::{ReviewPanelState, findings_transcript};
 use roadmap_workspace::{RoadmapWorkspaceMeta, render_roadmap_workspace};
 use roder_roadmap::ThreadAttachment;
 use scroll_accel::ScrollSettings;
-use shortcuts::FooterShortcutContext;
 use team_ui::{TeamUiState, is_team_focus_next_key, is_team_focus_previous_key};
 use tool_detail::{ToolDetailAction, ToolDetailModal, render_tool_detail_modal};
 use tool_timeline::{
@@ -4801,6 +4801,7 @@ where
         }
         let active_agent_mode = self.active_agent_mode_label();
         let composer_model = self.model.clone();
+        let composer_hints = self.composer_info_hints();
         let composer_chrome = ComposerChrome {
             theme: self.theme,
             mode: composer_mode(&self.composer),
@@ -4842,9 +4843,6 @@ where
         }
         if queue_height > 0 {
             constraints.push(Constraint::Length(queue_height));
-        }
-        if self.active_turn_id.is_some() {
-            constraints.push(Constraint::Length(1));
         }
         if plan_height > 0 {
             constraints.push(Constraint::Length(plan_height));
@@ -4918,10 +4916,6 @@ where
             self.last_queued_prompt_buttons.clear();
             self.hovered_queued_prompt_button = None;
         }
-        if self.active_turn_id.is_some() {
-            f.render_widget(self.working_line(), chunks[composer_index]);
-            composer_index += 1;
-        }
         if plan_height > 0 {
             f.render_widget(
                 render_plan_panel(&self.plan_panel, self.theme),
@@ -4951,7 +4945,13 @@ where
             composer_index += 1;
         }
         self.render_copied_helper(f, chunks[composer_index], Instant::now());
-        render_composer(f, chunks[composer_index], &self.composer, composer_chrome);
+        render_composer(
+            f,
+            chunks[composer_index],
+            &self.composer,
+            composer_chrome,
+            &composer_hints,
+        );
         self.render_voice_transcribing_helper(f, chunks[composer_index]);
         self.render_plan_counter(f, chunks[composer_index]);
         composer_index += 1;
@@ -4979,7 +4979,7 @@ where
             }
             composer_index += 1;
         }
-        f.render_widget(self.footer(area.width), chunks[composer_index]);
+        f.render_widget(self.footer(), chunks[composer_index]);
 
         self.render_overlays(f, area);
     }
@@ -5061,31 +5061,6 @@ where
         };
         self.last_plan_counter_area = Some(area);
         f.render_widget(render_plan_counter(&self.plan_panel, self.theme), area);
-    }
-
-    fn working_line(&self) -> Paragraph<'static> {
-        let elapsed = self.active_turn_timer.elapsed(Instant::now());
-        let status = self
-            .working_status_override
-            .as_deref()
-            .unwrap_or_else(|| working_status_label(self.compaction_active));
-        let mut spans = vec![Span::styled(
-            format!(
-                " {} ",
-                padded_spinner_frame(self.working_spinner, self.animation_frame)
-            ),
-            self.theme.running(),
-        )];
-        spans.extend(working_status_spans(
-            status,
-            self.animation_frame,
-            self.theme,
-        ));
-        spans.push(Span::styled(
-            format!(" ({} - esc to interrupt)", format_working_elapsed(elapsed)),
-            self.theme.muted(),
-        ));
-        Paragraph::new(Line::from(spans))
     }
 
     fn header(&self, width: u16) -> Paragraph<'static> {
@@ -5436,83 +5411,6 @@ where
             spans.push(Span::styled(format!("  {warning}"), self.theme.shell()));
         }
         Paragraph::new(Line::from(spans)).style(self.theme.text())
-    }
-
-    fn footer(&self, width: u16) -> Paragraph<'static> {
-        let status = if self.active_turn_id.is_some() {
-            "running"
-        } else if self.queued_prompt_count() > 0 {
-            "queued"
-        } else {
-            "ready"
-        };
-        let pending_hint = self
-            .pending_plan_exit
-            .as_ref()
-            .map(|pending| {
-                let summary = pending
-                    .plan_summary
-                    .as_deref()
-                    .or_else(|| pending.next_steps.first().map(String::as_str))
-                    .unwrap_or("plan exit");
-                format!(
-                    "  exit plan? y approve / n reject: {}",
-                    truncate(summary, 36)
-                )
-            })
-            .unwrap_or_default();
-        let shell_hint = if composer_mode(&self.composer).is_shell() {
-            "  shell mode"
-        } else {
-            ""
-        };
-        let voice_hint = self
-            .voice
-            .footer_hint(composer_text(&self.composer).trim().is_empty())
-            .unwrap_or_default();
-        let roadmap_hint = self
-            .roadmap_mode
-            .as_ref()
-            .map(|state| format!("  roadmap:{}", state.label()))
-            .unwrap_or_default();
-        let goal_hint = self
-            .current_goal
-            .as_ref()
-            .map(|goal| format!("  goal:{}", goals::goal_footer_label(goal)))
-            .unwrap_or_default();
-        let agents_hint = if self.agent_activity.count() > 0 {
-            format!("  left: {} agents", self.agent_activity.count())
-        } else {
-            String::new()
-        };
-        let shortcut_context = match self.timeline.focus() {
-            TimelineFocus::Timeline => FooterShortcutContext::Timeline,
-            TimelineFocus::Composer if self.active_turn_id.is_some() => {
-                FooterShortcutContext::ComposerRunning
-            }
-            TimelineFocus::Composer => FooterShortcutContext::ComposerIdle,
-        };
-        let interaction_hint =
-            shortcuts::footer_hint(shortcut_context, !self.plan_panel.is_empty());
-        Paragraph::new(line_with_gap(
-            vec![Span::styled(
-                format!(
-                    " {status}{queue_hint}{pending_hint}{shell_hint}{voice_hint}{roadmap_hint}{goal_hint}{agents_hint}  {interaction_hint}",
-                    queue_hint = if self.queued_prompt_count() == 0 {
-                        String::new()
-                    } else {
-                        format!("  {}", queue_status(self.queued_prompt_count()))
-                    },
-                ),
-                self.theme.subtle(),
-            )],
-            vec![Span::styled(
-                format!("events {} ", self.events.len()),
-                self.theme.muted(),
-            )],
-            width,
-            self.theme.subtle(),
-        ))
     }
 
     fn provider_popup_title(&self) -> String {
@@ -11750,13 +11648,73 @@ mod tests {
     }
 
     #[test]
+    fn composer_info_and_working_footer_use_two_rows_without_duplicate_hints() {
+        use roder_api::events::TurnStarted;
+        use time::OffsetDateTime;
+
+        let mut app = test_app();
+        app.active_turn_id = Some("parent-turn".to_string());
+        app.push_event("diagnostic event".to_string());
+        assert!(
+            app.route_background_agent_event(&RoderEvent::TurnStarted(TurnStarted {
+                thread_id: "worker-thread".to_string(),
+                turn_id: "worker-turn".to_string(),
+                runtime_profile: Default::default(),
+                timestamp: OffsetDateTime::now_utc(),
+            }))
+        );
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 16)).unwrap();
+        terminal.draw(|f| app.render(f)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<_> = (0..buffer.area.height)
+            .map(|y| {
+                buffer_row_cells(buffer, y)
+                    .iter()
+                    .map(|cell| cell.symbol.as_str())
+                    .collect::<String>()
+            })
+            .collect();
+        let info = &rows[rows.len() - 2];
+        assert!(info.contains(&app.model), "{info}");
+        assert!(
+            info.contains("left: 1 agent  tab queue  ? shortcuts"),
+            "{info}"
+        );
+        let footer = rows.last().unwrap();
+        assert!(
+            footer.contains("Working (") && footer.contains("esc to interrupt"),
+            "{footer}"
+        );
+
+        let screen = rows.join("\n");
+        assert_eq!(screen.matches("esc to interrupt").count(), 1);
+        assert!(!screen.contains("events 1"));
+        assert!(!screen.contains("diagnostic event"));
+        assert!(
+            !rows[..rows.len() - 1]
+                .iter()
+                .any(|row| row.contains("Working ("))
+        );
+
+        app.active_turn_id = None;
+        terminal.draw(|f| app.render(f)).unwrap();
+        let idle = terminal.backend().buffer();
+        let idle_footer = buffer_row_cells(idle, idle.area.height - 1)
+            .iter()
+            .map(|cell| cell.symbol.as_str())
+            .collect::<String>();
+        assert_eq!(idle_footer.trim(), "ready");
+    }
+
+    #[test]
     fn roadmap_mode_is_visible_in_footer() {
         let mut app = test_app();
 
         app.enter_roadmap_mode(Some("roadmap/20-roadmapping-mode.md".to_string()));
 
         let mut buffer = Buffer::empty(Rect::new(0, 0, 100, 1));
-        app.footer(100).render(buffer.area, &mut buffer);
+        app.footer().render(buffer.area, &mut buffer);
         let footer = buffer_row_cells(&buffer, 0)
             .iter()
             .map(|cell| cell.symbol.as_str())
@@ -11770,7 +11728,7 @@ mod tests {
         app.voice.enable_for_test();
 
         let mut buffer = Buffer::empty(Rect::new(0, 0, 100, 1));
-        app.footer(100).render(buffer.area, &mut buffer);
+        app.footer().render(buffer.area, &mut buffer);
         let footer = buffer_row_cells(&buffer, 0)
             .iter()
             .map(|cell| cell.symbol.as_str())
@@ -11785,7 +11743,7 @@ mod tests {
         app.policy_mode = PolicyMode::Bypass;
 
         let mut buffer = Buffer::empty(Rect::new(0, 0, 100, 1));
-        app.footer(100).render(buffer.area, &mut buffer);
+        app.footer().render(buffer.area, &mut buffer);
         let footer = buffer_row_cells(&buffer, 0)
             .iter()
             .map(|cell| cell.symbol.as_str())
@@ -13092,13 +13050,13 @@ mod tests {
     }
 
     #[test]
-    fn working_line_uses_override_until_turn_reset() {
+    fn working_footer_uses_override_until_turn_reset() {
         let mut app = test_app();
         app.active_turn_id = Some("turn-test".to_string());
         app.update_working_status_from_reasoning("**Inspect recent changes**\n\nChecking files.");
 
         let mut buffer = Buffer::empty(Rect::new(0, 0, 100, 1));
-        app.working_line().render(buffer.area, &mut buffer);
+        app.footer().render(buffer.area, &mut buffer);
         let line = buffer_row_cells(&buffer, 0)
             .iter()
             .map(|cell| cell.symbol.as_str())
@@ -13107,7 +13065,7 @@ mod tests {
 
         app.working_status_override = None;
         let mut buffer = Buffer::empty(Rect::new(0, 0, 100, 1));
-        app.working_line().render(buffer.area, &mut buffer);
+        app.footer().render(buffer.area, &mut buffer);
         let line = buffer_row_cells(&buffer, 0)
             .iter()
             .map(|cell| cell.symbol.as_str())

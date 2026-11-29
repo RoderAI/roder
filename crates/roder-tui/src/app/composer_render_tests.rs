@@ -21,11 +21,21 @@ fn styled(chrome: ComposerChrome<'_>, text: &str) -> TextArea<'static> {
 }
 
 fn render(chrome: ComposerChrome<'_>, text: &str, width: u16, height: Option<u16>) -> Buffer {
+    render_with_hints(chrome, text, width, height, &[])
+}
+
+fn render_with_hints(
+    chrome: ComposerChrome<'_>,
+    text: &str,
+    width: u16,
+    height: Option<u16>,
+    hints: &[String],
+) -> Buffer {
     let mut composer = styled(chrome, text);
     let height = height.unwrap_or_else(|| composer_height(&mut composer, width).max(1));
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
     terminal
-        .draw(|f| render_composer(f, f.area(), &composer, chrome))
+        .draw(|f| render_composer(f, f.area(), &composer, chrome, hints))
         .expect("draw");
     terminal.backend().buffer().clone()
 }
@@ -82,6 +92,19 @@ fn shell_input_is_labeled_shell() {
         None,
     ));
     assert_eq!(rows[3], format!("{BAR} shell  gpt-5.5"));
+}
+
+#[test]
+fn mode_and_model_stay_visible_when_hints_do_not_fit() {
+    let hints = ["left: 1 agent", "tab queue", "? shortcuts"].map(str::to_string);
+    let chrome = chrome(ComposerMode::Chat, PolicyMode::Plan);
+    let wide = lines(&render_with_hints(chrome, "", 70, None, &hints));
+    assert_eq!(
+        wide[3],
+        format!("{BAR} Plan  gpt-5.5  left: 1 agent  tab queue  ? shortcuts")
+    );
+    let narrow = lines(&render_with_hints(chrome, "", 28, None, &hints));
+    assert_eq!(narrow[3], format!("{BAR} Plan  gpt-5.5  tab queue"));
 }
 
 #[test]
