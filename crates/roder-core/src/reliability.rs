@@ -7,14 +7,14 @@ use roder_api::transcript::ToolResultRecord;
 pub struct RuntimeReliabilityConfig {
     pub max_consecutive_tool_failures: u32,
     pub max_tool_failures_per_turn: u32,
-    pub max_model_calls_per_turn: u32,
+    pub max_model_calls_per_turn: Option<u32>,
     /// When true, hitting `max_consecutive_tool_failures` requests a turn
     /// continuation (the runtime resets the consecutive counter and nudges the
     /// model to keep going) instead of stopping the turn. Loop persistence for
     /// eval-style runs where a couple of failed tool calls should not end an
     /// otherwise-productive turn. Progress stays bounded by
-    /// `max_tool_failures_per_turn` and `max_model_calls_per_turn`, which still
-    /// stop the turn. Defaults to `false` so interactive/non-interactive UX is
+    /// `max_tool_failures_per_turn` and any explicitly configured model-call
+    /// limit. Defaults to `false` so interactive/non-interactive UX is
     /// unchanged; the eval profile enables it.
     pub continue_on_failure_limit: bool,
     /// Number of times a non-interactive/eval turn may be nudged to keep working
@@ -33,7 +33,7 @@ impl Default for RuntimeReliabilityConfig {
         Self {
             max_consecutive_tool_failures: 5,
             max_tool_failures_per_turn: 128,
-            max_model_calls_per_turn: 512,
+            max_model_calls_per_turn: None,
             continue_on_failure_limit: false,
             empty_tool_call_nudges: 0,
             provider_retry_max_attempts: 3,
@@ -94,8 +94,10 @@ impl TurnReliabilityState {
         cfg: &RuntimeReliabilityConfig,
         interactive: bool,
     ) -> Option<ReliabilityLimitHit> {
+        let limit = cfg.max_model_calls_per_turn?;
+        let exhausted = self.model_calls >= limit;
         self.model_calls = self.model_calls.saturating_add(1);
-        if self.model_calls > cfg.max_model_calls_per_turn {
+        if exhausted {
             // The per-turn model-call ceiling is the hard loop guard: it always
             // stops the turn regardless of profile. Interactive turns still emit
             // the softer `RequestContinuation` decision for observability parity.
@@ -103,7 +105,7 @@ impl TurnReliabilityState {
                 ReliabilityErrorClass::ProviderError,
                 ReliabilityLimitKind::ModelCallsPerTurn,
                 self.model_calls,
-                cfg.max_model_calls_per_turn,
+                limit,
                 continuation_decision(interactive),
                 "model call limit reached",
             ));
@@ -304,10 +306,23 @@ mod tests {
 
     #[test]
     fn default_model_call_limit_allows_long_agentic_turns() {
-        assert_eq!(
-            RuntimeReliabilityConfig::default().max_model_calls_per_turn,
-            512
-        );
+        let mut state = TurnReliabilityState::default();
+        let cfg = RuntimeReliabilityConfig::default();
+        for _ in 0..2048 {
+            assert!(state.record_model_call(&cfg, false).is_none());
+        }
+    }
+
+    #[test]
+    fn explicit_model_call_limit_stops_the_next_call() {
+        let mut state = TurnReliabilityState::default();
+        let cfg = RuntimeReliabilityConfig {
+            max_model_calls_per_turn: Some(1),
+            ..Default::default()
+        };
+        assert!(state.record_model_call(&cfg, false).is_none());
+        let hit = state.record_model_call(&cfg, false).unwrap();
+        assert_eq!(hit.limit_kind, ReliabilityLimitKind::ModelCallsPerTurn);
     }
 
     #[test]

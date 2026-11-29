@@ -2579,9 +2579,7 @@ fn resolve_reliability_config(
         if let Some(value) = cfg.max_tool_failures_per_turn {
             reliability.max_tool_failures_per_turn = value;
         }
-        if let Some(value) = cfg.max_model_calls_per_turn {
-            reliability.max_model_calls_per_turn = value;
-        }
+        reliability.max_model_calls_per_turn = cfg.max_model_calls_per_turn;
         if let Some(value) = cfg.continue_on_failure_limit {
             reliability.continue_on_failure_limit = value;
         }

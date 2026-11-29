@@ -62,7 +62,7 @@ async fn reliability_limits_stop_eval_turn_after_consecutive_tool_failures() {
 #[tokio::test]
 async fn reliability_limits_model_call_emits_interactive_continuation_decision() {
     let runtime = runtime_with_final_engine(RuntimeReliabilityConfig {
-        max_model_calls_per_turn: 0,
+        max_model_calls_per_turn: Some(0),
         ..RuntimeReliabilityConfig::default()
     });
     let mut events = runtime.subscribe_events();
