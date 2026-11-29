@@ -37,6 +37,7 @@ mod remote;
 mod remote_node;
 mod review;
 mod review_panel;
+mod rex_status;
 mod roadmap_workspace;
 mod runner;
 mod scroll_accel;
@@ -143,7 +144,7 @@ use plan_panel::{
     PlanPanelState, plan_counter_area, plan_panel_height, render_plan_counter, render_plan_panel,
 };
 use plugin_browser::PluginBrowserState;
-use progress::{ProgressReporter, TerminalProgress};
+use progress::{ProgressReporter, TerminalProgress, WaitKind};
 use prompt_admission::{PendingTurnRequest, PromptAdmission};
 use remote::{RemotePanelController, render_remote_panel_lines};
 use review_panel::{ReviewPanelState, findings_transcript};
@@ -2095,6 +2096,7 @@ where
             self.push_event(warning);
         }
         let mut session = TerminalSession::enter()?;
+        let mut rex_status = rex_status::RexStatus::detect();
         let mut input = RecordingInputSource::new(
             CrosstermInputSource,
             OptionalInputRecorder {
@@ -2137,6 +2139,13 @@ where
             // Reflect the latest turn state onto the terminal's native progress
             // indicator (OSC 9;4). No-op when the state is unchanged.
             let _ = self.progress.flush(session.terminal_mut().backend_mut());
+            if let Some(rex_status) = &mut rex_status {
+                let _ = rex_status.report(
+                    self.thread_title.as_deref(),
+                    short_id(&self.thread_id),
+                    self.progress.desired(),
+                );
+            }
             let live = self.is_ui_live();
             // Only repaint when something changed or an animation is in flight.
             // When fully idle this lets the loop stop repainting at the status
@@ -2580,7 +2589,7 @@ where
                         let elapsed = self.active_turn_timer.finish(clock.now());
                         self.active_turn_id = None;
                         self.lagged_during_active_turn = false;
-                        self.progress.set(TerminalProgress::Idle);
+                        self.progress.set(TerminalProgress::Done);
                         self.timeline.push_turn_completed(TurnCompletedSummary {
                             elapsed,
                             input_tokens: self.current_turn_input_tokens,
@@ -2750,7 +2759,8 @@ where
                     RoderEvent::ApprovalRequested(ev) => {
                         if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
                             self.active_turn_timer.pause(clock.now());
-                            self.progress.set(TerminalProgress::Paused);
+                            self.progress
+                                .set(TerminalProgress::Paused(WaitKind::Permission));
                         }
                         if ev.thread_id == self.thread_id {
                             self.record_tool_requested_with_id(
@@ -2767,7 +2777,10 @@ where
                     }
                     RoderEvent::ApprovalResolved(ev) => {
                         self.clear_tool_approval_dialog(&ev.approval_id);
-                        if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
+                        if self.active_turn_id.as_deref() == Some(&ev.turn_id)
+                            && self.progress.desired()
+                                == TerminalProgress::Paused(WaitKind::Permission)
+                        {
                             self.active_turn_timer.resume(clock.now());
                             self.progress.set(TerminalProgress::Working);
                         }
@@ -2797,7 +2810,8 @@ where
                             Some(dialog) => {
                                 if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
                                     self.active_turn_timer.pause(clock.now());
-                                    self.progress.set(TerminalProgress::Paused);
+                                    self.progress
+                                        .set(TerminalProgress::Paused(WaitKind::Question));
                                 }
                                 self.user_input_dialog = Some(dialog);
                             }
@@ -2828,10 +2842,13 @@ where
                             .is_some_and(|dialog| dialog.request_id == ev.request_id)
                         {
                             self.user_input_dialog = None;
-                            if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
-                                self.active_turn_timer.resume(clock.now());
-                                self.progress.set(TerminalProgress::Working);
-                            }
+                        }
+                        if self.active_turn_id.as_deref() == Some(&ev.turn_id)
+                            && self.progress.desired()
+                                == TerminalProgress::Paused(WaitKind::Question)
+                        {
+                            self.active_turn_timer.resume(clock.now());
+                            self.progress.set(TerminalProgress::Working);
                         }
                     }
                     RoderEvent::ToolCallCompleted(ev) => {
@@ -2965,6 +2982,9 @@ where
         // Clear the progress indicator before we tear down the terminal so we
         // never leave a stale loader in the tab bar / Dock after exit.
         let _ = self.progress.clear(session.terminal_mut().backend_mut());
+        if let Some(rex_status) = &mut rex_status {
+            let _ = rex_status.clear();
+        }
         session.restore()?;
 
         Ok(())

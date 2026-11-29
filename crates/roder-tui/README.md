@@ -6,6 +6,20 @@
 
 It renders the interactive Roder TUI, including transcript timelines, tools, palettes, forks, knowledge, remote nodes, composer state, and dialogs.
 
+## Rex terminal integration
+
+Run Roder directly in a Rex pane (not inside tmux). Roder supplies a short title
+for the current thread and uses the [Rex Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+to report working, waiting for tool approval or an answer, finished, and failed
+turns. Rex can show activity in background tabs and in its session picker. Roder
+does not change manually assigned tab names or configure tab artwork.
+
+If Rex keeps showing a program name and directory instead of the thread title,
+turn off **Settings > Terminal > Titles > Prefer generated titles** in Rex.
+Thread titles can come from the first prompt. To keep thread text out of Rex's
+title and status metadata without disabling activity, start Roder with
+`RODER_REX_THREAD_TITLES=0 roder`.
+
 ## Transcript image previews
 
 Local image attachments and successful `view_image`, `media_generate_image`, and

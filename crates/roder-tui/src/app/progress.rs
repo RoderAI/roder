@@ -12,6 +12,12 @@
 
 use std::io::{self, Write};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WaitKind {
+    Permission,
+    Question,
+}
+
 /// The progress state we want the terminal to display. Maps onto the OSC 9;4
 /// `state` parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -24,7 +30,9 @@ pub(super) enum TerminalProgress {
     Working,
     /// Work is paused awaiting the user, e.g. a tool approval — warning /
     /// paused indicator (state 4).
-    Paused,
+    Paused(WaitKind),
+    /// The last turn finished successfully. OSC 9;4 clears the indicator.
+    Done,
     /// The last turn failed — error indicator (state 2). Persists until the
     /// next turn starts so a failure stays visible after the fact.
     Error,
@@ -34,10 +42,10 @@ impl TerminalProgress {
     /// The OSC 9;4 `state` code for this progress state.
     fn osc_state(self) -> u8 {
         match self {
-            TerminalProgress::Idle => 0,
+            TerminalProgress::Idle | TerminalProgress::Done => 0,
             TerminalProgress::Error => 2,
             TerminalProgress::Working => 3,
-            TerminalProgress::Paused => 4,
+            TerminalProgress::Paused(_) => 4,
         }
     }
 
@@ -62,6 +70,10 @@ impl ProgressReporter {
     /// write happens in [`ProgressReporter::flush`].
     pub(super) fn set(&mut self, state: TerminalProgress) {
         self.desired = state;
+    }
+
+    pub(super) fn desired(&self) -> TerminalProgress {
+        self.desired
     }
 
     /// Write the OSC sequence to `writer` if the desired state has changed
@@ -104,9 +116,10 @@ mod tests {
             "\x1b]9;4;3;0\x1b\\"
         );
         assert_eq!(
-            TerminalProgress::Paused.osc_sequence(),
+            TerminalProgress::Paused(WaitKind::Permission).osc_sequence(),
             "\x1b]9;4;4;0\x1b\\"
         );
+        assert_eq!(TerminalProgress::Done.osc_sequence(), "\x1b]9;4;0;0\x1b\\");
     }
 
     #[test]
