@@ -310,6 +310,7 @@ fn context_window_message(message: &str) -> bool {
 
 pub(super) fn failure_kind(code: Option<&str>, status: Option<u16>) -> ProviderFailureKind {
     match code {
+        Some("websocket_connection_limit_reached") => ProviderFailureKind::StreamInterrupted,
         Some("context_length_exceeded" | "context_window_exceeded") => {
             ProviderFailureKind::ContextWindowExceeded
         }

@@ -46,6 +46,118 @@ async fn collect(stream: InferenceEventStream) -> Vec<InferenceEvent> {
     stream.map(|event| event.unwrap()).collect().await
 }
 
+#[tokio::test]
+async fn completed_stream_does_not_block_same_thread_compaction() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let mut completed_at = None::<std::time::Instant>;
+        for compact in [false, true] {
+            let frame = ws.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            let output = if compact {
+                eprintln!(
+                    "completion -> compaction request: {:?}",
+                    completed_at.unwrap().elapsed()
+                );
+                assert_eq!(request["previous_response_id"], "first");
+                assert_eq!(request["input"], json!([{"type":"compaction_trigger"}]));
+                json!([{"type":"compaction","id":"boundary","encrypted_content":"opaque"}])
+            } else {
+                json!([])
+            };
+            let id = if compact { "second" } else { "first" };
+            let reply = json!({"type":"response.completed","response":{"id":id,"output":output}});
+            completed_at = Some(std::time::Instant::now());
+            ws.send(Message::Text(reply.to_string().into()))
+                .await
+                .unwrap();
+        }
+    });
+    let mut body = json!({"model":"fixture","input":[]});
+    let mut parent =
+        try_websocket_stream(&base, "key", &[], "compact", &body, HashMap::new(), None)
+            .await
+            .unwrap()
+            .unwrap();
+    loop {
+        if matches!(
+            parent.next().await.unwrap().unwrap(),
+            InferenceEvent::Completed(_)
+        ) {
+            break;
+        }
+    }
+    body["input"] = json!([{"type":"compaction_trigger"}]);
+    let events = tokio::time::timeout(Duration::from_secs(2), async {
+        collect(
+            try_websocket_stream(&base, "key", &[], "compact", &body, HashMap::new(), None)
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .await
+    })
+    .await
+    .expect("completed parent must release the session without another poll");
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, InferenceEvent::Completed(_)))
+    );
+    drop(parent);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn expired_websocket_is_retryable_and_next_attempt_sends_full_history() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for expired in [true, false] {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let frame = socket.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(request["input"], json!(["first", "second"]));
+            assert!(request.get("previous_response_id").is_none());
+            let reply = if expired {
+                json!({"type":"error","status":400,"error":{"type":"invalid_request_error","code":"websocket_connection_limit_reached","message":"expired"}})
+            } else {
+                json!({"type":"response.completed","response":{"id":"fresh","output":[]}})
+            };
+            socket
+                .send(Message::Text(reply.to_string().into()))
+                .await
+                .unwrap();
+        }
+    });
+    let body = json!({"model":"fixture","input":["first","second"]});
+    for expired in [true, false] {
+        let stream = try_websocket_stream(&base, "key", &[], "expiry", &body, HashMap::new(), None)
+            .await
+            .unwrap()
+            .unwrap();
+        let result = stream.collect::<Vec<_>>().await;
+        if expired {
+            let failure = result.last().unwrap().as_ref().err().unwrap();
+            assert_eq!(
+                failure.downcast_ref::<ProviderFailure>().unwrap().kind,
+                ProviderFailureKind::StreamInterrupted
+            );
+        } else {
+            assert!(
+                result
+                    .iter()
+                    .any(|event| matches!(event, Ok(InferenceEvent::Completed(_))))
+            );
+        }
+    }
+    server.await.unwrap();
+}
+
 // The upstream handshake callback requires its unboxed HTTP error response.
 #[allow(clippy::result_large_err)]
 #[tokio::test]

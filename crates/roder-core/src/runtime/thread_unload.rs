@@ -6,16 +6,7 @@ impl Runtime {
     /// Callers should apply a deadline; failed cleanup retains resources for retry.
     pub async fn unload_thread(&self, thread_id: &ThreadId) -> anyhow::Result<()> {
         let _admission = self.thread_admission(thread_id).await;
-        if self.goals.active_goal(thread_id).await?.is_some() {
-            self.thread_goal_set(
-                thread_id,
-                roder_api::goals::ThreadGoalPatch {
-                    status: Some(roder_api::goals::ThreadGoalStatus::Paused),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        }
+        self.goals.set_goal_open_state(thread_id, false).await?;
         let active = self
             .active_turns
             .read()

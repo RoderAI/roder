@@ -46,6 +46,10 @@ impl AppServer {
                 .resume_thread_history(&thread.id)
                 .await
                 .map_err(internal_error)?;
+            self.runtime
+                .resume_goal_on_thread_open(thread.id.clone())
+                .await
+                .map_err(internal_error)?;
             history.thread = Some(self.thread_with_live_status(thread).await);
             lifecycle
         } else {

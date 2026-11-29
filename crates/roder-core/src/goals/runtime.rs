@@ -172,6 +172,15 @@ impl Runtime {
         self.start_goal_turn_if_idle(request).await
     }
 
+    pub async fn resume_goal_on_thread_open(
+        self: &Arc<Self>,
+        thread_id: ThreadId,
+    ) -> anyhow::Result<()> {
+        self.goals.set_goal_open_state(&thread_id, true).await?;
+        self.continue_active_goal_if_idle(thread_id).await?;
+        Ok(())
+    }
+
     pub(crate) async fn continue_active_goal_after_turn(
         self: &Arc<Self>,
         thread_id: ThreadId,

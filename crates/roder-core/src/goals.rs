@@ -29,10 +29,19 @@ const GOAL_STATE_FILE: &str = "goal.json";
 
 #[derive(Debug, Default)]
 struct GoalCache {
+    resume_on_open: std::collections::HashSet<ThreadId>,
     goals: HashMap<ThreadId, Option<ThreadGoal>>,
     turns: HashMap<String, accounting::GoalTurnProgress>,
     empty_turns: HashMap<ThreadId, u8>,
     continuation_requests: HashMap<ThreadId, StartTurnRequest>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedGoal {
+    #[serde(flatten)]
+    goal: ThreadGoal,
+    #[serde(default, rename = "resumeOnOpen")]
+    resume_on_open: bool,
 }
 
 #[derive(Clone)]
@@ -139,10 +148,12 @@ impl RuntimeGoalController {
                 let bytes = tokio::fs::read(&path)
                     .await
                     .with_context(|| format!("read goal state {}", path.display()))?;
-                Some(
-                    serde_json::from_slice::<ThreadGoal>(&bytes)
-                        .with_context(|| format!("parse goal state {}", path.display()))?,
-                )
+                let saved: SavedGoal = serde_json::from_slice(&bytes)
+                    .with_context(|| format!("parse goal state {}", path.display()))?;
+                if saved.resume_on_open {
+                    cache.resume_on_open.insert(thread_id.clone());
+                }
+                Some(saved.goal)
             }
             _ => None,
         };
@@ -151,13 +162,25 @@ impl RuntimeGoalController {
     }
 
     async fn store_goal(&self, goal: ThreadGoal) -> anyhow::Result<()> {
+        self.store_goal_for_resume(goal, false).await
+    }
+
+    async fn store_goal_for_resume(
+        &self,
+        goal: ThreadGoal,
+        resume_on_open: bool,
+    ) -> anyhow::Result<()> {
         if let Some(path) = self.goal_path(&goal.thread_id) {
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent)
                     .await
                     .with_context(|| format!("create goal directory {}", parent.display()))?;
             }
-            let bytes = serde_json::to_vec_pretty(&goal).context("serialize goal state")?;
+            let bytes = serde_json::to_vec_pretty(&SavedGoal {
+                goal: goal.clone(),
+                resume_on_open,
+            })
+            .context("serialize goal state")?;
             let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
             tokio::fs::write(&temporary, bytes)
                 .await
@@ -166,11 +189,42 @@ impl RuntimeGoalController {
                 .await
                 .with_context(|| format!("commit goal state {}", path.display()))?;
         }
-        self.cache
-            .lock()
-            .await
-            .goals
-            .insert(goal.thread_id.clone(), Some(goal));
+        let mut cache = self.cache.lock().await;
+        if resume_on_open {
+            cache.resume_on_open.insert(goal.thread_id.clone());
+        } else {
+            cache.resume_on_open.remove(&goal.thread_id);
+        }
+        cache.goals.insert(goal.thread_id.clone(), Some(goal));
+        Ok(())
+    }
+
+    pub(crate) async fn set_goal_open_state(
+        &self,
+        id: &ThreadId,
+        opening: bool,
+    ) -> anyhow::Result<()> {
+        let _guard = self.mutation.lock().await;
+        self.flush_thread_progress(id).await?;
+        let Some(mut goal) = self.load_goal(id).await? else {
+            return Ok(());
+        };
+        if opening {
+            if goal.status != ThreadGoalStatus::Paused
+                || !self.cache.lock().await.resume_on_open.contains(id)
+            {
+                return Ok(());
+            }
+            goal.status = ThreadGoalStatus::Active;
+            enforce_budget(&mut goal);
+        } else if goal.status == ThreadGoalStatus::Active {
+            goal.status = ThreadGoalStatus::Paused;
+        } else {
+            return Ok(());
+        }
+        goal.updated_at = OffsetDateTime::now_utc();
+        self.store_goal_for_resume(goal.clone(), !opening).await?;
+        self.emit_goal_updated(goal).await;
         Ok(())
     }
 

@@ -206,10 +206,7 @@ const WORKING_SHEEN_WIDTH: usize = 3;
 const MAX_VISIBLE_SLASH_COMMANDS: usize = 18;
 /// Reminder prepended to swarm-mode prompts so the model reaches for the
 /// `agent_swarm` fanout tool when a task splits into many similar subtasks.
-const AGENT_SWARM_REMINDER: &str = "Agent-swarm mode is active. When this task splits into \
-several similarly-shaped subtasks over different inputs, call the agent_swarm tool exactly once \
-with a prompt_template containing {{item}} and an items array (or resume_agent_ids), and make it \
-the only tool call in that response.";
+const AGENT_SWARM_REMINDER: &str = roder_api::subagents::AGENT_SWARM_MODE_REMINDER;
 /// One-shot ultra reminder for `/ultra <prompt>`. Persistent ultra mode injects
 /// proactive multi-agent policy server-side instead.
 const ULTRA_MODE_REMINDER: &str = roder_api::subagents::ULTRA_MODE_REMINDER;

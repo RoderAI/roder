@@ -28,6 +28,39 @@ async fn write_durable_goal(controller: &RuntimeGoalController, goal: &ThreadGoa
 }
 
 #[tokio::test]
+async fn reopen_resumes_interrupt_but_not_an_explicit_pause() {
+    for explicitly_paused in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let id = "reopened".to_string();
+        let controller = make_controller(directory.path());
+        create_goal(&controller, &id).await;
+        controller.begin_turn(&id, "turn", false).await.unwrap();
+        controller
+            .finish_turn(&id, "turn", Some(ThreadGoalStatus::Paused))
+            .await
+            .unwrap();
+        if explicitly_paused {
+            controller
+                .set_thread_goal(
+                    &id,
+                    ThreadGoalPatch {
+                        status: Some(ThreadGoalStatus::Paused),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let reopened = make_controller(directory.path());
+        reopened.set_goal_open_state(&id, true).await.unwrap();
+        assert_eq!(
+            reopened.active_goal(&id).await.unwrap().is_some(),
+            !explicitly_paused
+        );
+    }
+}
+
+#[tokio::test]
 async fn committed_usage_write_error_does_not_request_a_second_own_or_ancestor_charge() {
     for recipient in ["own", "ancestor"] {
         let directory = tempfile::tempdir().unwrap();

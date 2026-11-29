@@ -101,7 +101,8 @@ impl RuntimeGoalController {
         {
             goal.status = status;
             goal.updated_at = OffsetDateTime::now_utc();
-            self.store_goal(goal.clone()).await?;
+            self.store_goal_for_resume(goal.clone(), status == ThreadGoalStatus::Paused)
+                .await?;
             self.emit_goal_updated(goal.clone()).await;
         }
         Ok(())

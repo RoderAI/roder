@@ -273,6 +273,9 @@ fn websocket_stream(
                         // and drop their socket rather than leaving it reusable.
                         lease.last = next_last;
                         lease.socket = Some(socket);
+                        // The caller can start compaction at Completed without
+                        // polling this stream to EOF or dropping it first.
+                        drop(lease);
                         for inference in events { yield inference; }
                         return;
                     }
