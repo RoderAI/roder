@@ -170,6 +170,7 @@ impl CodexSession {
                                         .collect()
                                 })
                                 .unwrap_or_default(),
+                            text_input: None,
                         })
                     })
                     .collect();

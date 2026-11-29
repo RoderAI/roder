@@ -475,6 +475,17 @@ pub struct UserInputResolved {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendModelUpdated {
+    pub thread_id: ThreadId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<TurnId>,
+    pub model_provider: String,
+    pub model: String,
+    pub reasoning: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskLedgerUpdated {
     pub thread_id: ThreadId,
     pub turn_id: TurnId,
@@ -1368,6 +1379,9 @@ pub enum RoderEvent {
     ExternalToolCallResolved(ExternalToolCallResolved),
     UserInputRequested(UserInputRequested),
     UserInputResolved(UserInputResolved),
+    BackendUiUpdated(crate::backend::BackendUiUpdate),
+    BackendQueueUpdated(crate::backend::BackendQueueUpdate),
+    BackendModelUpdated(BackendModelUpdated),
     TaskLedgerUpdated(TaskLedgerUpdated),
     VerificationRequired(VerificationRequired),
     VerificationCompleted(VerificationCompleted),
@@ -1578,6 +1592,9 @@ impl RoderEvent {
             RoderEvent::ExternalToolCallResolved(_) => "external_tool.resolved",
             RoderEvent::UserInputRequested(_) => "user_input.requested",
             RoderEvent::UserInputResolved(_) => "user_input.resolved",
+            RoderEvent::BackendUiUpdated(_) => "backend.ui_updated",
+            RoderEvent::BackendQueueUpdated(_) => "backend.queue_updated",
+            RoderEvent::BackendModelUpdated(_) => "backend.model_updated",
             RoderEvent::TaskLedgerUpdated(_) => "task_ledger.updated",
             RoderEvent::VerificationRequired(_) => "verification.required",
             RoderEvent::VerificationCompleted(_) => "verification.completed",
@@ -1863,7 +1880,10 @@ impl RoderEvent {
             | RoderEvent::VerificationRequired(_)
             | RoderEvent::VerificationCompleted(_)
             | RoderEvent::VerificationSkipped(_) => EventSource::Core,
-            RoderEvent::ExtensionRegistered(_) => EventSource::Extension,
+            RoderEvent::ExtensionRegistered(_)
+            | RoderEvent::BackendUiUpdated(_)
+            | RoderEvent::BackendModelUpdated(_)
+            | RoderEvent::BackendQueueUpdated(_) => EventSource::Extension,
             RoderEvent::RunnerLifecycle(_) => EventSource::Extension,
             RoderEvent::TeamStarted(_)
             | RoderEvent::TeamMemberStarted(_)
@@ -1921,6 +1941,9 @@ impl RoderEvent {
             RoderEvent::ExternalToolCallResolved(e) => Some(&e.thread_id),
             RoderEvent::UserInputRequested(e) => Some(&e.thread_id),
             RoderEvent::UserInputResolved(e) => Some(&e.thread_id),
+            RoderEvent::BackendUiUpdated(e) => Some(&e.thread_id),
+            RoderEvent::BackendQueueUpdated(e) => Some(&e.thread_id),
+            RoderEvent::BackendModelUpdated(e) => Some(&e.thread_id),
             RoderEvent::TaskLedgerUpdated(e) => Some(&e.thread_id),
             RoderEvent::VerificationRequired(e) => Some(&e.thread_id),
             RoderEvent::VerificationCompleted(e) => Some(&e.thread_id),
@@ -2124,6 +2147,9 @@ impl RoderEvent {
             RoderEvent::ExternalToolCallResolved(e) => Some(&e.turn_id),
             RoderEvent::UserInputRequested(e) => Some(&e.turn_id),
             RoderEvent::UserInputResolved(e) => Some(&e.turn_id),
+            RoderEvent::BackendUiUpdated(e) => e.turn_id.as_ref(),
+            RoderEvent::BackendQueueUpdated(e) => Some(&e.turn_id),
+            RoderEvent::BackendModelUpdated(e) => e.turn_id.as_ref(),
             RoderEvent::TaskLedgerUpdated(e) => Some(&e.turn_id),
             RoderEvent::VerificationRequired(e) => Some(&e.turn_id),
             RoderEvent::VerificationCompleted(e) => Some(&e.turn_id),

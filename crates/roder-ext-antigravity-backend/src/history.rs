@@ -55,6 +55,7 @@ pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
                 turn.items.push(BackendHistoryItem::User {
                     id: format!("{}-user-{}", turn.id, turn.items.len()),
                     text,
+                    images: Vec::new(),
                 });
             }
         }
@@ -206,6 +207,7 @@ mod tests {
             items: vec![BackendHistoryItem::User {
                 id: "rpc-5-user".into(),
                 text: "hello".into(),
+                images: Vec::new(),
             }],
         });
         chunk(&mut snapshot, "user_message_chunk", "hello");

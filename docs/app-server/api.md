@@ -2952,6 +2952,14 @@ Notifications:
 
 Purpose: List available slash commands.
 
+With an active Pi-backed session, pass `{"threadId":"pi-session-id"}` to
+include its extension commands, prompt templates, and skills. Their
+`source` values are `pi:extension`, `pi:prompt`, and `pi:skill`. Roder
+commands retain precedence on name collisions. Invoke a Pi command by
+submitting `/name` and its arguments in `turn/start` when the thread is idle;
+do not use `commands/expand`. While a turn is active, the response includes
+Pi's last discovered catalog, if any, without interrupting its work.
+
 Built-in commands include workflow commands such as `snapshot`, `roadmap`,
 `webwright:run`, and `webwright:craft`. The Webwright commands bind the
 built-in `webwright` skill during expansion, so clients should preserve returned
@@ -6511,6 +6519,241 @@ bypass rejects attempts to tighten its policy; start a new safer thread instead.
 For Antigravity, `thread/archive` stops the active backend process and removes
 Roder's in-memory handle; it does not delete the official CLI's saved session.
 Native session listings can therefore still include that conversation.
+
+### Pi backend
+
+Run `roder app-server --backend pi --yolo` with the authenticated `pi` CLI
+on PATH. `providers/list` exposes `pi`; `model/list` returns catalog IDs of
+the form `<provider>/<model-id>` reported by Pi. The model descriptors in
+`providers/list` include each context window reported by Pi, including
+custom models. For example, call
+`thread/start` with `{"workspaceId":"dev","cwd":"/home/dev/project"}`. Then call `turn/start`
+with the returned `threadId` and text input. The server must be in Bypass
+mode or the `turn/start` request must set `"policyMode":"bypass"`. Other
+policy modes return `-32000` without forwarding the prompt; Pi does not
+expose Roder-compatible approval controls.
+
+`turn/start` and `turn/steer` accept text and inline base64 `image/*` data
+URLs in `input`; Pi does not fetch remote URLs. Wait for the terminal turn
+event: Pi may reject a prompt after `turn/start` has already returned its
+`turnId`. Use `turn/steer` with the current `expectedTurnId` or
+`turn/interrupt` to abort. An interrupt with a stale `turnId` is rejected
+without cancelling the current turn. For new turns without a `policyMode`
+override, changes to the server's policy apply to already-loaded Pi sessions.
+If the Pi process disconnects during a turn, the server reports a failed
+`turn/completed`, marks the loaded thread idle, and expires that turn's
+dialogs. Inspect partial output with `thread/history/read` before resuming.
+Call `thread/resume` to reopen a saved session: Pi reloads only the messages
+it had persisted and does not retry the interrupted prompt automatically.
+
+To start a temporary conversation, set `"ephemeral": true` in `thread/start`.
+Pi keeps the session in memory, and Roder streams notifications without
+journaling that thread. The conversation is readable while loaded but
+cannot be branched or reopened after unload or disconnect. This does not
+sandbox Pi or prevent its tools and extensions from writing files.
+
+For idle Pi threads, pass `threadId` to `model/select` (`thread_id` in
+the legacy `providers/select` request)
+to apply the model and thinking level immediately to that session. The result
+reports Pi's effective settings; for example, Pi can report `off` when the
+selected model does not support thinking. Omitting `threadId` sets the default
+for new threads without changing existing sessions. `thread/start` also
+accepts `reasoning` for a newly started Pi thread.
+
+When Pi confirms a different model or thinking level for a loaded thread,
+Roder sends the live-only `thread/backendModelUpdated` notification:
+
+```json
+{"threadId":"pi-session-id","turnId":"turn-id","modelProvider":"pi","model":"provider/model","reasoning":"medium"}
+```
+
+`turnId` is omitted for idle changes. A turn-start override may be reported
+before `turn/started`. Changes made by Pi extensions are read back when the
+turn settles, before its terminal event. `thread/read` exposes the current
+selection for a loaded thread; the notification is not replayed in history.
+
+Pi extension dialogs arrive as `thread/userInputRequested` and can block
+Pi even before it accepts the prompt. For a choice or confirmation, use the
+exact option label. For an input or editor, the question has a `textInput`
+object (`placeholder`, `prefill`, `multiline`) instead of choices. Send the
+value in `thread/resolve_user_input` as `answers: {"answer":"<value>"}`, or
+send `answers: {}` to cancel. Confirmations are extension dialogs, not Roder
+sandbox or tool approvals.
+When a Pi dialog times out, Roder closes it with `thread/userInputResolved`
+and an empty `answers` object. Pi chooses its own default answer; clients
+should not send a late response. Subsequent dialogs can still be answered.
+
+Pi's non-blocking extension UI actions arrive as
+`thread/backendUiUpdated`, with `threadId`, `turnId` when a turn is active,
+and a tagged `action`. For example:
+
+```json
+{"threadId":"pi-session-id","turnId":"turn-id","action":{"kind":"notice","level":"warning","message":"Review required"}}
+```
+
+Other actions are `status` (`key`, `text`), `widget` (`key`, `lines`,
+`placement` of `aboveEditor` or `belowEditor`), `title` (`title`), and
+`composerText` (`text`). A null status text or widget line array clears
+the entry for that key. These actions need no reply and are not saved
+as transcript content. Clients should not replace an unsent user draft
+or auto-submit suggested composer text.
+
+For a Pi turn that is already streaming, call `turn/follow_up` with
+`threadId`, `expectedTurnId`, and either `prompt` or the same `input` array
+as `turn/start`. Pi delivers queued follow-ups after its current work and
+pending steering. The acknowledgment includes the original `turnId` and
+`disposition: "queued"` or `"handled"`; `"handled"` means a Pi extension
+consumed the input. No new Roder turn is created. `turn/interrupt` clears
+Pi's pending steering and follow-up queues before aborting. When messages
+were queued, the response includes `clearedQueue` with `steering` and
+`followUp` text arrays. Pi does not return attachments in this response.
+Clients can restore the text to an unsent draft; nothing is resubmitted.
+To clear the same queues without interrupting Pi, call `turn/clear_queue`
+with `{"threadId":"pi-session-id","expectedTurnId":"turn-id"}`. It returns
+`turnId` and `clearedQueue`, with empty arrays if nothing was pending. An
+idle thread or a stale `expectedTurnId` returns `-32000` without clearing
+anything. The active turn continues normally.
+During a Pi turn, `turn/backendQueueUpdated` reports changes to the full
+pending counts, for example:
+
+```json
+{"threadId":"pi-session-id","turnId":"turn-id","pending":{"steering":1,"followUp":2}}
+```
+
+This is a live notification, not a transcript item. It does not expose
+queued prompt text or attachments. Clear any local queue indicator when
+the turn ends, even if the client missed the final zero-count update.
+
+For a loaded, idle Pi session, `thread/queue_modes` with
+`{"threadId":"pi-session-id"}` returns both effective delivery modes.
+Use `thread/set_queue_modes` with
+`{"threadId":"pi-session-id","modes":{"followUpMode":"all"}}` to change one
+or both of `steeringMode` and `followUpMode`. Each accepts `all` or
+`one-at-a-time`. Both methods return `threadId` and the confirmed `modes`.
+Omitted fields are unchanged. Pi saves these settings as defaults for future
+Pi sessions; already-open sessions are not updated by Roder. Empty updates,
+invalid values, and active or unloaded sessions return `-32000`.
+
+For Pi's automatic compaction and retry, read `thread/automation_settings`
+with `{"threadId":"pi-session-id"}`. To change either or both settings,
+call `thread/set_automation_settings`, for example with
+`{"threadId":"pi-session-id","settings":{"autoRetryEnabled":false}}`.
+The result contains `threadId` and `settings` with `autoCompactionEnabled`
+and `autoRetryEnabled`. Pi 1.7.0 does not report the initial retry setting,
+so Roder returns `null` until Pi acknowledges a retry update in that
+session. Changes also update Pi's defaults for future sessions. Both
+methods require an idle, loaded session. Empty or invalid updates return
+`-32000`.
+
+Pi manages its own retries. Scheduled provider and summarization retries
+during an active turn are recorded as `reliability.retry` events. Roder
+waits for Pi to settle before finishing the turn; if Pi exhausts its
+retries, its final error contributes to the failed-turn result rather
+than being appended to the answer.
+The live `thread/retryRecorded` notification includes `context.threadId`,
+`context.turnId`, `context.provider` when known, `decision`, `attempt`,
+`maxAttempts`, and `delayMs` (null if unknown). It reports a retry decision, not a guarantee
+that the retry is still pending when the client responds.
+
+Call `turn/abort_retry` with
+`{"threadId":"pi-session-id","expectedTurnId":"turn-id"}` to stop Pi's
+current provider retry without clearing queued steering or follow-ups.
+The response is `{"turnId":"turn-id"}`. This is not a terminal event:
+Pi may process queued input before the turn ends. A stale turn ID or
+the absence of an active provider retry returns `-32000`.
+
+Pi thinking streams through `item/reasoning/textDelta`, separate from answer
+text. Pi's automatic compaction is managed by Pi; during a turn, Roder
+projects compaction progress onto standard compaction events. To compact an
+idle Pi session in Bypass mode, call `thread/compact`:
+
+```json
+{"threadId":"pi-session-id","turnId":"manual-compact","preserveHint":"Keep design decisions"}
+```
+
+Pi receives `preserveHint` as its custom compaction instructions and stores
+the result in its own session. The response uses `compacted`,
+`estimatedTokensBefore`, and `estimatedTokensAfter`. An active turn returns
+`compacted: false` with `reason: "turn_active"` without sending a command to
+Pi. Outside Bypass mode an idle request fails with `-32000`.
+
+`thread/list` includes active threads and sessions discovered in
+Pi's default session tree or the effective custom session directory for the
+server's working directory. `thread/read` and `thread/history/read` can read
+a saved file without starting Pi. The `thread.name` field reflects Pi's
+session display name, separate from `thread.preview`. History includes user
+images and visible thinking, but does not expose redacted thinking or
+provider signatures.
+Saved Pi compactions appear as completed `compaction` items with their
+summary. History remains chronological and still includes earlier messages
+on the active branch, including those Pi retained in its model context.
+
+For an idle, loaded Pi session, call `thread/rename` with
+`{"threadId":"<pi-session-id>","name":"Release planning"}`. It returns
+the thread ID and confirmed name. Names are trimmed and must not be blank
+or contain control characters. Pi stores the name with its session; a
+new session may not have a file until it receives its first prompt.
+
+Call `thread/stats` with `{"threadId":"<pi-session-id>"}` for an idle,
+loaded Pi session. The result contains `threadId` and `stats`, with user
+and assistant message counts, tool call and result counts, total messages,
+Pi's cumulative `tokens` (`input`, `output`, `cacheRead`, `cacheWrite`,
+and `total`), and Pi's estimated `cost`. `contextUsage`, when present,
+reports `tokens`, `contextWindow`, and `percent` separately from the
+cumulative counts. After compaction, Pi can report null context tokens
+and percent until the next model response. The result does not expose
+the path to Pi's session file. An active or unloaded session returns
+`-32000`; resume an unloaded session first.
+
+Call `thread/export` with `{"threadId":"<pi-session-id>"}` to download an
+idle, loaded session as Pi-generated HTML. The result is
+`{"threadId":"<pi-session-id>","html":"<!doctype html>..."}`. No server
+destination path is accepted. An active or unloaded session, an export
+larger than 4 MiB, or an export failure returns `-32000`. The HTML contains
+conversation data and should be saved as a file, not injected into a
+client's application page.
+
+Call `thread/resume` with `{"threadId":"<pi-session-id>","limit":40}` to
+reopen the original Pi session in its saved working directory. The result's
+`thread.turns` includes the newest page of saved turns on the active
+branch. If `hasMore` is true, call `thread/history/read` with that
+thread ID and `before` as the cursor. `thread/unload` and
+`thread/archive` close the process without deleting Pi's saved session.
+
+To copy the saved branch in the same workspace, call `thread/branch` with
+`{"threadId":"<pi-session-id>"}`. Add `"fromTurnId":"<saved-user-turn-id>"`
+to start immediately before that user message. For an idle, loaded session,
+`thread/branch_points` with `{"threadId":"<pi-session-id>"}` returns
+`{"points":[{"turnId":"<saved-user-turn-id>","text":"Earlier prompt"}]}`
+using Pi's list of eligible prompts. Use one of those IDs, not the
+provisional ID returned by a live `turn/start`. When
+branching before a message, the result includes its text as `prompt` so
+clients can offer it for editing; Roder does not resend it automatically.
+If the original prompt included inline images, the response also includes
+them in `images`, using the same `image_url` field as saved user messages.
+They are returned separately from the child thread's history.
+The result includes a new `thread`, which is live and has a different ID
+from its source. Pi may not create a file for an empty branch until it
+receives a prompt. Branching an active turn or branching outside Bypass
+mode fails with `-32000`; a Pi extension can also cancel the operation.
+For saved branches, `parentThreadId` remains available on list, read, and
+resume when the parent still exists in a discovered Pi session directory.
+
+To inspect the native tree of an idle, loaded Pi thread, call
+`thread/session_entries` with `{"threadId":"pi-session-id","limit":100}`.
+The result has `threadId`, `leafId` (null for an empty session), `entries`,
+and `nextCursor` (null at the end). Each entry has `id`, `parentId`,
+`kind`, and `timestamp`, and can also have `role` or a
+`labelUpdate` with `targetId` and `label` (null clears the label).
+Assemble branches from the parent links; entries include abandoned
+branches and pre-compaction history. Message bodies, provider data, tool
+payloads, and extension records' contents are not returned. Pass a
+`nextCursor` as `cursor` to continue; the default limit is 100 and the
+maximum is 200. Unloaded or active sessions and invalid cursors return
+`-32000`.
+`thread/fork` is a separate Git-worktree operation.
+
+### Native persistence
 
 - `thread/list` and `thread/read` use persisted threads first and in-memory
   protocol threads as a fallback.

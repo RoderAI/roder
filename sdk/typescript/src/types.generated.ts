@@ -2127,6 +2127,33 @@ export const appServerManifest = {
       "sideEffect": "localState"
     },
     {
+      "method": "thread/automation_settings",
+      "paramsType": "ThreadAutomationSettingsParams",
+      "resultType": "ThreadAutomationSettingsResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/branch",
+      "paramsType": "ThreadBranchParams",
+      "resultType": "ThreadBranchResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/branch_points",
+      "paramsType": "ThreadBranchPointsParams",
+      "resultType": "ThreadBranchPointsResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
       "method": "thread/compact",
       "paramsType": "ThreadCompactParams",
       "resultType": "ThreadCompactResult",
@@ -2183,6 +2210,15 @@ export const appServerManifest = {
       "featureGroup": "thread",
       "idempotency": "nonIdempotent",
       "sideEffect": "localState"
+    },
+    {
+      "method": "thread/export",
+      "paramsType": "ThreadExportParams",
+      "resultType": "ThreadExportResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
     },
     {
       "method": "thread/fork",
@@ -2254,6 +2290,15 @@ export const appServerManifest = {
       "sideEffect": "readOnly"
     },
     {
+      "method": "thread/queue_modes",
+      "paramsType": "ThreadQueueModesParams",
+      "resultType": "ThreadQueueModesResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
       "method": "thread/read",
       "paramsType": "ThreadReadParams",
       "resultType": "ThreadReadResult",
@@ -2269,6 +2314,15 @@ export const appServerManifest = {
       "stability": "stable",
       "featureGroup": "thread",
       "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/rename",
+      "paramsType": "ThreadRenameParams",
+      "resultType": "ThreadRenameResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
       "sideEffect": "localState"
     },
     {
@@ -2308,6 +2362,15 @@ export const appServerManifest = {
       "sideEffect": "localState"
     },
     {
+      "method": "thread/session_entries",
+      "paramsType": "ThreadSessionEntriesParams",
+      "resultType": "ThreadSessionEntriesResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
       "method": "thread/set_agent_swarm_mode",
       "paramsType": "ThreadSetAgentSwarmModeParams",
       "resultType": "ThreadSetAgentSwarmModeResult",
@@ -2317,12 +2380,30 @@ export const appServerManifest = {
       "sideEffect": "localState"
     },
     {
+      "method": "thread/set_automation_settings",
+      "paramsType": "ThreadSetAutomationSettingsParams",
+      "resultType": "ThreadSetAutomationSettingsResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "thread/set_mode",
       "paramsType": "ThreadSetModeParams",
       "resultType": "ThreadSetModeResult",
       "stability": "stable",
       "featureGroup": "thread",
       "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/set_queue_modes",
+      "paramsType": "ThreadSetQueueModesParams",
+      "resultType": "ThreadSetQueueModesResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
       "sideEffect": "localState"
     },
     {
@@ -2356,6 +2437,15 @@ export const appServerManifest = {
       "method": "thread/state",
       "paramsType": "ThreadStateParams",
       "resultType": "ThreadStateResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/stats",
+      "paramsType": "ThreadStatsParams",
+      "resultType": "ThreadStatsResult",
       "stability": "stable",
       "featureGroup": "thread",
       "idempotency": "idempotent",
@@ -2448,6 +2538,33 @@ export const appServerManifest = {
       "resultType": "ToolsUnbindExecutorResult",
       "stability": "stable",
       "featureGroup": "tools",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "turn/abort_retry",
+      "paramsType": "TurnAbortRetryParams",
+      "resultType": "TurnAbortRetryResult",
+      "stability": "stable",
+      "featureGroup": "turns",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "turn/clear_queue",
+      "paramsType": "TurnClearQueueParams",
+      "resultType": "TurnClearQueueResult",
+      "stability": "stable",
+      "featureGroup": "turns",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "turn/follow_up",
+      "paramsType": "TurnFollowUpParams",
+      "resultType": "TurnFollowUpResult",
+      "stability": "stable",
+      "featureGroup": "turns",
       "idempotency": "nonIdempotent",
       "sideEffect": "localState"
     },
@@ -3191,12 +3308,16 @@ export const appServerMethods = [
   "team/start",
   "thread/archive",
   "thread/attach",
+  "thread/automation_settings",
+  "thread/branch",
+  "thread/branch_points",
   "thread/compact",
   "thread/events/cancel",
   "thread/events/list",
   "thread/events/publish",
   "thread/events/subscribe",
   "thread/exit_plan",
+  "thread/export",
   "thread/fork",
   "thread/fork_status",
   "thread/goal/clear",
@@ -3204,18 +3325,24 @@ export const appServerMethods = [
   "thread/goal/set",
   "thread/history/read",
   "thread/list",
+  "thread/queue_modes",
   "thread/read",
   "thread/remove_fork",
+  "thread/rename",
   "thread/resolve_approval",
   "thread/resolve_user_input",
   "thread/resume",
   "thread/roadmap/open",
+  "thread/session_entries",
   "thread/set_agent_swarm_mode",
+  "thread/set_automation_settings",
   "thread/set_mode",
+  "thread/set_queue_modes",
   "thread/set_service_tier",
   "thread/set_ultra_mode",
   "thread/start",
   "thread/state",
+  "thread/stats",
   "thread/terminal/input",
   "thread/terminal/read",
   "thread/terminal/resize",
@@ -3226,6 +3353,9 @@ export const appServerMethods = [
   "tools/list",
   "tools/resolve",
   "tools/unbind_executor",
+  "turn/abort_retry",
+  "turn/clear_queue",
+  "turn/follow_up",
   "turn/interrupt",
   "turn/start",
   "turn/steer",

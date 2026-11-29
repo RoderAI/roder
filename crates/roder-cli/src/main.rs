@@ -78,6 +78,7 @@ use roder_core::{
 use roder_ext_antigravity_backend::AntigravityBackendExtension;
 use roder_ext_claude_code_backend::ClaudeCodeBackendExtension;
 use roder_ext_codex_backend::CodexBackendExtension;
+use roder_ext_pi_backend::PiBackendExtension;
 use roder_ext_subagents::{AgentLoadConfig, load_agent_definitions};
 use roder_extension_host::{
     CustomInferenceProviderConfig, DefaultNotificationsConfig, DefaultRegistryConfig,
@@ -1143,6 +1144,7 @@ enum Backend {
     #[default]
     Roder,
     Codex,
+    Pi,
     #[cfg(feature = "antigravity")]
     Antigravity,
     ClaudeCode,
@@ -1153,6 +1155,7 @@ impl Backend {
         match self {
             Backend::Roder => "roder",
             Backend::Codex => "codex",
+            Backend::Pi => roder_ext_pi_backend::ID,
             #[cfg(feature = "antigravity")]
             Backend::Antigravity => "antigravity",
             Backend::ClaudeCode => "claude-code",
@@ -1192,6 +1195,14 @@ fn selected_agent_backend(backend: Backend) -> anyhow::Result<Option<Arc<dyn Age
                 CapabilityGrant::new("process.codex"),
             );
             "codex"
+        }
+        Backend::Pi => {
+            registry.install(PiBackendExtension)?;
+            registry.grant_capability(
+                roder_ext_pi_backend::EXTENSION_ID,
+                CapabilityGrant::new(roder_ext_pi_backend::CAPABILITY),
+            );
+            roder_ext_pi_backend::ID
         }
         #[cfg(feature = "antigravity")]
         Backend::Antigravity => {
@@ -1243,6 +1254,7 @@ fn parse_backend(value: &str) -> anyhow::Result<Backend> {
     match value {
         "roder" => Ok(Backend::Roder),
         "codex" => Ok(Backend::Codex),
+        "pi" => Ok(Backend::Pi),
         #[cfg(feature = "antigravity")]
         "antigravity" => Ok(Backend::Antigravity),
         "claude-code" => Ok(Backend::ClaudeCode),
@@ -1252,10 +1264,10 @@ fn parse_backend(value: &str) -> anyhow::Result<Backend> {
         }
         #[cfg(feature = "antigravity")]
         _ => anyhow::bail!(
-            "unknown backend {value:?}; expected roder, codex, antigravity, or claude-code"
+            "unknown backend {value:?}; expected roder, codex, antigravity, claude-code, or pi"
         ),
         #[cfg(not(feature = "antigravity"))]
-        _ => anyhow::bail!("unknown backend {value:?}; expected roder, codex, or claude-code"),
+        _ => anyhow::bail!("unknown backend {value:?}; expected roder, codex, claude-code, or pi"),
     }
 }
 
@@ -1995,9 +2007,9 @@ fn parse_cli_options(args: &[String]) -> anyhow::Result<CliOptions> {
     while i < args.len() {
         match args[i].as_str() {
             "--backend" => {
-                let value = args.get(i + 1).ok_or_else(|| {
-                    anyhow::anyhow!("--backend requires roder, codex, or antigravity")
-                })?;
+                let value = args
+                    .get(i + 1)
+                    .ok_or_else(|| anyhow::anyhow!("--backend requires a backend ID"))?;
                 options.backend = parse_backend(value)?;
                 i += 1;
             }
@@ -3927,7 +3939,7 @@ mod tests {
     #[test]
     fn external_backends_have_independent_startup_models() {
         #[allow(unused_mut)]
-        let mut backends = vec![Backend::Codex, Backend::ClaudeCode];
+        let mut backends = vec![Backend::Codex, Backend::ClaudeCode, Backend::Pi];
         #[cfg(feature = "antigravity")]
         backends.push(Backend::Antigravity);
         for backend in backends {
@@ -3953,6 +3965,7 @@ mod tests {
         #[allow(unused_mut)]
         let mut backends = vec![
             (Backend::Codex, "codex"),
+            (Backend::Pi, "pi"),
             (Backend::ClaudeCode, "claude-code"),
         ];
         #[cfg(feature = "antigravity")]
@@ -3965,7 +3978,7 @@ mod tests {
     #[tokio::test]
     async fn unsupported_commands_reject_external_backends_instead_of_falling_back() {
         #[allow(unused_mut)]
-        let mut backends = vec!["codex", "claude-code"];
+        let mut backends = vec!["codex", "claude-code", "pi"];
         #[cfg(feature = "antigravity")]
         backends.push("antigravity");
         for backend in backends {

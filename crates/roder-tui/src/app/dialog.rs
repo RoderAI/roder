@@ -1,11 +1,17 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
+    style::Modifier,
     text::{Line, Span, Text},
     widgets::{Block, Borders, Clear, Padding, Paragraph, Wrap},
 };
+use tui_textarea::{CursorMove, TextArea};
 
-use super::{ConfirmChoice, ConfirmDialogState, Theme, UserInputDialogState, centered_rect};
+use super::{
+    ConfirmChoice, ConfirmDialogState, Theme, UserInputDialogState, UserInputKeyAction,
+    UserInputQuestion, centered_rect,
+};
 
 struct DialogCopy {
     title: String,
@@ -199,6 +205,61 @@ fn policy_mode_name(mode: super::PolicyMode) -> &'static str {
 /// Renders the interactive `request_user_input` selection modal: the current
 /// question plus its options, with the highlighted option called out and a
 /// progress hint when more than one question is pending.
+pub(super) fn user_input_editor(question: &UserInputQuestion) -> Option<TextArea<'static>> {
+    let input = question.text_input.as_ref()?;
+    let mut editor = TextArea::new(input.prefill.split('\n').map(str::to_owned).collect());
+    editor.set_placeholder_text(&input.placeholder);
+    editor.move_cursor(CursorMove::Bottom);
+    editor.move_cursor(CursorMove::End);
+    Some(editor)
+}
+
+pub(super) fn paste_user_input(state: &mut UserInputDialogState, text: &str) {
+    let Some(input) = state.current_question().text_input.as_ref() else {
+        return;
+    };
+    let multiline = input.multiline;
+    if let Some(editor) = state.editor.as_mut() {
+        if multiline {
+            editor.insert_str(text);
+        } else {
+            editor.insert_str(text.replace(['\n', '\r'], " "));
+        }
+    }
+}
+
+pub(super) fn text_user_input_action(
+    state: &mut UserInputDialogState,
+    key: KeyEvent,
+) -> UserInputKeyAction {
+    let multiline = state
+        .current_question()
+        .text_input
+        .as_ref()
+        .is_some_and(|input| input.multiline);
+    match key.code {
+        KeyCode::Esc => return UserInputKeyAction::Cancel,
+        KeyCode::Enter if !multiline || key.modifiers.contains(KeyModifiers::CONTROL) => {
+            return UserInputKeyAction::Confirm;
+        }
+        KeyCode::F(2) if multiline => return UserInputKeyAction::Confirm,
+        _ => {}
+    }
+    if let Some(editor) = state.editor.as_mut() {
+        if key.code == KeyCode::Enter {
+            editor.insert_newline();
+        } else {
+            editor.input(key);
+        }
+        if !multiline && editor.lines().len() > 1 {
+            let text = editor.lines().join(" ");
+            *editor = TextArea::new(vec![text]);
+            editor.move_cursor(CursorMove::End);
+        }
+    }
+    UserInputKeyAction::Ignore
+}
+
 pub(super) fn render_user_input_dialog(
     f: &mut Frame<'_>,
     area: Rect,
@@ -209,7 +270,12 @@ pub(super) fn render_user_input_dialog(
     // Each option occupies two lines (label + wrapped description); leave room
     // for the context, heading, blank spacer, and controls lines plus borders.
     let option_lines = question.options.len() as u16 * 2;
-    let desired = option_lines + 6;
+    let multiline = question
+        .text_input
+        .as_ref()
+        .is_some_and(|input| input.multiline);
+    let detail_height = question.question.lines().count().clamp(1, 3) as u16;
+    let desired = option_lines + detail_height + if multiline { 10 } else { 6 };
     let height = desired.min(area.height.saturating_sub(2)).max(7);
     let dialog_area = centered_rect(area, dialog_width(area), height);
     let shadow_area = shadow_rect(dialog_area, area);
@@ -246,7 +312,7 @@ pub(super) fn render_user_input_dialog(
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(detail_height),
             Constraint::Min(1),
             Constraint::Length(1),
         ])
@@ -259,6 +325,14 @@ pub(super) fn render_user_input_dialog(
     };
     f.render_widget(context_line(&context, theme), chunks[0]);
     f.render_widget(heading_line(&question.question, theme), chunks[1]);
+
+    if let Some(mut editor) = state.editor.clone() {
+        editor.set_style(theme.dialog_surface());
+        editor.set_placeholder_style(theme.muted());
+        editor.set_cursor_line_style(theme.dialog_surface());
+        editor.set_cursor_style(theme.dialog_surface().add_modifier(Modifier::REVERSED));
+        f.render_widget(&editor, chunks[2]);
+    }
 
     let mut lines: Vec<Line<'static>> = Vec::new();
     for (index, option) in question.options.iter().enumerate() {
@@ -280,19 +354,25 @@ pub(super) fn render_user_input_dialog(
             )));
         }
     }
-    f.render_widget(
-        Paragraph::new(Text::from(lines))
-            .wrap(Wrap { trim: true })
-            .style(theme.dialog_surface()),
-        chunks[2],
-    );
+    if state.editor.is_none() {
+        f.render_widget(
+            Paragraph::new(Text::from(lines))
+                .wrap(Wrap { trim: true })
+                .style(theme.dialog_surface()),
+            chunks[2],
+        );
+    }
 
+    let controls = if multiline {
+        "Enter newline · F2 send · Esc skip"
+    } else if state.editor.is_some() {
+        "Enter send · Esc skip"
+    } else {
+        "↑/↓ move · 1-9 jump · Enter select · Esc skip"
+    };
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            "↑/↓ move · 1-9 jump · Enter select · Esc skip".to_string(),
-            theme.muted(),
-        )))
-        .style(theme.dialog_surface()),
+        Paragraph::new(Line::from(Span::styled(controls, theme.muted())))
+            .style(theme.dialog_surface()),
         chunks[3],
     );
 }

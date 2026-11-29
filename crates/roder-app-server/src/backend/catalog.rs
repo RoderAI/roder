@@ -13,6 +13,7 @@ fn backend_name(id: &str) -> &str {
         "codex" => "Codex",
         "claude-code" => "Claude Code",
         "antigravity" => "Antigravity",
+        "pi" => "Pi",
         other => other,
     }
 }
@@ -97,11 +98,13 @@ impl AgentBackendBridge {
                 models: models
                     .into_iter()
                     .map(|model| {
-                        let context_window = roder_api::catalog::effective_model_context_window(
-                            self.backend.id(),
-                            &model.id,
-                            cfg.model_context_window,
-                        );
+                        let context_window = model.context_window.or_else(|| {
+                            roder_api::catalog::effective_model_context_window(
+                                self.backend.id(),
+                                &model.id,
+                                cfg.model_context_window,
+                            )
+                        });
                         ModelDescriptor {
                             id: model.id,
                             name: model.name,
@@ -146,7 +149,19 @@ impl AgentBackendBridge {
             anyhow::bail!("selected provider must be {}", self.backend.id());
         }
         let (models, current_model, _) = self.catalog().await?;
-        let model = model.unwrap_or(current_model);
+        let model = match (&thread_id, model) {
+            (Some(id), None) if provider == "pi" => {
+                let handle = self
+                    .threads
+                    .read()
+                    .await
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("unknown backend thread {id}"))?;
+                handle.thread.read().await.model.clone()
+            }
+            (_, model) => model.unwrap_or(current_model),
+        };
         let selected = models
             .iter()
             .find(|candidate| candidate.id == model)
@@ -156,13 +171,23 @@ impl AgentBackendBridge {
             !self.backend.has_terminal() || reasoning == selected.default_reasoning,
             "use Claude Code's native controls to change effort",
         );
-        *self.selected_model.write().await = Some((model.clone(), reasoning.clone()));
-        if !self.backend.has_terminal()
-            && let Some(thread_id) = thread_id
-            && let Some(handle) = self.threads.read().await.get(&thread_id).cloned()
+        let (model, reasoning) = if provider == "pi"
+            && let Some(thread_id) = &thread_id
         {
-            handle.thread.write().await.model = model.clone();
-        }
+            self.command(thread_id, |reply| {
+                Command::SelectModel(model, reasoning, reply)
+            })
+            .await?
+        } else {
+            *self.selected_model.write().await = Some((model.clone(), reasoning.clone()));
+            if !self.backend.has_terminal()
+                && let Some(thread_id) = thread_id
+                && let Some(handle) = self.threads.read().await.get(&thread_id).cloned()
+            {
+                handle.thread.write().await.model = model.clone();
+            }
+            (model, reasoning)
+        };
         if method == "providers/select" {
             Ok(serde_json::to_value(ProviderSelectResult {
                 provider,
@@ -219,6 +244,7 @@ mod tests {
         async fn list_models(&self, _: PathBuf) -> anyhow::Result<Vec<BackendModel>> {
             Ok(vec![BackendModel {
                 id: "account-model".into(),
+                context_window: None,
                 name: "Account model".into(),
                 is_default: true,
                 default_reasoning: "high".into(),

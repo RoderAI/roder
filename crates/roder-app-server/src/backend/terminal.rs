@@ -60,10 +60,11 @@ impl AgentBackendBridge {
         Ok(model)
     }
 
-    pub(super) async fn resume_terminal(&self, params: Value) -> anyhow::Result<Value> {
+    pub(super) async fn resume_backend(&self, params: Value) -> anyhow::Result<Value> {
         let params: ThreadResumeParams = serde_json::from_value(params)?;
+        self.ensure_backend_connected(&params.thread_id).await?;
         let (history, lifecycle) = self
-            .terminal_history_page(ThreadHistoryReadParams {
+            .backend_history_page(ThreadHistoryReadParams {
                 thread_id: params.thread_id,
                 before: None,
                 limit: params.limit,
@@ -76,14 +77,14 @@ impl AgentBackendBridge {
         })?)
     }
 
-    pub(super) async fn terminal_history(&self, params: Value) -> anyhow::Result<Value> {
+    pub(super) async fn backend_history(&self, params: Value) -> anyhow::Result<Value> {
         let (history, _) = self
-            .terminal_history_page(serde_json::from_value(params)?)
+            .backend_history_page(serde_json::from_value(params)?)
             .await?;
         Ok(serde_json::to_value(history)?)
     }
 
-    async fn terminal_history_page(
+    async fn backend_history_page(
         &self,
         params: ThreadHistoryReadParams,
     ) -> anyhow::Result<(
@@ -106,7 +107,7 @@ impl AgentBackendBridge {
                 Some(anchor) => turns
                     .iter()
                     .position(|turn| turn.id == anchor)
-                    .ok_or_else(|| anyhow::anyhow!("unknown Claude Code history cursor"))?,
+                    .ok_or_else(|| anyhow::anyhow!("unknown backend history cursor"))?,
                 None => turns.len(),
             };
             let limit = params.limit.unwrap_or(160).clamp(1, 200);
@@ -166,7 +167,7 @@ impl AgentBackendBridge {
         Ok(serde_json::to_value(ThreadTerminalAck { ok: true })?)
     }
 
-    pub(super) async fn unload_terminal(&self, params: Value) -> anyhow::Result<Value> {
+    pub(super) async fn unload_backend(&self, params: Value) -> anyhow::Result<Value> {
         let params: ThreadUnloadParams = serde_json::from_value(params)?;
         let _lifecycle = self.terminal_lifecycle.lock().await;
         if let Some(handle) = self.threads.write().await.remove(&params.thread_id) {
@@ -176,7 +177,7 @@ impl AgentBackendBridge {
     }
 
     pub(crate) async fn shutdown_terminals(&self) -> anyhow::Result<()> {
-        if self.backend.has_terminal() {
+        if self.backend.supports_thread_lifecycle() {
             let _lifecycle = self.terminal_lifecycle.lock().await;
             let handles = std::mem::take(&mut *self.threads.write().await);
             let results = futures::future::join_all(handles.into_values().map(shutdown)).await;

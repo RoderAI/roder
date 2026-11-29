@@ -23,6 +23,10 @@ pub struct PaletteItem {
 pub enum PaletteAction {
     SendCommand(String),
     SwitchThread(ThreadId),
+    BranchPiThread {
+        thread_id: ThreadId,
+        from_turn_id: Option<String>,
+    },
     SwitchModel {
         provider: String,
         model: String,

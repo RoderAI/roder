@@ -102,6 +102,7 @@ pub(crate) fn questions(input: &Value) -> Option<Vec<BackendQuestion>> {
                 id: (i + 1).to_string(),
                 text,
                 options,
+                text_input: None,
             })
         })
         .collect::<Option<Vec<_>>>()

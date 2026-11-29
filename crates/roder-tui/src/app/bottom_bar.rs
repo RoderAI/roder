@@ -54,6 +54,10 @@ impl<C: AppClient> TuiApp<C> {
             context.push_str("  ");
             context.push_str(&queue_status(queued));
         }
+        if let Some(status) = self.backend_queue_label() {
+            context.push_str("  ");
+            context.push_str(&status);
+        }
         if let Some(pending) = &self.pending_plan_exit {
             let summary = pending
                 .plan_summary
@@ -76,6 +80,10 @@ impl<C: AppClient> TuiApp<C> {
         }
         if let Some(goal) = &self.current_goal {
             context.push_str(&format!("  goal:{}", goals::goal_footer_label(goal)));
+        }
+        for status in self.backend_ui.statuses().take(2) {
+            context.push_str("  ");
+            context.push_str(status);
         }
         if !context.is_empty() {
             spans.push(Span::styled(context, self.theme.subtle()));

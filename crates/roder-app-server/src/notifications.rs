@@ -73,6 +73,25 @@ pub(crate) fn thread_started_notification(thread: Thread) -> JsonRpcNotification
 
 pub(crate) fn protocol_notifications_for_event(event: &RoderEvent) -> Vec<JsonRpcNotification> {
     match event {
+        RoderEvent::BackendUiUpdated(update) => {
+            vec![protocol_notification("thread/backendUiUpdated", update)]
+        }
+        RoderEvent::BackendQueueUpdated(update) => {
+            vec![protocol_notification("turn/backendQueueUpdated", update)]
+        }
+        RoderEvent::BackendModelUpdated(update) => {
+            vec![protocol_notification("thread/backendModelUpdated", update)]
+        }
+        RoderEvent::ReliabilityRetryRecorded(update) => vec![protocol_notification(
+            "thread/retryRecorded",
+            serde_json::json!({
+                "context": update.context,
+                "decision": update.decision,
+                "attempt": update.attempt,
+                "maxAttempts": update.max_attempts,
+                "delayMs": update.delay_ms,
+            }),
+        )],
         RoderEvent::InferenceEventReceived(event) => {
             let roder_api::inference::InferenceEvent::ProviderMetadata(metadata) = &event.event
             else {

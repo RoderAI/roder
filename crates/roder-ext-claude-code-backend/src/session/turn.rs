@@ -34,6 +34,7 @@ impl ActiveTurn {
                 items: vec![BackendHistoryItem::User {
                     id: format!("{id}-user"),
                     text: text.clone(),
+                    images: Vec::new(),
                 }],
                 id,
                 status: "inProgress".into(),

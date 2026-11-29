@@ -705,6 +705,9 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
     method_spec!("team/start", "teams", LocalState, NonIdempotent),
     method_spec!("thread/archive", "thread", LocalState, NonIdempotent),
     method_spec!("thread/attach", "thread", LocalState, NonIdempotent),
+    method_spec!("thread/automation_settings", "thread", ReadOnly, Idempotent),
+    method_spec!("thread/branch", "thread", LocalState, NonIdempotent),
+    method_spec!("thread/branch_points", "thread", ReadOnly, Idempotent),
     method_spec!(
         "thread/compact",
         "thread",
@@ -722,6 +725,7 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
         NonIdempotent
     ),
     method_spec!("thread/exit_plan", "thread", LocalState, NonIdempotent),
+    method_spec!("thread/export", "thread", ReadOnly, Idempotent),
     method_spec!("thread/fork", "thread", LocalState, NonIdempotent),
     method_spec!("thread/fork_status", "thread", ReadOnly, Idempotent),
     method_spec!(
@@ -741,8 +745,10 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
     ),
     method_spec!("thread/history/read", "thread", ReadOnly, Idempotent),
     method_spec!("thread/list", "thread", ReadOnly, Idempotent),
+    method_spec!("thread/queue_modes", "thread", ReadOnly, Idempotent),
     method_spec!("thread/read", "thread", ReadOnly, Idempotent),
     method_spec!("thread/remove_fork", "thread", LocalState, NonIdempotent),
+    method_spec!("thread/rename", "thread", LocalState, Idempotent),
     method_spec!(
         "thread/resolve_approval",
         "thread",
@@ -757,17 +763,26 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
     ),
     method_spec!("thread/resume", "thread", LocalState, NonIdempotent),
     method_spec!("thread/roadmap/open", "thread", LocalState, NonIdempotent),
+    method_spec!("thread/session_entries", "thread", ReadOnly, Idempotent),
     method_spec!(
         "thread/set_agent_swarm_mode",
         "thread",
         LocalState,
         NonIdempotent
     ),
+    method_spec!(
+        "thread/set_automation_settings",
+        "thread",
+        LocalState,
+        Idempotent
+    ),
     method_spec!("thread/set_mode", "thread", LocalState, NonIdempotent),
+    method_spec!("thread/set_queue_modes", "thread", LocalState, Idempotent),
     method_spec!("thread/set_service_tier", "thread", LocalState, Idempotent),
     method_spec!("thread/set_ultra_mode", "thread", LocalState, NonIdempotent),
     method_spec!("thread/start", "thread", LocalState, NonIdempotent),
     method_spec!("thread/state", "thread", ReadOnly, Idempotent),
+    method_spec!("thread/stats", "thread", ReadOnly, Idempotent),
     method_spec!(
         "thread/terminal/input",
         "thread",
@@ -788,6 +803,9 @@ const METHOD_SPECS: &[AppServerMethodSpecSeed] = &[
     method_spec!("tools/list", "tools", ReadOnly, Idempotent),
     method_spec!("tools/resolve", "tools", LocalState, NonIdempotent),
     method_spec!("tools/unbind_executor", "tools", LocalState, NonIdempotent),
+    method_spec!("turn/abort_retry", "turns", LocalState, NonIdempotent),
+    method_spec!("turn/clear_queue", "turns", LocalState, NonIdempotent),
+    method_spec!("turn/follow_up", "turns", LocalState, NonIdempotent),
     method_spec!("turn/interrupt", "turns", LocalState, NonIdempotent),
     method_spec!(
         "turn/start",

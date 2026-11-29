@@ -1,10 +1,14 @@
-use roder_api::backend::BackendEvent;
+use roder_api::backend::{BackendEvent, BackendQueueUpdate, BackendUiUpdate};
 use roder_api::events::{
-    ApprovalRequested, FileChanged, InferenceEventReceived, RoderEvent, ToolCallCompleted,
-    ToolCallRequested, ToolOutputDelta, TranscriptItemAppended, TurnCompleted, TurnFailed,
-    TurnInterrupted, TurnStarted, UserInputRequested,
+    ApprovalRequested, ContextCompactionRecorded, ContextCompactionSkipped,
+    ContextCompactionStarted, FileChanged, InferenceEventReceived, RoderEvent, ToolCallCompleted,
+    ToolCallRequested, ToolOutputDelta, TranscriptItemAppended, TurnStarted, UserInputRequested,
+    UserInputResolved,
 };
-use roder_api::inference::{InferenceEvent, MessageDelta, TokenUsage};
+use roder_api::inference::{InferenceEvent, MessageDelta, ReasoningDelta, TokenUsage};
+use roder_api::reliability::{
+    ReliabilityContext, ReliabilityErrorClass, ReliabilityRetryDecision, ReliabilityRetryRecorded,
+};
 use roder_api::transcript::{AssistantMessage, TranscriptItem, UserMessage};
 use roder_core::Runtime;
 use roder_protocol::{Item, Thread, ThreadItemStatus, Turn};
@@ -16,6 +20,11 @@ use tokio::sync::RwLock;
 
 #[cfg(test)]
 mod interrupted_tests;
+mod sink;
+mod terminal;
+
+pub(super) use sink::SessionEventSink;
+pub(super) use terminal::{TurnEnd, finish_turn};
 
 // Event fan-out needs the per-turn mutable state plus shared runtime handles.
 #[allow(clippy::too_many_arguments)]
@@ -26,10 +35,35 @@ pub(super) async fn emit_event(
     output: &mut HashMap<String, String>,
     usage: &mut Option<TokenUsage>,
     thread: &Arc<RwLock<Thread>>,
-    runtime: &Arc<Runtime>,
+    runtime: &SessionEventSink<'_>,
     routes: &Arc<RwLock<HashMap<String, String>>>,
 ) {
     let now = OffsetDateTime::now_utc();
+    if let BackendEvent::QueueChanged(pending) = event {
+        if !turn_id.is_empty() {
+            runtime.live(RoderEvent::BackendQueueUpdated(BackendQueueUpdate {
+                thread_id: thread_id.into(),
+                turn_id: turn_id.clone(),
+                pending,
+            }));
+        }
+        return;
+    }
+    if let BackendEvent::Ui(action) = event {
+        // UI hints are live-only and can contain unsent drafts.
+        runtime.live(RoderEvent::BackendUiUpdated(BackendUiUpdate {
+            thread_id: thread_id.into(),
+            turn_id: (!turn_id.is_empty()).then(|| turn_id.clone()),
+            action,
+        }));
+        return;
+    }
+    if let BackendEvent::ThreadNameChanged(name) = event {
+        let mut thread = thread.write().await;
+        thread.name = name;
+        thread.updated_at = thread.updated_at.max(now.unix_timestamp());
+        return;
+    }
     update_history(&event, thread, turn_id, now).await;
     let id = turn_id.clone();
     let mut user_item = None;
@@ -49,8 +83,11 @@ pub(super) async fn emit_event(
                     .find(|turn| turn.id == started)
                     .and_then(|turn| {
                         turn.items.iter().find_map(|item| match item {
-                            Item::UserMessage { text, .. } => {
-                                Some(TranscriptItem::UserMessage(UserMessage::text(text)))
+                            Item::UserMessage { text, images, .. } => {
+                                Some(TranscriptItem::UserMessage(UserMessage::with_images(
+                                    text,
+                                    images.clone(),
+                                )))
                             }
                             _ => None,
                         })
@@ -63,12 +100,112 @@ pub(super) async fn emit_event(
                 timestamp: now,
             })
         }
+        BackendEvent::ThreadNameChanged(_)
+        | BackendEvent::Ui(_)
+        | BackendEvent::QueueChanged(_) => return,
+        BackendEvent::RetryScheduled {
+            attempt,
+            max_attempts,
+            delay_ms,
+            details,
+        } => {
+            if id.is_empty() {
+                return;
+            }
+            let thread = thread.read().await;
+            RoderEvent::ReliabilityRetryRecorded(ReliabilityRetryRecorded {
+                context: ReliabilityContext {
+                    thread_id: thread_id.into(),
+                    turn_id: id,
+                    provider: Some(thread.model_provider.clone()),
+                    model: Some(thread.model.clone()),
+                    ..Default::default()
+                },
+                error_class: ReliabilityErrorClass::ProviderError,
+                decision: ReliabilityRetryDecision::Retry,
+                attempt,
+                max_attempts,
+                delay_ms,
+                details,
+                timestamp: now,
+            })
+        }
+        BackendEvent::QueuedInputDelivered(message) => {
+            let mut thread = thread.write().await;
+            let Some(turn) = thread.turns.iter_mut().flatten().find(|turn| turn.id == id) else {
+                return;
+            };
+            let index = turn.items.len().max(1);
+            turn.items.push(Item::UserMessage {
+                id: crate::item_stream::streamed_user_item_id(&id, index),
+                text: message.text.clone(),
+                images: message.images.clone(),
+                status: Some(ThreadItemStatus::Completed),
+            });
+            thread.message_count = Some(thread.message_count.unwrap_or_default().saturating_add(1));
+            drop(thread);
+            emit_transcript_item(
+                runtime,
+                thread_id,
+                &id,
+                TranscriptItem::UserMessage(message),
+                index,
+                now,
+            )
+            .await;
+            return;
+        }
         BackendEvent::Text(text) => RoderEvent::InferenceEventReceived(InferenceEventReceived {
             thread_id: thread_id.into(),
             turn_id: id,
             event: InferenceEvent::MessageDelta(MessageDelta { text, phase: None }),
             timestamp: now,
         }),
+        BackendEvent::Reasoning(text) => {
+            RoderEvent::InferenceEventReceived(InferenceEventReceived {
+                thread_id: thread_id.into(),
+                turn_id: id,
+                event: InferenceEvent::ReasoningDelta(ReasoningDelta { text }),
+                timestamp: now,
+            })
+        }
+        BackendEvent::CompactionStarted => {
+            RoderEvent::ContextCompactionStarted(ContextCompactionStarted {
+                thread_id: thread_id.into(),
+                turn_id: id,
+                original_item_count: 0,
+                original_estimated_tokens: 0,
+                timestamp: now,
+            })
+        }
+        BackendEvent::CompactionFinished(result) if result.compacted => {
+            RoderEvent::ContextCompactionRecorded(ContextCompactionRecorded {
+                thread_id: thread_id.into(),
+                turn_id: id,
+                original_item_count: 0,
+                original_estimated_tokens: result.estimated_tokens_before,
+                compacted_item_count: 0,
+                compacted_estimated_tokens: result.estimated_tokens_after,
+                file_backed: false,
+                strategy: Some("backend".into()),
+                pruned_tool_count: None,
+                duration_ms: None,
+                timestamp: now,
+            })
+        }
+        BackendEvent::CompactionFinished(result) => {
+            RoderEvent::ContextCompactionSkipped(ContextCompactionSkipped {
+                thread_id: thread_id.into(),
+                turn_id: id,
+                reason: result
+                    .reason
+                    .unwrap_or_else(|| "backend skipped compaction".into()),
+                estimated_tokens: result.estimated_tokens_before,
+                threshold: None,
+                pruned_tool_count: None,
+                timestamp: now,
+            })
+        }
         BackendEvent::Usage(tokens) => {
             *usage = Some(tokens.clone());
             RoderEvent::InferenceEventReceived(InferenceEventReceived {
@@ -159,10 +296,16 @@ pub(super) async fn emit_event(
                 .write()
                 .await
                 .insert(request_id.clone(), thread_id.into());
-            let questions = questions.into_iter().map(|q| json!({
-                "id":q.id,"header":"Agent","question":q.text,
-                "options":q.options.into_iter().map(|label| json!({"label":label,"description":""})).collect::<Vec<_>>()
-            })).collect::<Vec<_>>();
+            let questions = questions.into_iter().map(|q| {
+                let mut question = json!({
+                    "id":q.id,"header":"Agent","question":q.text,
+                    "options":q.options.into_iter().map(|label| json!({"label":label,"description":""})).collect::<Vec<_>>()
+                });
+                if let Some(input) = q.text_input {
+                    question["textInput"] = json!(input);
+                }
+                question
+            }).collect::<Vec<_>>();
             RoderEvent::UserInputRequested(UserInputRequested {
                 thread_id: thread_id.into(),
                 turn_id: id,
@@ -171,65 +314,38 @@ pub(super) async fn emit_event(
                 timestamp: now,
             })
         }
+        BackendEvent::QuestionExpired { request_id } => {
+            let mut routes = routes.write().await;
+            if routes
+                .get(&request_id)
+                .is_none_or(|owner| owner != thread_id)
+            {
+                return;
+            }
+            routes.remove(&request_id);
+            RoderEvent::UserInputResolved(UserInputResolved {
+                thread_id: thread_id.into(),
+                turn_id: id,
+                request_id,
+                answers: json!({}),
+                timestamp: now,
+            })
+        }
         BackendEvent::TurnFinished {
             turn_id: finished,
             status,
         } => {
-            let assistant_item;
-            {
-                let mut thread = thread.write().await;
-                thread.status.kind = "idle".into();
-                thread.status.active_flags.clear();
-                thread.status.active_turn_id = None;
-                assistant_item = thread
-                    .turns
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .find(|turn| turn.id == finished)
-                    .and_then(|turn| {
-                        turn.items.iter().find_map(|item| match item {
-                            Item::AgentMessage { text, .. } => {
-                                Some(TranscriptItem::AssistantMessage(AssistantMessage {
-                                    text: text.clone(),
-                                    phase: None,
-                                }))
-                            }
-                            _ => None,
-                        })
-                    });
-            }
-            if let Some(item) = assistant_item {
-                emit_transcript_item(runtime, thread_id, &finished, item, now).await;
-            }
-            routes
-                .write()
-                .await
-                .retain(|_, routed_thread| routed_thread != thread_id);
-            *turn_id = String::new();
-            match status.as_str() {
-                "interrupted" => RoderEvent::TurnInterrupted(TurnInterrupted {
-                    thread_id: thread_id.into(),
-                    turn_id: finished,
-                    usage: usage.take(),
-                    timestamp: now,
-                }),
-                "completed" => RoderEvent::TurnCompleted(TurnCompleted {
-                    thread_id: thread_id.into(),
-                    turn_id: finished,
-                    usage: usage.take(),
-                    finish_reason: None,
-                    timestamp: now,
-                }),
-                _ => RoderEvent::TurnFailed(TurnFailed {
-                    thread_id: thread_id.into(),
-                    turn_id: finished,
-                    error: status,
-                    error_kind: Some("backend_failed".into()),
-                    usage: usage.take(),
-                    timestamp: now,
-                }),
-            }
+            turn_id.clear();
+            finish_turn(
+                thread,
+                runtime,
+                routes,
+                finished,
+                TurnEnd::Reported(status),
+                usage.take(),
+                now,
+            )
+            .await
         }
         BackendEvent::Notice(message) => {
             if id.is_empty() {
@@ -248,7 +364,7 @@ pub(super) async fn emit_event(
     };
     runtime.emit(event).await;
     if let Some(item) = user_item {
-        emit_transcript_item(runtime, thread_id, turn_id, item, now).await;
+        emit_transcript_item(runtime, thread_id, turn_id, item, 0, now).await;
     }
 }
 
@@ -267,10 +383,11 @@ fn tool_input(thread: &Thread, turn: &str, tool: &str) -> Option<serde_json::Val
 }
 
 async fn emit_transcript_item(
-    runtime: &Runtime,
+    runtime: &SessionEventSink<'_>,
     thread_id: &str,
     turn_id: &str,
     item: TranscriptItem,
+    index: usize,
     timestamp: OffsetDateTime,
 ) {
     let item_type = match &item {
@@ -282,7 +399,7 @@ async fn emit_transcript_item(
             thread_id: thread_id.into(),
             turn_id: turn_id.into(),
             item_type: item_type.into(),
-            item_index: Some(0),
+            item_index: Some(index),
             item: Some(item),
             timestamp,
         }))
@@ -333,6 +450,20 @@ async fn update_history(
                 });
             }
         }
+        BackendEvent::Reasoning(text) => {
+            if let Some(Item::Reasoning { content, .. }) = turn.items.last_mut()
+                && let Some(existing) = content.last_mut()
+            {
+                existing.push_str(text);
+            } else {
+                turn.items.push(Item::Reasoning {
+                    id: format!("{active_turn_id}-reasoning-{}", turn.items.len()),
+                    summary: Vec::new(),
+                    content: vec![text.clone()],
+                    status: Some(ThreadItemStatus::InProgress),
+                });
+            }
+        }
         BackendEvent::ToolStarted { id, label, input } => turn.items.push(Item::ToolExecution {
             id: id.clone(),
             tool_call_id: id.clone(),
@@ -374,21 +505,6 @@ async fn update_history(
             status: Some(ThreadItemStatus::Completed),
         }),
         BackendEvent::Usage(usage) => turn.usage = Some(usage.clone()),
-        BackendEvent::TurnFinished { status, .. } => {
-            turn.status = match status.as_str() {
-                "completed" | "interrupted" => status.clone(),
-                _ => "failed".into(),
-            };
-            if turn.status == "failed" {
-                turn.error = Some(json!(status));
-            }
-            turn.completed_at = Some(now.unix_timestamp());
-            for item in &mut turn.items {
-                if let Item::AgentMessage { status, .. } = item {
-                    *status = Some(ThreadItemStatus::Completed);
-                }
-            }
-        }
         _ => {}
     }
 }

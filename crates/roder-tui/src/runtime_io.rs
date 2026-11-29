@@ -9,8 +9,9 @@ use crossterm::event::KeyboardEnhancementFlags;
 use crossterm::event::{PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 use crossterm::{
     event::{
-        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-        Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+        EnableFocusChange, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton,
+        MouseEvent, MouseEventKind,
     },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -238,6 +239,7 @@ impl TerminalSession {
             EnterAlternateScreen,
             EnableBracketedPaste,
             EnableMouseCapture,
+            EnableFocusChange,
         )?;
         let keyboard_enhancements_active = push_keyboard_enhancements(&mut stdout)?;
         let terminal = Terminal::new(CrosstermBackend::new(stdout))?;
@@ -262,6 +264,7 @@ impl TerminalSession {
             self.terminal.backend_mut(),
             DisableBracketedPaste,
             DisableMouseCapture,
+            DisableFocusChange,
         )?;
         pop_keyboard_enhancements(
             self.terminal.backend_mut(),
@@ -559,6 +562,8 @@ fn tmux_display(format: &str) -> Option<String> {
 pub(crate) fn keyboard_enhancement_flags() -> KeyboardEnhancementFlags {
     KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
         | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES
+        // Cmd isn't in SGR mouse reports. Track its separate press and release.
+        | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
         // Without REPORT_ALTERNATE_KEYS, terminals that fully implement the Kitty
         // keyboard protocol (e.g. Ghostty) report shifted keys as the base key plus a
         // SHIFT modifier and omit the shifted codepoint. crossterm can only recover the
@@ -704,6 +709,9 @@ mod tests {
         assert!(
             keyboard_enhancement_flags()
                 .contains(KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES)
+        );
+        assert!(
+            keyboard_enhancement_flags().contains(KeyboardEnhancementFlags::REPORT_EVENT_TYPES)
         );
         // Required so terminals that fully implement the Kitty protocol (Ghostty) send
         // the shifted codepoint, letting crossterm emit uppercase/shifted symbols.

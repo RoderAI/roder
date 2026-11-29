@@ -2125,6 +2125,33 @@
       "sideEffect": "localState"
     },
     {
+      "method": "thread/automation_settings",
+      "paramsType": "ThreadAutomationSettingsParams",
+      "resultType": "ThreadAutomationSettingsResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/branch",
+      "paramsType": "ThreadBranchParams",
+      "resultType": "ThreadBranchResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/branch_points",
+      "paramsType": "ThreadBranchPointsParams",
+      "resultType": "ThreadBranchPointsResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
       "method": "thread/compact",
       "paramsType": "ThreadCompactParams",
       "resultType": "ThreadCompactResult",
@@ -2181,6 +2208,15 @@
       "featureGroup": "thread",
       "idempotency": "nonIdempotent",
       "sideEffect": "localState"
+    },
+    {
+      "method": "thread/export",
+      "paramsType": "ThreadExportParams",
+      "resultType": "ThreadExportResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
     },
     {
       "method": "thread/fork",
@@ -2252,6 +2288,15 @@
       "sideEffect": "readOnly"
     },
     {
+      "method": "thread/queue_modes",
+      "paramsType": "ThreadQueueModesParams",
+      "resultType": "ThreadQueueModesResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
       "method": "thread/read",
       "paramsType": "ThreadReadParams",
       "resultType": "ThreadReadResult",
@@ -2267,6 +2312,15 @@
       "stability": "stable",
       "featureGroup": "thread",
       "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/rename",
+      "paramsType": "ThreadRenameParams",
+      "resultType": "ThreadRenameResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
       "sideEffect": "localState"
     },
     {
@@ -2306,6 +2360,15 @@
       "sideEffect": "localState"
     },
     {
+      "method": "thread/session_entries",
+      "paramsType": "ThreadSessionEntriesParams",
+      "resultType": "ThreadSessionEntriesResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
       "method": "thread/set_agent_swarm_mode",
       "paramsType": "ThreadSetAgentSwarmModeParams",
       "resultType": "ThreadSetAgentSwarmModeResult",
@@ -2315,12 +2378,30 @@
       "sideEffect": "localState"
     },
     {
+      "method": "thread/set_automation_settings",
+      "paramsType": "ThreadSetAutomationSettingsParams",
+      "resultType": "ThreadSetAutomationSettingsResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "thread/set_mode",
       "paramsType": "ThreadSetModeParams",
       "resultType": "ThreadSetModeResult",
       "stability": "stable",
       "featureGroup": "thread",
       "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/set_queue_modes",
+      "paramsType": "ThreadSetQueueModesParams",
+      "resultType": "ThreadSetQueueModesResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
       "sideEffect": "localState"
     },
     {
@@ -2354,6 +2435,15 @@
       "method": "thread/state",
       "paramsType": "ThreadStateParams",
       "resultType": "ThreadStateResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/stats",
+      "paramsType": "ThreadStatsParams",
+      "resultType": "ThreadStatsResult",
       "stability": "stable",
       "featureGroup": "thread",
       "idempotency": "idempotent",
@@ -2446,6 +2536,33 @@
       "resultType": "ToolsUnbindExecutorResult",
       "stability": "stable",
       "featureGroup": "tools",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "turn/abort_retry",
+      "paramsType": "TurnAbortRetryParams",
+      "resultType": "TurnAbortRetryResult",
+      "stability": "stable",
+      "featureGroup": "turns",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "turn/clear_queue",
+      "paramsType": "TurnClearQueueParams",
+      "resultType": "TurnClearQueueResult",
+      "stability": "stable",
+      "featureGroup": "turns",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "turn/follow_up",
+      "paramsType": "TurnFollowUpParams",
+      "resultType": "TurnFollowUpResult",
+      "stability": "stable",
+      "featureGroup": "turns",
       "idempotency": "nonIdempotent",
       "sideEffect": "localState"
     },

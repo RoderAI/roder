@@ -468,6 +468,14 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-perplexity-search/CHANGELOG.md"
 
+[packages."roder-ext-pi-backend"]
+versioned_files = [
+    "crates/roder-ext-pi-backend/Cargo.toml",
+    "Cargo.lock",
+    { path = "Cargo.toml", dependency = "roder-ext-pi-backend" },
+]
+changelog = "crates/roder-ext-pi-backend/CHANGELOG.md"
+
 [packages."roder-ext-plan-mode"]
 versioned_files = [
     "crates/roder-ext-plan-mode/Cargo.toml",

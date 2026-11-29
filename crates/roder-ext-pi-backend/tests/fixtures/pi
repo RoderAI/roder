@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+import json
+import os
+import sys
+
+probe = sys.argv[1:] == ["--mode", "rpc", "--no-session", "--no-approve", "--no-mcp"]
+assert probe or sys.argv[1:] == ["--mode", "rpc"]
+assert os.path.isfile("workspace-marker")
+model = {"provider": "example", "id": "initial", "name": "Initial", "reasoning": True}
+alternate = {"provider": "example", "id": "org/alternate", "name": "Alternate", "reasoning": True,
+             "thinkingLevelMap": {"xhigh": "xhigh"}}
+level = "low"
+queued = []
+
+
+def emit(kind, **fields):
+    print(json.dumps({"type": kind, **fields}), flush=True)
+
+
+def response(request, data=None, error=None):
+    emit("response", id=request["id"], command=request["type"],
+         success=error is None, data=data, error=error)
+
+
+for line in sys.stdin:
+    request = json.loads(line)
+    kind = request["type"]
+    if kind == "get_state":
+        response(request, {"sessionId": "pi-test", "model": model, "thinkingLevel": level})
+    elif kind == "get_available_thinking_levels":
+        assert probe
+        response(request, {"levels": ["off", "low", "medium", "high"]})
+    elif kind == "get_available_models":
+        assert probe
+        response(request, {"models": [model, alternate]})
+    elif kind == "set_model":
+        assert request["provider"] == "example" and request["modelId"] == "org/alternate"
+        model = alternate
+        response(request, model)
+    elif kind == "set_thinking_level":
+        level = request["level"]
+        response(request)
+    elif kind == "prompt":
+        assert not probe
+        message = request["message"]
+        if message == "rejected":
+            response(request, error="fixture rejected prompt")
+            continue
+        if message == "handled":
+            emit("extension_ui_request", id="dialog", method="confirm")
+            assert json.loads(sys.stdin.readline()) == {
+                "type": "extension_ui_response", "id": "dialog", "cancelled": True
+            }
+            response(request, {"disposition": "handled"})
+            continue
+        if message == "wait":
+            response(request, {"disposition": "started"})
+            continue
+        assert message == "stream" or message == "error"
+        if message == "stream":
+            # Events may arrive before the command acknowledgement.
+            emit("message_update", assistantMessageEvent={"type": "text_delta", "delta": "Hello"})
+            emit("tool_execution_start", toolCallId="tool", toolName="bash", args={"command": "echo ok"})
+            emit("tool_execution_update", toolCallId="tool",
+                 partialResult={"content": [{"type": "text", "text": "o"}]})
+            emit("tool_execution_end", toolCallId="tool", toolName="bash", isError=False,
+                 result={"content": [{"type": "text", "text": "ok"}]})
+            emit("message_end", message={"role": "assistant", "stopReason": "error",
+                                        "errorMessage": "retrying", "usage": {
+                                            "input": 2, "output": 1, "cacheRead": 0,
+                                            "cacheWrite": 0, "totalTokens": 3,
+                                        }})
+            emit("agent_end", willRetry=True)
+            emit("auto_retry_start", attempt=1, maxAttempts=3, delayMs=15,
+                 errorMessage="throttled api_key=fixture-secret")
+            emit("message_end", message={"role": "assistant", "stopReason": "stop", "usage": {
+                "input": 5, "output": 2, "cacheRead": 3, "cacheWrite": 1, "totalTokens": 11,
+            }})
+            emit("auto_retry_end", success=True, attempt=1)
+        else:
+            emit("message_end", message={"role": "assistant", "stopReason": "error",
+                                        "errorMessage": "provider refused the prompt"})
+            emit("auto_retry_end", success=False, attempt=3, finalError="retry budget exhausted")
+        emit("agent_end", willRetry=False)
+        emit("agent_settled", aborted=False)
+        response(request, {"disposition": "started"})
+    elif kind == "abort":
+        assert not queued, "abort must not resume queued input"
+        response(request)
+        emit("agent_settled", aborted=True)
+    elif kind == "clear_queue":
+        assert queued == ["redirect"], queued
+        response(request, {"steering": queued, "followUp": []})
+        queued.clear()
+    elif kind == "steer":
+        assert request["message"] == "redirect"
+        queued.append(request["message"])
+        response(request, {"disposition": "queued"})
+    else:
+        raise AssertionError(request)

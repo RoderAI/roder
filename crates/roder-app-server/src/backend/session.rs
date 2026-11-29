@@ -1,15 +1,24 @@
-use super::events::emit_event;
+use super::events::{SessionEventSink, TurnEnd, emit_event, finish_turn};
 use super::*;
 use roder_api::backend::BackendEvent;
+use roder_api::events::BackendModelUpdated;
 
-pub(super) fn prompt_text(prompt: Option<String>, input: Vec<TurnInputItem>) -> String {
-    prompt.unwrap_or_else(|| {
-        input
-            .into_iter()
-            .filter_map(|item| item.text)
-            .collect::<Vec<_>>()
-            .join("\n")
-    })
+pub(super) fn backend_message(
+    prompt: Option<String>,
+    input: Vec<TurnInputItem>,
+) -> anyhow::Result<UserMessage> {
+    anyhow::ensure!(
+        input.iter().all(|item| match item.kind.as_str() {
+            "text" => item.path.is_none() && item.image_url.is_none(),
+            "image" => item.path.is_none() && item.image_url.is_some(),
+            _ => false,
+        }),
+        "external backends accept text and inline images, not file paths or other input items"
+    );
+    Ok(UserMessage::with_images(
+        crate::protocol_contract::protocol_turn_message(&input, prompt),
+        crate::protocol_contract::protocol_turn_images(&input),
+    ))
 }
 
 pub(super) async fn run_session(
@@ -18,11 +27,17 @@ pub(super) async fn run_session(
     thread: Arc<RwLock<Thread>>,
     runtime: Arc<Runtime>,
     routes: Arc<RwLock<HashMap<String, String>>>,
+    ephemeral: bool,
 ) {
     let thread_id = session.thread_id().to_owned();
+    let pi_session = thread.read().await.model_provider == "pi";
     let mut turn_id = String::new();
     let mut output = HashMap::<String, String>::new();
     let mut usage = None;
+    let events = SessionEventSink {
+        runtime: &runtime,
+        ephemeral,
+    };
     loop {
         tokio::select! {
             command = commands.recv() => {
@@ -31,10 +46,14 @@ pub(super) async fn run_session(
                     break;
                 };
                 match command {
-                    Command::Send(text, mode, model, reasoning, reply) => {
+                    Command::Send(message, mode, model, reasoning, reply) => {
                         let cfg = runtime.status().await;
                         let selected_model = model.as_deref().unwrap_or_else(|| session.model());
                         let provider = thread.read().await.model_provider.clone();
+                        // Pi cannot enforce the other modes. For an omitted
+                        // override, use the current policy rather than the one
+                        // captured when the process was started.
+                        let mode = mode.or_else(|| pi_session.then_some(cfg.policy_mode));
                         let budget = roder_core::model_context_budgets(&cfg, &provider, selected_model);
                         let configured = if let Some((window, threshold)) = budget {
                             session.set_context_budget(window, threshold).await
@@ -42,16 +61,19 @@ pub(super) async fn run_session(
                             Ok(())
                         };
                         let result = match configured {
-                            Ok(()) => session.send(text.clone(), mode, model, reasoning).await,
+                            Ok(()) => session.send_message(message.clone(), mode, model, reasoning).await,
                             Err(error) => Err(error),
                         };
-                        if let Ok(id) = &result {
+                        if let Ok(id) = &result && *id != turn_id {
                             turn_id = id.clone();
                             let mut thread = thread.write().await;
+                            if pi_session {
+                                update_thread_model(&mut thread, &*session, &runtime, Some(id));
+                            }
                             thread.message_count = Some(thread.message_count.unwrap_or(0) + 1);
-                            if thread.preview.is_empty() { thread.preview = text.chars().take(80).collect(); }
+                            if thread.preview.is_empty() { thread.preview = message.text.chars().take(80).collect(); }
                             thread.turns.get_or_insert_with(Vec::new).push(Turn {
-                                id: id.clone(), items: vec![Item::UserMessage { id: format!("{id}-user"), text, images: vec![], status: None }],
+                                id: id.clone(), items: vec![Item::UserMessage { id: format!("{id}-user"), text: message.text, images: message.images, status: None }],
                                 items_view: "full".into(), status: "inProgress".into(), error: None,
                                 started_at: Some(OffsetDateTime::now_utc().unix_timestamp()), completed_at: None,
                                 duration_ms: None, usage: None, finish_reason: None,
@@ -59,11 +81,48 @@ pub(super) async fn run_session(
                         }
                         let _ = reply.send(result);
                     }
+                    Command::Steer(expected, message, reply) => {
+                        let result = async {
+                            anyhow::ensure!(!turn_id.is_empty(), "no active turn to steer");
+                            anyhow::ensure!(
+                                expected == turn_id,
+                                "active turn changed while steering"
+                            );
+                            let id = session.steer_message(message).await?;
+                            anyhow::ensure!(id == turn_id, "active turn changed while steering");
+                            Ok(id)
+                        }.await;
+                        let _ = reply.send(result);
+                    }
+                    Command::FollowUp(expected, message, reply) => {
+                        let result = if turn_id.is_empty() || expected != turn_id {
+                            Err(anyhow::anyhow!("no matching active turn for a follow-up"))
+                        } else {
+                            session.follow_up_message(message).await
+                        };
+                        let _ = reply.send(result);
+                    }
+                    Command::ClearQueue(expected, reply) => {
+                        let result = if turn_id.is_empty() || expected != turn_id {
+                            Err(anyhow::anyhow!("no matching active turn for clearing the queue"))
+                        } else {
+                            session.clear_queue().await
+                        };
+                        let _ = reply.send(result);
+                    }
+                    Command::AbortRetry(expected, reply) => {
+                        let result = if turn_id.is_empty() || expected != turn_id {
+                            Err(anyhow::anyhow!("no matching active turn for cancelling a retry"))
+                        } else {
+                            session.abort_retry().await
+                        };
+                        let _ = reply.send(result);
+                    }
                     Command::Interrupt(expected, reply) => {
                         let result = if expected.is_some_and(|expected| turn_id != expected) {
                             Err(anyhow::anyhow!("active backend turn changed"))
                         } else {
-                            session.interrupt().await
+                            session.interrupt_with_queue().await
                         };
                         let _ = reply.send(result);
                     }
@@ -89,11 +148,59 @@ pub(super) async fn run_session(
                         if !turn_id.is_empty() {
                             emit_event(
                                 BackendEvent::TurnFinished { turn_id: turn_id.clone(), status: "interrupted".into() },
-                                &thread_id, &mut turn_id, &mut output, &mut usage, &thread, &runtime, &routes,
+                                &thread_id, &mut turn_id, &mut output, &mut usage, &thread, &events, &routes,
                             ).await;
                         }
                         let _ = reply.send(result);
                         break;
+                    }
+                    Command::ListCommands(reply) => {
+                        let _ = reply.send(session.list_commands().await);
+                    }
+                    Command::BranchPoints(reply) => {
+                        let _ = reply.send(session.branch_points().await);
+                    }
+                    Command::SessionEntries(cursor, limit, reply) => {
+                        let _ = reply.send(session.session_entries(cursor.as_deref(), limit).await);
+                    }
+                    Command::SelectModel(model, reasoning, reply) => {
+                        let result = session.select_model(Some(model), Some(reasoning)).await;
+                        let result = match result {
+                            Ok(()) => {
+                                update_thread_model(&mut *thread.write().await, &*session, &runtime, None);
+                                Ok((session.model().to_owned(), session.reasoning().to_owned()))
+                            }
+                            Err(error) => Err(error),
+                        };
+                        let _ = reply.send(result);
+                    }
+                    Command::Rename(name, reply) => {
+                        let result = session.rename(&name).await;
+                        if let Ok(name) = &result {
+                            let mut thread = thread.write().await;
+                            thread.name = Some(name.clone());
+                            thread.updated_at = thread.updated_at.max(session.snapshot().updated_at);
+                        }
+                        let _ = reply.send(result);
+                    }
+                    Command::Stats(reply) => {
+                        let _ = reply.send(session.session_stats().await);
+                    }
+                    Command::Automation(update, reply) => {
+                        let _ = reply.send(session.automation(update).await);
+                    }
+                    Command::QueueModes(reply) => {
+                        let _ = reply.send(session.queue_modes().await);
+                    }
+                    Command::SetQueueModes(update, reply) => {
+                        let _ = reply.send(session.set_queue_modes(update).await);
+                    }
+                    Command::ExportHtml(reply) => {
+                        let _ = reply.send(session.export_html().await);
+                    }
+                    Command::Compact(hint, reply) => {
+                        let mode = runtime.status().await.policy_mode;
+                        let _ = reply.send(session.compact(hint, mode).await);
                     }
                     Command::Archive(reply) => {
                         let result = session.archive().await;
@@ -105,7 +212,7 @@ pub(super) async fn run_session(
                         let result = session.approve(&id, approved).await;
                         if result.is_ok() {
                             routes.write().await.remove(&id);
-                            let _ = runtime.emit(RoderEvent::ApprovalResolved(ApprovalResolved {
+                            events.emit(RoderEvent::ApprovalResolved(ApprovalResolved {
                             thread_id: thread_id.clone(), turn_id: turn_id.clone(), approval_id: id.clone(),
                             tool_id: id, tool_name: "Agent tool".into(), approved,
                             timestamp: OffsetDateTime::now_utc(),
@@ -117,7 +224,7 @@ pub(super) async fn run_session(
                         let result = session.answer(&id, answers.clone()).await;
                         if result.is_ok() {
                             routes.write().await.remove(&id);
-                            let _ = runtime.emit(RoderEvent::UserInputResolved(UserInputResolved {
+                            events.emit(RoderEvent::UserInputResolved(UserInputResolved {
                             thread_id: thread_id.clone(), turn_id: turn_id.clone(), request_id: id,
                             answers: json!(answers), timestamp: OffsetDateTime::now_utc(),
                             })).await;
@@ -127,13 +234,23 @@ pub(super) async fn run_session(
                 }
             },
             event = session.next_event() => match event {
-                Ok(event) => emit_event(event, &thread_id, &mut turn_id, &mut output, &mut usage, &thread, &runtime, &routes).await,
+                Ok(event) => {
+                    if let BackendEvent::TurnFinished { turn_id: finished, .. } = &event
+                        && pi_session
+                        && session.refresh_model_selection().await.is_ok()
+                    {
+                        update_thread_model(&mut *thread.write().await, &*session, &runtime, Some(finished));
+                    }
+                    emit_event(event, &thread_id, &mut turn_id, &mut output, &mut usage, &thread, &events, &routes).await;
+                }
                 Err(err) => {
                     if !turn_id.is_empty() {
-                        let _ = runtime.emit(RoderEvent::TurnFailed(TurnFailed {
-                            thread_id, turn_id, error: err.to_string(), error_kind: Some("backend_disconnected".into()),
-                            usage: None, timestamp: OffsetDateTime::now_utc(),
-                        })).await;
+                        let event = finish_turn(
+                            &thread, &events, &routes, turn_id, TurnEnd::Disconnected(err.to_string()),
+                            usage.take(), OffsetDateTime::now_utc(),
+                        ).await;
+                        commands.close();
+                        events.emit(event).await;
                     }
                     break;
                 }
@@ -141,4 +258,31 @@ pub(super) async fn run_session(
             else => break,
         }
     }
+}
+
+fn update_thread_model(
+    thread: &mut Thread,
+    session: &dyn AgentBackendSession,
+    runtime: &Runtime,
+    turn_id: Option<&str>,
+) {
+    let selection = ModelSelectionMode::manual(
+        &thread.model_provider,
+        session.model(),
+        Some(session.reasoning().to_owned()),
+    );
+    if thread.model == session.model() && thread.selection_mode.as_ref() == Some(&selection) {
+        return;
+    }
+    thread.model = session.model().to_owned();
+    thread.selection_mode = Some(selection);
+    runtime
+        .bus
+        .emit(RoderEvent::BackendModelUpdated(BackendModelUpdated {
+            thread_id: thread.id.clone(),
+            turn_id: turn_id.map(str::to_owned),
+            model_provider: thread.model_provider.clone(),
+            model: thread.model.clone(),
+            reasoning: session.reasoning().to_owned(),
+        }));
 }

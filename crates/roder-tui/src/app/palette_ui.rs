@@ -1,4 +1,4 @@
-use super::thread_resume::{commands_list, threads_list};
+use super::thread_resume::threads_list;
 use super::*;
 use crate::palette::{
     PaletteAction, collect_entries, cycle_source_filter,
@@ -51,9 +51,7 @@ where
     }
 
     pub(super) async fn populate_palette(&mut self) {
-        if let Ok(commands) = commands_list(&self.client).await {
-            self.command_catalog = commands;
-        }
+        self.refresh_command_catalog().await;
 
         let threads = match threads_list(&self.client).await {
             Ok(threads) => threads,
@@ -347,6 +345,12 @@ where
             }
             PaletteAction::SwitchThread(thread_id) => {
                 self.load_thread(thread_id).await;
+            }
+            PaletteAction::BranchPiThread {
+                thread_id,
+                from_turn_id,
+            } => {
+                self.branch_pi_thread(thread_id, from_turn_id).await;
             }
             PaletteAction::SwitchModel {
                 provider,
