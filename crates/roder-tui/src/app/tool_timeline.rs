@@ -19,8 +19,7 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
     layout::Rect,
-    style::Modifier,
-    text::{Line, Span, Text},
+    text::{Line, Text},
 };
 use roder_api::events::{ThreadId, TurnId};
 use roder_api::extension_state::ExtensionStateRecord;
@@ -339,6 +338,10 @@ impl TimelineState {
 
     pub fn focus(&self) -> TimelineFocus {
         self.focus
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.items.is_empty()
     }
 
     pub fn is_focused(&self) -> bool {
@@ -1624,20 +1627,6 @@ impl TimelineState {
         width: u16,
         animation_frame: u64,
     ) -> (Vec<Line<'static>>, Vec<(usize, usize)>, usize) {
-        if self.items.is_empty() {
-            return (
-                vec![
-                    Line::raw(""),
-                    Line::from(Span::styled(
-                        "No transcript yet. Ask Roder to inspect, edit, or run something.",
-                        theme.muted().add_modifier(Modifier::ITALIC),
-                    )),
-                ],
-                Vec::new(),
-                2,
-            );
-        }
-
         let mut lines = Vec::new();
         let mut row_items = Vec::new();
         let mut visual_row = 0;

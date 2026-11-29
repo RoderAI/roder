@@ -86,6 +86,7 @@ where
         let active_turn_id = thread.status.active_turn_id.clone();
         if self.thread_id != thread_id {
             self.agent_activity = super::agent_activity::AgentActivityState::default();
+            self.welcome = super::welcome::Welcome::default();
         }
         self.thread_id = thread_id.clone();
         self.active_turn_id = active_turn_id;

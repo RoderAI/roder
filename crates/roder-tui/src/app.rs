@@ -57,6 +57,7 @@ mod tool_timeline;
 mod turn_timer;
 mod voice;
 mod webwright;
+mod welcome;
 mod workflow_import;
 mod workflows;
 
@@ -1447,6 +1448,7 @@ where
     last_plan_counter_area: Option<Rect>,
     events: Vec<String>,
     animation_frame: u64,
+    welcome: welcome::Welcome,
     show_event_log: bool,
     show_palette: bool,
     palette_entries: Vec<PaletteEntry>,
@@ -1953,6 +1955,7 @@ where
             last_plan_counter_area: None,
             events: Vec::new(),
             animation_frame: 0,
+            welcome: welcome::Welcome::default(),
             show_event_log: false,
             show_palette: false,
             palette_entries: Vec::new(),
@@ -2160,7 +2163,7 @@ where
             // wakes the poll immediately.
             let poll_timeout = if self.claude_menu.is_some() {
                 IDLE_POLL_TIMEOUT.min(Duration::from_millis(100))
-            } else if live {
+            } else if self.is_ui_live() {
                 self.animation_poll_timeout(next_animation_tick, clock.now())
             } else {
                 IDLE_POLL_TIMEOUT
@@ -3173,9 +3176,26 @@ where
 
     /// Whether the UI has anything live that requires continuous repainting:
     /// an active turn (working spinner + elapsed timer), a streaming
-    /// reveal/sheen animation, or in-flight voice capture/transcription.
+    /// reveal/sheen animation, the welcome animation, or in-flight voice
+    /// capture/transcription.
     fn is_ui_live(&self) -> bool {
-        self.active_turn_id.is_some() || self.has_streaming_animation() || self.voice.is_busy()
+        self.active_turn_id.is_some()
+            || self.has_streaming_animation()
+            || self.voice.is_busy()
+            || (self.show_welcome() && self.welcome.is_animating(self.animation_frame))
+    }
+
+    fn show_welcome(&self) -> bool {
+        self.roadmap_mode.is_none()
+            && self.focused_thread_id() == self.thread_id
+            && self.thread_message_count == 0
+            && self.timeline.is_empty()
+            && self.active_turn_id.is_none()
+            && self.pending_turn_requests.is_empty()
+            && self.queued_prompt_count() == 0
+            && !self.voice.is_busy()
+            && self.image_attachments.is_empty()
+            && self.composer.lines().iter().all(String::is_empty)
     }
 
     fn animation_poll_timeout(&self, next_tick: Instant, now: Instant) -> Duration {
@@ -4869,6 +4889,14 @@ where
             );
             self.timeline
                 .render_image_previews(f, chunks[transcript_index]);
+            if self.show_welcome() {
+                self.welcome.render(
+                    f,
+                    chunks[transcript_index],
+                    self.theme,
+                    self.animation_frame,
+                );
+            }
         }
 
         let mut composer_index = if event_height > 0 {
@@ -10675,6 +10703,7 @@ mod tests {
             last_plan_counter_area: None,
             events: Vec::new(),
             animation_frame: 0,
+            welcome: welcome::Welcome::default(),
             show_event_log: false,
             show_palette: false,
             palette_entries: Vec::new(),
