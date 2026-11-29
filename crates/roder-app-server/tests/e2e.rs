@@ -4598,6 +4598,28 @@ async fn internal_errors_include_structured_details() {
 }
 
 #[tokio::test]
+async fn turn_start_steers_live_turn_and_starts_again_after_teardown() {
+    let mut builder = ExtensionRegistryBuilder::new();
+    builder.inference_engine(Arc::new(PendingEngine));
+    let runtime = Arc::new(Runtime::new(builder.build().unwrap(), Default::default()).unwrap());
+    let client = LocalAppClient::new(Arc::new(app_server(runtime)));
+    let mut events = client.subscribe_events();
+    let thread = start_thread(&client).await.thread.id;
+    let first = start_turn(&client, &thread, "first").await;
+    let live = start_turn(&client, &thread, "while active").await;
+    assert_eq!(live.turn_id, first.turn_id);
+    let _: roder_protocol::TurnInterruptResult = request(
+        &client,
+        "turn/interrupt",
+        Some(serde_json::json!({"threadId":thread,"turnId":first.turn_id})),
+    )
+    .await;
+    wait_for_event(&mut events, &thread, "turn.interrupted").await;
+    let next = start_turn(&client, &thread, "after teardown").await;
+    assert_ne!(next.turn_id, first.turn_id);
+}
+
+#[tokio::test]
 async fn turn_steer_requires_active_turn() {
     let runtime = Arc::new(Runtime::fake().unwrap());
     let server = Arc::new(app_server(runtime));

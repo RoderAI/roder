@@ -294,7 +294,14 @@ fn default_rate_limit_recovery_interval_ms() -> u64 {
 /// (server-side) while agent-swarm mode is active, so the model reaches for the
 /// `agent_swarm` fanout tool. Shared by the runtime injection and the TUI label
 /// so the wording stays in one place.
-pub const AGENT_SWARM_MODE_REMINDER: &str = "Agent-swarm mode is active. When the task splits into \
+pub const AGENT_SWARM_MODE_REMINDER: &str = "Agent-swarm mode is active. The user requests proactive delegation for this task. \
+Identify independent work early. When parallelism will materially help, dispatch bounded assignments \
+with spawn_agent before doing that work yourself. Give each worker an outcome, non-overlapping scope, \
+and verification criteria. Keep the critical path moving locally; share discoveries that change another \
+worker's task via send_message, and reuse an idle worker via followup_task. Wait only when blocked \
+on results. Inspect the evidence, resolve conflicting findings, and verify the integrated result before \
+reporting completion. Do simple or tightly coupled work directly; do not spawn just to fill slots. \
+When the task splits into \
 several similarly-shaped subtasks over different inputs, call the agent_swarm tool exactly once \
 with a prompt_template containing {{item}} and an items array (or resume_agent_ids), and make it \
 the only tool call in that response. agent_swarm dispatches configured roles only: its \

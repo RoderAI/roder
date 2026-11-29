@@ -3460,20 +3460,27 @@ impl AppServer {
         let mcp_auth_token = params.mcp_auth_token.clone();
         let message = protocol_turn_message(&params.input, params.prompt);
         let images = protocol_turn_images(&params.input);
-        if let Some(turn_id) = self.runtime.active_turn_for_thread(&params.thread_id).await {
+        if let Some(token) = mcp_auth_token.as_ref()
+            && self
+                .runtime
+                .active_turn_for_thread(&params.thread_id)
+                .await
+                .is_some()
+        {
+            roder_api::mcp_auth::set_thread_token(params.thread_id.clone(), token.clone());
+        }
+        if let Some(turn_id) = self
+            .runtime
+            .steer_active_turn_if_present(&params.thread_id, &message, &images)
+            .await
+            .map_err(internal_error)?
+        {
             /*
              * Steering injects a user message into the running turn; the
              * turn's InstructionBundle was fixed at turn/start, so a
              * developerContext sent here cannot reach the active turn and is
              * dropped. Hosts get it applied on the next turn/start.
              */
-            if let Some(token) = mcp_auth_token {
-                roder_api::mcp_auth::set_thread_token(params.thread_id.clone(), token);
-            }
-            self.runtime
-                .steer_turn(params.thread_id.clone(), turn_id.clone(), message, images)
-                .await
-                .map_err(internal_error)?;
             return Ok(serde_json::to_value(TurnStartResult { turn_id }).unwrap());
         }
 

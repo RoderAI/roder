@@ -9,6 +9,8 @@ impl Runtime {
         model: &str,
     ) -> anyhow::Result<AgentInferenceRequest> {
         let mode = self.effective_policy_mode_for_thread(thread_id).await;
+        let cfg = self.status().await;
+        let tool_search = tool_search_for_provider_model(&cfg, provider, model);
         if let Some(mut template) = self
             .compaction_templates
             .read()
@@ -16,13 +18,14 @@ impl Runtime {
             .get(thread_id)
             .cloned()
         {
+            template.runtime.hosted_web_search = cfg.hosted_web_search;
+            template.runtime.tool_search = tool_search;
             template.instructions = self
                 .goals
                 .apply_goal_instructions(thread_id, template.instructions, mode)
                 .await?;
             return Ok(template);
         }
-        let cfg = self.status().await;
         let overrides = self.thread_turn_overrides(thread_id).await?;
         let profile = model_profile_for_provider_model(&cfg, provider, model);
         let tools = self.filtered_tool_specs(
@@ -60,7 +63,11 @@ impl Runtime {
             tool_choice: ToolChoice::Auto,
             reasoning: ReasoningConfig::default(),
             output: OutputConfig::default(),
-            runtime: RuntimeHints::default(),
+            runtime: RuntimeHints {
+                hosted_web_search: cfg.hosted_web_search,
+                tool_search,
+                ..Default::default()
+            },
             metadata: serde_json::json!({}),
         })
     }
@@ -81,6 +88,26 @@ impl Runtime {
 #[cfg(test)]
 mod permission_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn resumed_compaction_uses_current_search_tools() {
+        let runtime = Runtime::fake().unwrap();
+        let id = "resumed-search".to_string();
+        let turn = "turn".to_string();
+        for mode in [HostedWebSearchMode::Live, HostedWebSearchMode::Disabled] {
+            runtime.set_hosted_web_search(mode).await.unwrap();
+            let template = runtime
+                .compaction_request_template(&id, &turn, "codex", "gpt-6.2-sol")
+                .await
+                .unwrap();
+            assert_eq!(template.runtime.hosted_web_search.mode, mode);
+            runtime
+                .compaction_templates
+                .write()
+                .await
+                .insert(id.clone(), template);
+        }
+    }
 
     #[tokio::test]
     async fn cached_goal_compaction_uses_current_permissions() {

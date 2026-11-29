@@ -3391,6 +3391,33 @@ impl Runtime {
             .await
     }
 
+    /// Select and enqueue under the same map guard. An idle thread has
+    /// accepted nothing, so turn/start can safely take its new-turn path.
+    pub async fn steer_active_turn_if_present(
+        &self,
+        thread_id: &ThreadId,
+        message: &str,
+        images: &[InputImage],
+    ) -> anyhow::Result<Option<TurnId>> {
+        let turns = self.active_turns.read().await;
+        let Some(id) = turns
+            .iter()
+            .find_map(|(id, handle)| (&handle.thread_id == thread_id).then(|| id.clone()))
+        else {
+            return Ok(None);
+        };
+        self.enqueue_turn_steer_locked(
+            turns,
+            thread_id.clone(),
+            id.clone(),
+            message.to_owned(),
+            images.to_vec(),
+            None,
+        )
+        .await?;
+        Ok(Some(id))
+    }
+
     pub(crate) async fn has_pending_turn_steers(&self, turn_id: &TurnId) -> bool {
         let active = self.active_turns.read().await.get(turn_id).cloned();
         let Some(active) = active else {
@@ -3468,6 +3495,26 @@ impl Runtime {
         images: Vec<InputImage>,
         mailbox_ack: Option<MailboxDeliveryAck>,
     ) -> anyhow::Result<()> {
+        self.enqueue_turn_steer_locked(
+            self.active_turns.read().await,
+            thread_id,
+            turn_id,
+            message,
+            images,
+            mailbox_ack,
+        )
+        .await
+    }
+
+    async fn enqueue_turn_steer_locked(
+        &self,
+        active_turns: tokio::sync::RwLockReadGuard<'_, HashMap<TurnId, ActiveTurnHandle>>,
+        thread_id: ThreadId,
+        turn_id: TurnId,
+        message: String,
+        images: Vec<InputImage>,
+        mailbox_ack: Option<MailboxDeliveryAck>,
+    ) -> anyhow::Result<()> {
         let message = message.trim().to_string();
         if message.is_empty() && images.is_empty() {
             return Ok(());
@@ -3475,7 +3522,6 @@ impl Runtime {
 
         // Hold the map guard while pushing: teardown drains steers under the
         // write lock, so a steer can never land in an already-removed handle.
-        let active_turns = self.active_turns.read().await;
         let Some(active) = active_turns.get(&turn_id) else {
             anyhow::bail!("no active turn to steer");
         };
@@ -3909,15 +3955,12 @@ impl Runtime {
             if agent_swarm_mode_active {
                 instructions = apply_agent_swarm_mode(instructions);
             }
-            // Ultra mode (any model) enables proactive multi-agent policy.
-            // Codex Sol/Terra Ultra effort still does too without requiring the
-            // mode flag. Models that advertise Ultra effort keep the
-            // explicit-request-only policy on lower efforts when ultra mode is
-            // off; other models get multi-agent policy only when ultra mode is on.
+            // Selecting swarm opts into delegation independently of reasoning effort.
             let model_has_ultra_effort = model_supports_reasoning_effort(&model, REASONING_ULTRA);
             let effort_is_ultra = request_reasoning.level.as_deref() == Some(REASONING_ULTRA);
-            let proactive_multi_agent = ultra_mode_active || effort_is_ultra;
-            if ultra_mode_active || model_has_ultra_effort {
+            let proactive_multi_agent =
+                agent_swarm_mode_active || ultra_mode_active || effort_is_ultra;
+            if agent_swarm_mode_active || ultra_mode_active || model_has_ultra_effort {
                 instructions = apply_codex_multi_agent_mode(instructions, proactive_multi_agent);
             }
             let compaction_instructions = instructions.clone();
@@ -8587,6 +8630,24 @@ mod tests {
             .unwrap_or_default();
         assert!(!developer.contains("Do not spawn sub-agents unless"));
         assert!(!developer.contains("Proactive multi-agent delegation is active"));
+    }
+
+    #[tokio::test]
+    async fn swarm_mode_selects_proactive_coordination_without_ultra_effort() {
+        for model in ["gpt-5.6-sol", "gpt-5.6-luna"] {
+            let request = captured_profile_request(RuntimeConfig {
+                default_provider: roder_api::catalog::PROVIDER_MOCK.to_string(),
+                default_model: model.into(),
+                reasoning: Some(roder_api::catalog::REASONING_MEDIUM.into()),
+                agent_swarm_mode: true,
+                ..Default::default()
+            })
+            .await;
+            let developer = request.instructions.developer.unwrap();
+            assert!(developer.contains(roder_api::subagents::AGENT_SWARM_MODE_REMINDER));
+            assert!(developer.contains("Proactive multi-agent delegation is active"));
+            assert!(!developer.contains("Do not spawn sub-agents unless"));
+        }
     }
 
     #[tokio::test]
