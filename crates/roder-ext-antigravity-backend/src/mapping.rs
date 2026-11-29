@@ -129,35 +129,81 @@ pub(crate) fn usage(value: &Value) -> Option<TokenUsage> {
     )
 }
 
+pub(crate) fn raw_output_text(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        Value::Array(items) if items.is_empty() => String::new(),
+        Value::Object(map) => {
+            if let Some(output) = map.get("output").and_then(Value::as_str) {
+                output.to_owned()
+            } else if map.is_empty() {
+                String::new()
+            } else {
+                serde_json::to_string(value).unwrap_or_default()
+            }
+        }
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+pub(crate) fn tool_label(update: &Value) -> Option<&str> {
+    update["title"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .or_else(|| update["name"].as_str().filter(|value| !value.is_empty()))
+}
+
+pub(crate) fn tool_input(update: &Value) -> Option<Value> {
+    update
+        .get("rawInput")
+        .or_else(|| update.get("args"))
+        .cloned()
+}
+
+pub(crate) fn tool_output(update: &Value) -> Option<String> {
+    update
+        .get("content")
+        .map(text)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            update
+                .get("rawOutput")
+                .map(raw_output_text)
+                .filter(|value| !value.is_empty())
+        })
+}
+
 pub(crate) fn update_events(update: &Value) -> Vec<BackendEvent> {
     let mut events = Vec::new();
     match update["sessionUpdate"].as_str().unwrap_or("") {
         "agent_message_chunk" => events.push(BackendEvent::Text(text(&update["content"]))),
         "tool_call" | "tool_call_update" => {
             let id = update["toolCallId"].as_str().unwrap_or("").to_owned();
-            let label = update["title"]
-                .as_str()
-                .unwrap_or("Antigravity tool")
-                .to_owned();
-            match update["status"].as_str().unwrap_or("pending") {
-                "completed" | "failed" => events.push(BackendEvent::ToolFinished {
+            let label = tool_label(update).unwrap_or("Antigravity tool").to_owned();
+            let input = tool_input(update);
+            let output = tool_output(update).unwrap_or_default();
+            let status = update["status"].as_str().unwrap_or("pending");
+            if update["sessionUpdate"] == "tool_call" {
+                events.push(BackendEvent::ToolStarted {
                     id: id.clone(),
-                    label,
-                    summary: text(&update["content"]),
-                    is_error: update["status"] == "failed",
-                }),
-                _ if update["sessionUpdate"] == "tool_call" => {
-                    events.push(BackendEvent::ToolStarted {
-                        id: id.clone(),
-                        label,
-                        input: update.get("rawInput").cloned(),
-                    })
-                }
-                _ => {}
+                    label: label.clone(),
+                    input,
+                });
             }
-            let output = text(&update["content"]);
             if !output.is_empty() {
-                events.push(BackendEvent::ToolOutput { id, text: output });
+                events.push(BackendEvent::ToolOutput {
+                    id: id.clone(),
+                    text: output.clone(),
+                });
+            }
+            if matches!(status, "completed" | "failed") {
+                events.push(BackendEvent::ToolFinished {
+                    id,
+                    label,
+                    summary: output,
+                    is_error: status == "failed",
+                });
             }
             for location in update["locations"].as_array().into_iter().flatten() {
                 if matches!(update["kind"].as_str(), Some("edit" | "delete" | "move"))
@@ -183,4 +229,47 @@ pub(crate) fn update_events(update: &Value) -> Vec<BackendEvent> {
         _ => {}
     }
     events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn completed_tool_call_emits_start_before_finish_with_args_and_raw_output_fallbacks() {
+        let events = update_events(&json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-1",
+            "name": "invoke_subagent",
+            "status": "completed",
+            "args": {"prompt": "check"},
+            "rawOutput": {"output": "subagent done"}
+        }));
+        assert!(matches!(
+            &events[..],
+            [
+                BackendEvent::ToolStarted { id, label, input: Some(input) },
+                BackendEvent::ToolOutput { id: out_id, text },
+                BackendEvent::ToolFinished { id: fin_id, label: fin_label, summary, is_error: false }
+            ] if id == "call-1"
+                && label == "invoke_subagent"
+                && input == &json!({"prompt": "check"})
+                && out_id == "call-1"
+                && text == "subagent done"
+                && fin_id == "call-1"
+                && fin_label == "invoke_subagent"
+                && summary == "subagent done"
+        ));
+    }
+
+    #[test]
+    fn raw_output_falls_back_to_string_or_non_empty_json() {
+        assert_eq!(raw_output_text(&json!("plain")), "plain");
+        assert_eq!(raw_output_text(&json!({"output": "wrapped"})), "wrapped");
+        assert_eq!(raw_output_text(&json!({"ok": true})), r#"{"ok":true}"#);
+        assert_eq!(raw_output_text(&json!({})), "");
+        assert_eq!(raw_output_text(&json!([])), "");
+        assert_eq!(raw_output_text(&Value::Null), "");
+    }
 }

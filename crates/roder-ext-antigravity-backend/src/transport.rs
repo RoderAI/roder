@@ -11,7 +11,10 @@ use tokio::sync::mpsc;
 
 pub(crate) const LOGIN_HELP: &str = "Antigravity subscription authentication failed. Run `roder auth login antigravity` \
      in a terminal on this machine, then retry.";
-pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+// Matches runtime.rs cold-start extraction allowance for startup ACP RPCs.
+pub(crate) const STARTUP_RPC_TIMEOUT: Duration = Duration::from_secs(90);
+pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Select the official CLI's file-backed OAuth flow consistently for login and
 /// agent sessions, without ambient API keys or cloud credentials overriding it.
