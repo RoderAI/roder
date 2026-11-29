@@ -386,9 +386,15 @@ mod tests {
         ));
 
         let (reply_tx, reply_rx) = oneshot::channel();
-        tx.send(Command::Send("hello".into(), None, None, None, reply_tx))
-            .await
-            .unwrap();
+        tx.send(Command::Send(
+            UserMessage::text("hello"),
+            None,
+            None,
+            None,
+            reply_tx,
+        ))
+        .await
+        .unwrap();
         assert_eq!(reply_rx.await.unwrap().unwrap(), "turn-1");
 
         handle.await.unwrap();
