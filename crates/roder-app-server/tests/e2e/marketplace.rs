@@ -354,3 +354,88 @@ async fn marketplace_methods_reject_invalid_sources_and_duplicate_plugins() {
     assert_eq!(duplicate_plugin.code, -32000);
     assert!(duplicate_plugin.message.contains("duplicate plugin"));
 }
+
+#[tokio::test]
+async fn marketplace_refresh_and_search_skip_unsupported_plugin_sources() {
+    let _guard = MARKETPLACE_TEST_LOCK.lock().await;
+    let root = std::env::temp_dir().join(format!(
+        "roder-marketplace-unsupported-e2e-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let store_path = root.join("state").join("marketplaces.json");
+    let cache_dir = root.join("cache");
+    let claude_marketplace_root = root.join("claude-marketplace");
+    std::fs::create_dir_all(claude_marketplace_root.join(".claude-plugin")).unwrap();
+    std::fs::write(
+        claude_marketplace_root
+            .join(".claude-plugin")
+            .join("marketplace.json"),
+        serde_json::json!({
+            "plugins": [
+                {
+                    "name": "repo-tools-claude",
+                    "displayName": "Repo Tools",
+                    "description": "Repository helper skills for Claude",
+                    "repository": "https://github.com/example/repo-tools",
+                    "source": "repo-tools-claude",
+                    "skills": ["review"],
+                    "tags": ["git", "repo"]
+                },
+                {
+                    "name": "apple-xcode-agent",
+                    "displayName": "Apple Xcode Agent",
+                    "description": "Command-sourced macOS plugin",
+                    "source": {
+                        "source": "command",
+                        "command": "xcrun agent plugin path"
+                    }
+                }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let _marketplaces_path = EnvVarGuard::set("RODER_MARKETPLACES_PATH", &store_path);
+    let _cache_dir = EnvVarGuard::set("RODER_MARKETPLACE_CACHE_DIR", &cache_dir);
+
+    let mut builder = ExtensionRegistryBuilder::new();
+    builder.inference_engine(Arc::new(FakeInferenceEngine));
+    let runtime = Arc::new(Runtime::new(builder.build().unwrap(), Default::default()).unwrap());
+    let client = start_server_with(runtime);
+
+    let added: MarketplacesAddResult = rpc_expect_ok(
+        &client,
+        "marketplaces/add",
+        MarketplacesAddParams {
+            id: "claude-mixed".to_string(),
+            kind: Some(roder_api::marketplace::MarketplaceKind::Claude),
+            display_name: "Claude Mixed".to_string(),
+            source: roder_api::marketplace::MarketplaceSource::LocalPath {
+                path: claude_marketplace_root.display().to_string(),
+            },
+        },
+    )
+    .await;
+    assert_eq!(added.marketplace.id, "claude-mixed");
+
+    let refreshed: MarketplacesRefreshResult = rpc_expect_ok(
+        &client,
+        "marketplaces/refresh",
+        MarketplacesRefreshParams {
+            marketplace_id: "claude-mixed".to_string(),
+        },
+    )
+    .await;
+    assert_eq!(refreshed.plugins.len(), 1);
+    assert_eq!(refreshed.plugins[0].plugin_id, "repo-tools-claude");
+
+    let search: MarketplacesSearchResult = rpc_expect_ok(
+        &client,
+        "marketplaces/search",
+        MarketplacesSearchParams { query: None },
+    )
+    .await;
+    assert_eq!(search.plugins.len(), 1);
+    assert_eq!(search.plugins[0].variants.len(), 1);
+    assert_eq!(search.plugins[0].variants[0].plugin_id, "repo-tools-claude");
+}
