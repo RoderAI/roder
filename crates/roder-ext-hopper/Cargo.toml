@@ -30,10 +30,8 @@ docs_url = "https://docs.withhopper.com"
 anyhow.workspace = true
 async-trait.workspace = true
 roder-api.workspace = true
-roder-config.workspace = true
 roder-ext-openai-chat-completions.workspace = true
 reqwest.workspace = true
-semver.workspace = true
 
 [dev-dependencies]
 futures.workspace = true

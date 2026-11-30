@@ -4,7 +4,6 @@ use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 pub mod provider;
 
@@ -30,18 +29,16 @@ impl OpenAiEmbeddingsExtension {
 
 impl RoderExtension for OpenAiEmbeddingsExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-openai-embeddings".to_string(),
-            name: "OpenAI Embeddings".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("OpenAI text-embedding-3-large provider".to_string()),
-            provides: vec![ProvidedService::EmbeddingProvider("openai".to_string())],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.openai"),
-                CapabilityRequest::new("secrets.openai-api-key"),
-            ],
-        }
+        ExtensionManifest::builder(
+            "roder-ext-openai-embeddings",
+            "OpenAI Embeddings",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("OpenAI text-embedding-3-large provider")
+        .provides(ProvidedService::EmbeddingProvider("openai".to_string()))
+        .network_capability("openai")
+        .capability(CapabilityRequest::new("secrets.openai-api-key"))
+        .build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

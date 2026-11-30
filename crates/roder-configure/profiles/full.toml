@@ -9,7 +9,6 @@ include_app_server = true
 include_cli = true
 extensions = [
   "anthropic",
-  "disk-context",
   "firecrawl-search",
   "gemini",
   "google-embeddings",
@@ -27,7 +26,6 @@ extensions = [
   "subagents",
   "synthetic-search",
   "task-process",
-  "task-subagent",
   "tavily-search",
   "webwright",
   "web-search",

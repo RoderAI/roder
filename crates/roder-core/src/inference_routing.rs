@@ -197,10 +197,7 @@ pub async fn collect_inference_routing_candidates(
             .await
             .unwrap_or_default();
         for model in models {
-            let selection = ModelSelection {
-                provider: provider_id.clone(),
-                model: model.id.clone(),
-            };
+            let selection = ModelSelection::roder(provider_id.clone(), model.id.clone());
             if auth_available {
                 candidates.push(InferenceRoutingCandidate::available(
                     selection,

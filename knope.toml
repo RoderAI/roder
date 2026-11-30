@@ -219,14 +219,6 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-deepseek/CHANGELOG.md"
 
-[packages."roder-ext-disk-context"]
-versioned_files = [
-    "crates/roder-ext-disk-context/Cargo.toml",
-    "Cargo.lock",
-    { path = "Cargo.toml", dependency = "roder-ext-disk-context" },
-]
-changelog = "crates/roder-ext-disk-context/CHANGELOG.md"
-
 [packages."roder-ext-firecrawl-search"]
 versioned_files = [
     "crates/roder-ext-firecrawl-search/Cargo.toml",
@@ -400,7 +392,6 @@ versioned_files = [
     "crates/roder-ext-openai-chat-completions/Cargo.toml",
     "Cargo.lock",
     { path = "Cargo.toml", dependency = "roder-ext-openai-chat-completions" },
-    { path = "crates/roder-ext-kimi-code/Cargo.toml", dependency = "roder-ext-openai-chat-completions" },
 ]
 changelog = "crates/roder-ext-openai-chat-completions/CHANGELOG.md"
 
@@ -483,14 +474,6 @@ versioned_files = [
     { path = "Cargo.toml", dependency = "roder-ext-plan-mode" },
 ]
 changelog = "crates/roder-ext-plan-mode/CHANGELOG.md"
-
-[packages."roder-ext-poolside"]
-versioned_files = [
-    "crates/roder-ext-poolside/Cargo.toml",
-    "Cargo.lock",
-    { path = "Cargo.toml", dependency = "roder-ext-poolside" },
-]
-changelog = "crates/roder-ext-poolside/CHANGELOG.md"
 
 [packages."roder-ext-postgres-session"]
 versioned_files = [
@@ -644,13 +627,6 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-task-process/CHANGELOG.md"
 
-[packages."roder-ext-task-subagent"]
-versioned_files = [
-    "crates/roder-ext-task-subagent/Cargo.toml",
-    "Cargo.lock",
-]
-changelog = "crates/roder-ext-task-subagent/CHANGELOG.md"
-
 [packages."roder-ext-tavily-search"]
 versioned_files = [
     "crates/roder-ext-tavily-search/Cargo.toml",
@@ -731,19 +707,13 @@ versioned_files = [
 ]
 changelog = "crates/roder-extension-host/CHANGELOG.md"
 
-[packages."roder-inference"]
+[packages."roder-http-kit"]
 versioned_files = [
-    "crates/roder-inference/Cargo.toml",
+    "crates/roder-http-kit/Cargo.toml",
     "Cargo.lock",
+    { path = "Cargo.toml", dependency = "roder-http-kit" },
 ]
-changelog = "crates/roder-inference/CHANGELOG.md"
-
-[packages."roder-memory"]
-versioned_files = [
-    "crates/roder-memory/Cargo.toml",
-    "Cargo.lock",
-]
-changelog = "crates/roder-memory/CHANGELOG.md"
+changelog = "crates/roder-http-kit/CHANGELOG.md"
 
 [packages."roder-protocol"]
 versioned_files = [
@@ -799,7 +769,6 @@ versioned_files = [
     "Cargo.lock",
     { path = "Cargo.toml", dependency = "roder-tasks" },
     { path = "crates/roder-ext-task-process/Cargo.toml", dependency = "roder-tasks" },
-    { path = "crates/roder-ext-task-subagent/Cargo.toml", dependency = "roder-tasks" },
 ]
 changelog = "crates/roder-tasks/CHANGELOG.md"
 
@@ -810,13 +779,6 @@ versioned_files = [
     { path = "Cargo.toml", dependency = "roder-theme" },
 ]
 changelog = "crates/roder-theme/CHANGELOG.md"
-
-[packages."roder-thread-store"]
-versioned_files = [
-    "crates/roder-thread-store/Cargo.toml",
-    "Cargo.lock",
-]
-changelog = "crates/roder-thread-store/CHANGELOG.md"
 
 [packages."roder-tools"]
 versioned_files = [

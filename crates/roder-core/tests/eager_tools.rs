@@ -156,7 +156,9 @@ async fn concurrent_eager_reads_run_before_response_completed_and_replay_once() 
         base_path: directory.path().to_path_buf(),
     }));
     let mut config = RuntimeConfig::default();
-    config.model_parallel_tool_calls.insert("mock".into(), true);
+    config
+        .model_parallel_tool_calls
+        .insert(roder_api::ModelRef::roder("mock", "mock"), true);
     config.tool_allowlist = vec!["probe".into()];
     config.policy_mode = roder_api::policy_mode::PolicyMode::Bypass;
     let runtime = Arc::new(Runtime::new(builder.build().unwrap(), config).unwrap());

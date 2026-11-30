@@ -1,9 +1,11 @@
-use std::fmt;
-
-use anyhow::Context;
 use roder_api::remote_runner::{RunnerDestination, RunnerSessionState};
-use serde::Deserialize;
+use roder_ext_runner_hosted_common::config::{first_env, normalize_base_url, string_field};
+pub use roder_ext_runner_hosted_common::redact::Redacted;
 use serde_json::Value;
+
+mod lifecycle;
+
+pub use lifecycle::{ExpirationPolicy, ExpirationPolicyType, SandboxLifecycle};
 
 pub const PROVIDER_ID: &str = "blaxel";
 pub const EXTENSION_ID: &str = "roder-ext-runner-blaxel";
@@ -27,26 +29,6 @@ pub const DEFAULT_IMAGE: &str = "blaxel/base-image:latest";
 pub const DEFAULT_MEMORY_MB: u32 = 4096;
 pub const DEFAULT_WORKING_DIR: &str = "/home/user/roder";
 pub const MAX_STANDBY_AFTER_SECONDS: u64 = 24 * 60 * 60;
-
-/// Wrapper that keeps the API key out of `Debug`/log output.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct Redacted(pub String);
-
-impl Redacted {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.trim().is_empty()
-    }
-}
-
-impl fmt::Debug for Redacted {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<redacted>")
-    }
-}
 
 /// Lifecycle behavior applied when a session is closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,95 +66,6 @@ impl CleanupMode {
     }
 }
 
-/// Supported Blaxel lifecycle expiration conditions. Every condition deletes
-/// the sandbox when it becomes true.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ExpirationPolicyType {
-    /// Delete after the sandbox has not been used for the configured duration.
-    TtlIdle,
-    /// Delete after the configured duration from sandbox creation.
-    TtlMaxAge,
-}
-
-impl ExpirationPolicyType {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::TtlIdle => "ttl-idle",
-            Self::TtlMaxAge => "ttl-max-age",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum ExpirationPolicyAction {
-    #[default]
-    Delete,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExpirationPolicyInput {
-    #[serde(rename = "type")]
-    kind: ExpirationPolicyType,
-    value: String,
-    #[serde(default, rename = "action")]
-    _action: ExpirationPolicyAction,
-}
-
-/// A validated Blaxel sandbox expiration policy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExpirationPolicy {
-    pub kind: ExpirationPolicyType,
-    pub value: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SandboxLifecycleInput {
-    #[serde(default)]
-    expiration_policies: Vec<ExpirationPolicyInput>,
-}
-
-/// Lifecycle policy managed by this runner. Absence means the runner leaves an
-/// existing sandbox's lifecycle configuration unchanged.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SandboxLifecycle {
-    pub expiration_policies: Vec<ExpirationPolicy>,
-}
-
-impl SandboxLifecycle {
-    pub(crate) fn api_value(&self) -> Value {
-        let policies: Vec<_> = self
-            .expiration_policies
-            .iter()
-            .map(|policy| {
-                serde_json::json!({
-                    "action": "delete",
-                    "type": policy.kind.as_str(),
-                    "value": policy.value,
-                })
-            })
-            .collect();
-        serde_json::json!({ "expirationPolicies": policies })
-    }
-
-    pub(crate) fn config_value(&self) -> Value {
-        let policies: Vec<_> = self
-            .expiration_policies
-            .iter()
-            .map(|policy| {
-                serde_json::json!({
-                    "type": policy.kind.as_str(),
-                    "value": policy.value,
-                })
-            })
-            .collect();
-        serde_json::json!({ "expiration_policies": policies })
-    }
-}
-
 /// Resolved configuration for a Blaxel sandbox session. The API key is stored in
 /// a [`Redacted`] wrapper and never appears in `Debug` output, logs, or
 /// serialized session state.
@@ -204,116 +97,6 @@ pub struct BlaxelConfig {
     pub lifecycle: Option<SandboxLifecycle>,
     pub working_dir: String,
     pub cleanup: CleanupMode,
-}
-
-fn string_field(config: &Value, key: &str) -> Option<String> {
-    config
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-}
-
-fn first_env(vars: &[&str]) -> Option<String> {
-    vars.iter()
-        .filter_map(|var| std::env::var(var).ok())
-        .map(|value| value.trim().to_string())
-        .find(|value| !value.is_empty())
-}
-
-fn strict_optional_string(config: &Value, key: &str) -> anyhow::Result<Option<String>> {
-    let Some(value) = config.get(key) else {
-        return Ok(None);
-    };
-    if value.is_null() {
-        return Ok(None);
-    }
-    let value = value
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("blaxel runner `{key}` must be a duration string"))?
-        .trim();
-    anyhow::ensure!(!value.is_empty(), "blaxel runner `{key}` cannot be empty");
-    Ok(Some(value.to_string()))
-}
-
-fn duration_seconds(value: &str, field: &str) -> anyhow::Result<u64> {
-    let unit = value
-        .chars()
-        .last()
-        .ok_or_else(|| anyhow::anyhow!("blaxel runner `{field}` cannot be empty"))?;
-    let amount = &value[..value.len() - unit.len_utf8()];
-    anyhow::ensure!(
-        !amount.is_empty() && amount.bytes().all(|byte| byte.is_ascii_digit()),
-        "blaxel runner `{field}` must be an integer duration using s, m, h, d, or w"
-    );
-    let amount = amount
-        .parse::<u64>()
-        .with_context(|| format!("parse blaxel runner `{field}` duration"))?;
-    let multiplier = match unit {
-        's' => 1,
-        'm' => 60,
-        'h' => 60 * 60,
-        'd' => 24 * 60 * 60,
-        'w' => 7 * 24 * 60 * 60,
-        _ => anyhow::bail!(
-            "blaxel runner `{field}` must be an integer duration using s, m, h, d, or w"
-        ),
-    };
-    let seconds = amount
-        .checked_mul(multiplier)
-        .ok_or_else(|| anyhow::anyhow!("blaxel runner `{field}` duration is too large"))?;
-    Ok(seconds)
-}
-
-fn parse_standby_after(config: &Value) -> anyhow::Result<Option<u64>> {
-    let Some(value) = strict_optional_string(config, "standby_after")? else {
-        return Ok(None);
-    };
-    let seconds = duration_seconds(&value, "standby_after")?;
-    if seconds == 0 {
-        return Ok(None);
-    }
-    anyhow::ensure!(
-        seconds <= MAX_STANDBY_AFTER_SECONDS,
-        "blaxel runner `standby_after` cannot exceed 24h"
-    );
-    Ok(Some(seconds))
-}
-
-fn parse_lifecycle(config: &Value) -> anyhow::Result<Option<SandboxLifecycle>> {
-    let Some(value) = config.get("lifecycle") else {
-        return Ok(None);
-    };
-    if value.is_null() {
-        return Ok(None);
-    }
-    let input: SandboxLifecycleInput = serde_json::from_value(value.clone())
-        .context("parse blaxel runner `lifecycle` configuration")?;
-    let mut expiration_policies = Vec::with_capacity(input.expiration_policies.len());
-    for policy in input.expiration_policies {
-        anyhow::ensure!(
-            !expiration_policies
-                .iter()
-                .any(|existing: &ExpirationPolicy| existing.kind == policy.kind),
-            "blaxel runner `lifecycle` contains duplicate `{}` policies",
-            policy.kind.as_str()
-        );
-        let value = policy.value.trim();
-        let seconds = duration_seconds(value, policy.kind.as_str())?;
-        anyhow::ensure!(
-            seconds > 0,
-            "blaxel runner lifecycle `{}` duration must be positive",
-            policy.kind.as_str()
-        );
-        expiration_policies.push(ExpirationPolicy {
-            kind: policy.kind,
-            value: value.to_string(),
-        });
-    }
-    Ok(Some(SandboxLifecycle {
-        expiration_policies,
-    }))
 }
 
 impl BlaxelConfig {
@@ -349,11 +132,11 @@ impl BlaxelConfig {
             None
         };
 
-        let base_url = first_env(&[RODER_BASE_URL_ENV, BASE_URL_ENV])
-            .or_else(|| string_field(config, "base_url"))
-            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string())
-            .trim_end_matches('/')
-            .to_string();
+        let base_url = normalize_base_url(
+            &first_env(&[RODER_BASE_URL_ENV, BASE_URL_ENV])
+                .or_else(|| string_field(config, "base_url"))
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
+        );
 
         let cleanup = config
             .get("cleanup")
@@ -367,8 +150,8 @@ impl BlaxelConfig {
             .map(|value| value as u32)
             .unwrap_or(DEFAULT_MEMORY_MB);
 
-        let standby_after_seconds = parse_standby_after(config)?;
-        let lifecycle = parse_lifecycle(config)?;
+        let standby_after_seconds = lifecycle::parse_standby_after(config)?;
+        let lifecycle = lifecycle::parse_lifecycle(config)?;
 
         Ok(Self {
             token: Redacted(token),
@@ -397,12 +180,7 @@ impl BlaxelConfig {
     /// default to `delete-on-close`; reusing an existing `sandbox_name`
     /// defaults to `detach-on-close`.
     pub fn from_destination(destination: &RunnerDestination) -> anyhow::Result<Self> {
-        let reusing_existing = destination
-            .config
-            .get("sandbox_name")
-            .and_then(Value::as_str)
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false);
+        let reusing_existing = string_field(&destination.config, "sandbox_name").is_some();
         let default_cleanup = if reusing_existing {
             CleanupMode::DetachOnClose
         } else {
@@ -415,126 +193,9 @@ impl BlaxelConfig {
     /// comes from the environment, never from state.
     pub fn from_state(state: &RunnerSessionState) -> anyhow::Result<Self> {
         let mut config = Self::resolve(&state.metadata, CleanupMode::DetachOnClose)?;
-        if let Some(name) = state
-            .metadata
-            .get("sandbox_name")
-            .and_then(Value::as_str)
-            .filter(|value| !value.trim().is_empty())
-        {
-            config.sandbox_name = Some(name.to_string());
+        if let Some(name) = string_field(&state.metadata, "sandbox_name") {
+            config.sandbox_name = Some(name);
         }
         Ok(config)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::{ExpirationPolicyType, parse_lifecycle, parse_standby_after};
-
-    #[test]
-    fn parses_standby_after_and_explicit_disable() {
-        assert_eq!(
-            parse_standby_after(&json!({ "standby_after": "5m" })).unwrap(),
-            Some(300)
-        );
-        assert_eq!(
-            parse_standby_after(&json!({ "standby_after": "300s" })).unwrap(),
-            Some(300)
-        );
-        assert_eq!(
-            parse_standby_after(&json!({ "standby_after": "0s" })).unwrap(),
-            None
-        );
-    }
-
-    #[test]
-    fn standby_after_is_strict_and_bounded() {
-        for invalid in [json!(300), json!("5 minutes"), json!("1.5h"), json!("25h")] {
-            let error = parse_standby_after(&json!({ "standby_after": invalid })).unwrap_err();
-            assert!(error.to_string().contains("standby_after"));
-        }
-    }
-
-    #[test]
-    fn parses_lifecycle_policy_and_emits_blaxel_shape() {
-        let lifecycle = parse_lifecycle(&json!({
-            "lifecycle": {
-                "expiration_policies": [{ "type": "ttl-idle", "value": "7d" }]
-            }
-        }))
-        .unwrap()
-        .unwrap();
-
-        assert_eq!(lifecycle.expiration_policies.len(), 1);
-        assert_eq!(
-            lifecycle.expiration_policies[0].kind,
-            ExpirationPolicyType::TtlIdle
-        );
-        assert_eq!(
-            lifecycle.api_value(),
-            json!({
-                "expirationPolicies": [{
-                    "action": "delete",
-                    "type": "ttl-idle",
-                    "value": "7d"
-                }]
-            })
-        );
-        assert_eq!(
-            lifecycle.config_value(),
-            json!({
-                "expiration_policies": [{ "type": "ttl-idle", "value": "7d" }]
-            })
-        );
-    }
-
-    #[test]
-    fn lifecycle_rejects_unknown_keys_actions_and_duplicate_types() {
-        let invalid = [
-            json!({ "lifecycle": { "unknown": true } }),
-            json!({
-                "lifecycle": {
-                    "expiration_policies": [{
-                        "type": "ttl-idle",
-                        "value": "7d",
-                        "unknown": true
-                    }]
-                }
-            }),
-            json!({
-                "lifecycle": {
-                    "expiration_policies": [{
-                        "type": "ttl-idle",
-                        "value": "7d",
-                        "action": "pause"
-                    }]
-                }
-            }),
-            json!({
-                "lifecycle": {
-                    "expiration_policies": [
-                        { "type": "ttl-idle", "value": "7d" },
-                        { "type": "ttl-idle", "value": "14d" }
-                    ]
-                }
-            }),
-        ];
-
-        for config in invalid {
-            assert!(parse_lifecycle(&config).is_err(), "accepted {config}");
-        }
-    }
-
-    #[test]
-    fn lifecycle_empty_policy_list_is_an_explicit_clear() {
-        let lifecycle = parse_lifecycle(&json!({
-            "lifecycle": { "expiration_policies": [] }
-        }))
-        .unwrap()
-        .unwrap();
-        assert_eq!(lifecycle.api_value(), json!({ "expirationPolicies": [] }));
-        assert!(parse_lifecycle(&json!({})).unwrap().is_none());
     }
 }

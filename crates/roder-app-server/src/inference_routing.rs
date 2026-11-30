@@ -364,14 +364,8 @@ mod tests {
         let thread_id = "thread".to_string();
         let turn_id = "turn".to_string();
         let timestamp = OffsetDateTime::now_utc();
-        let selected = ModelSelection {
-            provider: "mock".to_string(),
-            model: "fast".to_string(),
-        };
-        let baseline = ModelSelection {
-            provider: "mock".to_string(),
-            model: "strong".to_string(),
-        };
+        let selected = ModelSelection::roder("mock", "fast");
+        let baseline = ModelSelection::roder("mock", "strong");
         let mut decision = InferenceRoutingDecision::selected("local", selected.clone(), "routine");
         decision.baseline = Some(baseline.clone());
         decision.cost_delta = Some(InferenceRoutingCostDelta {
@@ -386,10 +380,7 @@ mod tests {
                     thread_id: thread_id.clone(),
                     turn_id: turn_id.clone(),
                     round_index: 0,
-                    default_selection: ModelSelection {
-                        provider: "mock".to_string(),
-                        model: "strong".to_string(),
-                    },
+                    default_selection: ModelSelection::roder("mock", "strong"),
                     selected_selection: selected.clone(),
                     decision,
                     timestamp,
@@ -425,20 +416,14 @@ mod tests {
     fn status_result_reports_latest_routing_decision() {
         let thread_id = "thread".to_string();
         let turn_id = "turn".to_string();
-        let selected = ModelSelection {
-            provider: "mock".to_string(),
-            model: "fast".to_string(),
-        };
+        let selected = ModelSelection::roder("mock", "fast");
         let decision = InferenceRoutingDecision::selected("local", selected.clone(), "routine");
         let events = vec![envelope(RoderEvent::InferenceRoutingDecision(
             InferenceRoutingDecisionEvent {
                 thread_id: thread_id.clone(),
                 turn_id: turn_id.clone(),
                 round_index: 0,
-                default_selection: ModelSelection {
-                    provider: "mock".to_string(),
-                    model: "strong".to_string(),
-                },
+                default_selection: ModelSelection::roder("mock", "strong"),
                 selected_selection: selected.clone(),
                 decision,
                 timestamp: OffsetDateTime::now_utc(),

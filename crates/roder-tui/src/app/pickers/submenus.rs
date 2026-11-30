@@ -1,0 +1,329 @@
+use super::super::*;
+
+impl<C> TuiApp<C>
+where
+    C: AppClient,
+{
+    pub(in crate::app) fn open_models_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Models;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = models_menu_items(
+            &self.model_options,
+            &self.provider_choices,
+            Some(self.provider.as_str()),
+            self.agent_backend,
+            &self.available_agent_backends,
+        );
+        let selected = self
+            .provider_menu_items
+            .iter()
+            .position(|item| {
+                matches!(
+                    item,
+                    ProviderMenuItem::Model(option)
+                        if option.provider_id == self.provider && option.model_id == self.model
+                )
+            })
+            .or_else(|| first_selectable_provider_menu_index(&self.provider_menu_items));
+        self.select_provider_menu_index(selected);
+    }
+
+    pub(in crate::app) fn open_providers_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Providers;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = providers_menu_items(&self.provider_choices);
+        let selected = self
+            .provider_choices
+            .iter()
+            .position(|provider| provider.provider_id == self.provider)
+            .unwrap_or(0);
+        if self.provider_menu_items.is_empty() {
+            self.select_provider_menu_index(None);
+        } else {
+            self.select_provider_menu_index(Some(selected));
+        }
+    }
+
+    pub(in crate::app) fn open_settings_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Settings;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = settings_menu_items(
+            self.timeline_settings,
+            self.search_index_enabled,
+            &self.command_shell,
+            self.file_backed_dynamic_context,
+        );
+        self.provider_menu_items.insert(
+            self.provider_menu_items.len().saturating_sub(1),
+            ProviderMenuItem::ContextWindowSettings(self.context_settings.saved),
+        );
+        let selected = self
+            .provider_menu_items
+            .iter()
+            .position(|item| matches!(item, ProviderMenuItem::DefaultMode(mode) if *mode == self.policy_mode))
+            .unwrap_or(0);
+        self.select_provider_menu_index(Some(selected));
+    }
+
+    pub(in crate::app) async fn open_runners_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Runners;
+        self.provider_menu_filter.clear();
+        match self.runners_list().await {
+            Ok(runners) => {
+                self.provider_menu_items = runner_menu_items(&runners);
+                self.select_provider_menu_index(Some(0));
+            }
+            Err(err) => {
+                self.provider_menu_items = vec![ProviderMenuItem::Back];
+                self.provider_state.select(Some(0));
+                self.record_error(format!("runners/list failed: {err}"));
+            }
+        }
+        self.show_provider_popup = true;
+    }
+
+    pub(in crate::app) fn open_spinner_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Spinner;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = WorkingSpinner::all()
+            .iter()
+            .copied()
+            .map(ProviderMenuItem::Spinner)
+            .chain(std::iter::once(ProviderMenuItem::Back))
+            .collect();
+        let selected = WorkingSpinner::all()
+            .iter()
+            .position(|spinner| *spinner == self.working_spinner)
+            .unwrap_or(0);
+        self.select_provider_menu_index(Some(selected));
+    }
+
+    pub(in crate::app) fn open_web_search_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::WebSearch;
+        self.provider_menu_filter.clear();
+        let mut items: Vec<ProviderMenuItem> = vec![ProviderMenuItem::Section(
+            "Hosted (OpenAI/Codex)".to_string(),
+        )];
+        items.extend(
+            [
+                HostedWebSearchMode::Cached,
+                HostedWebSearchMode::Live,
+                HostedWebSearchMode::Disabled,
+            ]
+            .into_iter()
+            .map(ProviderMenuItem::WebSearchMode),
+        );
+        let providers = self.web_search_provider_statuses();
+        if !providers.is_empty() {
+            items.push(ProviderMenuItem::Section(
+                "External providers (applies on restart)".to_string(),
+            ));
+            items.extend(
+                providers
+                    .into_iter()
+                    .map(ProviderMenuItem::WebSearchProvider),
+            );
+        }
+        items.push(ProviderMenuItem::Back);
+        self.provider_menu_items = items;
+        let selected = self
+            .provider_menu_items
+            .iter()
+            .position(|item| match item {
+                ProviderMenuItem::WebSearchProvider(status) => status.active,
+                ProviderMenuItem::WebSearchMode(mode) => {
+                    self.web_search_external_provider.is_none() && *mode == self.web_search_mode
+                }
+                _ => false,
+            })
+            .or_else(|| first_selectable_provider_menu_index(&self.provider_menu_items))
+            .unwrap_or(0);
+        self.select_provider_menu_index(Some(selected));
+    }
+
+    pub(in crate::app) async fn open_voice_models_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::VoiceModels;
+        self.provider_menu_filter.clear();
+        match self.speech_providers_list().await {
+            Ok(providers) => {
+                self.provider_menu_items = voice_model_menu_items(&providers);
+                let selected = self
+                    .provider_menu_items
+                    .iter()
+                    .position(|item| {
+                        matches!(
+                            item,
+                            ProviderMenuItem::VoiceModel(choice)
+                                if self.voice.provider() == Some(choice.provider_id.as_str())
+                                    && self.voice.model() == Some(choice.model_id.as_str())
+                        )
+                    })
+                    .or_else(|| first_selectable_provider_menu_index(&self.provider_menu_items));
+                self.provider_state.select(selected);
+            }
+            Err(err) => {
+                self.provider_menu_items = vec![ProviderMenuItem::Back];
+                self.provider_state.select(Some(0));
+                self.record_error(format!("speech/providers/list failed: {err}"));
+            }
+        }
+        self.show_provider_popup = true;
+    }
+
+    pub(in crate::app) fn open_shell_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Shell;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = self
+            .command_shell_options
+            .iter()
+            .cloned()
+            .map(ProviderMenuItem::ShellChoice)
+            .chain(std::iter::once(ProviderMenuItem::Back))
+            .collect();
+        let selected = self
+            .provider_menu_items
+            .iter()
+            .position(|item| matches!(item, ProviderMenuItem::ShellChoice(shell) if shell == &self.command_shell))
+            .unwrap_or(0);
+        self.provider_state.select(Some(selected));
+    }
+
+    pub(in crate::app) async fn open_resume_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Resume;
+        self.provider_menu_filter.clear();
+        match thread_resume::threads_list(&self.client).await {
+            Ok(threads) => {
+                self.provider_menu_items = threads
+                    .into_iter()
+                    .map(Box::new)
+                    .map(ProviderMenuItem::Thread)
+                    .chain(std::iter::once(ProviderMenuItem::Back))
+                    .collect();
+                let selected = self
+                    .provider_menu_items
+                    .iter()
+                    .position(|item| {
+                        matches!(item, ProviderMenuItem::Thread(thread) if thread.id == self.thread_id)
+                    })
+                    .unwrap_or(0);
+                self.provider_state.select(Some(selected));
+            }
+            Err(err) => {
+                self.provider_menu_items = vec![ProviderMenuItem::Back];
+                self.provider_state.select(Some(0));
+                self.record_error(format!("thread/list failed: {err}"));
+            }
+        }
+        self.show_provider_popup = true;
+    }
+
+    pub(in crate::app) fn open_themes_submenu(&mut self) {
+        // Snapshot the current theme so we can revert on Esc / Back. Only
+        // snapshot when arriving from a non-Themes screen — re-entering
+        // shouldn't clobber the original baseline.
+        if self.provider_popup_screen != ProviderPopupScreen::Themes {
+            self.theme_preview_baseline = Some((self.theme, self.active_theme_id.clone()));
+        }
+        self.provider_popup_screen = ProviderPopupScreen::Themes;
+        self.provider_menu_filter.clear();
+        let directories = crate::theme::discovery::default_directories();
+        let entries = crate::theme::discover_themes(&directories);
+        self.provider_menu_items = entries
+            .iter()
+            .map(|e| ProviderMenuItem::Theme(e.id.clone()))
+            .chain(std::iter::once(ProviderMenuItem::Back))
+            .collect();
+        let selected = self
+            .active_theme_id
+            .as_deref()
+            .and_then(|active| entries.iter().position(|e| e.id == active))
+            .unwrap_or(0);
+        if self.provider_menu_items.is_empty() {
+            self.provider_state.select(None);
+        } else {
+            self.provider_state.select(Some(selected));
+        }
+        // Apply the initial highlight immediately so the user lands on a
+        // surface that matches what their Enter would commit.
+        self.preview_highlighted_theme();
+    }
+
+    pub(in crate::app) fn open_marketplaces_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Marketplaces;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = vec![
+            ProviderMenuItem::PluginBrowser,
+            ProviderMenuItem::MarketplaceInstallDefault {
+                selection: "all",
+                label: "Install all default marketplaces",
+            },
+            ProviderMenuItem::MarketplaceInstallDefault {
+                selection: "anthropic",
+                label: "Install Claude default marketplace",
+            },
+            ProviderMenuItem::MarketplaceInstallDefault {
+                selection: "cursor",
+                label: "Install Cursor default marketplace",
+            },
+            ProviderMenuItem::MarketplaceInstallDefault {
+                selection: "codex",
+                label: "Install Codex default marketplace",
+            },
+            ProviderMenuItem::Section("Default marketplace metadata".to_string()),
+            ProviderMenuItem::MarketplaceDefault {
+                id: "claude-plugins-official",
+                kind: "Claude",
+                label: "Anthropic Claude Plugins Official",
+            },
+            ProviderMenuItem::MarketplaceDefault {
+                id: "cursor-plugins",
+                kind: "Cursor",
+                label: "Cursor Marketplace",
+            },
+            ProviderMenuItem::MarketplaceDefault {
+                id: "codex-plugins",
+                kind: "Codex",
+                label: "Codex Plugins",
+            },
+            ProviderMenuItem::Back,
+        ];
+        self.provider_state
+            .select(first_selectable_provider_menu_index(
+                &self.provider_menu_items,
+            ));
+    }
+
+    pub(in crate::app) fn open_reasoning_submenu(&mut self, option: ProviderOption) {
+        self.provider_popup_screen = ProviderPopupScreen::Reasoning;
+        self.provider_menu_filter.clear();
+        self.pending_reasoning_model = Some(option.clone());
+        self.provider_menu_items = option
+            .reasoning_options
+            .iter()
+            .map(|reasoning| {
+                ProviderMenuItem::Reasoning(ReasoningOptionChoice {
+                    provider_id: option.provider_id.clone(),
+                    model_id: option.model_id.clone(),
+                    effort: reasoning.effort.clone(),
+                    description: reasoning.description.clone(),
+                })
+            })
+            .chain(std::iter::once(ProviderMenuItem::Back))
+            .collect();
+        let selected = option
+            .reasoning_options
+            .iter()
+            .position(|reasoning| reasoning.effort == self.reasoning_effort)
+            .or_else(|| {
+                option.default_reasoning.as_ref().and_then(|default| {
+                    option
+                        .reasoning_options
+                        .iter()
+                        .position(|reasoning| &reasoning.effort == default)
+                })
+            })
+            .unwrap_or(0);
+        self.select_provider_menu_index(Some(selected));
+        self.show_provider_popup = true;
+    }
+}

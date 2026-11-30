@@ -270,10 +270,7 @@ fn baseline_selection(
     default_selection: &ModelSelection,
 ) -> Option<ModelSelection> {
     match (&config.baseline_provider, &config.baseline_model) {
-        (Some(provider), Some(model)) => Some(ModelSelection {
-            provider: provider.clone(),
-            model: model.clone(),
-        }),
+        (Some(provider), Some(model)) => Some(ModelSelection::roder(provider, model)),
         _ => Some(default_selection.clone()),
     }
 }
@@ -493,10 +490,7 @@ mod tests {
             turn_id: "turn".to_string(),
             round_index: 0,
             runtime_profile: RuntimeProfile::Interactive,
-            default_selection: ModelSelection {
-                provider: "mock".to_string(),
-                model: "strong".to_string(),
-            },
+            default_selection: ModelSelection::roder("mock", "strong"),
             requested_selection: None,
             phase: Some(SpeedPolicyPhase::Execution),
             transcript: InferenceRoutingTranscriptSummary {
@@ -519,10 +513,7 @@ mod tests {
 
     fn candidate(model: &str, image_input: bool, reasoning: &str) -> InferenceRoutingCandidate {
         InferenceRoutingCandidate::available(
-            ModelSelection {
-                provider: "mock".to_string(),
-                model: model.to_string(),
-            },
+            ModelSelection::roder("mock", model),
             InferenceProviderMetadata::local("mock"),
             ModelDescriptor {
                 id: model.to_string(),

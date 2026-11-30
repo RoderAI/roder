@@ -27,12 +27,12 @@ impl FakeSpritesServer {
                     .to_ascii_lowercase()
                     .contains("authorization: bearer test-token");
                 let (status, content_type, body) = response_for(&first, auth_ok);
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\ncontent-type: {content_type}\r\nconnection: close\r\n\r\n",
-                    body.len()
+                let response = roder_ext_runner_hosted_common::testing::format_http_response(
+                    status,
+                    content_type,
+                    &body,
                 );
                 socket.write_all(response.as_bytes()).await.unwrap();
-                socket.write_all(body.as_bytes()).await.unwrap();
             }
         });
         Self { base_url, requests }

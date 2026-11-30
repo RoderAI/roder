@@ -5,82 +5,12 @@ use roder_api::inference::{
     InferenceFailure, MessageDelta, ReasoningDelta, ToolCallCompleted, ToolCallDelta,
     ToolCallStarted,
 };
+use roder_api::sse::{SseDecoder, SseFrame};
 use roder_api::tools::ToolSpec;
 use serde_json::{Value, json};
 
-use crate::provider::{canonical_tool_name, parse_json_object};
+use crate::request::{canonical_tool_name, parse_json_object};
 use crate::usage::extract_usage;
-
-/// Caps a single buffered frame so a stream that never sends a frame
-/// delimiter cannot grow the buffer without bound.
-pub(crate) const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
-
-/**
- * Buffers raw bytes so frames split at arbitrary chunk boundaries — including
- * mid multi-byte UTF-8 character — reassemble correctly. Decoding happens only
- * on complete frames; the frame delimiters are ASCII, so a delimiter can never
- * land inside a multi-byte character.
- */
-#[derive(Default)]
-pub(crate) struct SseFrameBuffer {
-    bytes: Vec<u8>,
-    /**
-     * Length of the prefix already scanned without finding a delimiter; the
-     * next scan resumes just before it instead of rescanning from the start.
-     */
-    scanned: usize,
-}
-
-impl SseFrameBuffer {
-    pub(crate) fn push(&mut self, chunk: &[u8]) {
-        self.bytes.extend_from_slice(chunk);
-    }
-
-    /// False once the unterminated frame exceeds `MAX_FRAME_BYTES`.
-    pub(crate) fn within_frame_cap(&self) -> bool {
-        self.bytes.len() <= MAX_FRAME_BYTES
-    }
-
-    pub(crate) fn take_frame(&mut self) -> Option<String> {
-        // A delimiter (at most 4 bytes) may span the scanned boundary.
-        let start = self.scanned.saturating_sub(3);
-        let Some((idx, delimiter_len)) = frame_boundary(&self.bytes, start) else {
-            self.scanned = self.bytes.len();
-            return None;
-        };
-        let frame = String::from_utf8_lossy(&self.bytes[..idx]).into_owned();
-        self.bytes.drain(..idx + delimiter_len);
-        self.scanned = 0;
-        Some(frame)
-    }
-
-    pub(crate) fn take_trailing(&mut self) -> Option<String> {
-        self.scanned = 0;
-        if self.bytes.iter().all(u8::is_ascii_whitespace) {
-            self.bytes.clear();
-            return None;
-        }
-        let frame = String::from_utf8_lossy(&self.bytes).into_owned();
-        self.bytes.clear();
-        Some(frame)
-    }
-}
-
-fn frame_boundary(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
-    let haystack = bytes.get(start..)?;
-    let lf = find_subsequence(haystack, b"\n\n").map(|idx| (start + idx, 2));
-    let crlf = find_subsequence(haystack, b"\r\n\r\n").map(|idx| (start + idx, 4));
-    match (lf, crlf) {
-        (Some(lf), Some(crlf)) => Some(lf.min(crlf)),
-        (lf, crlf) => lf.or(crlf),
-    }
-}
-
-fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
 
 enum ContentBlock {
     Text {
@@ -124,17 +54,17 @@ enum ContentBlock {
  * reconstructing the final message value (content, stop_reason, usage) so the
  * terminal ProviderMetadata event matches the non-streaming response shape.
  */
-pub(crate) struct AnthropicStreamState {
+pub struct AnthropicStreamState {
     tools: Vec<ToolSpec>,
     blocks: BTreeMap<u64, ContentBlock>,
     message: Value,
     usage: Option<Value>,
     stop_reason: Option<String>,
-    pub(crate) terminal: bool,
+    pub terminal: bool,
 }
 
 impl AnthropicStreamState {
-    pub(crate) fn new(tools: Vec<ToolSpec>) -> Self {
+    pub fn new(tools: Vec<ToolSpec>) -> Self {
         Self {
             tools,
             blocks: BTreeMap::new(),
@@ -145,32 +75,49 @@ impl AnthropicStreamState {
         }
     }
 
-    pub(crate) fn push_frame(&mut self, frame: &str) -> anyhow::Result<Vec<InferenceEvent>> {
-        let mut event_name = None;
-        let mut data_lines = Vec::new();
-        for raw_line in frame.lines() {
-            let line = raw_line.trim_end_matches('\r');
-            if let Some(value) = line.strip_prefix("event:") {
-                event_name = Some(value.trim_start().to_string());
-            } else if let Some(value) = line.strip_prefix("data:") {
-                data_lines.push(value.trim_start());
-            }
-        }
-        if data_lines.is_empty() {
+    pub fn is_terminal(&self) -> bool {
+        self.terminal
+    }
+
+    /// Parses one decoded [`SseFrame`] into canonical inference events.
+    pub fn push_sse_frame(&mut self, frame: &SseFrame) -> anyhow::Result<Vec<InferenceEvent>> {
+        if frame.data.is_empty() || frame.is_done() {
             return Ok(Vec::new());
         }
-        let data: Value = serde_json::from_str(&data_lines.join("\n"))
+        self.push_event_data(frame.event.as_deref(), &frame.data)
+    }
+
+    /// Convenience helper for raw single-frame strings in tests and callers.
+    pub fn push_frame(&mut self, frame: &str) -> anyhow::Result<Vec<InferenceEvent>> {
+        let mut decoder = SseDecoder::new();
+        let mut events = Vec::new();
+        for parsed in decoder.push(frame.as_bytes()) {
+            events.extend(self.push_sse_frame(&parsed)?);
+        }
+        if let Some(parsed) = decoder.finish() {
+            events.extend(self.push_sse_frame(&parsed)?);
+        }
+        Ok(events)
+    }
+
+    /// Parses one decoded SSE event payload (`event:` name + joined `data:` text).
+    pub fn push_event_data(
+        &mut self,
+        event_name: Option<&str>,
+        data_json: &str,
+    ) -> anyhow::Result<Vec<InferenceEvent>> {
+        let data: Value = serde_json::from_str(data_json)
             .map_err(|err| anyhow::anyhow!("failed to parse Anthropic SSE data as JSON: {err}"))?;
         let kind = data
             .get("type")
             .and_then(Value::as_str)
-            .map(str::to_string)
             .or(event_name)
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .to_string();
         Ok(self.apply(&kind, &data))
     }
 
-    fn apply(&mut self, kind: &str, data: &Value) -> Vec<InferenceEvent> {
+    pub fn apply(&mut self, kind: &str, data: &Value) -> Vec<InferenceEvent> {
         match kind {
             "message_start" => {
                 if let Some(message) = data.get("message").filter(|value| value.is_object()) {
@@ -229,25 +176,22 @@ impl AnthropicStreamState {
             .get("content_block")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let block_type = block
+        match block
             .get("type")
             .and_then(Value::as_str)
-            .unwrap_or_default();
-        match block_type {
+            .unwrap_or_default()
+        {
             "text" => {
-                let text = block
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let events = if text.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![InferenceEvent::MessageDelta(MessageDelta {
-                        text: text.clone(),
-                        phase: None,
-                    })]
-                };
+                let text = str_field(&block, "text");
+                let events = (!text.is_empty())
+                    .then(|| {
+                        InferenceEvent::MessageDelta(MessageDelta {
+                            text: text.clone(),
+                            phase: None,
+                        })
+                    })
+                    .into_iter()
+                    .collect();
                 self.blocks.insert(
                     index,
                     ContentBlock::Text {
@@ -258,18 +202,15 @@ impl AnthropicStreamState {
                 events
             }
             "thinking" => {
-                let thinking = block
-                    .get("thinking")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let events = if thinking.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![InferenceEvent::ReasoningDelta(ReasoningDelta {
-                        text: thinking.clone(),
-                    })]
-                };
+                let thinking = str_field(&block, "thinking");
+                let events = (!thinking.is_empty())
+                    .then(|| {
+                        InferenceEvent::ReasoningDelta(ReasoningDelta {
+                            text: thinking.clone(),
+                        })
+                    })
+                    .into_iter()
+                    .collect();
                 self.blocks.insert(
                     index,
                     ContentBlock::Thinking {
@@ -280,16 +221,8 @@ impl AnthropicStreamState {
                 events
             }
             "tool_use" => {
-                let id = block
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let wire_name = block
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
+                let id = str_field(&block, "id");
+                let wire_name = str_field(&block, "name");
                 let name = canonical_tool_name(&wire_name, &self.tools);
                 self.blocks.insert(
                     index,
@@ -307,11 +240,7 @@ impl AnthropicStreamState {
             "server_tool_use"
                 if block.get("name").and_then(Value::as_str) == Some("tool_search") =>
             {
-                let id = block
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
+                let id = str_field(&block, "id");
                 self.blocks.insert(
                     index,
                     ContentBlock::ToolSearchUse {
@@ -533,6 +462,14 @@ impl AnthropicStreamState {
     }
 }
 
+fn str_field(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// Skips null fields so a partial `message_delta` usage (e.g. only
 /// `output_tokens`) never clears input/cache counts captured at
 /// `message_start`.
@@ -553,426 +490,5 @@ fn merge_usage(target: &mut Option<Value>, incoming: &Value) {
 mod sse_tool_search_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use roder_api::inference::TokenUsage;
-
-    fn frames(state: &mut AnthropicStreamState, frames: &[&str]) -> Vec<InferenceEvent> {
-        frames
-            .iter()
-            .flat_map(|frame| state.push_frame(frame).unwrap())
-            .collect()
-    }
-
-    #[test]
-    fn frame_buffer_splits_multiple_frames_per_chunk() {
-        let mut buffer = SseFrameBuffer::default();
-        buffer.push(b"event: ping\ndata: {\"type\":\"ping\"}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
-        assert_eq!(
-            buffer.take_frame(),
-            Some("event: ping\ndata: {\"type\":\"ping\"}".to_string())
-        );
-        assert_eq!(
-            buffer.take_frame(),
-            Some("event: message_stop\ndata: {\"type\":\"message_stop\"}".to_string())
-        );
-        assert_eq!(buffer.take_frame(), None);
-        assert_eq!(buffer.take_trailing(), None);
-    }
-
-    #[test]
-    fn frame_buffer_reassembles_frames_split_across_chunks() {
-        let mut buffer = SseFrameBuffer::default();
-        buffer.push(b"data: {\"type\":");
-        assert_eq!(buffer.take_frame(), None);
-        buffer.push(b"\"ping\"}\n\ndata: tail");
-        assert_eq!(
-            buffer.take_frame(),
-            Some("data: {\"type\":\"ping\"}".to_string())
-        );
-        assert_eq!(buffer.take_frame(), None);
-        assert_eq!(buffer.take_trailing(), Some("data: tail".to_string()));
-    }
-
-    #[test]
-    fn frame_buffer_finds_delimiter_spanning_scanned_boundary() {
-        let mut buffer = SseFrameBuffer::default();
-        buffer.push(b"data: x\r\n");
-        assert_eq!(buffer.take_frame(), None);
-        buffer.push(b"\r\ndata: y\n");
-        assert_eq!(buffer.take_frame(), Some("data: x".to_string()));
-        assert_eq!(buffer.take_frame(), None);
-        buffer.push(b"\n");
-        assert_eq!(buffer.take_frame(), Some("data: y".to_string()));
-    }
-
-    #[test]
-    fn frame_buffer_reports_frame_cap_overflow() {
-        let mut buffer = SseFrameBuffer::default();
-        buffer.push(&vec![b'a'; MAX_FRAME_BYTES + 1]);
-        assert_eq!(buffer.take_frame(), None);
-        assert!(!buffer.within_frame_cap());
-    }
-
-    #[test]
-    fn frame_buffer_handles_crlf_delimiters() {
-        let mut buffer = SseFrameBuffer::default();
-        buffer.push(b"event: ping\r\ndata: {\"type\":\"ping\"}\r\n\r\ndata: x\n\n");
-        assert_eq!(
-            buffer.take_frame(),
-            Some("event: ping\r\ndata: {\"type\":\"ping\"}".to_string())
-        );
-        assert_eq!(buffer.take_frame(), Some("data: x".to_string()));
-    }
-
-    #[test]
-    fn frame_buffer_reassembles_multibyte_utf8_split_across_chunks() {
-        let frame = "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"🦀\"}}\n\n";
-        let bytes = frame.as_bytes();
-        // Split inside the 4-byte crab scalar.
-        let split = frame.find("🦀").unwrap() + 2;
-        let mut buffer = SseFrameBuffer::default();
-        buffer.push(&bytes[..split]);
-        assert_eq!(buffer.take_frame(), None);
-        buffer.push(&bytes[split..]);
-        let reassembled = buffer.take_frame().unwrap();
-        assert!(reassembled.contains("🦀"), "{reassembled}");
-        assert!(!reassembled.contains('\u{FFFD}'), "{reassembled}");
-    }
-
-    #[test]
-    fn maps_text_tool_use_and_usage_frames_to_events() {
-        let mut state = AnthropicStreamState::new(vec![ToolSpec {
-            name: "shell".to_string(),
-            description: "Run a shell command".to_string(),
-            parameters: json!({ "type": "object", "properties": {} }),
-        }]);
-        let events = frames(
-            &mut state,
-            &[
-                r#"event: message_start
-data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-6","stop_reason":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":1,"cache_read_input_tokens":8,"output_tokens":1}}}"#,
-                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
-                r#"data: {"type":"ping"}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world"}}"#,
-                r#"data: {"type":"content_block_stop","index":0}"#,
-                r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_2","name":"shell","input":{}}}"#,
-                r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"cmd\":"}}"#,
-                r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"ls\"}"}}"#,
-                r#"data: {"type":"content_block_stop","index":1}"#,
-                r#"data: {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":7}}"#,
-                r#"data: {"type":"message_stop"}"#,
-            ],
-        );
-
-        assert_eq!(
-            events,
-            vec![
-                InferenceEvent::MessageDelta(MessageDelta {
-                    text: "hello".to_string(),
-                    phase: None,
-                }),
-                InferenceEvent::MessageDelta(MessageDelta {
-                    text: " world".to_string(),
-                    phase: None,
-                }),
-                InferenceEvent::ToolCallStarted(ToolCallStarted {
-                    id: "toolu_2".to_string(),
-                    name: "shell".to_string(),
-                }),
-                InferenceEvent::ToolCallDelta(ToolCallDelta {
-                    id: "toolu_2".to_string(),
-                    arguments_delta: r#"{"cmd":"#.to_string(),
-                }),
-                InferenceEvent::ToolCallDelta(ToolCallDelta {
-                    id: "toolu_2".to_string(),
-                    arguments_delta: r#""ls"}"#.to_string(),
-                }),
-                InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "toolu_2".to_string(),
-                    name: "shell".to_string(),
-                    arguments: r#"{"cmd":"ls"}"#.to_string(),
-                }),
-                InferenceEvent::Usage(
-                    TokenUsage::new(11, 7, 18)
-                        .with_cached_prompt_tokens(8)
-                        .with_cache_creation_prompt_tokens(1)
-                ),
-                InferenceEvent::ProviderMetadata(json!({
-                    "id": "msg_1",
-                    "type": "message",
-                    "role": "assistant",
-                    "model": "claude-sonnet-4-6",
-                    "stop_reason": "tool_use",
-                    "stop_sequence": null,
-                    "content": [
-                        { "type": "text", "text": "hello world" },
-                        { "type": "tool_use", "id": "toolu_2", "name": "shell", "input": { "cmd": "ls" } }
-                    ],
-                    "usage": {
-                        "input_tokens": 2,
-                        "cache_creation_input_tokens": 1,
-                        "cache_read_input_tokens": 8,
-                        "output_tokens": 7
-                    }
-                })),
-                InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_use".to_string()),
-                    provider_response_id: Some("msg_1".to_string()),
-                }),
-            ]
-        );
-        assert!(state.terminal);
-    }
-
-    #[test]
-    fn maps_thinking_deltas_to_reasoning_events() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        let events = frames(
-            &mut state,
-            &[
-                r#"data: {"type":"message_start","message":{"id":"msg_1","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#,
-                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"let me"}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" think"}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}"#,
-                r#"data: {"type":"content_block_stop","index":0}"#,
-            ],
-        );
-
-        assert_eq!(
-            events,
-            vec![
-                InferenceEvent::ReasoningDelta(ReasoningDelta {
-                    text: "let me".to_string(),
-                }),
-                InferenceEvent::ReasoningDelta(ReasoningDelta {
-                    text: " think".to_string(),
-                }),
-            ]
-        );
-        assert_eq!(
-            state.message["content"][0],
-            json!({ "type": "thinking", "thinking": "let me think", "signature": "sig" })
-        );
-    }
-
-    #[test]
-    fn tool_use_without_input_deltas_completes_with_empty_arguments() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        let events = frames(
-            &mut state,
-            &[
-                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"noop"}}"#,
-                r#"data: {"type":"content_block_stop","index":0}"#,
-            ],
-        );
-
-        assert_eq!(
-            events,
-            vec![
-                InferenceEvent::ToolCallStarted(ToolCallStarted {
-                    id: "toolu_1".to_string(),
-                    name: "noop".to_string(),
-                }),
-                InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "toolu_1".to_string(),
-                    name: "noop".to_string(),
-                    arguments: "{}".to_string(),
-                }),
-            ]
-        );
-    }
-
-    #[test]
-    fn maps_sanitized_wire_tool_names_back_to_canonical_names() {
-        let tools = vec![ToolSpec {
-            name: "webwright.run_script".to_string(),
-            description: "Run a webwright script".to_string(),
-            parameters: json!({ "type": "object", "properties": {} }),
-        }];
-        let mut state = AnthropicStreamState::new(tools);
-        let events = frames(
-            &mut state,
-            &[
-                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"webwright__run_script"}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"script\":\"x\"}"}}"#,
-                r#"data: {"type":"content_block_stop","index":0}"#,
-            ],
-        );
-
-        assert_eq!(
-            events,
-            vec![
-                InferenceEvent::ToolCallStarted(ToolCallStarted {
-                    id: "toolu_1".to_string(),
-                    name: "webwright.run_script".to_string(),
-                }),
-                InferenceEvent::ToolCallDelta(ToolCallDelta {
-                    id: "toolu_1".to_string(),
-                    arguments_delta: r#"{"script":"x"}"#.to_string(),
-                }),
-                InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "toolu_1".to_string(),
-                    name: "webwright.run_script".to_string(),
-                    arguments: r#"{"script":"x"}"#.to_string(),
-                }),
-            ]
-        );
-        // The reconstructed metadata keeps the wire name, matching the raw
-        // non-streaming response shape.
-        assert_eq!(state.message["content"][0]["name"], "webwright__run_script");
-    }
-
-    #[test]
-    fn skips_unknown_event_types_and_blocks() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        let events = frames(
-            &mut state,
-            &[
-                r#"event: fancy_new_event
-data: {"type":"fancy_new_event","payload":1}"#,
-                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1"}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"citation_delta","citation":{}}}"#,
-                r#"data: {"type":"content_block_stop","index":0}"#,
-            ],
-        );
-
-        assert_eq!(events, Vec::new());
-        assert_eq!(
-            state.message["content"][0],
-            json!({ "type": "server_tool_use", "id": "srv_1" })
-        );
-    }
-
-    #[test]
-    fn error_frame_maps_to_terminal_failed_event() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        let events = state
-            .push_frame(
-                r#"event: error
-data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            events,
-            vec![InferenceEvent::Failed(InferenceFailure {
-                message: "Anthropic stream error (overloaded_error): Overloaded".to_string(),
-            })]
-        );
-        assert!(state.terminal);
-    }
-
-    #[test]
-    fn message_stop_flushes_still_open_blocks() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        let events = frames(
-            &mut state,
-            &[
-                r#"data: {"type":"message_start","message":{"id":"msg_1","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#,
-                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}"#,
-                r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"noop"}}"#,
-                // message_stop without content_block_stop for either block.
-                r#"data: {"type":"message_stop"}"#,
-            ],
-        );
-
-        assert!(
-            events.contains(&InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                id: "toolu_1".to_string(),
-                name: "noop".to_string(),
-                arguments: "{}".to_string(),
-            }))
-        );
-        assert_eq!(
-            state.message["content"],
-            json!([
-                { "type": "text", "text": "hello" },
-                { "type": "tool_use", "id": "toolu_1", "name": "noop", "input": {} }
-            ])
-        );
-        assert!(matches!(events.last(), Some(InferenceEvent::Completed(_))));
-    }
-
-    #[test]
-    fn accumulates_server_tool_use_input_and_text_citations() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        let events = frames(
-            &mut state,
-            &[
-                r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1","name":"tool_search","input":{}}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":"}}"#,
-                r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"shell\"}"}}"#,
-                r#"data: {"type":"content_block_stop","index":0}"#,
-                r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
-                r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"cited"}}"#,
-                r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://example.com"}}}"#,
-                r#"data: {"type":"content_block_stop","index":1}"#,
-            ],
-        );
-
-        // tool_search server_tool_use blocks map to canonical hosted tool
-        // events; the accumulated input becomes the completion arguments.
-        assert_eq!(
-            events,
-            vec![
-                InferenceEvent::HostedToolCallStarted(HostedToolCallStarted {
-                    id: "srv_1".to_string(),
-                    name: "tool_search".to_string(),
-                }),
-                InferenceEvent::HostedToolCallCompleted(HostedToolCallCompleted {
-                    id: "srv_1".to_string(),
-                    name: "tool_search".to_string(),
-                    arguments: r#"{"query":"shell"}"#.to_string(),
-                }),
-                InferenceEvent::MessageDelta(MessageDelta {
-                    text: "cited".to_string(),
-                    phase: None,
-                })
-            ]
-        );
-        assert_eq!(
-            state.message["content"],
-            json!([
-                {
-                    "type": "server_tool_use",
-                    "id": "srv_1",
-                    "name": "tool_search",
-                    "input": { "query": "shell" }
-                },
-                {
-                    "type": "text",
-                    "text": "cited",
-                    "citations": [
-                        { "type": "web_search_result_location", "url": "https://example.com" }
-                    ]
-                }
-            ])
-        );
-    }
-
-    #[test]
-    fn invalid_json_data_surfaces_as_stream_error() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        let error = state.push_frame("data: {not json").unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("failed to parse Anthropic SSE data as JSON"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn frames_without_data_are_skipped() {
-        let mut state = AnthropicStreamState::new(Vec::new());
-        assert_eq!(
-            state.push_frame(": keep-alive comment").unwrap(),
-            Vec::new()
-        );
-        assert_eq!(state.push_frame("event: ping").unwrap(), Vec::new());
-    }
-}
+#[path = "sse_tests.rs"]
+mod tests;

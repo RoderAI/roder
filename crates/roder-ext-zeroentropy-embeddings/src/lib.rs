@@ -2,11 +2,9 @@ pub mod provider;
 
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 pub use provider::{
     DEFAULT_DIMENSIONS, DEFAULT_ENDPOINT, DEFAULT_MODEL, ZEROENTROPY_EMBEDDING_PROVIDER_ID,
@@ -41,21 +39,20 @@ impl ZeroEntropyEmbeddingsExtension {
 
 impl RoderExtension for ZeroEntropyEmbeddingsExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new("network.api.zeroentropy.dev")];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-zeroentropy-embeddings",
+            "ZeroEntropy Embeddings",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("ZeroEntropy zembed-1 embedding provider")
+        .provides(ProvidedService::EmbeddingProvider(
+            ZEROENTROPY_EMBEDDING_PROVIDER_ID.to_string(),
+        ))
+        .network_capability("api.zeroentropy.dev");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.zeroentropy_api_key"));
+            builder = builder.secret_capability("zeroentropy_api_key");
         }
-        ExtensionManifest {
-            id: "roder-ext-zeroentropy-embeddings".to_string(),
-            name: "ZeroEntropy Embeddings".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("ZeroEntropy zembed-1 embedding provider".to_string()),
-            provides: vec![ProvidedService::EmbeddingProvider(
-                ZEROENTROPY_EMBEDDING_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

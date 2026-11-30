@@ -94,3 +94,63 @@ read line
     drop(session);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn normalizes_codex_model_specs() {
+    assert_eq!(
+        normalize_codex_model_id("codex/openai/gpt-6.2-sol").unwrap(),
+        "gpt-6.2-sol"
+    );
+    assert_eq!(
+        normalize_codex_model_id("openai/gpt-6.2-sol").unwrap(),
+        "gpt-6.2-sol"
+    );
+    assert_eq!(
+        normalize_codex_model_id("gpt-6.2-sol").unwrap(),
+        "gpt-6.2-sol"
+    );
+    assert!(normalize_codex_model_id("roder/openai/gpt-6.2-sol").is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn list_models_populates_provider_and_model_ref() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!(
+        "roder-codex-models-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let script = r##"#!/bin/sh
+read line
+printf '%s\n' '{"id":1,"result":{"userAgent":"fake"}}'
+read line
+read line
+printf '%s\n' '{"id":2,"result":{"config":{"model":"gpt-6.2-sol","model_reasoning_effort":"high"}}}'
+read line
+printf '%s\n' '{"id":3,"result":{"data":[{"model":"gpt-6.2-sol","displayName":"GPT-6.2 Sol","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"medium"},{"reasoningEffort":"high"}]},{"model":"custom-model","modelProvider":"azure","displayName":"Custom"}]}}'
+"##;
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let backend = CodexBackend::with_program(path.clone());
+    let models = backend
+        .list_models(std::env::current_dir().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0].provider, "openai");
+    assert_eq!(models[0].id, "gpt-6.2-sol");
+    assert_eq!(
+        models[0].model_ref("codex").to_string(),
+        "codex/openai/gpt-6.2-sol"
+    );
+    assert_eq!(models[1].provider, "azure");
+    assert_eq!(
+        models[1].model_ref("codex").to_string(),
+        "codex/azure/custom-model"
+    );
+    std::fs::remove_file(path).unwrap();
+}

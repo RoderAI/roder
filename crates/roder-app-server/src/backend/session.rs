@@ -1,5 +1,7 @@
 use super::events::{SessionEventSink, TurnEnd, emit_event, finish_turn};
+use super::model_ref::{split_backend_model, wire_model};
 use super::*;
+use roder_api::BACKEND_PI;
 use roder_api::backend::BackendEvent;
 use roder_api::events::BackendModelUpdated;
 
@@ -22,6 +24,7 @@ pub(super) fn backend_message(
 }
 
 pub(super) async fn run_session(
+    backend_id: &'static str,
     mut session: Box<dyn AgentBackendSession>,
     mut commands: mpsc::Receiver<Command>,
     thread: Arc<RwLock<Thread>>,
@@ -30,7 +33,7 @@ pub(super) async fn run_session(
     ephemeral: bool,
 ) {
     let thread_id = session.thread_id().to_owned();
-    let pi_session = thread.read().await.model_provider == "pi";
+    let pi_session = backend_id == BACKEND_PI;
     let mut turn_id = String::new();
     let mut output = HashMap::<String, String>::new();
     let mut usage = None;
@@ -48,13 +51,16 @@ pub(super) async fn run_session(
                 match command {
                     Command::Send(message, mode, model, reasoning, reply) => {
                         let cfg = runtime.status().await;
-                        let selected_model = model.as_deref().unwrap_or_else(|| session.model());
-                        let provider = thread.read().await.model_provider.clone();
+                        let (budget_provider, budget_model) = model
+                            .as_deref()
+                            .map(|selected| split_backend_model(backend_id, selected, &[]))
+                            .unwrap_or_else(|| split_backend_model(backend_id, session.model(), &[]));
                         // Pi cannot enforce the other modes. For an omitted
                         // override, use the current policy rather than the one
                         // captured when the process was started.
                         let mode = mode.or_else(|| pi_session.then_some(cfg.policy_mode));
-                        let budget = roder_core::model_context_budgets(&cfg, &provider, selected_model);
+                        let budget =
+                            roder_core::model_context_budgets(&cfg, &budget_provider, &budget_model);
                         let configured = if let Some((window, threshold)) = budget {
                             session.set_context_budget(window, threshold).await
                         } else {
@@ -68,7 +74,7 @@ pub(super) async fn run_session(
                             turn_id = id.clone();
                             let mut thread = thread.write().await;
                             if pi_session {
-                                update_thread_model(&mut thread, &*session, &runtime, Some(id));
+                                update_thread_model(backend_id, &mut thread, &*session, &runtime, Some(id));
                             }
                             thread.message_count = Some(thread.message_count.unwrap_or(0) + 1);
                             if thread.preview.is_empty() { thread.preview = message.text.chars().take(80).collect(); }
@@ -163,12 +169,25 @@ pub(super) async fn run_session(
                     Command::SessionEntries(cursor, limit, reply) => {
                         let _ = reply.send(session.session_entries(cursor.as_deref(), limit).await);
                     }
-                    Command::SelectModel(model, reasoning, reply) => {
-                        let result = session.select_model(Some(model), Some(reasoning)).await;
+                    Command::SelectModel(provider, model, reasoning, reply) => {
+                        let wire = wire_model(backend_id, &provider, &model);
+                        let result = session.select_model(Some(wire), Some(reasoning)).await;
                         let result = match result {
                             Ok(()) => {
-                                update_thread_model(&mut *thread.write().await, &*session, &runtime, None);
-                                Ok((session.model().to_owned(), session.reasoning().to_owned()))
+                                update_thread_model(
+                                    backend_id,
+                                    &mut *thread.write().await,
+                                    &*session,
+                                    &runtime,
+                                    None,
+                                );
+                                let (applied_provider, applied_model) =
+                                    split_backend_model(backend_id, session.model(), &[]);
+                                Ok(SelectedBackendModel {
+                                    provider: applied_provider,
+                                    model: applied_model,
+                                    reasoning: session.reasoning().to_owned(),
+                                })
                             }
                             Err(error) => Err(error),
                         };
@@ -239,7 +258,13 @@ pub(super) async fn run_session(
                         && pi_session
                         && session.refresh_model_selection().await.is_ok()
                     {
-                        update_thread_model(&mut *thread.write().await, &*session, &runtime, Some(finished));
+                        update_thread_model(
+                            backend_id,
+                            &mut *thread.write().await,
+                            &*session,
+                            &runtime,
+                            Some(finished),
+                        );
                     }
                     emit_event(event, &thread_id, &mut turn_id, &mut output, &mut usage, &thread, &events, &routes).await;
                 }
@@ -261,20 +286,23 @@ pub(super) async fn run_session(
 }
 
 fn update_thread_model(
+    backend_id: &'static str,
     thread: &mut Thread,
     session: &dyn AgentBackendSession,
     runtime: &Runtime,
     turn_id: Option<&str>,
 ) {
-    let selection = ModelSelectionMode::manual(
-        &thread.model_provider,
-        session.model(),
-        Some(session.reasoning().to_owned()),
-    );
-    if thread.model == session.model() && thread.selection_mode.as_ref() == Some(&selection) {
+    let (provider, model) = split_backend_model(backend_id, session.model(), &[]);
+    let selection =
+        ModelSelectionMode::manual(&provider, &model, Some(session.reasoning().to_owned()));
+    if thread.model_provider == provider
+        && thread.model == model
+        && thread.selection_mode.as_ref() == Some(&selection)
+    {
         return;
     }
-    thread.model = session.model().to_owned();
+    thread.model_provider = provider;
+    thread.model = model;
     thread.selection_mode = Some(selection);
     runtime
         .bus
@@ -375,6 +403,7 @@ mod tests {
         let (tx, rx) = mpsc::channel(8);
 
         let handle = tokio::spawn(run_session(
+            "antigravity",
             Box::new(FailingSession {
                 events: VecDeque::new(),
             }),

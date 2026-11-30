@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 pub mod provider;
 
@@ -40,23 +38,20 @@ impl GoogleEmbeddingsExtension {
 
 impl RoderExtension for GoogleEmbeddingsExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new(
-            "network.generativelanguage.googleapis.com",
-        )];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-google-embeddings",
+            "Google Gemini Embeddings",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Google Gemini Embedding 2 provider")
+        .provides(ProvidedService::EmbeddingProvider(
+            GOOGLE_EMBEDDING_PROVIDER_ID.to_string(),
+        ))
+        .network_capability("generativelanguage.googleapis.com");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.google_api_key"));
+            builder = builder.secret_capability("google_api_key");
         }
-        ExtensionManifest {
-            id: "roder-ext-google-embeddings".to_string(),
-            name: "Google Gemini Embeddings".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Google Gemini Embedding 2 provider".to_string()),
-            provides: vec![ProvidedService::EmbeddingProvider(
-                GOOGLE_EMBEDDING_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

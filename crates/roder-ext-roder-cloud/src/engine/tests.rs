@@ -125,10 +125,7 @@ fn error_body(code: &str, message: &str) -> String {
 
 fn turn_request() -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "roder-cloud".to_string(),
-            model: "roder.cloud/free".to_string(),
-        },
+        model: ModelSelection::roder("roder-cloud".to_string(), "roder.cloud/free".to_string()),
         instructions: InstructionBundle {
             system: Some("be brief".to_string()),
             developer: None,

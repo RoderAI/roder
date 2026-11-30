@@ -40,7 +40,7 @@ impl OpenAiSpeechTranscriber {
     pub fn new(config: OpenAiSpeechConfig) -> Self {
         Self {
             config,
-            client: reqwest::Client::new(),
+            client: roder_http_kit::shared_http_client().clone(),
         }
     }
 }

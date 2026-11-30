@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::catalog::PROVIDER_FIREWORKS;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
 use roder_ext_openai_responses::OpenAiResponsesEngine;
-use semver::Version;
 
 pub const DEFAULT_BASE_URL: &str = "https://api.fireworks.ai/inference/v1";
 
@@ -28,21 +26,20 @@ impl FireworksExtension {
 
 impl RoderExtension for FireworksExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new("network.api.fireworks.ai")];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-fireworks-provider",
+            "Fireworks AI Provider",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Fireworks AI API key provider")
+        .provides(ProvidedService::InferenceEngine(
+            PROVIDER_FIREWORKS.to_string(),
+        ))
+        .network_capability("api.fireworks.ai");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.FIREWORKS_API_KEY"));
+            builder = builder.secret_capability("FIREWORKS_API_KEY");
         }
-        ExtensionManifest {
-            id: "roder-ext-fireworks-provider".to_string(),
-            name: "Fireworks AI Provider".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Fireworks AI API key provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine(
-                PROVIDER_FIREWORKS.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

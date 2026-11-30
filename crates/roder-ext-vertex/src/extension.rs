@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 use crate::provider::{VERTEX_PROVIDER_ID, VertexConfig, VertexEngine};
 
@@ -22,21 +20,19 @@ impl VertexExtension {
 
 impl RoderExtension for VertexExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-vertex".to_string(),
-            name: "Vertex AI Provider".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Google Vertex AI Inference Provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine(
-                VERTEX_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.api.vertexai"),
-                CapabilityRequest::new("secret.read.GOOGLE_APPLICATION_CREDENTIALS"),
-                CapabilityRequest::new("secret.read.VERTEX_CREDENTIALS_JSON"),
-            ],
-        }
+        ExtensionManifest::builder(
+            "roder-ext-vertex",
+            "Vertex AI Provider",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Google Vertex AI Inference Provider")
+        .provides(ProvidedService::InferenceEngine(
+            VERTEX_PROVIDER_ID.to_string(),
+        ))
+        .network_capability("api.vertexai")
+        .secret_capability("GOOGLE_APPLICATION_CREDENTIALS")
+        .secret_capability("VERTEX_CREDENTIALS_JSON")
+        .build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

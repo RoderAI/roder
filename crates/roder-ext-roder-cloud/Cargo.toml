@@ -27,6 +27,7 @@ async-trait.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 roder-api.workspace = true
+roder-http-kit.workspace = true
 roder-ext-openai-responses.workspace = true
 semver.workspace = true
 serde = { workspace = true, features = ["derive"] }

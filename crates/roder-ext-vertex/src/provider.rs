@@ -13,7 +13,7 @@ use roder_api::inference::{
 
 use crate::auth::ServiceAccountTokenSource;
 use crate::mapping::map_request;
-use crate::stream::{VertexTurnRequest, start_vertex_stream, vertex_stream_client};
+use crate::sse::{VertexTurnRequest, start_vertex_stream, vertex_stream_client};
 
 pub const VERTEX_PROVIDER_ID: &str = "vertex";
 pub const PROJECT_ENV: &str = "VERTEX_PROJECT";
@@ -188,10 +188,7 @@ mod tests {
 
     fn request(model: &str) -> AgentInferenceRequest {
         AgentInferenceRequest {
-            model: ModelSelection {
-                provider: VERTEX_PROVIDER_ID.to_string(),
-                model: model.to_string(),
-            },
+            model: ModelSelection::roder(VERTEX_PROVIDER_ID.to_string(), model.to_string()),
             instructions: InstructionBundle::default(),
             transcript: vec![TranscriptItem::UserMessage(UserMessage::text("Hello"))],
             tools: Vec::new(),

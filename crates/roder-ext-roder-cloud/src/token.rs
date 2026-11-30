@@ -56,7 +56,7 @@ pub struct RoderCloudTokenSource {
 impl RoderCloudTokenSource {
     pub fn new(web_url: impl Into<String>, api_key: impl Into<String>) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: roder_http_kit::shared_http_client().clone(),
             web_url: web_url.into().trim_end_matches('/').to_string(),
             api_key: api_key.into(),
             cached: tokio::sync::Mutex::new(None),

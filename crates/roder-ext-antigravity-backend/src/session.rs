@@ -126,11 +126,12 @@ impl Session {
     }
 
     pub(crate) async fn configure_model(&mut self, model: &str) -> anyhow::Result<()> {
-        if self.model == model {
+        let model = mapping::normalize_model_id(model)?;
+        if model.is_empty() || self.model == model {
             return Ok(());
         }
         if let Some(option) = mapping::config(&self.state, "model").cloned() {
-            self.config_option(option, model).await?;
+            self.config_option(option, &model).await?;
         } else {
             if !mapping::models(&self.state)
                 .iter()

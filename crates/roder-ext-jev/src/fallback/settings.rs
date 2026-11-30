@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use roder_api::ModelRef;
 
 use crate::runner::env_value;
 use crate::text_model::Effort;
@@ -43,34 +44,6 @@ impl FallbackMode {
     }
 }
 
-/// A model named in `JEV_FALLBACK_MODEL`: `provider/model`, or a model id
-/// Roder's catalog knows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PinnedModel {
-    pub(crate) provider: Option<String>,
-    pub(crate) model: String,
-}
-
-impl PinnedModel {
-    fn parse(raw: &str) -> anyhow::Result<Self> {
-        let raw = raw.trim();
-        let pinned = match raw.split_once('/') {
-            Some((provider, model)) if !provider.is_empty() && !model.is_empty() => Self {
-                provider: Some(provider.to_string()),
-                model: model.to_string(),
-            },
-            Some(_) => {
-                bail!("JEV_FALLBACK_MODEL must be provider/model or a model id, not {raw:?}")
-            }
-            None => Self {
-                provider: None,
-                model: raw.to_string(),
-            },
-        };
-        Ok(pinned)
-    }
-}
-
 /// Defaults: a fallback may take 20 tool calls, 120 s and 400,000 tokens.
 pub(crate) const DEFAULT_STEPS: usize = 20;
 pub(crate) const DEFAULT_SECONDS: u64 = 120;
@@ -79,9 +52,9 @@ pub(crate) const DEFAULT_TOKENS: u64 = 400_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FallbackSettings {
     pub(crate) mode: FallbackMode,
-    /// `JEV_FALLBACK_MODEL`; `None` drives the fallback with the model the
-    /// session is on.
-    pub(crate) model: Option<PinnedModel>,
+    /// `JEV_FALLBACK_MODEL` (`<backend>/<provider>/<model_id>`); `None` drives
+    /// the fallback with the model the session is on.
+    pub(crate) model: Option<ModelRef>,
     /// `JEV_FALLBACK_REASONING`: the effort asked of the fallback model.
     pub(crate) effort: Effort,
     /// `JEV_FALLBACK_MAX_STEPS`: tool calls one fallback may make.
@@ -133,7 +106,13 @@ impl FallbackSettings {
         Ok(Self {
             mode: FallbackMode::parse(get("JEV_FALLBACK").as_deref())?,
             model: get("JEV_FALLBACK_MODEL")
-                .map(|raw| PinnedModel::parse(&raw))
+                .map(|raw| {
+                    ModelRef::parse(&raw).with_context(|| {
+                        format!(
+                            "JEV_FALLBACK_MODEL must use canonical '<backend>/<provider>/<model_id>' format, not {raw:?}"
+                        )
+                    })
+                })
                 .transpose()?,
             effort,
             max_steps: positive("JEV_FALLBACK_MAX_STEPS")?.map_or(DEFAULT_STEPS, |v| v as usize),
@@ -180,7 +159,7 @@ mod tests {
     fn every_setting_is_read_and_a_typo_is_refused() {
         let settings = parse(&[
             ("JEV_FALLBACK", " Handover "),
-            ("JEV_FALLBACK_MODEL", "codex/gpt-6-sol"),
+            ("JEV_FALLBACK_MODEL", "roder/codex/gpt-6-sol"),
             ("JEV_FALLBACK_REASONING", "medium"),
             ("JEV_FALLBACK_MAX_STEPS", "8"),
             ("JEV_FALLBACK_MAX_SECONDS", "45"),
@@ -188,23 +167,15 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(settings.mode, FallbackMode::Handover);
-        assert_eq!(
-            settings.model,
-            Some(PinnedModel {
-                provider: Some("codex".into()),
-                model: "gpt-6-sol".into()
-            })
-        );
+        assert_eq!(settings.model, Some(ModelRef::roder("codex", "gpt-6-sol")));
         assert_eq!(settings.effort, Effort::Medium);
         assert_eq!(settings.max_steps, 8);
         assert_eq!(settings.max_duration, Duration::from_secs(45));
         assert_eq!(settings.max_tokens, 90_000);
-        let bare = parse(&[("JEV_FALLBACK_MODEL", "gpt-6-sol"), ("JEV_FALLBACK", "off")]).unwrap();
-        assert_eq!(bare.model.unwrap().provider, None);
-        assert_eq!(bare.mode, FallbackMode::Off);
         for (key, value) in [
             ("JEV_FALLBACK", "on"),
             ("JEV_FALLBACK_MODEL", "codex/"),
+            ("JEV_FALLBACK_MODEL", "gpt-6-sol"),
             ("JEV_FALLBACK_REASONING", "max"),
             ("JEV_FALLBACK_MAX_STEPS", "0"),
             ("JEV_FALLBACK_MAX_SECONDS", "soon"),

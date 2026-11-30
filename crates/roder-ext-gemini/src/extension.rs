@@ -1,9 +1,7 @@
-use crate::provider::GeminiEngine;
-use roder_api::capabilities::CapabilityRequest;
+use crate::engine::GeminiEngine;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 use std::sync::Arc;
 
 pub struct GeminiExtension {
@@ -19,18 +17,16 @@ impl GeminiExtension {
 
 impl RoderExtension for GeminiExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-gemini".to_string(),
-            name: "Gemini Provider".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Google Gemini Inference Provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine("gemini".to_string())],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.api.googleai"),
-                CapabilityRequest::new("secret.read.GEMINI_API_KEY"),
-            ],
-        }
+        ExtensionManifest::builder(
+            "roder-ext-gemini",
+            "Gemini Provider",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Google Gemini Inference Provider")
+        .provides(ProvidedService::InferenceEngine("gemini".to_string()))
+        .network_capability("api.googleai")
+        .secret_capability("GEMINI_API_KEY")
+        .build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

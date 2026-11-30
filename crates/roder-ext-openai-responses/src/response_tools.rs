@@ -1,6 +1,17 @@
-use super::*;
+//! Tool-call, hosted-tool, and message item state helpers for Responses streams.
 
-pub(super) fn hosted_tool_call_started_from_item(item: &Value) -> Option<HostedToolCallStarted> {
+use roder_api::inference::{
+    HostedToolCallCompleted, HostedToolCallStarted, InferenceEvent, InferenceFailure, MessageDelta,
+    ToolCallCompleted, ToolCallStarted,
+};
+use roder_api::tool_schema::ToolNameMapper;
+use serde_json::{Value, json};
+
+use crate::computer::computer_call;
+use crate::response_events::{ResponsesStreamState, is_final_answer_phase};
+use crate::response_extract::{FINAL_ANSWER_PHASE, output_text_from_message_item};
+
+pub(crate) fn hosted_tool_call_started_from_item(item: &Value) -> Option<HostedToolCallStarted> {
     let name = hosted_tool_name(item)?;
     let id = item.get("id").and_then(Value::as_str)?;
     Some(HostedToolCallStarted {
@@ -9,7 +20,7 @@ pub(super) fn hosted_tool_call_started_from_item(item: &Value) -> Option<HostedT
     })
 }
 
-pub(super) fn hosted_tool_call_completed_from_item(
+pub(crate) fn hosted_tool_call_completed_from_item(
     item: &Value,
 ) -> Option<HostedToolCallCompleted> {
     let name = hosted_tool_name(item)?;
@@ -21,7 +32,7 @@ pub(super) fn hosted_tool_call_completed_from_item(
     })
 }
 
-pub(super) fn hosted_tool_name(item: &Value) -> Option<&'static str> {
+pub(crate) fn hosted_tool_name(item: &Value) -> Option<&'static str> {
     match item.get("type").and_then(Value::as_str) {
         Some("web_search_call") => Some("web_search"),
         Some("tool_search_call") => Some("tool_search"),
@@ -29,7 +40,7 @@ pub(super) fn hosted_tool_name(item: &Value) -> Option<&'static str> {
     }
 }
 
-pub(super) fn hosted_tool_arguments(item: &Value) -> String {
+pub(crate) fn hosted_tool_arguments(item: &Value) -> String {
     let mut arguments = serde_json::Map::new();
     if let Some(action) = item.get("action").and_then(Value::as_object) {
         if let Some(action_type) = action.get("type").and_then(Value::as_str) {
@@ -50,9 +61,6 @@ pub(super) fn hosted_tool_arguments(item: &Value) -> String {
             arguments.insert("url".to_string(), Value::String(url.to_string()));
         }
     }
-    // tool_search_call items carry the search query and the searched tool
-    // selection at the item level; preserve them so the canonical hosted
-    // tool-call events never lose searched tool ids.
     if !arguments.contains_key("query") {
         if let Some(query) = item.get("query").and_then(Value::as_str) {
             arguments.insert("query".to_string(), Value::String(query.to_string()));
@@ -80,7 +88,7 @@ pub(super) fn hosted_tool_arguments(item: &Value) -> String {
     Value::Object(arguments).to_string()
 }
 
-pub(super) fn emit_hosted_tool_start_once(
+pub(crate) fn emit_hosted_tool_start_once(
     call: HostedToolCallStarted,
     state: &mut ResponsesStreamState,
 ) -> Option<InferenceEvent> {
@@ -90,7 +98,7 @@ pub(super) fn emit_hosted_tool_start_once(
         .then_some(InferenceEvent::HostedToolCallStarted(call))
 }
 
-pub(super) fn emit_hosted_tool_completed_events(
+pub(crate) fn emit_hosted_tool_completed_events(
     call: HostedToolCallCompleted,
     state: &mut ResponsesStreamState,
 ) -> Vec<InferenceEvent> {
@@ -113,7 +121,7 @@ pub(super) fn emit_hosted_tool_completed_events(
     events
 }
 
-pub(super) fn record_output_item(item: &Value, state: &mut ResponsesStreamState) {
+pub(crate) fn record_output_item(item: &Value, state: &mut ResponsesStreamState) {
     match item.get("type").and_then(Value::as_str) {
         Some("message") => {
             let phase = item
@@ -169,7 +177,7 @@ pub(super) fn record_output_item(item: &Value, state: &mut ResponsesStreamState)
     }
 }
 
-pub(super) fn message_delta_from_done_item(
+pub(crate) fn message_delta_from_done_item(
     item: &Value,
     state: &mut ResponsesStreamState,
 ) -> Option<InferenceEvent> {
@@ -201,7 +209,7 @@ pub(super) fn message_delta_from_done_item(
     }))
 }
 
-pub(super) fn started_function_call(
+pub(crate) fn started_function_call(
     item: &Value,
     state: &ResponsesStreamState,
 ) -> Option<ToolCallStarted> {
@@ -217,17 +225,17 @@ pub(super) fn started_function_call(
     let name = item
         .get("name")
         .and_then(Value::as_str)
-        .map(|name| map_tool_name(name, &state.tool_name_map).to_string())
+        .map(|name| state.tool_name_map.canonical_name(name).to_string())
         .or_else(|| {
             state
                 .tool_names
                 .get(item_id)
-                .map(|name| map_tool_name(name, &state.tool_name_map).to_string())
+                .map(|name| state.tool_name_map.canonical_name(name).to_string())
         })?;
     Some(ToolCallStarted { id, name })
 }
 
-pub(super) fn started_custom_tool_call(
+pub(crate) fn started_custom_tool_call(
     item: &Value,
     state: &ResponsesStreamState,
 ) -> Option<ToolCallStarted> {
@@ -243,17 +251,17 @@ pub(super) fn started_custom_tool_call(
     let name = item
         .get("name")
         .and_then(Value::as_str)
-        .map(|name| map_tool_name(name, &state.tool_name_map).to_string())
+        .map(|name| state.tool_name_map.canonical_name(name).to_string())
         .or_else(|| {
             state
                 .tool_names
                 .get(item_id)
-                .map(|name| map_tool_name(name, &state.tool_name_map).to_string())
+                .map(|name| state.tool_name_map.canonical_name(name).to_string())
         })?;
     Some(ToolCallStarted { id, name })
 }
 
-pub(super) fn emit_tool_call_once(
+pub(crate) fn emit_tool_call_once(
     call: ToolCallCompleted,
     state: &mut ResponsesStreamState,
 ) -> Option<InferenceEvent> {
@@ -280,9 +288,9 @@ pub(super) fn emit_tool_call_once(
 }
 
 /// Normalize raw custom-tool input to the tool's canonical dispatch field.
-pub(super) fn custom_tool_call_completed(
+pub(crate) fn custom_tool_call_completed(
     item: &Value,
-    tool_name_map: &HashMap<String, String>,
+    tool_name_map: &ToolNameMapper,
 ) -> Option<ToolCallCompleted> {
     if item.get("type").and_then(Value::as_str) != Some("custom_tool_call") {
         return None;
@@ -296,7 +304,7 @@ pub(super) fn custom_tool_call_completed(
         .get("input")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let name = map_tool_name(name, tool_name_map);
+    let name = tool_name_map.canonical_name(name);
     let field = roder_api::tools::ToolSpec::freeform_field_for_name(name)?;
     Some(ToolCallCompleted {
         id: id.to_string(),
@@ -305,9 +313,9 @@ pub(super) fn custom_tool_call_completed(
     })
 }
 
-pub(super) fn extract_tool_calls_from_item(
+pub(crate) fn extract_tool_calls_from_item(
     item: &Value,
-    tool_name_map: &HashMap<String, String>,
+    tool_name_map: &ToolNameMapper,
 ) -> Vec<ToolCallCompleted> {
     if let Some(call) = computer_call(item) {
         return vec![call];
@@ -331,7 +339,7 @@ pub(super) fn extract_tool_calls_from_item(
     };
     vec![ToolCallCompleted {
         id: id.to_string(),
-        name: map_tool_name(name, tool_name_map).to_string(),
+        name: tool_name_map.canonical_name(name).to_string(),
         arguments: item
             .get("arguments")
             .and_then(|value| value.as_str())

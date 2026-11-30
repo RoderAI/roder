@@ -1,4 +1,9 @@
+use super::model_ref::{
+    backend_name, parse_backend_selection, provider_display_name, split_backend_model,
+};
 use super::*;
+use roder_api::BACKEND_PI;
+use roder_api::catalog::normalize_provider_id;
 use roder_api::inference::{
     InferenceCapabilities, ModelDescriptor, ProviderAuthType, ReasoningEffortDescriptor,
 };
@@ -8,42 +13,43 @@ use roder_protocol::{
     ProvidersListResult,
 };
 
-fn backend_name(id: &str) -> &str {
-    match id {
-        "codex" => "Codex",
-        "claude-code" => "Claude Code",
-        "antigravity" => "Antigravity",
-        "pi" => "Pi",
-        other => other,
-    }
-}
-
 impl AgentBackendBridge {
     async fn catalog(
         &self,
-    ) -> anyhow::Result<(Vec<roder_api::backend::BackendModel>, String, String)> {
+    ) -> anyhow::Result<(
+        Vec<roder_api::backend::BackendModel>,
+        String,
+        String,
+        String,
+    )> {
         let models = self.backend.list_models(std::env::current_dir()?).await?;
         let selected = self.selected_model.read().await.clone();
         let default = models
             .iter()
             .find(|model| model.is_default)
             .or_else(|| models.first());
+        let provider = selected
+            .as_ref()
+            .map(|entry| entry.provider.clone())
+            .or_else(|| default.map(|model| normalize_provider_id(&model.provider)))
+            .unwrap_or_else(|| split_backend_model(self.backend.id(), "", &models).0);
         let model = selected
             .as_ref()
-            .map(|(model, _)| model.clone())
+            .map(|entry| entry.model.clone())
             .or_else(|| default.map(|model| model.id.clone()))
             .unwrap_or_default();
         let reasoning = selected
-            .map(|(_, reasoning)| reasoning)
+            .map(|entry| entry.reasoning)
             .or_else(|| default.map(|model| model.default_reasoning.clone()))
             .unwrap_or_else(|| "medium".into());
-        Ok((models, model, reasoning))
+        Ok((models, provider, model, reasoning))
     }
 
     pub(super) async fn initialize(&self) -> anyhow::Result<Value> {
-        let (_, model, _) = self.catalog().await?;
+        let (_, provider, model, _) = self.catalog().await?;
         Ok(serde_json::to_value(roder_protocol::InitializeResult {
-            provider: self.backend.id().into(),
+            backend: self.backend.id().into(),
+            provider,
             model,
             cwd: Some(std::env::current_dir()?.display().to_string()),
             backend_capabilities: self
@@ -54,53 +60,50 @@ impl AgentBackendBridge {
     }
 
     pub(super) async fn models(&self) -> anyhow::Result<Value> {
-        let (models, active, _) = self.catalog().await?;
+        let (models, active_provider, active_model, _) = self.catalog().await?;
         Ok(serde_json::to_value(ModelListResult {
             models: models
                 .into_iter()
-                .map(|model| Model {
-                    is_default: model.id == active,
-                    id: model.id,
-                    name: model.name,
-                    model_provider: self.backend.id().into(),
-                    default_reasoning_effort: Some(model.default_reasoning),
-                    reasoning_efforts: model.reasoning_efforts,
+                .map(|model| {
+                    let provider = normalize_provider_id(&model.provider);
+                    Model {
+                        is_default: provider == active_provider && model.id == active_model,
+                        id: model.id,
+                        name: model.name,
+                        backend: self.backend.id().into(),
+                        model_provider: provider,
+                        default_reasoning_effort: Some(model.default_reasoning),
+                        reasoning_efforts: model.reasoning_efforts,
+                    }
                 })
                 .collect(),
         })?)
     }
 
     pub(super) async fn providers(&self) -> anyhow::Result<Value> {
-        let (models, active_model, active_reasoning) = self.catalog().await?;
+        let (models, active_provider, active_model, active_reasoning) = self.catalog().await?;
         let cfg = self.runtime.status().await;
-        let provider = self.backend.id().to_owned();
-        Ok(serde_json::to_value(ProvidersListResult {
-            active_provider: provider.clone(),
-            active_model: active_model.clone(),
-            active_reasoning: active_reasoning.clone(),
-            selection_mode: Some(ModelSelectionMode::manual(
-                provider.clone(),
-                active_model,
-                Some(active_reasoning),
-            )),
-            routing_options: vec![],
-            providers: vec![ProviderDescriptor {
-                id: provider,
-                name: backend_name(self.backend.id()).into(),
-                description: Some(format!("{} agent backend", backend_name(self.backend.id()))),
-                auth_type: ProviderAuthType::None,
-                auth_label: None,
-                authenticated: true,
-                auth_detail: None,
-                recommended: true,
-                sort_order: 0,
-                capabilities: InferenceCapabilities::coding_agent_default(),
-                models: models
+        let backend_label = backend_name(self.backend.id());
+        let mut grouped: Vec<(String, Vec<roder_api::backend::BackendModel>)> = Vec::new();
+        for model in models {
+            let provider_id = normalize_provider_id(&model.provider);
+            if let Some((_, bucket)) = grouped.iter_mut().find(|(id, _)| id == &provider_id) {
+                bucket.push(model);
+            } else {
+                grouped.push((provider_id, vec![model]));
+            }
+        }
+        let providers = grouped
+            .into_iter()
+            .enumerate()
+            .map(|(index, (provider_id, bucket))| {
+                let display_name = provider_display_name(&provider_id);
+                let models = bucket
                     .into_iter()
                     .map(|model| {
                         let context_window = model.context_window.or_else(|| {
                             roder_api::catalog::effective_model_context_window(
-                                self.backend.id(),
+                                &provider_id,
                                 &model.id,
                                 cfg.model_context_window,
                             )
@@ -120,15 +123,42 @@ impl AgentBackendBridge {
                                 .collect(),
                         }
                     })
-                    .collect(),
-            }],
+                    .collect();
+                ProviderDescriptor {
+                    id: provider_id.clone(),
+                    name: display_name.clone(),
+                    description: Some(format!("{display_name} via {backend_label} backend")),
+                    auth_type: ProviderAuthType::None,
+                    auth_label: None,
+                    authenticated: true,
+                    auth_detail: None,
+                    recommended: provider_id == active_provider,
+                    sort_order: index as i32,
+                    capabilities: InferenceCapabilities::coding_agent_default(),
+                    models,
+                }
+            })
+            .collect();
+        Ok(serde_json::to_value(ProvidersListResult {
+            active_backend: self.backend.id().to_owned(),
+            active_provider: active_provider.clone(),
+            active_model: active_model.clone(),
+            active_reasoning: active_reasoning.clone(),
+            selection_mode: Some(ModelSelectionMode::manual(
+                active_provider,
+                active_model,
+                Some(active_reasoning),
+            )),
+            routing_options: vec![],
+            providers,
         })?)
     }
 
     pub(super) async fn select_model(&self, method: &str, params: Value) -> anyhow::Result<Value> {
-        let (provider, model, reasoning, thread_id) = if method == "providers/select" {
+        let (backend, provider, model, reasoning, thread_id) = if method == "providers/select" {
             let params: roder_protocol::ProviderSelectParams = serde_json::from_value(params)?;
             (
+                params.backend,
                 params.provider,
                 params.model,
                 params.reasoning,
@@ -138,19 +168,20 @@ impl AgentBackendBridge {
             let params: roder_protocol::ModelSelectParams = serde_json::from_value(params)?;
             match params.selection {
                 roder_protocol::ModelSelectChoice::Manual {
+                    backend,
                     provider,
                     model,
                     reasoning,
-                } => (provider, model, reasoning, params.thread_id),
+                } => (backend, provider, model, reasoning, params.thread_id),
                 _ => anyhow::bail!("automatic model routing is unavailable for this backend"),
             }
         };
-        if provider != self.backend.id() {
-            anyhow::bail!("selected provider must be {}", self.backend.id());
-        }
-        let (models, current_model, _) = self.catalog().await?;
-        let model = match (&thread_id, model) {
-            (Some(id), None) if provider == "pi" => {
+        let (requested_provider, requested_model) =
+            parse_backend_selection(self.backend.id(), backend, Some(provider), model)?;
+        let (models, current_provider, current_model, _) = self.catalog().await?;
+        let provider = requested_provider.unwrap_or_else(|| current_provider.clone());
+        let model = match (&thread_id, requested_model) {
+            (Some(id), None) if self.backend.id() == BACKEND_PI => {
                 let handle = self
                     .threads
                     .read()
@@ -158,54 +189,109 @@ impl AgentBackendBridge {
                     .get(id)
                     .cloned()
                     .ok_or_else(|| anyhow::anyhow!("unknown backend thread {id}"))?;
-                handle.thread.read().await.model.clone()
+                let thread = handle.thread.read().await;
+                if thread.model_provider == provider {
+                    thread.model.clone()
+                } else {
+                    models
+                        .iter()
+                        .find(|candidate| {
+                            normalize_provider_id(&candidate.provider) == provider
+                                && candidate.is_default
+                        })
+                        .or_else(|| {
+                            models.iter().find(|candidate| {
+                                normalize_provider_id(&candidate.provider) == provider
+                            })
+                        })
+                        .map(|candidate| candidate.id.clone())
+                        .unwrap_or_default()
+                }
             }
-            (_, model) => model.unwrap_or(current_model),
+            (_, Some(model)) => model,
+            (_, None) => {
+                if provider == current_provider && !current_model.is_empty() {
+                    current_model
+                } else {
+                    models
+                        .iter()
+                        .find(|candidate| {
+                            normalize_provider_id(&candidate.provider) == provider
+                                && candidate.is_default
+                        })
+                        .or_else(|| {
+                            models.iter().find(|candidate| {
+                                normalize_provider_id(&candidate.provider) == provider
+                            })
+                        })
+                        .map(|candidate| candidate.id.clone())
+                        .unwrap_or_default()
+                }
+            }
         };
         let selected = models
             .iter()
-            .find(|candidate| candidate.id == model)
-            .ok_or_else(|| anyhow::anyhow!("unknown {} model {model}", self.backend.id()))?;
+            .find(|candidate| {
+                normalize_provider_id(&candidate.provider) == provider && candidate.id == model
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!("unknown {} model {provider}/{model}", self.backend.id())
+            })?;
         let reasoning = reasoning.unwrap_or_else(|| selected.default_reasoning.clone());
         anyhow::ensure!(
             !self.backend.has_terminal() || reasoning == selected.default_reasoning,
             "use Claude Code's native controls to change effort",
         );
-        let (model, reasoning) = if provider == "pi"
+        let applied = if self.backend.id() == BACKEND_PI
             && let Some(thread_id) = &thread_id
         {
             self.command(thread_id, |reply| {
-                Command::SelectModel(model, reasoning, reply)
+                Command::SelectModel(provider, model, reasoning, reply)
             })
             .await?
         } else {
-            *self.selected_model.write().await = Some((model.clone(), reasoning.clone()));
+            let entry = SelectedBackendModel {
+                provider,
+                model,
+                reasoning,
+            };
+            *self.selected_model.write().await = Some(entry.clone());
             if !self.backend.has_terminal()
                 && let Some(thread_id) = thread_id
                 && let Some(handle) = self.threads.read().await.get(&thread_id).cloned()
             {
-                handle.thread.write().await.model = model.clone();
+                let mut thread = handle.thread.write().await;
+                thread.model_provider = entry.provider.clone();
+                thread.model = entry.model.clone();
+                thread.selection_mode = Some(ModelSelectionMode::manual(
+                    entry.provider.clone(),
+                    entry.model.clone(),
+                    Some(entry.reasoning.clone()),
+                ));
             }
-            (model, reasoning)
+            entry
         };
+        let backend_id = self.backend.id().to_owned();
         if method == "providers/select" {
             Ok(serde_json::to_value(ProviderSelectResult {
-                provider,
-                model,
-                reasoning,
+                backend: backend_id,
+                provider: applied.provider,
+                model: applied.model,
+                reasoning: applied.reasoning,
                 model_profile: None,
                 model_switch_summary: None,
             })?)
         } else {
             Ok(serde_json::to_value(ModelSelectResult {
                 selection_mode: ModelSelectionMode::manual(
-                    provider.clone(),
-                    model.clone(),
-                    Some(reasoning.clone()),
+                    applied.provider.clone(),
+                    applied.model.clone(),
+                    Some(applied.reasoning.clone()),
                 ),
-                provider,
-                model,
-                reasoning,
+                backend: backend_id,
+                provider: applied.provider,
+                model: applied.model,
+                reasoning: applied.reasoning,
                 model_profile: None,
                 model_switch_summary: None,
             })?)
@@ -216,7 +302,7 @@ impl AgentBackendBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use roder_api::backend::{BackendModel, BackendThreadSummary};
+    use roder_api::backend::{BackendModel, BackendStart, BackendThreadSummary};
     use roder_api::extension::ExtensionRegistryBuilder;
     use roder_core::{RuntimeConfig, fake_provider::FakeInferenceEngine};
     use std::path::PathBuf;
@@ -242,14 +328,26 @@ mod tests {
         }
 
         async fn list_models(&self, _: PathBuf) -> anyhow::Result<Vec<BackendModel>> {
-            Ok(vec![BackendModel {
-                id: "account-model".into(),
-                context_window: None,
-                name: "Account model".into(),
-                is_default: true,
-                default_reasoning: "high".into(),
-                reasoning_efforts: vec!["high".into()],
-            }])
+            Ok(vec![
+                BackendModel {
+                    provider: "google".into(),
+                    id: "gemini-2.5-pro".into(),
+                    context_window: None,
+                    name: "Gemini 2.5 Pro".into(),
+                    is_default: true,
+                    default_reasoning: "high".into(),
+                    reasoning_efforts: vec!["low".into(), "high".into()],
+                },
+                BackendModel {
+                    provider: "anthropic".into(),
+                    id: "claude-sonnet-4-5".into(),
+                    context_window: None,
+                    name: "Claude Sonnet 4.5".into(),
+                    is_default: false,
+                    default_reasoning: "medium".into(),
+                    reasoning_efforts: vec!["medium".into()],
+                },
+            ])
         }
     }
 
@@ -268,29 +366,99 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn backend_catalog_uses_selected_provider_and_account_models() {
+    async fn backend_catalog_groups_models_by_real_provider_and_exposes_backend() {
         let bridge = bridge();
+        let init = bridge.initialize().await.unwrap();
+        assert_eq!(init["backend"], "antigravity");
+        assert_eq!(init["provider"], "google");
+        assert_eq!(init["model"], "gemini-2.5-pro");
+
         let providers = bridge.providers().await.unwrap();
-        assert_eq!(providers["active_provider"], "antigravity");
-        assert_eq!(providers["providers"][0]["name"], "Antigravity");
+        assert_eq!(providers["active_backend"], "antigravity");
+        assert_eq!(providers["active_provider"], "google");
+        assert_eq!(providers["active_model"], "gemini-2.5-pro");
+        assert_eq!(providers["providers"].as_array().unwrap().len(), 2);
+        assert_eq!(providers["providers"][0]["id"], "google");
+        assert_eq!(providers["providers"][0]["name"], "Google");
         assert_eq!(
             providers["providers"][0]["models"][0]["id"],
-            "account-model"
+            "gemini-2.5-pro"
         );
+        assert_eq!(providers["providers"][1]["id"], "anthropic");
+        assert_eq!(
+            providers["providers"][1]["models"][0]["id"],
+            "claude-sonnet-4-5"
+        );
+
         let models = bridge.models().await.unwrap();
-        assert_eq!(models["models"][0]["modelProvider"], "antigravity");
-        assert_eq!(models["models"][0]["id"], "account-model");
+        assert_eq!(models["models"][0]["backend"], "antigravity");
+        assert_eq!(models["models"][0]["modelProvider"], "google");
+        assert_eq!(models["models"][0]["id"], "gemini-2.5-pro");
+        assert_eq!(models["models"][1]["backend"], "antigravity");
+        assert_eq!(models["models"][1]["modelProvider"], "anthropic");
+        assert_eq!(models["models"][1]["id"], "claude-sonnet-4-5");
     }
 
     #[tokio::test]
-    async fn unavailable_backend_model_names_the_selected_provider() {
-        let error = bridge()
+    async fn backend_select_model_accepts_provider_pair_and_canonical_model_ref() {
+        let bridge = bridge();
+        let selected = bridge
             .select_model(
                 "providers/select",
-                json!({"provider": "antigravity", "model": "unavailable"}),
+                json!({
+                    "backend": "antigravity",
+                    "provider": "anthropic",
+                    "model": "claude-sonnet-4-5"
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(selected["backend"], "antigravity");
+        assert_eq!(selected["provider"], "anthropic");
+        assert_eq!(selected["model"], "claude-sonnet-4-5");
+
+        let selected = bridge
+            .select_model(
+                "model/select",
+                json!({
+                    "selection": {
+                        "type": "manual",
+                        "provider": "antigravity/google/gemini-2.5-pro"
+                    }
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(selected["backend"], "antigravity");
+        assert_eq!(selected["provider"], "google");
+        assert_eq!(selected["model"], "gemini-2.5-pro");
+
+        let wrong_backend = bridge
+            .select_model(
+                "providers/select",
+                json!({
+                    "backend": "codex",
+                    "provider": "google",
+                    "model": "gemini-2.5-pro"
+                }),
             )
             .await
             .unwrap_err();
-        assert_eq!(error.to_string(), "unknown antigravity model unavailable");
+        assert!(wrong_backend.to_string().contains("must be antigravity"));
+    }
+
+    #[tokio::test]
+    async fn unavailable_backend_model_names_the_selected_backend_and_provider() {
+        let error = bridge()
+            .select_model(
+                "providers/select",
+                json!({"provider": "google", "model": "unavailable"}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "unknown antigravity model google/unavailable"
+        );
     }
 }

@@ -174,10 +174,11 @@ impl OpenAiImagesProvider {
         let url = format!("{}/images/generations", self.config.base_url);
         let api_key = self.api_key()?;
         let policy = &self.config.retry_policy;
+        let http = client()?;
         let mut attempt = 0u32;
         loop {
             attempt += 1;
-            let response = client()?
+            let response = http
                 .post(&url)
                 .bearer_auth(api_key)
                 .json(&body)
@@ -366,9 +367,7 @@ impl MediaGeneratorProvider for OpenAiImagesProvider {
 }
 
 fn client() -> anyhow::Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .read_timeout(Duration::from_secs(300))
-        .build()?)
+    roder_http_kit::shared_http_client_with_read_timeout(Duration::from_secs(300))
 }
 
 fn parse_dimensions(size: &str) -> Option<MediaDimensions> {

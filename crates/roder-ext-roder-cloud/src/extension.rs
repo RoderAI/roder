@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::catalog::PROVIDER_RODER_CLOUD;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 use crate::engine::RoderCloudEngine;
 
@@ -32,21 +30,20 @@ impl RoderCloudExtension {
 
 impl RoderExtension for RoderCloudExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new("network.roder.cloud")];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-roder-cloud-provider",
+            "Roder Cloud Provider",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("roder.cloud hosted inference provider")
+        .provides(ProvidedService::InferenceEngine(
+            PROVIDER_RODER_CLOUD.to_string(),
+        ))
+        .network_capability("roder.cloud");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.RODER_CLOUD_API_KEY"));
+            builder = builder.secret_capability("RODER_CLOUD_API_KEY");
         }
-        ExtensionManifest {
-            id: "roder-ext-roder-cloud-provider".to_string(),
-            name: "Roder Cloud Provider".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("roder.cloud hosted inference provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine(
-                PROVIDER_RODER_CLOUD.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

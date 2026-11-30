@@ -61,10 +61,7 @@ impl TurnToolExecutor for RecordingExecutor {
 
 fn request_with_tools(tools: Vec<ToolSpec>) -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "claude-code".to_string(),
-            model: "sonnet".to_string(),
-        },
+        model: ModelSelection::roder("claude-code", "sonnet"),
         instructions: InstructionBundle::default(),
         transcript: Vec::new(),
         tools,

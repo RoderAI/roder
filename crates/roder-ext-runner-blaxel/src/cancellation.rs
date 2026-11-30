@@ -10,7 +10,6 @@ mod reaper;
 mod state;
 
 use descendants::cleanup_tagged_descendants;
-pub(crate) use descendants::shell_quote;
 use reaper::{schedule_confirmed_ack_forget, schedule_process_reap};
 use state::{
     AcknowledgementKind, AttemptResolution, CancellationAttempt, complete_process_mapping,

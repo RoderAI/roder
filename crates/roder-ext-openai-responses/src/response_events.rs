@@ -1,117 +1,82 @@
-use super::*;
+//! Responses SSE event state machine and frame parser.
+
+use std::collections::{HashMap, HashSet};
+
+use roder_api::inference::{
+    CompletionMetadata, HostedToolCallStarted, InferenceEvent, InferenceFailure, MessageDelta,
+    ReasoningDelta, ToolCallCompleted, ToolCallDelta,
+};
+use roder_api::sse::SseFrame;
+use roder_api::tool_schema::ToolNameMapper;
+use serde_json::{Value, json};
+
+use crate::computer::{computer_protocol_error, started_computer_call};
+use crate::provider_errors::error_body_excerpt;
+use crate::response_extract::{
+    FINAL_ANSWER_PHASE, compaction_event, extract_hosted_tool_calls, extract_tool_calls,
+    extract_usage, is_compaction_item, message_deltas_from_response, stream_error_message,
+};
+use crate::response_tools::{
+    emit_hosted_tool_completed_events, emit_hosted_tool_start_once, emit_tool_call_once,
+    extract_tool_calls_from_item, hosted_tool_call_completed_from_item,
+    hosted_tool_call_started_from_item, message_delta_from_done_item, record_output_item,
+    started_custom_tool_call, started_function_call,
+};
 
 #[derive(Default)]
-pub(super) struct ResponsesStreamState {
-    pub(super) terminal: bool,
-    pub(super) response_id: Option<String>,
-    pub(super) successful: bool,
-    pub(super) response_output: Vec<Value>,
-    pub(super) streamed_final_text: bool,
-    pub(super) current_message_phase: String,
-    pub(super) message_phases: HashMap<String, String>,
-    pub(super) streamed_message_ids: HashSet<String>,
-    pub(super) tool_arguments: HashMap<String, String>,
-    pub(super) tool_names: HashMap<String, String>,
-    pub(super) tool_call_ids: HashMap<String, String>,
-    pub(super) tool_name_map: HashMap<String, String>,
-    pub(super) emitted_tool_calls: HashMap<String, ToolCallCompleted>,
-    pub(super) protocol_failure: Option<String>,
-    pub(super) emitted_hosted_tool_start_ids: HashSet<String>,
-    pub(super) emitted_hosted_tool_complete_ids: HashSet<String>,
-    pub(super) reasoning_delta_keys: HashSet<String>,
-    pub(super) completed_output_ids: HashSet<String>,
+pub struct ResponsesStreamState {
+    pub(crate) terminal: bool,
+    pub(crate) response_id: Option<String>,
+    pub(crate) successful: bool,
+    pub(crate) response_output: Vec<Value>,
+    pub(crate) streamed_final_text: bool,
+    pub(crate) current_message_phase: String,
+    pub(crate) message_phases: HashMap<String, String>,
+    pub(crate) streamed_message_ids: HashSet<String>,
+    pub(crate) tool_arguments: HashMap<String, String>,
+    pub(crate) tool_names: HashMap<String, String>,
+    pub(crate) tool_call_ids: HashMap<String, String>,
+    pub(crate) tool_name_map: ToolNameMapper,
+    pub(crate) emitted_tool_calls: HashMap<String, ToolCallCompleted>,
+    pub(crate) protocol_failure: Option<String>,
+    pub(crate) emitted_hosted_tool_start_ids: HashSet<String>,
+    pub(crate) emitted_hosted_tool_complete_ids: HashSet<String>,
+    pub(crate) reasoning_delta_keys: HashSet<String>,
+    pub(crate) completed_output_ids: HashSet<String>,
     /// Completed `tool_search_call` items without provider-side results:
     /// the client must execute the search and continue the turn.
-    pub(super) pending_client_tool_searches: Vec<Value>,
+    pub(crate) pending_client_tool_searches: Vec<Value>,
 }
 
-pub(super) fn is_client_executed_tool_search(item: &Value) -> bool {
+pub(crate) fn is_client_executed_tool_search(item: &Value) -> bool {
     item.get("type").and_then(Value::as_str) == Some("tool_search_call")
         && item.get("execution").and_then(Value::as_str) == Some("client")
         && item.get("status").and_then(Value::as_str) != Some("failed")
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) struct SseEvent {
-    pub(super) event: Option<String>,
-    pub(super) data: Value,
+pub(crate) struct SseEvent {
+    pub(crate) event: Option<String>,
+    pub(crate) data: Value,
 }
 
-// Locate a complete SSE frame without decoding incomplete UTF-8 scalars.
-#[cfg(test)]
-pub(super) fn take_sse_frame(buffer: &[u8]) -> Option<(Vec<u8>, usize)> {
-    let mut line_start = 0;
-    let mut cursor = 0;
-    take_sse_frame_at(buffer, &mut cursor, &mut line_start)
-}
-
-pub(super) fn take_sse_frame_at(
-    buffer: &[u8],
-    cursor: &mut usize,
-    line_start: &mut usize,
-) -> Option<(Vec<u8>, usize)> {
-    while *cursor < buffer.len() {
-        let width = match buffer[*cursor] {
-            b'\n' => 1,
-            b'\r' => {
-                if *cursor + 1 == buffer.len() {
-                    return None;
-                }
-                if buffer[*cursor + 1] == b'\n' { 2 } else { 1 }
-            }
-            _ => {
-                *cursor += 1;
-                continue;
-            }
-        };
-        if *cursor == *line_start {
-            // Validation happens in parse_sse_bytes; no byte substitution is allowed.
-            let frame = Some((buffer[..*line_start].to_vec(), *cursor + width));
-            *cursor = 0;
-            *line_start = 0;
-            return frame;
-        }
-        *cursor += width;
-        *line_start = *cursor;
-    }
-    None
-}
-
-pub(super) fn parse_sse_frame(frame: &str) -> anyhow::Result<Option<SseEvent>> {
-    let mut event = None;
-    let mut data = Vec::new();
-
-    let normalized = frame.replace("\r\n", "\n").replace('\r', "\n");
-    for raw_line in normalized.lines() {
-        let line = raw_line.trim_end_matches('\r');
-        if let Some(value) = line.strip_prefix("event:") {
-            event = Some(value.trim_start().to_string());
-        } else if let Some(value) = line.strip_prefix("data:") {
-            data.push(value.trim_start());
-        }
-    }
-
-    if data.is_empty() {
+pub(crate) fn sse_event_from_frame(frame: SseFrame) -> anyhow::Result<Option<SseEvent>> {
+    if frame.is_done() || frame.data.trim().is_empty() {
         return Ok(None);
     }
-
-    let data = data.join("\n");
-    if data.trim() == "[DONE]" {
-        return Ok(None);
-    }
-
+    let data = serde_json::from_str(&frame.data).map_err(|err| {
+        anyhow::anyhow!(
+            "failed to parse Responses SSE data as JSON: {err}; data: {}",
+            error_body_excerpt(&frame.data)
+        )
+    })?;
     Ok(Some(SseEvent {
-        event,
-        data: serde_json::from_str(&data).map_err(|err| {
-            anyhow::anyhow!(
-                "failed to parse Responses SSE data as JSON: {err}; data: {}",
-                error_body_excerpt(&data)
-            )
-        })?,
+        event: frame.event,
+        data,
     }))
 }
 
-pub(super) fn events_from_sse_event(
+pub(crate) fn events_from_sse_event(
     event: &SseEvent,
     state: &mut ResponsesStreamState,
 ) -> Vec<InferenceEvent> {
@@ -256,7 +221,6 @@ pub(super) fn events_from_sse_event(
                     .tool_arguments
                     .insert(id.to_string(), input.to_string());
             }
-            // Tool execution begins only when the output item is complete.
             Vec::new()
         }
         "response.function_call_arguments.done" => {
@@ -299,7 +263,6 @@ pub(super) fn events_from_sse_event(
                     events.push(message);
                 }
                 if is_client_executed_tool_search(item) {
-                    // Completion is emitted after the local search runs.
                     state.pending_client_tool_searches.push(item.clone());
                     if let Some(started) = hosted_tool_call_started_from_item(item)
                         && let Some(event) = emit_hosted_tool_start_once(started, state)
@@ -326,8 +289,6 @@ pub(super) fn events_from_sse_event(
             let response = event.data.get("response").unwrap_or(&event.data);
             let mut events = Vec::new();
             events.extend(message_deltas_from_response(response, state));
-            // Recover unstreamed client-executed searches before treating
-            // any tool_search_call as a hosted completion.
             if let Some(output) = response.get("output").and_then(Value::as_array) {
                 for item in output {
                     if let Some(completed) = completed_output_item(item, state) {
@@ -390,7 +351,6 @@ pub(super) fn events_from_sse_event(
 }
 
 fn completed_output_item(item: &Value, state: &mut ResponsesStreamState) -> Option<InferenceEvent> {
-    // Providers occasionally omit item ids; use the complete item as the key.
     let key = item
         .get("id")
         .and_then(Value::as_str)
@@ -399,8 +359,6 @@ fn completed_output_item(item: &Value, state: &mut ResponsesStreamState) -> Opti
     if !state.completed_output_ids.insert(key) {
         return None;
     }
-    // Terminal responses can omit streamed output. Keep the completed items so
-    // previous_response_id continuations do not append that output a second time.
     state.response_output.push(item.clone());
     if is_compaction_item(item) {
         return None;
@@ -408,7 +366,7 @@ fn completed_output_item(item: &Value, state: &mut ResponsesStreamState) -> Opti
     Some(InferenceEvent::OutputItemCompleted(item.clone()))
 }
 
-pub(super) fn reasoning_content_key(kind: &str, data: &Value) -> Option<String> {
+pub(crate) fn reasoning_content_key(kind: &str, data: &Value) -> Option<String> {
     let item_id = data.get("item_id").and_then(Value::as_str)?;
     let content_index = data
         .get("content_index")
@@ -421,7 +379,7 @@ pub(super) fn reasoning_content_key(kind: &str, data: &Value) -> Option<String> 
     Some(format!("{kind}:{item_id}:{content_index}"))
 }
 
-pub(super) fn output_text_phase(data: &Value, state: &ResponsesStreamState) -> String {
+pub(crate) fn output_text_phase(data: &Value, state: &ResponsesStreamState) -> String {
     data.get("item_id")
         .and_then(Value::as_str)
         .and_then(|item_id| state.message_phases.get(item_id))
@@ -429,6 +387,6 @@ pub(super) fn output_text_phase(data: &Value, state: &ResponsesStreamState) -> S
         .unwrap_or_else(|| state.current_message_phase.clone())
 }
 
-pub(super) fn is_final_answer_phase(phase: &str) -> bool {
+pub(crate) fn is_final_answer_phase(phase: &str) -> bool {
     phase.is_empty() || phase == FINAL_ANSWER_PHASE
 }

@@ -88,20 +88,15 @@ pub fn compute<'a>(sheet: &Stylesheet, chain: &[&StyledNode<'a>]) -> ComputedSty
     // (important, specificity, source_order, declaration_index_within_rule, &Declaration)
     let mut hits: Vec<DeclarationHit<'_>> = Vec::new();
     for rule in &sheet.rules {
-        if !rule
-            .selectors
-            .iter()
-            .any(|sel| selector_matches(sel, chain))
-        {
-            continue;
-        }
-        let spec = rule
+        let Some(spec) = rule
             .selectors
             .iter()
             .filter(|sel| selector_matches(sel, chain))
-            .map(|sel| sel.specificity())
+            .map(Selector::specificity)
             .max()
-            .unwrap_or((0, 0, 0));
+        else {
+            continue;
+        };
         for (idx, decl) in rule.declarations.iter().enumerate() {
             hits.push((decl.important, spec, rule.source_order, idx, decl));
         }

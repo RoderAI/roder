@@ -73,10 +73,16 @@ impl AgentBackend for ClaudeCodeBackend {
                 (self.store.read(id)?, lock)
             }
             None => {
-                let record = Record::new(
-                    start.cwd.canonicalize()?,
-                    start.model.unwrap_or_else(|| "sonnet".into()),
-                );
+                let model = match start
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|model| !model.is_empty())
+                {
+                    Some(raw) => normalize_claude_model_id(raw)?,
+                    None => "sonnet".into(),
+                };
+                let record = Record::new(start.cwd.canonicalize()?, model);
                 let lock = self.store.lock(record.id)?;
                 (record, lock)
             }
@@ -108,6 +114,7 @@ impl AgentBackend for ClaudeCodeBackend {
         ]
         .into_iter()
         .map(|(id, name)| BackendModel {
+            provider: "anthropic".into(),
             id: id.into(),
             context_window: None,
             name: name.into(),
@@ -116,5 +123,73 @@ impl AgentBackend for ClaudeCodeBackend {
             reasoning_efforts: vec![],
         })
         .collect())
+    }
+}
+
+pub(crate) fn normalize_claude_model_id(raw: &str) -> anyhow::Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if let Ok(model_ref) = roder_api::ModelRef::parse(trimmed)
+        && roder_api::is_built_in_backend(&model_ref.backend)
+    {
+        anyhow::ensure!(
+            model_ref.backend == roder_api::BACKEND_CLAUDE_CODE,
+            "Claude Code backend cannot run model for backend {:?}",
+            model_ref.backend
+        );
+        return Ok(model_ref.model_id);
+    }
+    if let Some((provider, id)) = trimmed.split_once('/')
+        && !provider.trim().is_empty()
+        && !id.trim().is_empty()
+    {
+        return Ok(id.trim().to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lists_anthropic_models_with_canonical_model_refs() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = ClaudeCodeBackend {
+            store: Arc::new(Store::new(dir.path().to_path_buf())),
+            cli_path: None,
+        };
+        let models = backend.list_models(dir.path().to_path_buf()).await.unwrap();
+        assert_eq!(models.len(), 3);
+        assert_eq!(models[0].provider, "anthropic");
+        assert_eq!(models[0].id, "sonnet");
+        assert_eq!(
+            models[0].model_ref(ID).to_string(),
+            "claude-code/anthropic/sonnet"
+        );
+        assert_eq!(
+            models[1].model_ref(ID).to_string(),
+            "claude-code/anthropic/opus"
+        );
+        assert_eq!(
+            models[2].model_ref(ID).to_string(),
+            "claude-code/anthropic/haiku"
+        );
+    }
+
+    #[test]
+    fn normalizes_claude_model_specs() {
+        assert_eq!(
+            normalize_claude_model_id("claude-code/anthropic/opus").unwrap(),
+            "opus"
+        );
+        assert_eq!(
+            normalize_claude_model_id("anthropic/haiku").unwrap(),
+            "haiku"
+        );
+        assert_eq!(normalize_claude_model_id("sonnet").unwrap(), "sonnet");
+        assert!(normalize_claude_model_id("codex/openai/gpt-6.2-sol").is_err());
     }
 }

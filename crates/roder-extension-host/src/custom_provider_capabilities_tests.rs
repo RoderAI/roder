@@ -24,10 +24,7 @@ async fn registry_propagates_custom_native_compaction_opt_in() {
     .unwrap();
     let provider = registry.inference_engine("custom-v2").unwrap();
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "custom-v2".into(),
-            model: "custom-model".into(),
-        },
+        model: ModelSelection::roder("custom-v2", "custom-model"),
         instructions: Default::default(),
         transcript: vec![],
         tools: vec![],

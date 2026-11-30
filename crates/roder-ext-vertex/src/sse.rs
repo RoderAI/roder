@@ -1,81 +1,55 @@
+use std::time::Duration;
+
 use roder_api::inference::{
-    CompletionMetadata, InferenceEvent, InferenceFailure, MessageDelta, ReasoningDelta,
+    CompletionMetadata, InferenceEvent, InferenceEventStream, InferenceFailure, MessageDelta,
+    ReasoningDelta,
 };
+use roder_api::reliability::ReliabilityRequestPolicy;
+use roder_api::sse::SseFrame;
+use roder_ext_anthropic::{SseStreamParser, SseTurnConfig, build_stream_client, start_sse_stream};
 use serde_json::{Value, json};
 
 use crate::mapping::{
     canonical_stop_reason, extract_usage, part_message_text, part_thought_text, part_tool_call,
 };
 
-/// Caps a single buffered frame so a stream that never sends a frame
-/// delimiter cannot grow the buffer without bound.
-pub(crate) const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
+const DEFAULT_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+const STREAM_IDLE_TIMEOUT_ENV: &str = "RODER_VERTEX_STREAM_IDLE_TIMEOUT_MS";
 
 /**
- * Buffers raw bytes so frames split at arbitrary chunk boundaries — including
- * mid multi-byte UTF-8 character — reassemble correctly. Decoding happens only
- * on complete frames; the frame delimiters are ASCII, so a delimiter can never
- * land inside a multi-byte character.
+ * The read timeout turns a stalled-but-TCP-alive connection into a stream
+ * error so the host can recover. Vertex sends no ping frames, so the default
+ * is generous enough to survive long thinking pauses between chunks.
  */
-#[derive(Default)]
-pub(crate) struct SseFrameBuffer {
-    bytes: Vec<u8>,
-    /**
-     * Length of the prefix already scanned without finding a delimiter; the
-     * next scan resumes just before it instead of rescanning from the start.
-     */
-    scanned: usize,
+pub(crate) fn vertex_stream_client() -> anyhow::Result<reqwest::Client> {
+    build_stream_client(STREAM_IDLE_TIMEOUT_ENV, DEFAULT_STREAM_IDLE_TIMEOUT)
 }
 
-impl SseFrameBuffer {
-    pub(crate) fn push(&mut self, chunk: &[u8]) {
-        self.bytes.extend_from_slice(chunk);
-    }
-
-    /// False once the unterminated frame exceeds `MAX_FRAME_BYTES`.
-    pub(crate) fn within_frame_cap(&self) -> bool {
-        self.bytes.len() <= MAX_FRAME_BYTES
-    }
-
-    pub(crate) fn take_frame(&mut self) -> Option<String> {
-        // A delimiter (at most 4 bytes) may span the scanned boundary.
-        let start = self.scanned.saturating_sub(3);
-        let Some((idx, delimiter_len)) = frame_boundary(&self.bytes, start) else {
-            self.scanned = self.bytes.len();
-            return None;
-        };
-        let frame = String::from_utf8_lossy(&self.bytes[..idx]).into_owned();
-        self.bytes.drain(..idx + delimiter_len);
-        self.scanned = 0;
-        Some(frame)
-    }
-
-    pub(crate) fn take_trailing(&mut self) -> Option<String> {
-        self.scanned = 0;
-        if self.bytes.iter().all(u8::is_ascii_whitespace) {
-            self.bytes.clear();
-            return None;
-        }
-        let frame = String::from_utf8_lossy(&self.bytes).into_owned();
-        self.bytes.clear();
-        Some(frame)
-    }
+pub(crate) struct VertexTurnRequest {
+    pub(crate) client: reqwest::Client,
+    pub(crate) url: String,
+    pub(crate) access_token: String,
+    pub(crate) body: Value,
+    pub(crate) policy: ReliabilityRequestPolicy,
 }
 
-fn frame_boundary(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
-    let haystack = bytes.get(start..)?;
-    let lf = find_subsequence(haystack, b"\n\n").map(|idx| (start + idx, 2));
-    let crlf = find_subsequence(haystack, b"\r\n\r\n").map(|idx| (start + idx, 4));
-    match (lf, crlf) {
-        (Some(lf), Some(crlf)) => Some(lf.min(crlf)),
-        (lf, crlf) => lf.or(crlf),
-    }
-}
-
-fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+/// Sends the first request and returns the retrying event stream for the turn,
+/// reusing the shared SSE early-retry driver from `roder-ext-anthropic`.
+pub(crate) async fn start_vertex_stream(
+    turn: VertexTurnRequest,
+) -> anyhow::Result<InferenceEventStream> {
+    let config = SseTurnConfig {
+        provider_name: "Vertex AI",
+        client: turn.client,
+        url: turn.url,
+        headers: vec![(
+            "authorization".to_string(),
+            format!("Bearer {}", turn.access_token),
+        )],
+        body: turn.body,
+        policy: turn.policy,
+    };
+    start_sse_stream(config, VertexStreamState::default).await
 }
 
 /**
@@ -94,25 +68,43 @@ pub(crate) struct VertexStreamState {
     usage: Option<Value>,
     emitted_tool_call: bool,
     blocked: bool,
+    terminated: bool,
 }
 
 impl VertexStreamState {
-    /// Parses one SSE frame into inference events. An in-stream `error`
-    /// payload surfaces as a terminal `Failed` event.
-    pub(crate) fn push_frame(&mut self, frame: &str) -> anyhow::Result<Vec<InferenceEvent>> {
-        let Some(data) = frame_data(frame) else {
+    /// Parses one decoded [`SseFrame`] into inference events. An in-stream
+    /// `error` payload surfaces as a terminal `Failed` event.
+    pub(crate) fn push_sse_frame(
+        &mut self,
+        frame: &SseFrame,
+    ) -> anyhow::Result<Vec<InferenceEvent>> {
+        if frame.data.is_empty() || frame.is_done() {
             return Ok(Vec::new());
-        };
-        let chunk: Value = serde_json::from_str(&data)
+        }
+        let chunk: Value = serde_json::from_str(&frame.data)
             .map_err(|_| anyhow::anyhow!("Vertex AI stream sent an unparseable data frame"))?;
         if let Some(error) = chunk.get("error") {
             let status = error.get("status").and_then(Value::as_str).unwrap_or("");
             let message = error.get("message").and_then(Value::as_str).unwrap_or("");
+            self.terminated = true;
             return Ok(vec![InferenceEvent::Failed(InferenceFailure {
                 message: format!("Vertex AI stream error ({status}): {message}"),
             })]);
         }
         Ok(self.push_chunk(&chunk))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn push_frame(&mut self, frame: &str) -> anyhow::Result<Vec<InferenceEvent>> {
+        let mut decoder = roder_api::sse::SseDecoder::new();
+        let mut events = Vec::new();
+        for parsed in decoder.push(frame.as_bytes()) {
+            events.extend(self.push_sse_frame(&parsed)?);
+        }
+        if let Some(parsed) = decoder.finish() {
+            events.extend(self.push_sse_frame(&parsed)?);
+        }
+        Ok(events)
     }
 
     fn push_chunk(&mut self, chunk: &Value) -> Vec<InferenceEvent> {
@@ -126,6 +118,7 @@ impl VertexStreamState {
             // so surface it as a terminal Failed instead of letting EOF treat
             // the missing finishReason as retryable truncation.
             self.blocked = true;
+            self.terminated = true;
             return vec![InferenceEvent::Failed(InferenceFailure {
                 message: format!("Vertex AI blocked the prompt ({block_reason})"),
             })];
@@ -218,21 +211,38 @@ impl VertexStreamState {
     }
 }
 
-/// Joins the `data:` lines of one SSE frame; None for comment/event-only
-/// frames.
-fn frame_data(frame: &str) -> Option<String> {
-    let lines: Vec<&str> = frame
-        .lines()
-        .filter_map(|line| {
-            line.strip_prefix("data:")
-                .map(|data| data.strip_prefix(' ').unwrap_or(data))
-        })
-        .collect();
-    if lines.is_empty() {
-        return None;
+impl SseStreamParser for VertexStreamState {
+    fn push_sse_frame(&mut self, frame: &SseFrame) -> anyhow::Result<Vec<InferenceEvent>> {
+        VertexStreamState::push_sse_frame(self, frame)
     }
-    Some(lines.join("\n"))
+
+    fn is_terminal(&self) -> bool {
+        self.terminated
+    }
+
+    fn is_early_failure_retryable(&self) -> bool {
+        !self.was_blocked()
+    }
+
+    fn finish_on_eof(self, received_any_frame: bool) -> anyhow::Result<Vec<InferenceEvent>> {
+        if !received_any_frame || !self.saw_finish_reason() {
+            anyhow::bail!("Vertex AI stream closed before finishReason");
+        }
+        Ok(self.finish())
+    }
+
+    fn trailing_parse_error_context(&self) -> &'static str {
+        "Vertex AI stream closed before finishReason"
+    }
+
+    fn frame_cap_error(&self, max_bytes: usize) -> anyhow::Error {
+        anyhow::anyhow!("Vertex AI SSE frame exceeded {max_bytes} bytes without a frame delimiter")
+    }
 }
+
+#[cfg(test)]
+#[path = "sse_stream_tests.rs"]
+mod stream_tests;
 
 #[cfg(test)]
 mod tests {
@@ -350,6 +360,7 @@ mod tests {
                 message: "Vertex AI stream error (RESOURCE_EXHAUSTED): Quota exceeded".to_string(),
             })]
         );
+        assert!(state.is_terminal());
     }
 
     #[test]
@@ -369,8 +380,8 @@ mod tests {
             })]
         );
         assert!(state.was_blocked());
-        // A pre-generation block carries no finishReason; without the terminal
-        // Failed above, EOF would misread that as retryable truncation.
+        assert!(state.is_terminal());
+        assert!(!state.is_early_failure_retryable());
         assert!(!state.saw_finish_reason());
     }
 
@@ -385,52 +396,6 @@ mod tests {
         let mut state = VertexStreamState::default();
         assert_eq!(state.push_frame(": keep-alive").unwrap(), Vec::new());
         assert_eq!(state.push_frame("event: ping").unwrap(), Vec::new());
-    }
-
-    #[test]
-    fn frame_buffer_reassembles_split_frames_and_multibyte_utf8() {
-        let body = "data: {\"a\":\"héllo 🦀\"}\n\ndata: {\"b\":2}\r\n\r\n";
-        let split = body.find('🦀').unwrap() + 2;
-        let mut buffer = SseFrameBuffer::default();
-
-        buffer.push(&body.as_bytes()[..split]);
-        assert_eq!(buffer.take_frame(), None);
-        buffer.push(&body.as_bytes()[split..]);
-
-        assert_eq!(
-            buffer.take_frame().as_deref(),
-            Some("data: {\"a\":\"héllo 🦀\"}")
-        );
-        assert_eq!(buffer.take_frame().as_deref(), Some("data: {\"b\":2}"));
-        assert_eq!(buffer.take_frame(), None);
-        assert_eq!(buffer.take_trailing(), None);
-    }
-
-    #[test]
-    fn frame_buffer_reports_frame_cap_overflow() {
-        let mut buffer = SseFrameBuffer::default();
-        // Undelimited bytes just under the cap stay within bounds; pushing past
-        // it trips the guard so the driver can turn it into a stream error
-        // instead of growing the buffer without bound.
-        buffer.push(&vec![b'x'; MAX_FRAME_BYTES]);
-        assert!(buffer.within_frame_cap());
-        assert_eq!(buffer.take_frame(), None);
-        buffer.push(b"y");
-        assert!(!buffer.within_frame_cap());
-    }
-
-    #[test]
-    fn frame_buffer_finds_delimiter_spanning_scanned_boundary() {
-        let mut buffer = SseFrameBuffer::default();
-        // First push ends mid-delimiter ("data: a\r\n"); the scanned offset
-        // must rewind enough that the "\r\n\r\n" completed by the next push is
-        // still found rather than skipped.
-        buffer.push(b"data: a\r\n");
-        assert_eq!(buffer.take_frame(), None);
-        buffer.push(b"\r\ndata: b\r\n\r\n");
-        assert_eq!(buffer.take_frame().as_deref(), Some("data: a"));
-        assert_eq!(buffer.take_frame().as_deref(), Some("data: b"));
-        assert_eq!(buffer.take_frame(), None);
     }
 
     #[test]

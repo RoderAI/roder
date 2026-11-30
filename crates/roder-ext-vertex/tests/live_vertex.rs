@@ -35,10 +35,7 @@ async fn live_vertex_streaming_emits_incremental_message_deltas() {
 
     let engine = VertexEngine::new(config);
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "vertex".to_string(),
-            model,
-        },
+        model: ModelSelection::roder("vertex", model),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text(
             "Write five numbered one-sentence facts about the ocean.",

@@ -14,7 +14,7 @@ Creates a local Homebrew source release for the Roder Rust CLI:
 
 Environment:
   MODE=local|git       local uses the dist tarball; git uses REPO_URL.git tag+revision
-  REPO_URL=URL         default: https://github.com/PandelisZ/gode
+  REPO_URL=URL         default: https://github.com/RoderAI/roder
   FORMULA=PATH         default: Formula/roder.rb
   RUN_TESTS=0          skip tests
   ALLOW_DIRTY=1        allow releasing from a dirty working tree (for local testing only)

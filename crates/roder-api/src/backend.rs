@@ -201,12 +201,23 @@ pub struct BackendContextUsage {
 
 #[derive(Debug, Clone)]
 pub struct BackendModel {
+    pub provider: String,
     pub id: String,
     pub name: String,
     pub context_window: Option<u32>,
     pub is_default: bool,
     pub default_reasoning: String,
     pub reasoning_efforts: Vec<String>,
+}
+
+impl BackendModel {
+    pub fn model_ref(&self, backend_id: &str) -> crate::model_ref::ModelRef {
+        crate::model_ref::ModelRef {
+            backend: crate::model_ref::normalize_backend_id(backend_id),
+            provider: crate::catalog::normalize_provider_id(&self.provider),
+            model_id: self.id.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -15,6 +15,7 @@ pub fn selection_for_tier(
     default_selection: &ModelSelection,
 ) -> TierSelection {
     let selection = ModelSelection {
+        backend: default_selection.backend.clone(),
         provider: tier
             .provider
             .as_ref()

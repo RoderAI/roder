@@ -2,6 +2,7 @@ use super::{
     ModelCatalogEntry, PROVIDER_DEEPSEEK, PROVIDER_KIND_DEEPSEEK, ProviderCatalogEntry,
     REASONING_HIGH, REASONING_LOW, REASONING_MAX, REASONING_NONE, REASONING_XHIGH, ReasoningOption,
 };
+use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
 /// Default OpenAI-compatible Chat Completions base URL for DeepSeek Platform.
 pub const DEEPSEEK_DEFAULT_BASE_URL: &str = "https://api.deepseek.com/v1";
@@ -122,6 +123,9 @@ const fn model(
         supports_tools: true,
         supports_structured: true,
         edit_tool: Some("edit"),
+        schema_policy: ModelSchemaPolicy::RequiredFirstFlat,
+        instruction_overlay: ModelInstructionOverlay::LiteralToolOutputs,
+        parallel_tool_calls: true,
         hidden: max_output_tokens == 0,
     }
 }

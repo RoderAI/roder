@@ -1,6 +1,12 @@
-use super::*;
+use roder_api::catalog::{PROVIDER_CODEX, models_for_codex};
+use roder_api::inference::{
+    AgentInferenceRequest, InferenceCapabilities, InferenceEngine, InferenceEventStream,
+    InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ModelDescriptor,
+    ProviderAuthType,
+};
+use roder_ext_openai_responses::OpenAiResponsesEngine;
 
-pub(super) struct CodexOAuthInferenceEngine;
+pub(crate) struct CodexOAuthInferenceEngine;
 
 #[async_trait::async_trait]
 impl InferenceEngine for CodexOAuthInferenceEngine {

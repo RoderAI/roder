@@ -1,10 +1,10 @@
-use crate::provider::AnthropicEngine;
-use roder_api::capabilities::CapabilityRequest;
+use std::sync::Arc;
+
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
-use std::sync::Arc;
+
+use crate::provider::AnthropicEngine;
 
 pub struct AnthropicExtension {
     /// Absent keys still register the engine; inference fails at call time.
@@ -19,18 +19,16 @@ impl AnthropicExtension {
 
 impl RoderExtension for AnthropicExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-anthropic".to_string(),
-            name: "Anthropic Provider".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Anthropic Inference Provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine("anthropic".to_string())],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.api.anthropic.com"),
-                CapabilityRequest::new("secret.read.ANTHROPIC_API_KEY"),
-            ],
-        }
+        ExtensionManifest::builder(
+            "roder-ext-anthropic",
+            "Anthropic Provider",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Anthropic Inference Provider")
+        .provides(ProvidedService::InferenceEngine("anthropic".to_string()))
+        .network_capability("api.anthropic.com")
+        .secret_capability("ANTHROPIC_API_KEY")
+        .build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

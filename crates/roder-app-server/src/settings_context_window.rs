@@ -1,7 +1,7 @@
 use super::*;
 
 impl AppServer {
-    pub(super) async fn handle_settings_set_model_context_window(
+    pub(crate) async fn handle_settings_set_model_context_window(
         &self,
         params: SettingsSetModelContextWindowParams,
     ) -> Result<serde_json::Value, JsonRpcError> {
@@ -32,7 +32,9 @@ impl AppServer {
 mod tests {
     use super::*;
     use roder_api::extension::ExtensionRegistryBuilder;
-    use roder_api::inference::{AgentInferenceRequest, InferenceEngine, InferenceTurnContext};
+    use roder_api::inference::{
+        AgentInferenceRequest, InferenceEngine, InferenceProviderContext, InferenceTurnContext,
+    };
     use roder_core::{RuntimeConfig, fake_provider::FakeInferenceEngine};
 
     struct CatalogEngine(&'static str);

@@ -1,8 +1,17 @@
 use super::*;
 
+/// Pending relaunch into another agent backend, optionally targeting a
+/// specific canonical `<backend>/<provider>/<model_id>` reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestedBackendSwitch {
+    pub backend: AgentBackendChoice,
+    pub model_ref: Option<ModelRef>,
+}
+
 /// The agent runtime executing turns. A backend is bound when the app-server
-/// starts, so switching relaunches Roder with `--backend <id>` instead of
-/// swapping runtimes in place (threads and model catalogs are backend-owned).
+/// starts, so switching relaunches Roder with `--backend <id>` (or `--model
+/// <backend>/<provider>/<model_id>`) instead of swapping runtimes in place
+/// (threads and model catalogs are backend-owned).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AgentBackendChoice {
     #[default]
@@ -24,16 +33,19 @@ impl AgentBackendChoice {
 
     pub fn id(self) -> &'static str {
         match self {
-            Self::Roder => "roder",
-            Self::Codex => "codex",
-            Self::Antigravity => "antigravity",
-            Self::ClaudeCode => "claude-code",
-            Self::Pi => "pi",
+            Self::Roder => roder_api::BACKEND_RODER,
+            Self::Codex => roder_api::BACKEND_CODEX,
+            Self::Antigravity => roder_api::BACKEND_ANTIGRAVITY,
+            Self::ClaudeCode => roder_api::BACKEND_CLAUDE_CODE,
+            Self::Pi => roder_api::BACKEND_PI,
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|choice| choice.id() == id)
+        let normalized = roder_api::normalize_backend_id(id);
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.id() == normalized)
     }
 
     fn description(self) -> &'static str {
@@ -93,6 +105,13 @@ where
     /// The backend the user chose to relaunch into, if they switched.
     pub fn requested_agent_backend(&self) -> Option<AgentBackendChoice> {
         self.requested_agent_backend
+            .as_ref()
+            .map(|switch| switch.backend)
+    }
+
+    /// Full backend switch request, including any target `<backend>/<provider>/<model_id>`.
+    pub fn requested_backend_switch(&self) -> Option<&RequestedBackendSwitch> {
+        self.requested_agent_backend.as_ref()
     }
 
     pub(super) fn open_agent_backend_submenu(&mut self) {
@@ -117,7 +136,15 @@ where
     }
 
     pub(super) fn request_agent_backend_switch(&mut self, choice: AgentBackendChoice) {
-        if choice == self.agent_backend {
+        self.request_agent_backend_switch_with_model(choice, None);
+    }
+
+    pub(super) fn request_agent_backend_switch_with_model(
+        &mut self,
+        choice: AgentBackendChoice,
+        model_ref: Option<ModelRef>,
+    ) {
+        if choice == self.agent_backend && model_ref.is_none() {
             self.show_provider_popup = false;
             self.push_event(format!("already using the {} backend", choice.id()));
             return;
@@ -136,8 +163,15 @@ where
             return;
         }
         self.show_provider_popup = false;
-        self.requested_agent_backend = Some(choice);
-        self.push_event(format!("restarting with the {} backend", choice.id()));
+        let event = match &model_ref {
+            Some(model_ref) => format!("restarting with the {} backend ({model_ref})", choice.id()),
+            None => format!("restarting with the {} backend", choice.id()),
+        };
+        self.requested_agent_backend = Some(RequestedBackendSwitch {
+            backend: choice,
+            model_ref,
+        });
+        self.push_event(event);
     }
 }
 
@@ -239,5 +273,76 @@ mod tests {
         app.active_turn_id = Some("turn-1".into());
         app.request_agent_backend_switch(AgentBackendChoice::Roder);
         assert_eq!(app.requested_agent_backend(), None);
+    }
+
+    #[tokio::test]
+    async fn slash_model_switches_cross_backend_and_rejects_non_canonical_refs() {
+        let mut app = test_app();
+        app.run_model_slash_command("openai/gpt-6.2-astra").await;
+        assert_eq!(app.requested_backend_switch(), None);
+
+        app.run_model_slash_command("codex/openai/gpt-6.2-astra")
+            .await;
+        assert_eq!(
+            app.requested_backend_switch(),
+            Some(&RequestedBackendSwitch {
+                backend: AgentBackendChoice::Codex,
+                model_ref: Some(ModelRef::parse("codex/openai/gpt-6.2-astra").unwrap()),
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn slash_backend_opens_menu_or_switches_backend_and_model_ref() {
+        let mut app = test_app();
+        app.run_backend_slash_command("").await;
+        assert!(app.show_provider_popup);
+        assert_eq!(
+            app.provider_popup_screen,
+            ProviderPopupScreen::AgentBackends
+        );
+
+        app.run_backend_slash_command("pi").await;
+        assert_eq!(
+            app.requested_backend_switch(),
+            Some(&RequestedBackendSwitch {
+                backend: AgentBackendChoice::Pi,
+                model_ref: None,
+            })
+        );
+
+        let mut app = test_app();
+        app.run_backend_slash_command("pi/anthropic/claude-sonnet-4-5")
+            .await;
+        assert_eq!(
+            app.requested_backend_switch(),
+            Some(&RequestedBackendSwitch {
+                backend: AgentBackendChoice::Pi,
+                model_ref: Some(ModelRef::parse("pi/anthropic/claude-sonnet-4-5").unwrap()),
+            })
+        );
+    }
+
+    #[test]
+    fn models_submenu_includes_alternate_backend_switch_entries() {
+        let mut app = test_app().with_available_agent_backends([
+            AgentBackendChoice::Roder,
+            AgentBackendChoice::Codex,
+            AgentBackendChoice::Pi,
+        ]);
+        app.open_models_submenu();
+        let switch_labels: Vec<_> = app
+            .provider_menu_items
+            .iter()
+            .filter_map(|item| match item {
+                ProviderMenuItem::SwitchBackend(_) => Some(item.label()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            switch_labels,
+            vec!["Switch backend -> codex", "Switch backend -> pi"]
+        );
+        assert_eq!(app.exit_summary().model, "roder/mock/mock");
     }
 }

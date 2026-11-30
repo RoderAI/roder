@@ -112,7 +112,7 @@ impl RoderCloudEngine {
             base_url: nonempty(base_url).map(|url| url.trim_end_matches('/').to_string()),
             token_source,
             web_url,
-            client: reqwest::Client::new(),
+            client: roder_http_kit::shared_http_client().clone(),
         }
     }
 

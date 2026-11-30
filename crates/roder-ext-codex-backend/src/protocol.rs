@@ -51,7 +51,10 @@ impl AgentBackend for CodexBackend {
             params["approvalPolicy"] = approval.into();
             params["sandbox"] = mapping::thread_sandbox(sandbox).into();
             if let Some(model) = start.model {
-                params["model"] = model.into();
+                let model = normalize_codex_model_id(&model)?;
+                if !model.is_empty() {
+                    params["model"] = model.into();
+                }
             }
             session.request("thread/start", params).await?
         };
@@ -120,17 +123,22 @@ impl AgentBackend for CodexBackend {
             .into_iter()
             .flatten()
             .filter_map(|model| {
+                let id = model["model"].as_str()?.to_owned();
+                let provider = model["modelProvider"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("openai")
+                    .to_owned();
                 Some(BackendModel {
-                    id: model["model"].as_str()?.to_owned(),
+                    provider,
+                    id: id.clone(),
                     context_window: None,
-                    name: model["displayName"]
-                        .as_str()
-                        .unwrap_or_else(|| model["model"].as_str().unwrap_or(""))
-                        .to_owned(),
+                    name: model["displayName"].as_str().unwrap_or(&id).to_owned(),
                     is_default: configured_model
-                        .map(|configured| configured == model["model"].as_str().unwrap_or(""))
+                        .map(|configured| configured == id.as_str())
                         .unwrap_or_else(|| model["isDefault"].as_bool().unwrap_or(false)),
-                    default_reasoning: if configured_model == model["model"].as_str() {
+                    default_reasoning: if configured_model == Some(id.as_str()) {
                         configured_reasoning
                     } else {
                         None
@@ -148,6 +156,30 @@ impl AgentBackend for CodexBackend {
             })
             .collect())
     }
+}
+
+pub(crate) fn normalize_codex_model_id(raw: &str) -> anyhow::Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if let Ok(model_ref) = roder_api::ModelRef::parse(trimmed)
+        && roder_api::is_built_in_backend(&model_ref.backend)
+    {
+        anyhow::ensure!(
+            model_ref.backend == roder_api::BACKEND_CODEX,
+            "Codex backend cannot run model for backend {:?}",
+            model_ref.backend
+        );
+        return Ok(model_ref.model_id);
+    }
+    if let Some((provider, id)) = trimmed.split_once('/')
+        && !provider.trim().is_empty()
+        && !id.trim().is_empty()
+    {
+        return Ok(id.trim().to_owned());
+    }
+    Ok(trimmed.to_owned())
 }
 
 struct CodexSession {
@@ -283,6 +315,13 @@ impl AgentBackendSession for CodexSession {
                 params["approvalPolicy"] = approval.into();
                 params["sandboxPolicy"] = json!({"type":sandbox});
             }
+            let model = match model {
+                Some(model) => {
+                    let normalized = normalize_codex_model_id(&model)?;
+                    (!normalized.is_empty()).then_some(normalized)
+                }
+                None => None,
+            };
             if let Some(model) = &model {
                 params["model"] = model.clone().into();
             }

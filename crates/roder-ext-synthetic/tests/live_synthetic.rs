@@ -45,10 +45,7 @@ async fn live_synthetic_lists_models_and_completes_short_turn() {
     );
 
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: PROVIDER_SYNTHETIC.to_string(),
-            model,
-        },
+        model: ModelSelection::roder(PROVIDER_SYNTHETIC, model),
         instructions: InstructionBundle {
             system: Some("Answer very briefly.".to_string()),
             developer: None,

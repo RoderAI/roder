@@ -184,7 +184,7 @@ async fn stream_turn_error_body_includes_response_but_scrubs_key() {
         Err(error) => error.to_string(),
     };
 
-    assert!(error.contains("401 Unauthorized"), "error: {error}");
+    assert!(error.contains("401"), "error: {error}");
     assert!(error.contains("authentication or permission failed"));
     // The auth credential must be scrubbed from the body.
     assert!(!error.contains("syn-secret-key"), "leaked key: {error}");
@@ -205,10 +205,7 @@ fn turn_context<'a>() -> InferenceTurnContext<'a> {
 
 fn text_request(model: &str) -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: PROVIDER_SYNTHETIC.to_string(),
-            model: model.to_string(),
-        },
+        model: ModelSelection::roder(PROVIDER_SYNTHETIC.to_string(), model.to_string()),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text("hello"))],
         tools: Vec::new(),

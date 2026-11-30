@@ -1,11 +1,11 @@
-use crate::provider::OpenAiResponsesEngine;
-use roder_api::capabilities::CapabilityRequest;
+use std::sync::Arc;
+
 use roder_api::catalog::PROVIDER_OPENAI;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
-use std::sync::Arc;
+
+use crate::engine::OpenAiResponsesEngine;
 
 pub struct OpenAiResponsesExtension {
     /// Absent keys still register the engine; inference fails at call time.
@@ -44,6 +44,7 @@ impl OpenAiResponsesExtension {
             service_tier: None,
         }
     }
+
     /// Set the default service tier for OpenAI API requests.
     pub fn with_service_tier(mut self, service_tier: Option<String>) -> Self {
         self.service_tier = service_tier;
@@ -53,18 +54,16 @@ impl OpenAiResponsesExtension {
 
 impl RoderExtension for OpenAiResponsesExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: format!("roder-ext-openai-responses-{}", self.provider_id),
-            name: format!("OpenAI Responses ({})", self.provider_id),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("OpenAI Responses Provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine(self.provider_id.clone())],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.api.openai.com"),
-                CapabilityRequest::new("secret.read.OPENAI_API_KEY"),
-            ],
-        }
+        ExtensionManifest::builder(
+            format!("roder-ext-openai-responses-{}", self.provider_id),
+            format!("OpenAI Responses ({})", self.provider_id),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("OpenAI Responses Provider")
+        .provides(ProvidedService::InferenceEngine(self.provider_id.clone()))
+        .network_capability("api.openai.com")
+        .secret_capability("OPENAI_API_KEY")
+        .build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

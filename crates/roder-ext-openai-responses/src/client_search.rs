@@ -1,11 +1,23 @@
-use super::*;
+//! Client-executed `tool_search_call` -> `tool_search_output` continuation.
 
-pub(super) struct SearchExecution {
+use std::collections::HashMap;
+
+use roder_api::inference::{HostedToolCallCompleted, InferenceEvent};
+use roder_api::provider_error::{ProviderFailure, ProviderFailureKind};
+use roder_api::reliability::ReliabilityRequestPolicy;
+use roder_api::tool_schema::ToolNameMapper;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::response_events::ResponsesStreamState;
+use crate::response_tools::emit_hosted_tool_completed_events;
+
+pub(crate) struct SearchExecution {
     pub events: Vec<InferenceEvent>,
     pub history: Vec<Value>,
 }
 
-pub(super) fn execute_client_searches(
+pub(crate) fn execute_client_searches(
     ctx: &mut ClientToolSearchContext,
     state: &mut ResponsesStreamState,
     pending: Vec<Value>,
@@ -83,22 +95,22 @@ pub(super) fn execute_client_searches(
 }
 
 /**
- * Connection/request context for the client-executed `tool_search_call` →
- * `tool_search_output` flow (roadmap phase 79): when the model emits a
- * `tool_search_call` item without provider-side results, the client runs
- * the search against the runtime catalog adapter and continues the same
- * turn with a follow-up request carrying the `tool_search_output` item.
+ * Connection/request context for the client-executed `tool_search_call` ->
+ * `tool_search_output` flow: when the model emits a `tool_search_call` item
+ * without provider-side results, the client runs the search against the
+ * runtime catalog adapter and continues the same turn with a follow-up request
+ * carrying the `tool_search_output` item.
  */
 #[derive(Clone)]
-pub(super) struct ClientToolSearchContext {
-    pub(super) base_url: String,
-    pub(super) api_key: String,
-    pub(super) headers: Vec<(String, String)>,
-    pub(super) grok_conversation_id: Option<String>,
-    pub(super) body: Value,
-    pub(super) policy: Option<ReliabilityRequestPolicy>,
-    pub(super) definitions: HashMap<String, Value>,
-    pub(super) catalog: roder_api::tool_search_catalog::ToolSearchCatalog,
+pub(crate) struct ClientToolSearchContext {
+    pub(crate) base_url: String,
+    pub(crate) api_key: String,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) extra_header: Option<(String, String)>,
+    pub(crate) body: Value,
+    pub(crate) policy: Option<ReliabilityRequestPolicy>,
+    pub(crate) definitions: HashMap<String, Value>,
+    pub(crate) catalog: roder_api::tool_search_catalog::ToolSearchCatalog,
 }
 
 #[derive(Deserialize)]
@@ -107,9 +119,9 @@ struct ClientSearchArguments {
     limit: Option<usize>,
 }
 
-pub(super) fn client_search_definitions(
+pub(crate) fn client_search_definitions(
     body: &Value,
-    map: &ResponsesToolNameMap,
+    map: &ToolNameMapper,
 ) -> HashMap<String, Value> {
     body.get("tools")
         .and_then(Value::as_array)
@@ -117,11 +129,7 @@ pub(super) fn client_search_definitions(
         .flatten()
         .filter_map(|definition| {
             let api_name = definition.get("name").and_then(Value::as_str)?;
-            let canonical = map
-                .api_name_to_tool_name
-                .get(api_name)
-                .map(String::as_str)
-                .unwrap_or(api_name);
+            let canonical = map.canonical_name(api_name);
             let mut definition = definition.clone();
             definition.as_object_mut()?.remove("defer_loading");
             Some((canonical.to_string(), definition))

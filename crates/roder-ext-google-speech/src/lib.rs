@@ -1,12 +1,11 @@
 pub mod adc;
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
+mod payload;
 mod provider;
 
 pub use provider::{GOOGLE_SPEECH_PROVIDER_ID, GoogleSpeechConfig, GoogleSpeechTranscriber};
@@ -24,27 +23,23 @@ impl GoogleSpeechExtension {
 
 impl RoderExtension for GoogleSpeechExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities =
-            vec![CapabilityRequest::new("network.speech.googleapis.com")];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-google-speech",
+            "Google Speech",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Google Cloud Speech-to-Text transcription provider")
+        .provides(ProvidedService::SpeechTranscriber(
+            GOOGLE_SPEECH_PROVIDER_ID.to_string(),
+        ))
+        .network_capability("speech.googleapis.com");
         if self.config.access_token.is_some() {
-            required_capabilities.push(CapabilityRequest::new(
-                "secret.read.RODER_GOOGLE_SPEECH_ACCESS_TOKEN",
-            ));
+            builder = builder.secret_capability("RODER_GOOGLE_SPEECH_ACCESS_TOKEN");
         }
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.google_api_key"));
+            builder = builder.secret_capability("google_api_key");
         }
-        ExtensionManifest {
-            id: "roder-ext-google-speech".to_string(),
-            name: "Google Speech".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Google Cloud Speech-to-Text transcription provider".to_string()),
-            provides: vec![ProvidedService::SpeechTranscriber(
-                GOOGLE_SPEECH_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

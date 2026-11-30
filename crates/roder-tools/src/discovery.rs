@@ -1,26 +1,27 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::Context;
 use roder_api::discovery::{
     DiscoveryCacheStatus, DiscoveryCatalog, DiscoveryCatalogItem, DiscoveryPromotionRecord,
     DiscoveryPromotionState,
 };
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::json;
 use time::OffsetDateTime;
 
+use crate::registration::ToolRegistrar;
+
 const DEFAULT_LIMIT: usize = 50;
 const MAX_READ_LINES: usize = 200;
 
-pub fn register(registry: &mut ToolRegistry) -> anyhow::Result<()> {
-    registry.register(Arc::new(DiscoveryListTool))?;
-    registry.register(Arc::new(DiscoverySearchTool))?;
-    registry.register(Arc::new(DiscoveryReadTool))
+pub(crate) fn register(registrar: &mut ToolRegistrar<'_>) -> anyhow::Result<()> {
+    registrar
+        .register(DiscoveryListTool)?
+        .register(DiscoverySearchTool)?
+        .register(DiscoveryReadTool)?;
+    Ok(())
 }
 
 struct DiscoveryListTool;

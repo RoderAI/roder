@@ -1,7 +1,7 @@
 use super::*;
 
 impl AppServer {
-    pub(super) async fn handle_thread_unload(
+    pub(crate) async fn handle_thread_unload(
         &self,
         params: ThreadUnloadParams,
     ) -> Result<serde_json::Value, JsonRpcError> {

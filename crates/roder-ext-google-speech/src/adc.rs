@@ -149,7 +149,7 @@ impl AdcTokenSource {
         ) else {
             anyhow::bail!("authorized-user ADC JSON is missing client/refresh fields");
         };
-        let response = reqwest::Client::new()
+        let response = roder_http_kit::shared_http_client()
             .post(&self.token_endpoint)
             .form(&[
                 ("grant_type", "refresh_token"),

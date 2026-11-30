@@ -14,21 +14,19 @@ DEFAULT_BIN = REPO_ROOT / "bin" / "roder"
 
 
 @pytest.fixture
-def gode_bin() -> str:
+def roder_bin() -> str:
     """Resolve the Roder binary path.
 
     Resolution order:
         1. ``RODER_BIN`` env var
-        2. ``GODE_BIN`` env var for older local test invocations
-        3. ``/Users/pz/w/gode/bin/roder`` (the repo-local build)
-        4. ``roder`` on PATH
+        2. ``bin/roder`` (the repo-local build)
+        3. ``roder`` on PATH
 
     Skips the test if none are usable so this suite can run in environments
     where the binary hasn't been built.
     """
     candidates: list[str | None] = [
         os.environ.get("RODER_BIN"),
-        os.environ.get("GODE_BIN"),
         str(DEFAULT_BIN) if DEFAULT_BIN.is_file() else None,
         shutil.which("roder"),
     ]
@@ -42,19 +40,22 @@ def gode_bin() -> str:
 
 
 @pytest.fixture
-def gode_env() -> dict[str, str]:
+def roder_env(tmp_path: Path) -> dict[str, str]:
     """Env vars given to every Roder subprocess.
 
-    A dummy ``OPENAI_API_KEY`` keeps the provider init from failing on
-    machines without real credentials. ``GODE_TEST_MODE`` is a soft hint
-    that some flows in Roder check.
+    Isolates ``HOME`` and ``XDG_CONFIG_HOME`` in ``tmp_path`` and forces the
+    ``mock`` provider/model so host ``~/.roder/config.toml`` state never leaks
+    into E2E or snapshot tests. Dummy API keys keep provider init deterministic
+    on machines without real credentials.
     """
     return {
         "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY", "sk-test"),
         "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY", "sk-ant-test"),
         "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY", "test-gemini"),
+        "RODER_PROVIDER": "mock",
+        "RODER_MODEL": "roder/mock/mock",
         "RUST_BACKTRACE": "1",
-        "GODE_TEST_MODE": "1",
-        # Force a stable HOME so the user-config lookup is deterministic.
-        "HOME": os.environ.get("HOME", "/tmp"),
+        "RODER_TEST_MODE": "1",
+        "HOME": str(tmp_path),
+        "XDG_CONFIG_HOME": str(tmp_path / ".config"),
     }

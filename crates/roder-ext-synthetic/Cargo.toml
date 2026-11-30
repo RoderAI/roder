@@ -31,10 +31,8 @@ docs_url = "https://dev.synthetic.new/docs/openai/chat-completions"
 anyhow.workspace = true
 async-trait.workspace = true
 roder-api.workspace = true
-roder-config.workspace = true
 roder-ext-openai-chat-completions.workspace = true
 roder-ext-openai-responses.workspace = true
-semver.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
 
 [dev-dependencies]

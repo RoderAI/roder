@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 mod provider;
 
@@ -29,21 +27,20 @@ impl OpenAiSpeechExtension {
 
 impl RoderExtension for OpenAiSpeechExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new("network.api.openai.com")];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-openai-speech",
+            "OpenAI Speech",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("OpenAI speech-to-text transcription provider")
+        .provides(ProvidedService::SpeechTranscriber(
+            OPENAI_SPEECH_PROVIDER_ID.to_string(),
+        ))
+        .network_capability("api.openai.com");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.OPENAI_API_KEY"));
+            builder = builder.secret_capability("OPENAI_API_KEY");
         }
-        ExtensionManifest {
-            id: "roder-ext-openai-speech".to_string(),
-            name: "OpenAI Speech".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("OpenAI speech-to-text transcription provider".to_string()),
-            provides: vec![ProvidedService::SpeechTranscriber(
-                OPENAI_SPEECH_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

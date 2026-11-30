@@ -704,7 +704,7 @@ For the default `codex/gpt-6-luna` model, the adapter copies
 Override this with:
 
 ```sh
-export RODER_HARBOR_AUTH_FILE="$HOME/.gode/auth/codex.json"
+export RODER_HARBOR_AUTH_FILE="$HOME/.roder/auth/codex.json"
 ```
 
 ## Source
@@ -720,13 +720,13 @@ excluding `.git`, `target`, and generated eval output. Override the source root
 with:
 
 ```sh
-export RODER_HARBOR_SOURCE_DIR=/Users/pz/w/gode
+export RODER_HARBOR_SOURCE_DIR=/Users/pz/w/roder
 ```
 
 For remote-only setup, set `include_local_source=false` in the agent kwargs and
 provide:
 
 ```sh
-export RODER_HARBOR_GIT_URL=https://github.com/PandelisZ/gode.git
+export RODER_HARBOR_GIT_URL=https://github.com/RoderAI/roder.git
 export RODER_HARBOR_GIT_REF=main
 ```

@@ -173,10 +173,11 @@ impl GoogleImagesProvider {
         let url = format!("{}/models/{model}:generateContent", self.config.base_url);
         let api_key = self.api_key()?;
         let policy = &self.config.retry_policy;
+        let http = client()?;
         let mut attempt = 0u32;
         loop {
             attempt += 1;
-            let response = client()?
+            let response = http
                 .post(&url)
                 // Header auth keeps the key out of URLs, logs, and error text.
                 .header("x-goog-api-key", api_key)
@@ -306,9 +307,7 @@ impl MediaGeneratorProvider for GoogleImagesProvider {
 }
 
 fn client() -> anyhow::Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .read_timeout(Duration::from_secs(300))
-        .build()?)
+    roder_http_kit::shared_http_client_with_read_timeout(Duration::from_secs(300))
 }
 
 fn parse_usage(usage: &Value) -> MediaGenerationUsage {

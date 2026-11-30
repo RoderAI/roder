@@ -4,6 +4,7 @@ INSTALL ?= install
 INSTALL_BIN ?= roder
 LEGACY_INSTALL_BIN ?= rode
 WORKSPACE ?= .
+BACKEND ?=
 PROVIDER ?=
 MODEL ?=
 REASONING ?=
@@ -73,7 +74,7 @@ cargo-unlock:
 
 cargo-unlock-help:
 	@echo "If make build says 'Blocking waiting for file lock on artifact directory':"
-	@echo "  1. pgrep -fl 'gode/target|cargo.*roder'   # find the holder (often rust-analyzer)"
+	@echo "  1. pgrep -fl 'roder/target|cargo.*roder'   # find the holder (often rust-analyzer)"
 	@echo "  2. Wait for it, or stop that job / reload the Cursor window"
 	@echo "  3. make cargo-unlock   # only when step 1 shows nothing"
 	@echo "rust-analyzer uses target/rust-analyzer (see .vscode/settings.json) to avoid fighting make build."
@@ -103,24 +104,24 @@ install: ensure-sccache
 	fi
 
 run: build
-	cd "$(WORKSPACE)" && RODER_PROVIDER="$(PROVIDER)" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
+	cd "$(WORKSPACE)" && RODER_BACKEND="$(BACKEND)" RODER_PROVIDER="$(PROVIDER)" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
 
 run-existing:
 	@test -x "$(BINARY)" || { echo "$(BINARY) does not exist; run 'make build' once first" >&2; exit 1; }
-	cd "$(WORKSPACE)" && RODER_PROVIDER="$(PROVIDER)" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
+	cd "$(WORKSPACE)" && RODER_BACKEND="$(BACKEND)" RODER_PROVIDER="$(PROVIDER)" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
 
 app-server:
-	cd "$(WORKSPACE)" && RODER_PROVIDER="$(PROVIDER)" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" $(CARGO) run --manifest-path "$(CURDIR)/Cargo.toml" -p roder --bin roder -- app-server --listen "$(LISTEN)"
+	cd "$(WORKSPACE)" && RODER_BACKEND="$(BACKEND)" RODER_PROVIDER="$(PROVIDER)" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" $(CARGO) run --manifest-path "$(CURDIR)/Cargo.toml" -p roder --bin roder -- app-server --listen "$(LISTEN)"
 
 mock-run: build
-	cd "$(WORKSPACE)" && RODER_PROVIDER="mock" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
+	cd "$(WORKSPACE)" && RODER_MODEL="$(or $(MODEL),roder/mock/mock)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
 
 mock-existing:
 	@test -x "$(BINARY)" || { echo "$(BINARY) does not exist; run 'make build' once first" >&2; exit 1; }
-	cd "$(WORKSPACE)" && RODER_PROVIDER="mock" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
+	cd "$(WORKSPACE)" && RODER_MODEL="$(or $(MODEL),roder/mock/mock)" RODER_REASONING="$(REASONING)" "$(CURDIR)/$(BINARY)"
 
 mock-app-server:
-	cd "$(WORKSPACE)" && RODER_PROVIDER="mock" RODER_MODEL="$(MODEL)" RODER_REASONING="$(REASONING)" $(CARGO) run --manifest-path "$(CURDIR)/Cargo.toml" -p roder --bin roder -- app-server --listen "$(LISTEN)"
+	cd "$(WORKSPACE)" && RODER_MODEL="$(or $(MODEL),roder/mock/mock)" RODER_REASONING="$(REASONING)" $(CARGO) run --manifest-path "$(CURDIR)/Cargo.toml" -p roder --bin roder -- app-server --listen "$(LISTEN)"
 
 jaeger:
 	./jaeger.sh
@@ -179,4 +180,4 @@ update-homebrew-tap:
 	./scripts/update-homebrew-tap.sh
 
 clean:
-	rm -rf bin .gode
+	rm -rf bin

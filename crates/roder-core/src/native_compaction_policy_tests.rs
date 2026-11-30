@@ -294,10 +294,7 @@ impl roder_api::inference_routing::InferenceRouter for RouteToMock {
         Ok(
             roder_api::inference_routing::InferenceRoutingDecision::selected(
                 "test-router",
-                ModelSelection {
-                    provider: "mock".into(),
-                    model: "mock".into(),
-                },
+                ModelSelection::roder("mock", "mock"),
                 "use mock",
             ),
         )
@@ -351,10 +348,7 @@ async fn routing_avoids_failing_native_compaction_on_default_provider() {
                 "auto",
                 "test-router",
                 "Auto",
-                ModelSelection {
-                    provider: "openai".into(),
-                    model: "gpt-5.5".into(),
-                },
+                ModelSelection::roder("openai", "gpt-5.5"),
                 None,
                 None,
             )),

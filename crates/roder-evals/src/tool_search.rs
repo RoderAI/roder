@@ -332,10 +332,7 @@ fn inference_request(
     config: &ToolSearchConfig,
 ) -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: fixture.provider.clone(),
-            model: fixture.model.clone(),
-        },
+        model: ModelSelection::roder(fixture.provider.clone(), fixture.model.clone()),
         instructions: InstructionBundle {
             system: Some("offline tool-search eval".to_string()),
             developer: None,

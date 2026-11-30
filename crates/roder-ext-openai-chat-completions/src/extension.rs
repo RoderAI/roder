@@ -1,10 +1,10 @@
-use crate::provider::OpenAiChatCompletionsEngine;
-use roder_api::capabilities::CapabilityRequest;
+use std::sync::Arc;
+
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
-use std::sync::Arc;
+
+use crate::engine::OpenAiChatCompletionsEngine;
 
 pub struct OpenAiChatCompletionsExtension {
     api_key: String,
@@ -18,20 +18,18 @@ impl OpenAiChatCompletionsExtension {
 
 impl RoderExtension for OpenAiChatCompletionsExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-openai-chat-completions".to_string(),
-            name: "OpenAI Chat Completions".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("OpenAI Chat Completions Provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine(
-                "openai-chat-completions".to_string(),
-            )],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.api.openai.com"),
-                CapabilityRequest::new("secret.read.OPENAI_API_KEY"),
-            ],
-        }
+        ExtensionManifest::builder(
+            "roder-ext-openai-chat-completions",
+            "OpenAI Chat Completions",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("OpenAI Chat Completions Provider")
+        .provides(ProvidedService::InferenceEngine(
+            "openai-chat-completions".to_string(),
+        ))
+        .network_capability("api.openai.com")
+        .secret_capability("OPENAI_API_KEY")
+        .build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

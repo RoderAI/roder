@@ -74,10 +74,7 @@ fn tool_search_request(model: &str) -> roder_api::inference::AgentInferenceReque
     use roder_api::transcript::{TranscriptItem, UserMessage};
 
     roder_api::inference::AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "openai".to_string(),
-            model: model.to_string(),
-        },
+        model: ModelSelection::roder("openai", model),
         instructions: InstructionBundle {
             system: Some("You are a coding agent; search for the right tool.".to_string()),
             developer: None,

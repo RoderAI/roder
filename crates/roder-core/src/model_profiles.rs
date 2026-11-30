@@ -1,23 +1,23 @@
 use std::collections::HashMap;
 
+use roder_api::ModelRef;
 use roder_api::catalog::{
     EDIT_TOOL_EDIT, EDIT_TOOL_PATCH, REASONING_HIGH, REASONING_LOW, REASONING_MAX,
     REASONING_MEDIUM, REASONING_MINIMAL, REASONING_NONE, REASONING_ULTRA, REASONING_XHIGH,
-    built_in_model_profile, built_in_model_profiles, lookup_model, model_supports_reasoning_effort,
+    built_in_model_profile, built_in_model_profiles, lookup_model_ref,
+    model_supports_reasoning_effort,
 };
 use roder_api::inference::{
     ModelHarnessProfile, ModelInstructionOverlay, ModelProfileReasoning, ModelSchemaPolicy,
-    ProviderFamily,
 };
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelProfileOverrides {
-    pub profiles: HashMap<String, ModelHarnessProfileOverride>,
+    pub profiles: HashMap<ModelRef, ModelHarnessProfileOverride>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelHarnessProfileOverride {
-    pub provider_family: Option<String>,
     pub edit_tool: Option<String>,
     pub schema_policy: Option<String>,
     pub instruction_overlay: Option<String>,
@@ -36,20 +36,20 @@ pub struct ModelProfileReasoningOverride {
 
 pub fn resolve_model_profiles(
     overrides: &ModelProfileOverrides,
-) -> anyhow::Result<HashMap<String, ModelHarnessProfile>> {
+) -> anyhow::Result<HashMap<ModelRef, ModelHarnessProfile>> {
     let mut profiles = HashMap::new();
     for profile in built_in_model_profiles() {
-        profiles.entry(profile.model.clone()).or_insert(profile);
+        profiles.entry(profile.model_ref()).or_insert(profile);
     }
 
-    for (model, override_profile) in &overrides.profiles {
+    for (model_ref, override_profile) in &overrides.profiles {
         let mut profile = profiles
-            .remove(model)
-            .or_else(|| built_in_model_profile(model))
-            .ok_or_else(|| anyhow::anyhow!("unknown model profile {model:?}"))?;
+            .remove(model_ref)
+            .or_else(|| built_in_model_profile(model_ref))
+            .ok_or_else(|| anyhow::anyhow!("unknown model profile {model_ref:?}"))?;
         apply_override(&mut profile, override_profile)?;
         validate_model_profile(&profile)?;
-        profiles.insert(model.clone(), profile);
+        profiles.insert(model_ref.clone(), profile);
     }
 
     for profile in profiles.values() {
@@ -63,9 +63,6 @@ fn apply_override(
     profile: &mut ModelHarnessProfile,
     override_profile: &ModelHarnessProfileOverride,
 ) -> anyhow::Result<()> {
-    if let Some(provider_family) = &override_profile.provider_family {
-        profile.provider_family = parse_provider_family(provider_family)?;
-    }
     if let Some(edit_tool) = &override_profile.edit_tool {
         profile.edit_tool = Some(edit_tool.clone());
     }
@@ -104,15 +101,15 @@ fn merge_reasoning(
 }
 
 pub fn validate_model_profile(profile: &ModelHarnessProfile) -> anyhow::Result<()> {
+    let model_ref = profile.model_ref();
     if let Some(edit_tool) = profile.edit_tool.as_deref() {
         validate_edit_tool_name(edit_tool)?;
-        if !lookup_model(&profile.model)
+        if !lookup_model_ref(&model_ref)
             .map(|model| model.supports_tools)
             .unwrap_or(false)
         {
             anyhow::bail!(
-                "model profile {:?} sets edit_tool but model does not support tools",
-                profile.model
+                "model profile {model_ref:?} sets edit_tool but model does not support tools",
             );
         }
     }
@@ -127,23 +124,20 @@ pub fn validate_model_profile(profile: &ModelHarnessProfile) -> anyhow::Result<(
             continue;
         };
         validate_reasoning_name(effort)?;
-        if effort != REASONING_NONE && !model_supports_reasoning_effort(&profile.model, effort) {
+        if effort != REASONING_NONE && !model_supports_reasoning_effort(&model_ref, effort) {
             anyhow::bail!(
-                "model profile {:?} uses unsupported {phase} reasoning effort {:?}",
-                profile.model,
-                effort
+                "model profile {model_ref:?} uses unsupported {phase} reasoning effort {effort:?}",
             );
         }
     }
 
     if profile.parallel_tool_calls == Some(true)
-        && !lookup_model(&profile.model)
+        && !lookup_model_ref(&model_ref)
             .map(|model| model.supports_tools)
             .unwrap_or(false)
     {
         anyhow::bail!(
-            "model profile {:?} enables parallel_tool_calls but model does not support tools",
-            profile.model
+            "model profile {model_ref:?} enables parallel_tool_calls but model does not support tools",
         );
     }
 
@@ -167,19 +161,6 @@ fn validate_reasoning_name(value: &str) -> anyhow::Result<()> {
     }
 }
 
-fn parse_provider_family(value: &str) -> anyhow::Result<ProviderFamily> {
-    match value {
-        "mock" => Ok(ProviderFamily::Mock),
-        "openai" => Ok(ProviderFamily::OpenAi),
-        "anthropic" => Ok(ProviderFamily::Anthropic),
-        "gemini" => Ok(ProviderFamily::Gemini),
-        "xai" => Ok(ProviderFamily::Xai),
-        "opencode" => Ok(ProviderFamily::Opencode),
-        "poolside" => Ok(ProviderFamily::Poolside),
-        other => anyhow::bail!("unsupported model profile provider_family {other:?}"),
-    }
-}
-
 fn parse_schema_policy(value: &str) -> anyhow::Result<ModelSchemaPolicy> {
     match value {
         "standard_required_first" => Ok(ModelSchemaPolicy::StandardRequiredFirst),
@@ -200,22 +181,49 @@ fn parse_instruction_overlay(value: &str) -> anyhow::Result<ModelInstructionOver
 #[cfg(test)]
 mod tests {
     use super::*;
+    use roder_api::catalog::{PROVIDER_CODEX, PROVIDER_MOCK, PROVIDER_OPENAI};
 
     #[test]
     fn model_profile_defaults_include_catalog_values() {
         let profiles = resolve_model_profiles(&ModelProfileOverrides::default()).unwrap();
-        let profile = profiles.get("gpt-5.5").unwrap();
+        let key = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5");
+        let profile = profiles.get(&key).unwrap();
 
-        assert_eq!(profile.provider_family, ProviderFamily::OpenAi);
+        assert_eq!(profile.model_ref(), key);
         assert_eq!(profile.edit_tool.as_deref(), Some(EDIT_TOOL_PATCH));
         assert_eq!(profile.reasoning.execution.as_deref(), Some(REASONING_LOW));
     }
 
     #[test]
-    fn model_profile_overrides_merge_into_builtin_profile() {
+    fn model_profile_overrides_do_not_collide_across_providers() {
+        let openai_key = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5");
+        let codex_key = ModelRef::roder(PROVIDER_CODEX, "gpt-5.5");
         let mut overrides = ModelProfileOverrides::default();
         overrides.profiles.insert(
-            "gpt-5.5".to_string(),
+            openai_key.clone(),
+            ModelHarnessProfileOverride {
+                parallel_tool_calls: Some(false),
+                auto_compact_token_limit: Some(180_000),
+                ..Default::default()
+            },
+        );
+
+        let profiles = resolve_model_profiles(&overrides).unwrap();
+        let openai_profile = profiles.get(&openai_key).unwrap();
+        let codex_profile = profiles.get(&codex_key).unwrap();
+
+        assert_eq!(openai_profile.parallel_tool_calls, Some(false));
+        assert_eq!(openai_profile.auto_compact_token_limit, Some(180_000));
+        assert_eq!(codex_profile.parallel_tool_calls, Some(true));
+        assert_ne!(codex_profile.auto_compact_token_limit, Some(180_000));
+    }
+
+    #[test]
+    fn model_profile_overrides_merge_into_builtin_profile() {
+        let key = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5");
+        let mut overrides = ModelProfileOverrides::default();
+        overrides.profiles.insert(
+            key.clone(),
             ModelHarnessProfileOverride {
                 schema_policy: Some("standard_required_first".to_string()),
                 reasoning: ModelProfileReasoningOverride {
@@ -229,7 +237,7 @@ mod tests {
         );
 
         let profiles = resolve_model_profiles(&overrides).unwrap();
-        let profile = profiles.get("gpt-5.5").unwrap();
+        let profile = profiles.get(&key).unwrap();
 
         assert_eq!(
             profile.schema_policy,
@@ -247,7 +255,7 @@ mod tests {
     fn model_profile_validation_rejects_unknown_edit_tool() {
         let mut overrides = ModelProfileOverrides::default();
         overrides.profiles.insert(
-            "gpt-5.5".to_string(),
+            ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5"),
             ModelHarnessProfileOverride {
                 edit_tool: Some("legacy_replace".to_string()),
                 ..Default::default()
@@ -265,7 +273,7 @@ mod tests {
     fn model_profile_validation_rejects_unsupported_reasoning() {
         let mut overrides = ModelProfileOverrides::default();
         overrides.profiles.insert(
-            "mock".to_string(),
+            ModelRef::roder(PROVIDER_MOCK, "mock"),
             ModelHarnessProfileOverride {
                 reasoning: ModelProfileReasoningOverride {
                     execution: Some("high".to_string()),
@@ -281,9 +289,10 @@ mod tests {
 
     #[test]
     fn model_profile_validation_accepts_xhigh_for_supported_models() {
+        let key = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5");
         let mut overrides = ModelProfileOverrides::default();
         overrides.profiles.insert(
-            "gpt-5.5".to_string(),
+            key.clone(),
             ModelHarnessProfileOverride {
                 reasoning: ModelProfileReasoningOverride {
                     orientation: Some(REASONING_XHIGH.to_string()),
@@ -295,21 +304,17 @@ mod tests {
 
         let profiles = resolve_model_profiles(&overrides).unwrap();
         assert_eq!(
-            profiles
-                .get("gpt-5.5")
-                .unwrap()
-                .reasoning
-                .orientation
-                .as_deref(),
+            profiles.get(&key).unwrap().reasoning.orientation.as_deref(),
             Some(REASONING_XHIGH)
         );
     }
 
     #[test]
     fn model_profile_validation_accepts_ultra_for_supported_models() {
+        let key = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.6-sol");
         let mut overrides = ModelProfileOverrides::default();
         overrides.profiles.insert(
-            "gpt-5.6-sol".to_string(),
+            key.clone(),
             ModelHarnessProfileOverride {
                 reasoning: ModelProfileReasoningOverride {
                     orientation: Some(REASONING_ULTRA.to_string()),
@@ -321,12 +326,7 @@ mod tests {
 
         let profiles = resolve_model_profiles(&overrides).unwrap();
         assert_eq!(
-            profiles
-                .get("gpt-5.6-sol")
-                .unwrap()
-                .reasoning
-                .orientation
-                .as_deref(),
+            profiles.get(&key).unwrap().reasoning.orientation.as_deref(),
             Some(REASONING_ULTRA)
         );
     }

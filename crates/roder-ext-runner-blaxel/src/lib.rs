@@ -117,13 +117,12 @@ impl RemoteRunnerProvider for BlaxelRunnerProvider {
     }
 
     fn setup_hint(&self) -> Option<String> {
-        let has_token = [config::RODER_TOKEN_ENV, TOKEN_ENV, config::BL_TOKEN_ENV]
-            .iter()
-            .any(|name| {
-                std::env::var(name)
-                    .ok()
-                    .is_some_and(|value| !value.trim().is_empty())
-            });
+        let has_token = roder_ext_runner_hosted_common::config::first_env(&[
+            config::RODER_TOKEN_ENV,
+            TOKEN_ENV,
+            config::BL_TOKEN_ENV,
+        ])
+        .is_some();
         if has_token {
             None
         } else {
@@ -139,10 +138,11 @@ impl RemoteRunnerProvider for BlaxelRunnerProvider {
         if config.token.is_empty() {
             anyhow::bail!("blaxel runner token cannot be empty");
         }
-        if !destination.default_manifest.mounts.is_empty() {
-            anyhow::bail!("blaxel runner does not support managed mounts");
-        }
-        Ok(())
+        roder_ext_runner_hosted_common::validation::validate_mounts(
+            PROVIDER_ID,
+            &destination.default_manifest.mounts,
+            &self.capabilities().mounts,
+        )
     }
 
     async fn create_session(

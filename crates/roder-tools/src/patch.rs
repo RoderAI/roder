@@ -7,7 +7,17 @@ use serde_json::json;
 use crate::backend::{WorkspaceBackendHandle, backend_from_context_or_fallback};
 use crate::files::{parse, result};
 use crate::hunk_output;
+use crate::registration::ToolRegistrar;
 use crate::workspace::Workspace;
+
+pub(crate) fn register(
+    registrar: &mut ToolRegistrar<'_>,
+    workspace: Workspace,
+    backend: WorkspaceBackendHandle,
+) -> anyhow::Result<()> {
+    registrar.register(ApplyPatchTool { workspace, backend })?;
+    Ok(())
+}
 
 pub(crate) struct ApplyPatchTool {
     pub(crate) workspace: Workspace,

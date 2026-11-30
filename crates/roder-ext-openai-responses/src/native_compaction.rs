@@ -1,10 +1,19 @@
-use super::*;
-use futures::StreamExt;
-#[cfg(test)]
-#[path = "native_compaction_transaction_tests.rs"]
-mod transaction_tests;
+//! Native Responses remote compaction (`compaction_trigger`) flow.
 
-pub(super) async fn compact(
+use futures::StreamExt;
+use roder_api::inference::{
+    AgentInferenceRequest, InferenceEvent, InferenceEventStream, InferenceTurnContext,
+};
+use roder_api::provider_error::{ProviderFailure, ProviderFailureKind};
+use serde_json::{Value, json};
+
+use crate::engine::OpenAiResponsesEngine;
+use crate::request_mapping::{RequestMappingOptions, map_request_with_options};
+use crate::response_stream::stream_responses_sse_with_client_tool_search;
+use crate::response_transport::send_responses_request;
+use crate::response_websocket::{try_websocket_stream, websocket_requested};
+
+pub(crate) async fn compact(
     engine: &OpenAiResponsesEngine,
     ctx: InferenceTurnContext<'_>,
     mut request: AgentInferenceRequest,
@@ -25,16 +34,14 @@ pub(super) async fn compact(
     request.output = Default::default();
     engine.apply_provider_capabilities(&mut request);
     request.tool_choice = roder_api::tools::ToolChoice::Auto;
-    let (mut body, names) = OpenAiResponsesEngine::map_request_with_options(
+    let (mut body, names) = map_request_with_options(
         &request,
         RequestMappingOptions {
-            profile: engine.profile,
+            dialect: engine.dialect.as_ref(),
             thread_id: Some(ctx.thread_id),
         },
     );
     body.as_object_mut().unwrap().remove("context_management");
-    // Codex remote V2 keeps current tools and instructions for both API keys
-    // and subscriptions, requesting an opaque boundary on the Responses stream.
     let retained = retained_client_messages(&body);
     body["input"]
         .as_array_mut()
@@ -47,7 +54,7 @@ pub(super) async fn compact(
             &engine.headers,
             ctx.thread_id,
             &body,
-            names.api_name_to_tool_name.clone(),
+            names.clone(),
             None,
         )
         .await?
@@ -68,7 +75,7 @@ pub(super) async fn compact(
             .await?;
             stream_responses_sse_with_client_tool_search(
                 response.response,
-                names.api_name_to_tool_name,
+                names,
                 response.retry_events,
                 response.idle_timeout,
                 None,
@@ -79,8 +86,6 @@ pub(super) async fn compact(
 }
 
 fn retained_client_messages(body: &Value) -> Vec<Value> {
-    // Codex retains recent client-authored messages alongside the boundary.
-    // Budget text conservatively; image byte limits are enforced at dispatch.
     let mut chars = 0;
     let mut retained: Vec<_> = body["input"]
         .as_array()
@@ -106,7 +111,7 @@ fn retained_client_messages(body: &Value) -> Vec<Value> {
     retained
 }
 
-fn compaction_stream(
+pub(crate) fn compaction_stream(
     mut stream: InferenceEventStream,
     retained: Vec<Value>,
 ) -> InferenceEventStream {
@@ -117,10 +122,13 @@ fn compaction_stream(
                 InferenceEvent::Compaction(progress) => {
                     if progress.status == "completed" && let Some(item) = progress.item.clone() {
                         if item.get("encrypted_content").and_then(Value::as_str).is_none_or(|value| value.is_empty()) {
-                            Err(ProviderFailure::new(ProviderFailureKind::Protocol,"compaction boundary is missing encrypted content"))?;
+                            Err(ProviderFailure::new(ProviderFailureKind::Protocol, "compaction boundary is missing encrypted content"))?;
                         }
-                        if boundary.as_ref().is_some_and(|prior:&Value|prior.get("id") != item.get("id") || prior.get("encrypted_content") != item.get("encrypted_content")) {
-                            Err(ProviderFailure::new(ProviderFailureKind::Protocol,"compaction response contains multiple opaque boundaries"))?;
+                        if boundary.as_ref().is_some_and(|prior: &Value| {
+                            prior.get("id") != item.get("id")
+                                || prior.get("encrypted_content") != item.get("encrypted_content")
+                        }) {
+                            Err(ProviderFailure::new(ProviderFailureKind::Protocol, "compaction response contains multiple opaque boundaries"))?;
                         }
                         if boundary.is_none() {
                             boundary = Some(item);
@@ -129,29 +137,48 @@ fn compaction_stream(
                     yield InferenceEvent::Compaction(progress);
                 }
                 InferenceEvent::Completed(completion) => {
-                    let item = boundary.ok_or_else(|| ProviderFailure::new(ProviderFailureKind::Protocol,"compaction completed without an opaque boundary"))?;
+                    let item = boundary.ok_or_else(|| {
+                        ProviderFailure::new(
+                            ProviderFailureKind::Protocol,
+                            "compaction completed without an opaque boundary",
+                        )
+                    })?;
                     let mut window = retained.clone();
                     window.push(item.clone());
-                    yield InferenceEvent::ProviderMetadata(json!({"output":[item],"compacted_input":window}));
+                    yield InferenceEvent::ProviderMetadata(json!({"output": [item], "compacted_input": window}));
                     yield InferenceEvent::Completed(completion);
                     return;
                 }
                 InferenceEvent::ToolCallCompleted(_) => {
-                    Err(ProviderFailure::new(ProviderFailureKind::Protocol,"compaction emitted an executable tool call"))?;
+                    Err(ProviderFailure::new(ProviderFailureKind::Protocol, "compaction emitted an executable tool call"))?;
                 }
                 InferenceEvent::Usage(usage) => yield InferenceEvent::Usage(usage),
-                InferenceEvent::ProviderMetadata(metadata) if metadata.get("output").is_none() => yield InferenceEvent::ProviderMetadata(metadata),
-                InferenceEvent::Failed(failure) => Err(ProviderFailure::new(ProviderFailureKind::Protocol,failure.message))?,
+                InferenceEvent::ProviderMetadata(metadata) if metadata.get("output").is_none() => {
+                    yield InferenceEvent::ProviderMetadata(metadata)
+                }
+                InferenceEvent::Failed(failure) => {
+                    Err(ProviderFailure::new(ProviderFailureKind::Protocol, failure.message))?
+                }
                 _ => {}
             }
         }
-        Err(ProviderFailure::new(ProviderFailureKind::StreamInterrupted,"compaction stream ended before terminal completion"))?;
+        Err(ProviderFailure::new(
+            ProviderFailureKind::StreamInterrupted,
+            "compaction stream ended before terminal completion",
+        ))?;
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use roder_api::catalog::{PROVIDER_CODEX, PROVIDER_OPENAI};
+    use roder_api::inference::{
+        CompactionProgress, CompletionMetadata, HostedWebSearchMode, InferenceEngine,
+    };
+    use roder_api::provider_capabilities::{RemoteCompaction, ResponsesProviderCapabilities};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     #[tokio::test]
     async fn custom_responses_provider_keeps_local_compaction_fallback() {
         let engine = OpenAiResponsesEngine::new_custom_provider(
@@ -169,7 +196,7 @@ mod tests {
                     turn_id: "turn",
                     tool_executor: None,
                 },
-                super::super::tests::request(),
+                crate::tests::request(),
             )
             .await
             .unwrap();
@@ -179,7 +206,7 @@ mod tests {
     #[test]
     fn compacted_window_replays_all_retained_items_without_pruning_before_boundary() {
         use roder_api::transcript::{TranscriptItem, UserMessage};
-        let mut request = super::super::tests::request();
+        let mut request = crate::tests::request();
         let window = json!([
             {"type":"message","role":"user","content":[{"type":"input_text","text":"retain goal"}]},
             {"type":"compaction","id":"boundary","encrypted_content":"opaque"},
@@ -196,6 +223,7 @@ mod tests {
         assert_eq!(body["input"][2], window[2]);
         assert_eq!(body["input"].as_array().unwrap().len(), 4);
     }
+
     #[tokio::test]
     async fn in_progress_compaction_is_not_committed_and_duplicate_done_is_deduplicated() {
         let boundary = json!({"type":"compaction","id":"boundary","encrypted_content":"opaque"});
@@ -243,6 +271,7 @@ mod tests {
             1
         );
     }
+
     #[tokio::test]
     async fn codex_compaction_boundary_is_not_committed_before_disconnect() {
         let boundary = json!({"type":"compaction","id":"boundary","encrypted_content":"opaque"});
@@ -252,14 +281,14 @@ mod tests {
             tokens_before: None,
             tokens_after: None,
             duration_ms: None,
-            item: Some(boundary.clone()),
+            item: Some(boundary),
         };
         let stream: InferenceEventStream = Box::pin(futures::stream::iter(vec![
             Ok(InferenceEvent::Compaction(progress)),
             Err(ProviderFailure::new(ProviderFailureKind::StreamInterrupted, "closed").into()),
         ]));
         let retained = vec![json!({"type":"message","role":"user","content":"goal"})];
-        let mut stream = compaction_stream(stream, retained.clone());
+        let mut stream = compaction_stream(stream, retained);
         assert!(matches!(
             stream.next().await.unwrap().unwrap(),
             InferenceEvent::Compaction(_)
@@ -276,12 +305,6 @@ mod tests {
             ProviderFailureKind::StreamInterrupted
         );
     }
-}
-
-#[cfg(test)]
-mod http_tests {
-    use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[tokio::test]
     async fn api_key_and_codex_compaction_use_streamed_trigger_and_replay_opaque_state() {
@@ -359,7 +382,7 @@ mod http_tests {
             let done = json!({"type":"response.output_item.done","item":server_boundary});
             let completed = json!({"type":"response.completed","response":{"id":"compact-response","output":[server_boundary],"usage":{"input_tokens":100,"output_tokens":20,"total_tokens":120}}});
             let sse = format!("data: {done}\n\ndata: {completed}\n\n");
-            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",sse.len()).as_bytes()).await.unwrap();
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}", sse.len()).as_bytes()).await.unwrap();
         });
         let engine = if provider == "custom" {
             OpenAiResponsesEngine::new_custom_provider(
@@ -382,13 +405,12 @@ mod http_tests {
         };
         assert!(engine.supports_native_compaction());
         assert_eq!(engine.requires_native_compaction(), provider != "custom");
-        let mut request = crate::provider::tests::request();
+        let mut request = crate::tests::request();
         request.model.provider = provider.into();
         request.model.model = model.into();
         if provider == "custom" {
             request.runtime.hosted_web_search.mode = HostedWebSearchMode::Live;
         }
-        // Parent output/tool constraints must not constrain the compaction step.
         request.tool_choice = roder_api::tools::ToolChoice::Specific("echo".into());
         let mut stream = engine
             .compact_turn(

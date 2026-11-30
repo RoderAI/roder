@@ -34,6 +34,18 @@ impl CapabilityRequest {
     }
 }
 
+impl From<&str> for CapabilityRequest {
+    fn from(id: &str) -> Self {
+        Self::new(id)
+    }
+}
+
+impl From<String> for CapabilityRequest {
+    fn from(id: String) -> Self {
+        Self::new(id)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilityGrant {

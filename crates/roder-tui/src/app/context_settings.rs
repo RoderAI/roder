@@ -88,7 +88,7 @@ impl<C: AppClient> TuiApp<C> {
             || "unknown".to_string(),
             |value| format!("{} tokens", tokens(value)),
         );
-        let maximum = lookup_model_for_provider(&self.provider, &self.model)
+        let maximum = lookup_provider_model(&self.provider, &self.model)
             .map(|model| format!("{} tokens", tokens(model.max_context_window)))
             .unwrap_or_else(|| "provider-specific".to_string());
         let text = vec![

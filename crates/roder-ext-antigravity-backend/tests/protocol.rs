@@ -84,16 +84,22 @@ async fn discovers_models_and_switches_config_before_streaming() {
         .await
         .unwrap();
     assert_eq!(models.len(), 2);
+    assert_eq!(models[0].provider, "google");
     assert_eq!(models[0].id, "gemini-one");
+    assert_eq!(
+        models[0].model_ref("antigravity").to_string(),
+        "antigravity/google/gemini-one"
+    );
     assert!(models[0].is_default);
     assert_eq!(models[0].reasoning_efforts, ["low", "high"]);
+    assert_eq!(models[1].provider, "google");
     assert!(models[1].reasoning_efforts.is_empty());
     let mut session = fixture.backend().connect(fixture.start()).await.unwrap();
     session
         .send(
             "hello".into(),
             None,
-            Some("gemini-two".into()),
+            Some("antigravity/google/gemini-two".into()),
             Some("high".into()),
         )
         .await

@@ -53,10 +53,7 @@ impl Runtime {
             .apply_goal_instructions(thread_id, instructions, mode)
             .await?;
         Ok(AgentInferenceRequest {
-            model: ModelSelection {
-                provider: provider.into(),
-                model: model.into(),
-            },
+            model: ModelSelection::roder(provider, model),
             instructions,
             transcript: Vec::new(),
             tools,

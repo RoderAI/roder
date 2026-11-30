@@ -118,10 +118,7 @@ mod tests {
 
     fn sample_request() -> AgentInferenceRequest {
         AgentInferenceRequest {
-            model: ModelSelection {
-                provider: "custom-chat".into(),
-                model: "model".into(),
-            },
+            model: ModelSelection::roder("custom-chat", "model"),
             instructions: Default::default(),
             transcript: vec![],
             tools: ["read_file", "shell", "grep"]

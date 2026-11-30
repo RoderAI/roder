@@ -1,10 +1,11 @@
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use roder_ext_runner_hosted_common::response::{decode_json_with_summary, ensure_ok_with_summary};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::config::BlaxelConfig;
+use crate::config::{BlaxelConfig, PROVIDER_ID};
 
 mod lifecycle;
 mod process;
@@ -372,40 +373,11 @@ async fn decode<T: serde::de::DeserializeOwned>(
     response: reqwest::Response,
     action: &str,
 ) -> anyhow::Result<T> {
-    let status = response.status();
-    let body = response.text().await.unwrap_or_default();
-    if !status.is_success() {
-        bail!(
-            "blaxel {action} failed ({status}): {}",
-            error_summary(&body)
-        );
-    }
-    serde_json::from_str(&body).with_context(|| format!("decode blaxel {action} response"))
+    decode_json_with_summary(response, PROVIDER_ID, action).await
 }
 
 async fn ensure_ok(response: reqwest::Response, action: &str) -> anyhow::Result<()> {
-    let status = response.status();
-    if status.is_success() {
-        return Ok(());
-    }
-    let body = response.text().await.unwrap_or_default();
-    bail!(
-        "blaxel {action} failed ({status}): {}",
-        error_summary(&body)
-    );
-}
-
-/// Extract a short error message without echoing secrets or large bodies.
-fn error_summary(body: &str) -> String {
-    if let Ok(value) = serde_json::from_str::<Value>(body)
-        && let Some(message) = value
-            .get("message")
-            .or_else(|| value.get("error"))
-            .and_then(Value::as_str)
-    {
-        return message.to_string();
-    }
-    body.chars().take(200).collect()
+    ensure_ok_with_summary(response, PROVIDER_ID, action).await
 }
 
 /// Poll the control plane until the sandbox reports an endpoint URL, then wake

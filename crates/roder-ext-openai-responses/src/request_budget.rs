@@ -1,6 +1,8 @@
-use super::*;
+//! Request JSON serialization and image payload accounting.
 
-pub(super) struct RequestPayload {
+use serde_json::{Value, json};
+
+pub(crate) struct RequestPayload {
     pub bytes: bytes::Bytes,
     pub metadata: Value,
 }
@@ -9,7 +11,7 @@ pub(super) struct RequestPayload {
 /// to fit a client-side size budget: the provider reports an oversized request
 /// (HTTP 413 or a context-window error) and the runtime compacts in response.
 /// Unchanged history also keeps the provider prompt cache valid.
-pub(super) fn prepare_request_payload(body: &Value) -> anyhow::Result<RequestPayload> {
+pub(crate) fn prepare_request_payload(body: &Value) -> anyhow::Result<RequestPayload> {
     let bytes = serde_json::to_vec(body)?;
     let (images, image_bytes) = image_sizes(body);
     Ok(RequestPayload {
@@ -50,6 +52,7 @@ fn image_sizes(value: &Value) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn large_requests_are_sent_unchanged_for_the_provider_to_judge() {
         let image = |id| json!({"type":"function_call_output","call_id":id,"output":[{"type":"input_image","image_url":format!("data:image/png;base64,{}","x".repeat(20 * 1024 * 1024))}]});

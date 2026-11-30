@@ -16,15 +16,15 @@ pytestmark = pytest.mark.asyncio
 _STARTUP_TIMEOUT = 12
 
 
-async def _ready(tui: TuiSession, gode_bin: str, gode_env: dict[str, str]) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+async def _ready(tui: TuiSession, roder_bin: str, roder_env: dict[str, str]) -> None:
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await tui.wait_for_text("Ask Roder to work on this repo", timeout=_STARTUP_TIMEOUT)
 
 
 async def test_ctrl_p_opens_menu(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
     await tui.wait_for_text("Menu", timeout=3)
     # The menu header advertises the controls.
@@ -33,9 +33,9 @@ async def test_ctrl_p_opens_menu(
 
 
 async def test_menu_lists_known_options(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
     await tui.wait_for_text("Menu", timeout=3)
     for expected in ("Providers", "Models"):
@@ -43,9 +43,9 @@ async def test_menu_lists_known_options(
 
 
 async def test_escape_closes_menu(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
     await tui.wait_for_text("Menu", timeout=3)
     await tui.press("escape")
@@ -57,10 +57,10 @@ async def test_escape_closes_menu(
 
 
 async def test_arrow_keys_navigate_menu(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
     """The triangle marker (›) sits next to the currently selected row."""
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
     await tui.wait_for_text("Menu", timeout=3)
     # The first item (Providers) starts selected. Move down once.

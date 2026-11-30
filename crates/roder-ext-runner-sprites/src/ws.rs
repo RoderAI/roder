@@ -19,6 +19,8 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::Message;
 
+use roder_ext_runner_hosted_common::config::{encode_query_pairs, http_to_ws_url};
+
 use crate::client::SpritesClient;
 use crate::exec_ws::{ExecFrame, decode_non_tty_frame};
 
@@ -42,19 +44,7 @@ pub struct WsExecOutcome {
 
 impl SpritesClient {
     fn ws_url(&self, sprite_name: &str, path_and_query: &str) -> String {
-        let url = format!(
-            "{}/v1/sprites/{}{}",
-            self.config.base_url,
-            urlencoding::encode(sprite_name),
-            path_and_query
-        );
-        if let Some(rest) = url.strip_prefix("https://") {
-            format!("wss://{rest}")
-        } else if let Some(rest) = url.strip_prefix("http://") {
-            format!("ws://{rest}")
-        } else {
-            url
-        }
+        http_to_ws_url(&self.sprite_url(sprite_name, path_and_query))
     }
 
     fn ws_request(
@@ -92,11 +82,7 @@ impl SpritesClient {
         for (key, value) in &request.env {
             query.push(("env".to_string(), format!("{key}={value}")));
         }
-        let query = query
-            .iter()
-            .map(|(key, value)| format!("{key}={}", urlencoding::encode(value)))
-            .collect::<Vec<_>>()
-            .join("&");
+        let query = encode_query_pairs(&query);
         let url = self.ws_url(sprite_name, &format!("/exec?{query}"));
         let (mut stream, _) = connect_async(self.ws_request(&url)?)
             .await

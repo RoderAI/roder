@@ -24,7 +24,7 @@ struct DialogCopy {
 pub(super) fn render_confirm_dialog(
     f: &mut Frame<'_>,
     area: Rect,
-    state: ConfirmDialogState,
+    state: &ConfirmDialogState,
     theme: Theme,
 ) {
     let dialog_area = centered_rect(area, dialog_width(area), 9.min(area.height));

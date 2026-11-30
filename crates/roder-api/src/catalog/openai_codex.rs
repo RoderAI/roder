@@ -3,6 +3,7 @@ use super::{
     REASONING_MAX, REASONING_MEDIUM, REASONING_NONE, REASONING_ULTRA, REASONING_XHIGH,
     ReasoningOption, STANDARD_REASONING,
 };
+use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
 const GPT_56_REASONING: &[ReasoningOption] = &[
     ReasoningOption {
@@ -238,6 +239,9 @@ const fn openai_codex_model(
         supports_tools: true,
         supports_structured: false,
         edit_tool: Some(EDIT_TOOL_PATCH),
+        schema_policy: ModelSchemaPolicy::RequiredFirstFlat,
+        instruction_overlay: ModelInstructionOverlay::LiteralToolOutputs,
+        parallel_tool_calls: true,
         hidden: false,
     }
 }
@@ -245,7 +249,7 @@ const fn openai_codex_model(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PROVIDER_CODEX, lookup_model_for_provider, models_for_codex, models_for_provider};
+    use crate::{PROVIDER_CODEX, lookup_provider_model, models_for_codex, models_for_provider};
 
     #[test]
     fn gpt_62_models_are_selectable_with_reasoning_and_context_metadata() {
@@ -254,7 +258,7 @@ mod tests {
             ("gpt-6.2-sol", "GPT-6.2 Sol", REASONING_LOW),
         ] {
             for provider in [PROVIDER_OPENAI, PROVIDER_CODEX] {
-                let model = lookup_model_for_provider(provider, id).unwrap();
+                let model = lookup_provider_model(provider, id).unwrap();
                 assert_eq!(model.display_name, name);
                 assert_eq!(model.default_reasoning, default_reasoning);
                 assert_eq!(model.context_window, 500_000);

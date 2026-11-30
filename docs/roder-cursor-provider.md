@@ -136,7 +136,7 @@ Low-level `InferenceEngine` integrators must retain and replay provider metadata
 
 ## Model listing (live + on-disk cache)
 
-`list_models` keeps the model set up to date from Cursor's own model picker RPC, then caches the merged result on disk (same pattern as the OpenAI/OpenCode/Poolside providers):
+`list_models` keeps the model set up to date from Cursor's own model picker RPC, then caches the merged result on disk (same pattern as the OpenAI/OpenCode providers):
 
 - **RPC:** `POST {backend}/aiserver.v1.AiService/AvailableModels` (Connect unary). Use `content-type: application/json` with body `{}` (the JSON Connect codec; `application/connect+proto` returns HTTP 415 for unary). Auth is the same exchanged access token + `connect-protocol-version: 1`, `x-cursor-client-type: cli`, `x-cursor-client-version`, `x-ghost-mode: true` headers as `AgentService/Run`. Backend host is the API key exchange host (`api2.cursor.sh`), not the AgentService host.
 - **Response:** `{ models: [ { serverModelName, clientDisplayName, supportsAgent, supportsImages, supportsThinking, tooltipData{ markdownContent } } ] }`.

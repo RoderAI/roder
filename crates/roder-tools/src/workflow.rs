@@ -1,20 +1,21 @@
 use std::sync::Arc;
 
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use crate::files::{parse, require_nonempty, result};
+use crate::registration::ToolRegistrar;
 
-pub(crate) fn register(registry: &mut ToolRegistry) -> anyhow::Result<()> {
+pub(crate) fn register(registrar: &mut ToolRegistrar<'_>) -> anyhow::Result<()> {
     let plan_state = Arc::new(Mutex::new(PlanState::default()));
 
-    registry.register(Arc::new(UpdatePlanTool { state: plan_state }))?;
-    crate::goals::register(registry)?;
-    registry.register(Arc::new(RequestUserInputTool))
+    registrar
+        .register(UpdatePlanTool { state: plan_state })?
+        .register_group(crate::goals::register)?
+        .register(RequestUserInputTool)?;
+    Ok(())
 }
 
 #[derive(Debug, Default)]

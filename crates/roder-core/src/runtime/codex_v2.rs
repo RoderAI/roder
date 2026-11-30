@@ -133,20 +133,21 @@ impl Runtime {
                 // keep this branch defensive for older persisted selections.
                 REASONING_NONE.to_string()
             });
+        let model_ref = ModelRef::roder(&provider, &model);
         let reasoning = match reasoning_effort {
             Some(reasoning) => {
-                validate_reasoning_effort(&model, &reasoning)?;
+                validate_reasoning_effort(&provider, &model, &reasoning)?;
                 reasoning
             }
-            None if model_supports_reasoning_effort(&model, &inherited_reasoning) => {
+            None if model_supports_reasoning_effort(&model_ref, &inherited_reasoning) => {
                 inherited_reasoning
             }
             None => {
                 let cfg = self.config.read().await;
-                effective_reasoning_for_model(&cfg, &model)
+                effective_reasoning_for_model(&cfg, &provider, &model)
             }
         };
-        validate_reasoning_effort(&model, &reasoning)?;
+        validate_reasoning_effort(&provider, &model, &reasoning)?;
         let child_selection =
             ModelSelectionMode::manual(provider.clone(), model.clone(), Some(reasoning));
         let existing_team = self.list_teams().await.into_iter().find(|team| {
@@ -189,7 +190,7 @@ impl Runtime {
         };
         // The shared spawn lock remains held through the initial follow-up turn, so live
         // capacity is reserved atomically without persisting a synthetic Running member.
-        self.ensure_codex_v2_team_capacity(&team, "__new_agent__", Some(&model))
+        self.ensure_codex_v2_team_capacity(&team, "__new_agent__", Some(&model_ref))
             .await?;
 
         if team
@@ -374,7 +375,7 @@ impl Runtime {
             Some(reasoning) => reasoning.to_string(),
             None => {
                 let cfg = self.config.read().await;
-                effective_reasoning_for_model(&cfg, &concrete.model)
+                effective_reasoning_for_model(&cfg, &concrete.provider, &concrete.model)
             }
         };
         Ok(ModelSelectionMode::manual(

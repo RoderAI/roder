@@ -239,8 +239,10 @@ fn runtime(
         policy_mode: PolicyMode::Bypass,
         ..Default::default()
     };
-    cfg.model_parallel_tool_calls
-        .insert(cfg.default_model.clone(), true);
+    cfg.model_parallel_tool_calls.insert(
+        roder_api::ModelRef::roder(&cfg.default_provider, &cfg.default_model),
+        true,
+    );
     cfg.reliability.provider_retry_max_attempts = 2;
     cfg.reliability.provider_retry_initial_backoff_ms = 0;
     if provider == "openai" {

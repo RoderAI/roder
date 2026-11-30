@@ -5,7 +5,7 @@ use roder_protocol::{
 };
 
 impl AppServer {
-    pub(super) async fn handle_provider_configure(
+    pub(crate) async fn handle_provider_configure(
         &self,
         params: ProviderConfigureParams,
     ) -> Result<serde_json::Value, JsonRpcError> {
@@ -47,7 +47,7 @@ impl AppServer {
         .unwrap())
     }
 
-    pub(super) async fn handle_provider_clear(
+    pub(crate) async fn handle_provider_clear(
         &self,
         params: ProviderClearParams,
     ) -> Result<serde_json::Value, JsonRpcError> {

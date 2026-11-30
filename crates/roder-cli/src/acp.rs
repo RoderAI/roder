@@ -36,13 +36,16 @@ pub(crate) async fn run_acp_cli(args: &[String]) -> anyhow::Result<()> {
 
 fn acp_config(mut config: roder_config::Config) -> roder_config::Config {
     // A fresh editor installation must use a real provider instead of mock inference.
-    if config.provider.is_none() {
+    if config.provider.is_none() && config.model.is_none() {
         config.provider = Some(roder_api::catalog::PROVIDER_CODEX.to_string());
     }
     config
 }
 
 fn uses_codex(config: &roder_config::Config) -> bool {
+    if let Ok(Some(model_ref)) = config.default_model_ref() {
+        return model_ref.provider == roder_api::catalog::PROVIDER_CODEX;
+    }
     let provider = config.provider.as_deref().unwrap_or_default();
     let provider = provider
         .split_once('/')

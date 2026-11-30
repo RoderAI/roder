@@ -134,10 +134,7 @@ mod tests {
             turn_id: "turn".to_string(),
             round_index: 0,
             runtime_profile: RuntimeProfile::Interactive,
-            default_selection: ModelSelection {
-                provider: "mock".to_string(),
-                model: "mock".to_string(),
-            },
+            default_selection: ModelSelection::roder("mock", "mock"),
             requested_selection: None,
             phase: Some(SpeedPolicyPhase::Recovery),
             transcript: InferenceRoutingTranscriptSummary {

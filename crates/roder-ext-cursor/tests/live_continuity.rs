@@ -10,10 +10,7 @@ use serde_json::json;
 
 fn request(transcript: Vec<TranscriptItem>) -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "cursor".into(),
-            model: "composer-2.5".into(),
-        },
+        model: ModelSelection::roder("cursor", "composer-2.5"),
         instructions: InstructionBundle::default(),
         transcript,
         tools: vec![],

@@ -12,44 +12,46 @@ The full mission, design philosophy, and architectural commitments live in [`WHI
 
 ## Provider quickstart
 
-Roder model labels use `provider/model`, for example `openai/gpt-6-sol` or
-`synthetic/syn:large:text`. Select a provider/model from the TUI provider menu,
+Roder model references use canonical `<backend>/<provider>/<model_id>` format,
+for example `roder/openai/gpt-6-sol`, `roder/synthetic/syn:large:text`,
+`codex/openai/gpt-6.2-astra`, `claude-code/anthropic/sonnet`, or
+`pi/anthropic/claude-sonnet-4-5`. Select a model from the TUI picker (`Ctrl+P`),
+switch live or across backends with `/model <backend>/<provider>/<model_id>` or
+`/backend`, launch directly with `roder --model <backend>/<provider>/<model_id>`,
 or set defaults in `~/.roder/config.toml`:
 
 ```toml
-provider = "synthetic"
-model = "syn:large:text"
+model = "roder/synthetic/syn:large:text"
 
 [providers.synthetic]
 api_key_env = "SYNTHETIC_API_KEY"
 base_url = "https://api.synthetic.new/openai/v1"
 ```
 
-Quickstart for bundled chat providers:
+Quickstart for bundled native (`roder`) chat providers:
 
 | Provider | Setup | Example model |
 | --- | --- | --- |
-| OpenAI | `export OPENAI_API_KEY=...` | `openai/gpt-6-sol` |
-| Codex | `roder auth login codex` | `codex/gpt-6-sol` |
-| Anthropic | `export ANTHROPIC_API_KEY=...` | `anthropic/claude-sonnet-4-6` |
-| Gemini | `export GEMINI_API_KEY=...` | `gemini/gemini-3.5-flash` |
-| Vertex AI | `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json` | `vertex/gemini-3.5-flash` |
-| xAI | `export XAI_API_KEY=...` | `xai/grok-4.5` |
-| SuperGrok | `roder auth login supergrok` | `supergrok/grok-4.5` |
-| OpenCode Zen | `export OPENCODE_API_KEY=...` | `opencode/gpt-6-sol` |
-| OpenCode Go | `export OPENCODE_GO_API_KEY=...` | `opencode-go/kimi-k2.6` |
-| OpenRouter | `export OPENROUTER_API_KEY=...` | `openrouter/x-ai/grok-build-0.1` |
-| Fireworks AI | `export FIREWORKS_API_KEY=...` | `fireworks/accounts/fireworks/models/qwen3-235b-a22b` |
-| Poolside | `export POOLSIDE_API_KEY=...` | `poolside/poolside/laguna-m.1` |
-| Cursor | `export CURSOR_API_KEY=...` | `cursor/composer-2.5` |
-| Claude Code | `export RODER_CLAUDE_CODE_CLI_PATH=claude` | `claude-code/sonnet` |
-| Kimi Code | `roder auth login kimi-code` or `export KIMI_CODE_API_KEY=...` | `kimi-code/kimi-for-coding` |
-| Xiaomi MiMo | `export MIMO_API_KEY=...` | `xiaomi-mimo/mimo-v2.5-pro` |
-| Xiaomi MiMo Token Plan | `export MIMO_TOKEN_PLAN_API_KEY=tp-...` | `xiaomi-mimo-token-plan/mimo-v2.5-pro` |
-| Roder Cloud | `export RODER_CLOUD_API_KEY=...` and configure a base URL if needed | `roder-cloud/roder.cloud/free` |
-| Synthetic | `export SYNTHETIC_API_KEY=...` | `synthetic/syn:large:text` |
-| DeepSeek Platform | `export DEEPSEEK_API_KEY=...` | `deepseek/deepseek-chat` |
-| Hopper | `export HOPPER_API_KEY=...` | `hopper/deepseek-v4.1-flash-1017` |
+| OpenAI | `export OPENAI_API_KEY=...` | `roder/openai/gpt-6-sol` |
+| Codex | `roder auth login codex` | `roder/codex/gpt-6-sol` |
+| Anthropic | `export ANTHROPIC_API_KEY=...` | `roder/anthropic/claude-sonnet-4-6` |
+| Gemini | `export GEMINI_API_KEY=...` | `roder/gemini/gemini-3.5-flash` |
+| Vertex AI | `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json` | `roder/vertex/gemini-3.5-flash` |
+| xAI | `export XAI_API_KEY=...` | `roder/xai/grok-4.5` |
+| SuperGrok | `roder auth login supergrok` | `roder/supergrok/grok-4.5` |
+| OpenCode Zen | `export OPENCODE_API_KEY=...` | `roder/opencode/gpt-6-sol` |
+| OpenCode Go | `export OPENCODE_GO_API_KEY=...` | `roder/opencode-go/kimi-k2.6` |
+| OpenRouter | `export OPENROUTER_API_KEY=...` | `roder/openrouter/x-ai/grok-build-0.1` |
+| Fireworks AI | `export FIREWORKS_API_KEY=...` | `roder/fireworks/accounts/fireworks/models/qwen3-235b-a22b` |
+| Cursor | `export CURSOR_API_KEY=...` | `roder/cursor/composer-2.5` |
+| Claude Code | `export RODER_CLAUDE_CODE_CLI_PATH=claude` | `roder/claude-code/sonnet` |
+| Kimi Code | `roder auth login kimi-code` or `export KIMI_CODE_API_KEY=...` | `roder/kimi-code/kimi-for-coding` |
+| Xiaomi MiMo | `export MIMO_API_KEY=...` | `roder/xiaomi-mimo/mimo-v2.5-pro` |
+| Xiaomi MiMo Token Plan | `export MIMO_TOKEN_PLAN_API_KEY=tp-...` | `roder/xiaomi-mimo-token-plan/mimo-v2.5-pro` |
+| Roder Cloud | `export RODER_CLOUD_API_KEY=...` and configure a base URL if needed | `roder/roder-cloud/roder.cloud/free` |
+| Synthetic | `export SYNTHETIC_API_KEY=...` | `roder/synthetic/syn:large:text` |
+| DeepSeek Platform | `export DEEPSEEK_API_KEY=...` | `roder/deepseek/deepseek-chat` |
+| Hopper | `export HOPPER_API_KEY=...` | `roder/hopper/deepseek-v4.1-flash-1017` |
 
 Useful commands:
 
@@ -387,8 +389,6 @@ Fireworks provider setup is documented in [`docs/roder-fireworks-provider.md`](.
 
 OpenCode provider setup is documented in [`docs/roder-opencode-providers.md`](./docs/roder-opencode-providers.md). Use `opencode/<model>` for OpenCode Zen models or `opencode-go/<model>` for OpenCode Go models, with API keys from [`https://opencode.ai/auth`](https://opencode.ai/auth).
 
-Poolside provider setup is documented in [`docs/roder-poolside-providers.md`](./docs/roder-poolside-providers.md). Use `poolside/laguna-m.1` or `poolside/laguna-xs.2` with `POOLSIDE_API_KEY` or a key stored from the provider menu; API keys are managed at [`https://platform.poolside.ai/api-keys`](https://platform.poolside.ai/api-keys).
-
 Cursor provider setup is documented in [`docs/roder-cursor-provider.md`](./docs/roder-cursor-provider.md). Use `cursor/composer-2.5` with `CURSOR_API_KEY` or `RODER_CURSOR_API_KEY`; Roder exchanges the key and calls Cursor AgentService directly without invoking the Cursor CLI at inference runtime.
 
 Xiaomi MiMo provider setup is documented in [`docs/roder-xiaomi-mimo-providers.md`](./docs/roder-xiaomi-mimo-providers.md). Use `xiaomi-mimo/<model>` with `MIMO_API_KEY` for pay-as-you-go API access, or `xiaomi-mimo-token-plan/<model>` with `MIMO_TOKEN_PLAN_API_KEY` and the exclusive Token Plan base URL. Xiaomi TTS models are exposed through `roder speech synthesis-providers` and `speech/synthesize`, not the text model catalog.
@@ -410,7 +410,7 @@ Subagent setup for the `task` tool and disk-defined agents is documented in [`do
 Custom model edit-tool preferences can be set in `~/.roder/config.toml`:
 
 ```toml
-[models."my-openai-compatible-model"]
+[models."roder/local-openai/my-openai-compatible-model"]
 edit_tool = "patch" # or "edit"
 parallel_tool_calls = true # set false for custom models that need serial tool calls
 ```
@@ -674,14 +674,6 @@ fn main() -> anyhow::Result<()> {
 ```
 
 No fork is required. The lab or product builds its own distribution.
-
----
-
-## Relationship to `gode`
-
-This repository started as `gode`, a Go-native TUI coding agent and event-driven harness. That implementation proved the core behaviors Roder is built around: event-driven threads, provider abstraction, tool routing, thread storage, policy modes, and the app-server control plane.
-
-Roder is now the active implementation. The previous Go code has been removed from this repository; new work should land in `crates/roder-*`, `docs/`, or the Rust CLI/TUI surfaces.
 
 ---
 

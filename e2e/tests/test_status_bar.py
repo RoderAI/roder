@@ -18,74 +18,89 @@ pytestmark = pytest.mark.asyncio
 _STARTUP_TIMEOUT = 12
 
 
-async def _ready(tui: TuiSession, gode_bin: str, gode_env: dict[str, str]) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+async def _ready(tui: TuiSession, roder_bin: str, roder_env: dict[str, str]) -> None:
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await tui.wait_for_text("Ask Roder to work on this repo", timeout=_STARTUP_TIMEOUT)
     await tui.wait_for_stable(quiet_ms=120, timeout=3)
 
 
 class TestTopStatus:
-    async def test_app_name(self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]) -> None:
-        await _ready(tui, gode_bin, gode_env)
+    async def test_app_name(self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]) -> None:
+        await _ready(tui, roder_bin, roder_env)
         assert "roder" in tui.screen.row(0)
 
     async def test_provider_and_model(
-        self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
-        await _ready(tui, gode_bin, gode_env)
+        await _ready(tui, roder_bin, roder_env)
         top = tui.screen.row(0)
-        # Provider/model pair always shows as <provider>/<model>.
-        assert re.search(r"\w+/\S+", top), f"no provider/model in: {top!r}"
+        # Canonical model reference always shows as <backend>/<provider>/<model>.
+        assert re.search(r"[\w-]+/[\w-]+/\S+", top), f"no backend/provider/model in: {top!r}"
 
-    async def test_session_id_present(
-        self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    async def test_thread_id_present(
+        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
-        await _ready(tui, gode_bin, gode_env)
+        await _ready(tui, roder_bin, roder_env)
         top = tui.screen.row(0)
-        # 8 hex chars after "session ".
-        assert re.search(r"session [0-9a-f]{8}", top), f"no session id in: {top!r}"
+        # 8 hex chars after "thread ".
+        assert re.search(r"thread [0-9a-f]{8}", top), f"no thread id in: {top!r}"
 
     async def test_idle_indicator(
-        self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
         """The right-hand 'idle' marker shows when no turn is active."""
-        await _ready(tui, gode_bin, gode_env)
+        await _ready(tui, roder_bin, roder_env)
         assert "idle" in tui.screen.row(0)
 
 
 class TestBottomStatus:
     async def test_shows_ready(
-        self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
-        await _ready(tui, gode_bin, gode_env)
+        await _ready(tui, roder_bin, roder_env)
         assert "ready" in tui.screen.row(tui.screen.rows - 1)
 
     async def test_omits_mode_default(
-        self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
-        await _ready(tui, gode_bin, gode_env)
+        await _ready(tui, roder_bin, roder_env)
         assert "mode:" not in tui.screen.row(tui.screen.rows - 1)
 
     async def test_advertises_core_keybindings(
-        self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
-        """The footer is the discoverability surface — these hints must be present."""
-        await _ready(tui, gode_bin, gode_env)
-        footer = tui.screen.row(tui.screen.rows - 1)
-        for hint in ("enter send", "shift+enter newline", "tab timeline", "? shortcuts"):
-            assert hint in footer, f"missing hint {hint!r} in footer: {footer!r}"
+        """The composer bar advertises `? shortcuts`, which opens the core keybindings modal."""
+        await _ready(tui, roder_bin, roder_env)
+        info_row = tui.screen.row_containing("? shortcuts")
+        assert info_row is not None, "missing '? shortcuts' hint on composer bar"
+        assert "▌" in tui.screen.row(info_row)
+
+        await tui.press("?")
+        await tui.wait_for_text("shortcuts", timeout=3)
+        await tui.wait_for_text("shift+enter", timeout=3)
+        screen_text = "\n".join(tui.screen.row(i) for i in range(tui.screen.rows))
+        for hint in ("enter", "shift+enter", "tab", "shift+tab", "ctrl+p"):
+            assert hint in screen_text, f"missing core binding {hint!r} in shortcuts modal"
+        await tui.press("escape")
+        await tui.wait_for_predicate(
+            lambda s: "show shortcuts" not in "\n".join(s.row(i) for i in range(s.rows)),
+            timeout=3,
+            description="shortcuts modal dismissed",
+        )
 
 
 class TestComposerFrame:
     async def test_default_frame_unlabeled(
-        self, tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
-        """In default mode the composer's top border has no title text."""
-        await _ready(tui, gode_bin, gode_env)
-        # Find the row just above the composer placeholder.
+        """In startup (bypass) mode the left-bar composer shows no mode label."""
+        await _ready(tui, roder_bin, roder_env)
         placeholder = tui.screen.row_containing("Ask Roder to work on this repo")
         assert placeholder is not None
-        border = tui.screen.row(placeholder - 1)
-        # Plain dashes only — no mode label.
-        assert "accept_edits" not in border
-        assert "shell" not in border
+        assert "▌" in tui.screen.row(placeholder)
+        info_row = tui.screen.row_containing("? shortcuts")
+        assert info_row is not None
+        info = tui.screen.row(info_row)
+        assert "▌" in info
+        for label in ("Approve", "Accept All", "Plan", "shell"):
+            assert label not in info, f"unexpected startup label {label!r} in: {info!r}"

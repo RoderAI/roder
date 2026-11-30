@@ -1,7 +1,7 @@
 use super::*;
 
 impl AppServer {
-    pub(super) async fn handle_thread_state(
+    pub(crate) async fn handle_thread_state(
         &self,
         params: ThreadStateParams,
     ) -> Result<serde_json::Value, JsonRpcError> {
@@ -42,7 +42,7 @@ impl AppServer {
         .unwrap())
     }
 
-    pub(super) async fn handle_thread_set_mode(
+    pub(crate) async fn handle_thread_set_mode(
         &self,
         params: ThreadSetModeParams,
     ) -> Result<serde_json::Value, JsonRpcError> {

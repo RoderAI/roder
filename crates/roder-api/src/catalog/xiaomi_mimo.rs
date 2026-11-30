@@ -2,6 +2,7 @@ use super::{
     ModelCatalogEntry, PROVIDER_KIND_XIAOMI_MIMO, PROVIDER_XIAOMI_MIMO,
     PROVIDER_XIAOMI_MIMO_TOKEN_PLAN, ProviderCatalogEntry, REASONING_MEDIUM, STANDARD_REASONING,
 };
+use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
 pub const XIAOMI_MIMO_ENV_ALIASES: &[&str] = &["XIAOMI_MIMO_API_KEY", "RODER_XIAOMI_MIMO_API_KEY"];
 pub const XIAOMI_MIMO_TOKEN_PLAN_ENV_ALIASES: &[&str] = &[
@@ -157,6 +158,9 @@ const fn model(
         supports_tools: true,
         supports_structured: true,
         edit_tool: Some("edit"),
+        schema_policy: ModelSchemaPolicy::RequiredFirstFlat,
+        instruction_overlay: ModelInstructionOverlay::LiteralToolOutputs,
+        parallel_tool_calls: true,
         hidden: max_output_tokens == 0,
     }
 }

@@ -1,6 +1,6 @@
 ---
 name: roadmap-planning
-description: Use when creating, updating, validating, or executing delegable roadmap plans under a repo's roadmap directory, especially for Gode feature phases and document-first planning workflows.
+description: Use when creating, updating, validating, or executing delegable roadmap plans under a repo's roadmap directory, especially for Roder feature phases and document-first planning workflows.
 metadata:
   short-description: Create and maintain roadmap plans
 ---
@@ -12,7 +12,7 @@ Use this skill when the user asks to turn an idea into a roadmap, add a roadmap 
 ## Workflow
 
 1. Inspect the current roadmap index and nearby phase plans before writing.
-   - In Gode, start with `roadmap/00-feature-inventory-and-sequencing.md`.
+   - In Roder, start with `roadmap/00-feature-inventory-and-sequencing.md`.
    - Read the closest existing phase plans and relevant source files so the new plan is grounded in the repo.
 2. Produce durable artifacts, not chat-only planning.
    - Add or update `roadmap/{NN}-{feature-slug}.md`.

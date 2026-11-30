@@ -357,7 +357,9 @@ mod tests {
     fn image_generation_models_are_absent_from_chat_model_catalog() {
         for model in IMAGE_MODELS {
             assert!(
-                crate::catalog::lookup_model(model.id).is_none(),
+                crate::catalog::BUILT_IN_MODELS
+                    .iter()
+                    .all(|entry| entry.id != model.id),
                 "image model {} must not appear in the chat model catalog",
                 model.id
             );
