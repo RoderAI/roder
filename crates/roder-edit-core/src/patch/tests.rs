@@ -155,6 +155,27 @@ fn preserves_context_bytes_and_mixed_line_endings_by_default() {
 }
 
 #[test]
+fn copies_untouched_spans_and_terminates_unterminated_source_before_appending() {
+    let parsed = parse_patch(
+        "*** Begin Patch\n*** Update File: f\n@@\n+tail\n@@\n-old\n+new\n@@\n+final\n*** End Patch",
+    )
+    .unwrap();
+    let Hunk::UpdateFile { chunks, .. } = &parsed.hunks[0] else {
+        panic!()
+    };
+    assert_eq!(
+        derive_new_contents(
+            "first\r\n\rkeep\nold\rlast",
+            "f",
+            chunks,
+            ApplyPatchFileUpdateMode::default(),
+        )
+        .unwrap(),
+        "first\r\n\rkeep\nnew\r\nlast\r\ntail\r\nfinal\r\n",
+    );
+}
+
+#[test]
 fn grammar_errors_and_line_numbers_match_codex() {
     for (patch, expected) in [
         (
@@ -245,6 +266,29 @@ fn verifies_all_hunks_and_rejects_duplicate_sources_before_any_write() {
             "original\n"
         );
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn update_after_move_uses_the_execution_time_preimage() {
+    let root = temp_dir("roder-patch-move-preimage");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("src"), "from source\nmatch\n").unwrap();
+    std::fs::write(root.join("dst"), "from destination\nmatch\n").unwrap();
+    let outcome = apply_codex_patch_to_workspace(
+        &root,
+        "*** Begin Patch\n*** Update File: src\n*** Move to: dst\n@@\n from source\n*** Update File: dst\n@@\n-match\n+updated\n*** End Patch",
+    )
+    .unwrap();
+    assert!(!root.join("src").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.join("dst")).unwrap(),
+        "from source\nupdated\n",
+    );
+    assert_eq!(
+        outcome.changes[1].old_content.as_deref(),
+        Some("from source\nmatch\n"),
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 

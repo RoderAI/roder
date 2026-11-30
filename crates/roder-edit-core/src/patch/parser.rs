@@ -166,10 +166,7 @@ fn parse_patch_text(patch: &str, mode: ParseMode) -> Result<ParsedPatch, ParseEr
     };
 
     let patch = patch_lines.join("\n");
-    let mut parser = StreamingPatchParser::default();
-    parser.push_delta(&patch)?;
-    let hunks = parser.finish()?;
-    let environment_id = parser.environment_id().map(str::to_owned);
+    let (hunks, environment_id) = StreamingPatchParser::parse_complete(&patch)?;
     Ok(ParsedPatch {
         hunks,
         patch,

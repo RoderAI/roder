@@ -1,3 +1,4 @@
+use roder_api::plan_review::MAX_HUNK_DIFF_LINES;
 use roder_api::remote_runner::RemoteRunnerSession;
 use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
@@ -56,7 +57,7 @@ impl ToolExecutor for ApplyPatchTool {
         match outcome {
             Ok(outcome) => {
                 let hunks = outcome
-                    .hunks()
+                    .hunks_with_max_diff_lines(MAX_HUNK_DIFF_LINES)
                     .into_iter()
                     .enumerate()
                     .map(|(index, hunk)| hunk_output::from_core(&ctx, &call, index, hunk))
@@ -75,7 +76,7 @@ impl ToolExecutor for ApplyPatchTool {
                 let hunks = partial
                     .map(|outcome| {
                         outcome
-                            .hunks()
+                            .hunks_with_max_diff_lines(MAX_HUNK_DIFF_LINES)
                             .into_iter()
                             .enumerate()
                             .map(|(index, hunk)| hunk_output::from_core(&ctx, &call, index, hunk))

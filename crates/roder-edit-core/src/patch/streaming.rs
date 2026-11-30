@@ -54,6 +54,20 @@ impl StreamingPatchParser {
         self.state.environment_id.as_deref()
     }
 
+    /// Use the same state machine without buffering lines or cloning previews.
+    pub(super) fn parse_complete(patch: &str) -> Result<(Vec<Hunk>, Option<String>), ParseError> {
+        let mut parser = Self::default();
+        for line in patch.split_inclusive('\n') {
+            if let Some(line) = line.strip_suffix('\n') {
+                parser.process_complete_line(line)?;
+            } else {
+                parser.process_final_line(line)?;
+            }
+        }
+        parser.check_finished()?;
+        Ok((parser.state.hunks, parser.state.environment_id))
+    }
+
     fn ensure_update_hunk_is_not_empty(&self, line: &str) -> Result<(), ParseError> {
         if let Some(UpdateFile { path, chunks, .. }) = self.state.hunks.last() {
             if chunks.is_empty()
@@ -143,10 +157,8 @@ impl StreamingPatchParser {
     pub fn push_delta(&mut self, delta: &str) -> Result<Vec<Hunk>, ParseError> {
         for ch in delta.chars() {
             if ch == '\n' {
-                let mut line = std::mem::take(&mut self.line_buffer);
-                line.truncate(line.strip_suffix('\r').map_or(line.len(), str::len));
-                self.line_number += 1;
-                self.process_line(&line)?;
+                let line = std::mem::take(&mut self.line_buffer);
+                self.process_complete_line(&line)?;
             } else {
                 self.line_buffer.push(ch);
             }
@@ -158,22 +170,35 @@ impl StreamingPatchParser {
     pub fn finish(&mut self) -> Result<Vec<Hunk>, ParseError> {
         if !self.line_buffer.is_empty() {
             let line = std::mem::take(&mut self.line_buffer);
-            self.line_number += 1;
-            if line.trim() == END_PATCH_MARKER {
-                self.ensure_update_hunk_is_not_empty(line.trim())?;
-                self.state.mode = StreamingParserMode::EndedPatch;
-            } else {
-                self.process_line(&line)?;
-            }
+            self.process_final_line(&line)?;
         }
+        self.check_finished()?;
+        Ok(self.state.hunks.clone())
+    }
 
+    fn check_finished(&self) -> Result<(), ParseError> {
         if !matches!(self.state.mode, StreamingParserMode::EndedPatch) {
             return Err(InvalidPatchError(
                 "The last line of the patch must be '*** End Patch'".to_string(),
             ));
         }
+        Ok(())
+    }
 
-        Ok(self.state.hunks.clone())
+    fn process_complete_line(&mut self, line: &str) -> Result<(), ParseError> {
+        self.line_number += 1;
+        self.process_line(line.strip_suffix('\r').unwrap_or(line))
+    }
+
+    fn process_final_line(&mut self, line: &str) -> Result<(), ParseError> {
+        self.line_number += 1;
+        if line.trim() == END_PATCH_MARKER {
+            self.ensure_update_hunk_is_not_empty(line.trim())?;
+            self.state.mode = StreamingParserMode::EndedPatch;
+            Ok(())
+        } else {
+            self.process_line(line)
+        }
     }
 
     fn process_line(&mut self, line: &str) -> Result<(), ParseError> {
