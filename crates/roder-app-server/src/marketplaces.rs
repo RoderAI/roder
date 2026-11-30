@@ -122,7 +122,13 @@ impl AppServer {
         params: MarketplacesRefreshParams,
     ) -> Result<serde_json::Value, JsonRpcError> {
         let catalog = refresh_marketplace(&params.marketplace_id).map_err(internal_error)?;
-        let plugins = normalize_catalog(&catalog).map_err(internal_error)?;
+        let mut plugins = normalize_catalog(&catalog).map_err(internal_error)?;
+        plugins.retain(|entry| {
+            !matches!(
+                entry.source,
+                roder_api::marketplace::PluginSource::Unsupported { .. }
+            )
+        });
         validate_marketplace_entries(&catalog.marketplace.id, &plugins).map_err(internal_error)?;
         json_result(MarketplacesRefreshResult {
             marketplace: catalog.marketplace,
@@ -298,7 +304,13 @@ fn collect_marketplace_entries(
         if catalog.marketplace.last_refreshed_at.is_none() {
             catalog.marketplace.last_refreshed_at = Some(OffsetDateTime::now_utc());
         }
-        let normalized = normalize_catalog(&catalog)?;
+        let mut normalized = normalize_catalog(&catalog)?;
+        normalized.retain(|entry| {
+            !matches!(
+                entry.source,
+                roder_api::marketplace::PluginSource::Unsupported { .. }
+            )
+        });
         validate_marketplace_entries(&marketplace.id, &normalized)?;
         entries.extend(normalized);
     }
