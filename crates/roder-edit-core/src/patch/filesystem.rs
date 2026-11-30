@@ -1,4 +1,4 @@
-use super::{ApplyPatchFileUpdateMode, Hunk, derive_new_contents, parse_patch};
+use super::{ApplyPatchFileUpdateMode, Hunk, derive_new_contents, parse_patch, verify_update};
 use anyhow::{Context, bail};
 use std::path::{Component, Path, PathBuf};
 
@@ -52,12 +52,7 @@ pub fn apply_codex_patch_to_workspace_with_external_paths(
                 move_path, chunks, ..
             } => {
                 let before = read_update(&path)?;
-                derive_new_contents(
-                    &before,
-                    &path.to_string_lossy(),
-                    chunks,
-                    ApplyPatchFileUpdateMode::default(),
-                )?;
+                verify_update(&before, &path.to_string_lossy(), chunks)?;
                 move_path
                     .as_ref()
                     .map(|dest| {
@@ -123,26 +118,27 @@ pub fn apply_codex_patch_to_workspace_with_external_paths(
                             outcome.exact = false;
                             return Err(error);
                         }
-                        let change_index = outcome.changes.len();
-                        outcome.changes.push(super::PatchFileChange {
-                            path: target_display.clone(),
-                            kind: 'A',
-                            old_content: overwritten.clone(),
-                            new_content: Some(contents.clone()),
-                            move_from: None,
-                            overwritten_move_content: None,
-                        });
-                        std::fs::remove_file(&path).with_context(|| {
+                        if let Err(error) = std::fs::remove_file(&path).with_context(|| {
                             format!("Failed to remove original {}", path.display())
-                        })?;
-                        outcome.changes[change_index] = super::PatchFileChange {
+                        }) {
+                            outcome.changes.push(super::PatchFileChange {
+                                path: target_display,
+                                kind: 'A',
+                                old_content: overwritten,
+                                new_content: Some(contents),
+                                move_from: None,
+                                overwritten_move_content: None,
+                            });
+                            return Err(error);
+                        }
+                        outcome.changes.push(super::PatchFileChange {
                             path: target_display,
                             kind: 'M',
                             old_content: Some(old_content),
                             new_content: Some(contents),
                             move_from: Some(display),
                             overwritten_move_content: overwritten,
-                        };
+                        });
                     } else {
                         if let Err(error) = write_file(&path, &contents) {
                             outcome.exact = false;
@@ -201,6 +197,7 @@ fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
 }
 
 fn resolve_for_write(
+    // The caller canonicalizes the workspace once before preparing any hunks.
     root: &Path,
     input: &str,
     allow_external_paths: bool,
@@ -210,14 +207,34 @@ fn resolve_for_write(
     } else {
         root.join(input)
     };
-    let root = root
-        .canonicalize()
-        .with_context(|| format!("workspace root does not exist: {}", root.display()))?;
     let normalized = normalize(candidate)?;
     if allow_external_paths {
         return Ok(normalized);
     }
-    let mut ancestor = normalized.as_path();
+    // An existing path needs only the canonicalization. Fall back to inspecting
+    // entries for missing paths so a dangling symlink is never treated as a
+    // missing component that the write can create.
+    let resolved = match normalized.canonicalize() {
+        Ok(resolved) => resolved,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            resolve_with_missing_components(&normalized)?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !resolved.starts_with(root) {
+        bail!(
+            "path {} is outside workspace {}",
+            resolved.display(),
+            root.display()
+        );
+    }
+    // Canonicalization checks authorization; preserve the path for operations
+    // such as unlinking a symlink, matching Codex's filesystem semantics.
+    Ok(normalized)
+}
+
+fn resolve_with_missing_components(path: &Path) -> anyhow::Result<PathBuf> {
+    let mut ancestor = path;
     let mut missing = Vec::new();
     while match std::fs::symlink_metadata(ancestor) {
         Ok(_) => false,
@@ -227,27 +244,17 @@ fn resolve_for_write(
         missing.push(
             ancestor
                 .file_name()
-                .ok_or_else(|| anyhow::anyhow!("path is required"))?
-                .to_os_string(),
+                .ok_or_else(|| anyhow::anyhow!("path is required"))?,
         );
         ancestor = ancestor
             .parent()
             .ok_or_else(|| anyhow::anyhow!("path is required"))?;
     }
-    let mut normalized_for_check = ancestor.canonicalize()?;
+    let mut resolved = ancestor.canonicalize()?;
     for component in missing.into_iter().rev() {
-        normalized_for_check.push(component);
+        resolved.push(component);
     }
-    if !allow_external_paths && !normalized_for_check.starts_with(&root) {
-        bail!(
-            "path {} is outside workspace {}",
-            normalized_for_check.display(),
-            root.display()
-        );
-    }
-    // Canonicalization checks authorization; preserve the path for operations
-    // such as unlinking a symlink, matching Codex's filesystem semantics.
-    Ok(normalized)
+    Ok(resolved)
 }
 
 fn normalize(path: PathBuf) -> anyhow::Result<PathBuf> {

@@ -4,7 +4,7 @@ use roder_api::remote_runner::{
 };
 use roder_edit_core::patch::{
     ApplyPatchFileUpdateMode, Hunk, ParseError, PatchFailure, PatchFileChange, PatchOutcome,
-    derive_new_contents, parse_patch,
+    derive_new_contents, parse_patch, verify_update,
 };
 
 /// Execute the same parser and matching logic on the runner's filesystem.
@@ -44,12 +44,7 @@ pub(super) async fn apply(
             Hunk::UpdateFile {
                 move_path, chunks, ..
             } => {
-                derive_new_contents(
-                    &read_text(session, &rel).await?,
-                    &display,
-                    chunks,
-                    ApplyPatchFileUpdateMode::default(),
-                )?;
+                verify_update(&read_text(session, &rel).await?, &display, chunks)?;
                 move_path
                     .as_ref()
                     .map(|dest| {
@@ -117,27 +112,26 @@ pub(super) async fn apply(
                             outcome.exact = false;
                             return Err(error);
                         }
-                        let index = outcome.changes.len();
-                        outcome.changes.push(PatchFileChange {
-                            path: target_display.clone(),
-                            kind: 'A',
-                            old_content: overwritten.clone(),
-                            new_content: Some(contents.clone()),
-                            move_from: None,
-                            overwritten_move_content: None,
-                        });
                         if let Err(error) = remove(workspace, session, &rel).await {
+                            outcome.changes.push(PatchFileChange {
+                                path: target_display,
+                                kind: 'A',
+                                old_content: overwritten,
+                                new_content: Some(contents),
+                                move_from: None,
+                                overwritten_move_content: None,
+                            });
                             outcome.exact = false;
                             return Err(error);
                         }
-                        outcome.changes[index] = PatchFileChange {
+                        outcome.changes.push(PatchFileChange {
                             path: target_display,
                             kind: 'M',
                             old_content: Some(old_content),
                             new_content: Some(contents),
                             move_from: Some(display),
                             overwritten_move_content: overwritten,
-                        };
+                        });
                     } else {
                         if let Err(error) = write(session, &rel, &contents).await {
                             outcome.exact = false;

@@ -66,9 +66,10 @@ pub(crate) fn from_core(
     index: usize,
     hunk: roder_edit_core::EditHunk,
 ) -> HunkRecord {
-    let mut diff = hunk
+    let diff = hunk
         .diff
         .into_iter()
+        .take(MAX_HUNK_DIFF_LINES)
         .map(|line| HunkDiffLine {
             kind: match line.kind {
                 roder_edit_core::HunkDiffLineKind::Context => HunkDiffLineKind::Context,
@@ -80,9 +81,6 @@ pub(crate) fn from_core(
             new_line: line.new_line,
         })
         .collect::<Vec<_>>();
-    if diff.len() > MAX_HUNK_DIFF_LINES {
-        diff.truncate(MAX_HUNK_DIFF_LINES);
-    }
 
     HunkRecord {
         id: hunk_id(call, index),

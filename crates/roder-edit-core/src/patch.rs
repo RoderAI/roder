@@ -13,7 +13,7 @@ pub use filesystem::{
 pub use outcome::{PatchFailure, PatchFileChange, PatchOutcome};
 pub use parser::{Hunk, ParseError, ParsedPatch, UpdateFileChunk, parse_patch};
 pub use streaming::StreamingPatchParser;
-pub use update::derive_new_contents;
+pub use update::{derive_new_contents, verify_update};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ApplyPatchFileUpdateMode {

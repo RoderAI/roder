@@ -14,39 +14,51 @@ pub fn derive_new_contents(
 ) -> anyhow::Result<String> {
     match mode {
         ApplyPatchFileUpdateMode::NormalizeToLf => {
-            let mut lines = original_contents
-                .split('\n')
-                .map(String::from)
-                .collect::<Vec<_>>();
-            if lines.last().is_some_and(String::is_empty) {
+            let mut lines = original_contents.split('\n').collect::<Vec<_>>();
+            if lines.last() == Some(&"") {
                 lines.pop();
             }
             let replacements = compute_replacements(&lines, path, chunks, mode)?;
             let mut new_lines = apply_replacements(lines, &replacements);
-            if !new_lines.last().is_some_and(String::is_empty) {
-                new_lines.push(String::new());
+            if new_lines.last() != Some(&"") {
+                new_lines.push("");
             }
             Ok(new_lines.join("\n"))
         }
         ApplyPatchFileUpdateMode::PreserveLineEndings => {
-            let mut source = SourceFile::parse(original_contents);
-            let replacements = compute_replacements(&source.line_texts(), path, chunks, mode)?;
-            source.apply_replacements(&replacements);
-            Ok(source.into_contents())
+            let source = SourceFile::parse(original_contents);
+            let replacements = compute_replacements(source.lines(), path, chunks, mode)?;
+            Ok(source.apply_replacements(&replacements))
         }
     }
+}
+
+/// Check the default, line-ending-preserving update without constructing its output.
+pub fn verify_update(
+    original_contents: &str,
+    path: &str,
+    chunks: &[UpdateFileChunk],
+) -> anyhow::Result<()> {
+    let source = SourceFile::parse(original_contents);
+    compute_replacements(
+        source.lines(),
+        path,
+        chunks,
+        ApplyPatchFileUpdateMode::PreserveLineEndings,
+    )?;
+    Ok(())
 }
 
 /// Compute a list of replacements needed to transform `original_lines` into the
 /// new lines, given the patch `chunks`. Each replacement is returned as
 /// `(start_index, old_len, new_lines)`.
-fn compute_replacements(
-    original_lines: &[String],
+fn compute_replacements<'a>(
+    original_lines: &[impl AsRef<str>],
     path: &str,
-    chunks: &[UpdateFileChunk],
+    chunks: &'a [UpdateFileChunk],
     update_file_mode: ApplyPatchFileUpdateMode,
-) -> std::result::Result<Vec<Replacement>, anyhow::Error> {
-    let mut replacements: Vec<Replacement> = Vec::new();
+) -> anyhow::Result<Vec<Replacement<'a>>> {
+    let mut replacements = Vec::new();
     let mut line_index: usize = 0;
 
     for chunk in chunks {
@@ -74,7 +86,10 @@ fn compute_replacements(
             // insertion point is always after the final line.
             let insertion_idx = match update_file_mode {
                 ApplyPatchFileUpdateMode::NormalizeToLf => {
-                    if original_lines.last().is_some_and(String::is_empty) {
+                    if original_lines
+                        .last()
+                        .is_some_and(|line| line.as_ref().is_empty())
+                    {
                         original_lines.len() - 1
                     } else {
                         original_lines.len()
@@ -82,7 +97,7 @@ fn compute_replacements(
                 }
                 ApplyPatchFileUpdateMode::PreserveLineEndings => original_lines.len(),
             };
-            replacements.push((insertion_idx, 0, chunk.new_lines.clone()));
+            replacements.push((insertion_idx, 0, chunk.new_lines.as_slice()));
             continue;
         }
 
@@ -128,7 +143,7 @@ fn compute_replacements(
         if let Some(start_idx) = found {
             match update_file_mode {
                 ApplyPatchFileUpdateMode::NormalizeToLf => {
-                    replacements.push((start_idx, pattern.len(), new_slice.to_vec()));
+                    replacements.push((start_idx, pattern.len(), new_slice));
                 }
                 ApplyPatchFileUpdateMode::PreserveLineEndings => {
                     // Context lines occur in both sides of a patch chunk. Keep those
@@ -146,7 +161,7 @@ fn compute_replacements(
                             replacements.push((
                                 start_idx + old_start,
                                 old_context - old_start,
-                                new_slice[new_start..new_context].to_vec(),
+                                &new_slice[new_start..new_context],
                             ));
                         }
                         old_start = old_context + 1;
@@ -156,7 +171,7 @@ fn compute_replacements(
                         replacements.push((
                             start_idx + old_start,
                             pattern.len() - old_start,
-                            new_slice[new_start..].to_vec(),
+                            &new_slice[new_start..],
                         ));
                     }
                 }
@@ -178,7 +193,10 @@ fn compute_replacements(
 
 /// Apply the `(start_index, old_len, new_lines)` replacements to `original_lines`,
 /// returning the modified file contents as a vector of lines.
-fn apply_replacements(mut lines: Vec<String>, replacements: &[Replacement]) -> Vec<String> {
+fn apply_replacements<'a>(
+    mut lines: Vec<&'a str>,
+    replacements: &[Replacement<'a>],
+) -> Vec<&'a str> {
     // We must apply replacements in descending order so that earlier replacements
     // don't shift the positions of later ones.
     for (start_idx, old_len, new_segment) in replacements.iter().rev() {
@@ -194,7 +212,7 @@ fn apply_replacements(mut lines: Vec<String>, replacements: &[Replacement]) -> V
 
         // Insert new lines.
         for (offset, new_line) in new_segment.iter().enumerate() {
-            lines.insert(start_idx + offset, new_line.clone());
+            lines.insert(start_idx + offset, new_line);
         }
     }
 
