@@ -3740,7 +3740,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.4.32"
+version = "0.4.33"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -4057,7 +4057,7 @@ dependencies = [
 
 [[package]]
 name = "roder-edit-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "memchr",
@@ -5464,7 +5464,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tools"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5486,7 +5486,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.4.17"
+version = "0.4.18"
 dependencies = [
  "anyhow",
  "async-trait",
