@@ -13,7 +13,7 @@ repository = "https://github.com/RoderAI/roder"
 readme = "README.md"
 
 [workspace.dependencies]
-roder-ext-claude-code-backend = { path = "crates/roder-ext-claude-code-backend", version = "0.1.4" }
+roder-ext-claude-code-backend = { path = "crates/roder-ext-claude-code-backend", version = "0.1.5" }
 roder-ext-codex-backend = { path = "crates/roder-ext-codex-backend", version = "0.3.6" }
 roder-ext-antigravity-backend = { path = "crates/roder-ext-antigravity-backend", version = "0.1.6" }
 roder-ext-pi-backend = { path = "crates/roder-ext-pi-backend", version = "0.1.2" }
@@ -90,7 +90,7 @@ which = "8.0.6"
 roder-api = { path = "crates/roder-api", version = "0.5.0" }
 roder-api-transcript = { path = "crates/roder-api-transcript", version = "0.1.0" }
 roder-automations = { path = "crates/roder-automations", version = "0.3.0" }
-roder-app-server = { path = "crates/roder-app-server", version = "0.7.16" }
+roder-app-server = { path = "crates/roder-app-server", version = "0.7.17" }
 roder-codex-auth = { path = "crates/roder-codex-auth", version = "0.2.1" }
 roder-commands = { path = "crates/roder-commands", version = "0.3.1" }
 roder-config = { path = "crates/roder-config", version = "0.5.0" }
@@ -179,7 +179,7 @@ roder-skills = { path = "crates/roder-skills", version = "0.3.1" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
 roder-tools = { path = "crates/roder-tools", version = "0.3.7" }
-roder-tui = { path = "crates/roder-tui", version = "0.4.19" }
+roder-tui = { path = "crates/roder-tui", version = "0.4.20" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 
 [profile.dev]

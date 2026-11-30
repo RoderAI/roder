@@ -1,3 +1,12 @@
+## 0.7.17 (2026-11-30)
+
+### Fixes
+
+#### Use Claude Code's model catalog and support effort selection and steering
+
+List the models and effort levels reported by the installed CLI, including
+Fable when available, and send in-turn text corrections from Roder's composer.
+
 ## 0.7.16 (2026-11-30)
 
 ### Fixes
