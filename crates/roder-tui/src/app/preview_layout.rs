@@ -1,14 +1,15 @@
 use super::*;
 
 impl<C: AppClient> TuiApp<C> {
-    /// Pixel protocols do not participate in the normal text-cell z-order.
-    /// Hide owned placements before any overlay can cover the transcript.
-    pub(super) fn image_previews_visible(&self) -> bool {
+    /// Images and hyperlinks have terminal-side state outside widget z-order.
+    /// Disable both when an overlay can cover the transcript.
+    pub(super) fn transcript_unobscured(&self) -> bool {
         self.roadmap_mode.is_none()
             && !self.show_palette
             && !self.show_provider_popup
             && !self.show_shortcuts_dialog
             && !self.agent_activity.is_open()
+            && self.claude_menu.is_none()
             && !self.workflows.overlay_visible()
             && self.plugin_browser.is_none()
             && self.chrome_panel.is_none()

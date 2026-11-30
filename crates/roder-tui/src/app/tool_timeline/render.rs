@@ -9,9 +9,10 @@ use super::super::Theme;
 use super::super::stream_animation::{
     AnimatedText, StreamFadePalette, animated_markdown_lines, animated_plain_lines,
 };
+use super::super::transcript_hyperlinks::LinkTargets;
 use super::args::{RELATIVE_TIME_COLUMN_WIDTH, format_tool_arguments};
 use super::is_shell_like_tool;
-use super::markdown::markdown_lines;
+use super::markdown::markdown_with_links;
 use super::patch_preview::{tool_diff_preview, tool_diff_preview_lines};
 use super::preview::{agent_swarm_result_summary, tool_title};
 use super::{
@@ -31,6 +32,7 @@ impl TimelineItem {
         message_folding: bool,
         now: OffsetDateTime,
         lines: &mut Vec<Line<'static>>,
+        link_targets: &mut LinkTargets,
     ) {
         match &self.kind {
             TimelineItemKind::User(text) => {
@@ -64,19 +66,24 @@ impl TimelineItem {
                             item_style(body_style, selected, theme),
                             theme,
                             fade_palette,
-                            |body, style, theme| markdown_lines(body, style, theme, content_width),
+                            |body, style, theme| {
+                                markdown_with_links(body, style, theme, content_width, link_targets)
+                            },
                         ),
                         theme.subtle(),
                     );
                 } else {
-                    push_markdown_body_lines(
+                    push_rendered_body_lines(
                         lines,
                         "",
-                        &folded.body,
+                        markdown_with_links(
+                            &folded.body,
+                            item_style(body_style, selected, theme),
+                            theme,
+                            content_width,
+                            link_targets,
+                        ),
                         theme.subtle(),
-                        item_style(body_style, selected, theme),
-                        theme,
-                        content_width,
                     );
                 }
                 push_fold_notice(lines, folded.hidden_lines, theme, message_folding);
@@ -932,32 +939,6 @@ fn truncate_end(value: &str, max_chars: usize) -> String {
     let mut out = value.chars().take(max_chars - 3).collect::<String>();
     out.push_str("...");
     out
-}
-
-fn push_markdown_body_lines(
-    lines: &mut Vec<Line<'static>>,
-    marker: impl Into<String>,
-    body: &str,
-    marker_style: Style,
-    body_style: Style,
-    theme: Theme,
-    max_width: usize,
-) {
-    let marker = marker.into();
-    for (line_index, body_line) in markdown_lines(body, body_style, theme, max_width)
-        .into_iter()
-        .enumerate()
-    {
-        let marker = if line_index == 0 || marker.is_empty() {
-            marker.clone()
-        } else {
-            "    ".to_string()
-        };
-        let mut spans = Vec::with_capacity(body_line.spans.len() + 1);
-        spans.push(Span::styled(marker, marker_style));
-        spans.extend(body_line.spans);
-        lines.push(Line::from(spans));
-    }
 }
 
 fn push_rendered_body_lines(

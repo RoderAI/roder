@@ -4,13 +4,31 @@ use ratatui::{
 };
 
 use super::super::Theme;
+use super::super::transcript_hyperlinks::LinkTargets;
 use crate::transcript::links::{self, MarkdownLink};
 
-pub(super) fn markdown_lines(
+#[cfg(test)]
+fn markdown_lines(
     body: &str,
     base_style: Style,
     theme: Theme,
     max_width: usize,
+) -> Vec<Line<'static>> {
+    markdown_with_links(
+        body,
+        base_style,
+        theme,
+        max_width,
+        &mut LinkTargets::default(),
+    )
+}
+
+pub(super) fn markdown_with_links(
+    body: &str,
+    base_style: Style,
+    theme: Theme,
+    max_width: usize,
+    targets: &mut LinkTargets,
 ) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let mut in_code_block = false;
@@ -37,7 +55,7 @@ pub(super) fn markdown_lines(
         }
 
         if let Some((consumed, table_lines)) =
-            take_markdown_table(&raw_lines[index..], base_style, theme, max_width)
+            take_markdown_table(&raw_lines[index..], base_style, theme, max_width, targets)
         {
             lines.extend(table_lines);
             index += consumed;
@@ -55,6 +73,7 @@ pub(super) fn markdown_lines(
                 heading,
                 base_style.add_modifier(Modifier::BOLD),
                 theme,
+                targets,
             )));
             index += 1;
             continue;
@@ -67,6 +86,7 @@ pub(super) fn markdown_lines(
                 quote,
                 base_style.add_modifier(Modifier::ITALIC),
                 theme,
+                targets,
             ));
             lines.push(Line::from(spans));
             index += 1;
@@ -75,7 +95,7 @@ pub(super) fn markdown_lines(
 
         if let Some(rest) = unordered_list_item(trimmed) {
             let mut spans = vec![Span::styled("- ".to_string(), theme.subtle())];
-            spans.extend(inline_spans(rest, base_style, theme));
+            spans.extend(inline_spans(rest, base_style, theme, targets));
             lines.push(Line::from(spans));
             index += 1;
             continue;
@@ -83,13 +103,15 @@ pub(super) fn markdown_lines(
 
         if let Some((marker, rest)) = ordered_list_item(trimmed) {
             let mut spans = vec![Span::styled(marker, theme.subtle())];
-            spans.extend(inline_spans(rest, base_style, theme));
+            spans.extend(inline_spans(rest, base_style, theme, targets));
             lines.push(Line::from(spans));
             index += 1;
             continue;
         }
 
-        lines.push(Line::from(inline_spans(trimmed, base_style, theme)));
+        lines.push(Line::from(inline_spans(
+            trimmed, base_style, theme, targets,
+        )));
         index += 1;
     }
 
@@ -124,7 +146,12 @@ fn ordered_list_item(line: &str) -> Option<(String, &str)> {
     Some((format!("{}. ", &line[..dot]), rest.trim_start()))
 }
 
-fn inline_spans(text: &str, base_style: Style, theme: Theme) -> Vec<Span<'static>> {
+fn inline_spans(
+    text: &str,
+    base_style: Style,
+    theme: Theme,
+    targets: &mut LinkTargets,
+) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut rest = text;
 
@@ -148,7 +175,7 @@ fn inline_spans(text: &str, base_style: Style, theme: Theme) -> Vec<Span<'static
                 }
             }
             InlineMark::Link(link) => {
-                push_link_spans(&mut spans, &link, base_style, theme);
+                push_link_spans(&mut spans, &link, base_style, theme, targets);
                 rest = &rest[link.consumed..];
             }
         }
@@ -215,6 +242,7 @@ fn push_link_spans(
     link: &MarkdownLink,
     base_style: Style,
     theme: Theme,
+    targets: &mut LinkTargets,
 ) {
     let visible = if link.label.is_empty() {
         link.destination.as_str()
@@ -224,17 +252,15 @@ fn push_link_spans(
     let inner = if link.label.is_empty() {
         vec![Span::styled(visible.to_string(), base_style)]
     } else {
-        inline_spans(visible, base_style, theme)
+        inline_spans(visible, base_style, theme, targets)
     };
+    let style = targets.tag_url(&link.destination, theme.link());
     if inner.is_empty() {
-        spans.push(Span::styled(
-            visible.to_string(),
-            base_style.patch(theme.link()),
-        ));
+        spans.push(Span::styled(visible.to_string(), base_style.patch(style)));
         return;
     }
     for span in inner {
-        spans.push(Span::styled(span.content, span.style.patch(theme.link())));
+        spans.push(Span::styled(span.content, span.style.patch(style)));
     }
 }
 
@@ -253,6 +279,7 @@ fn take_markdown_table(
     base_style: Style,
     theme: Theme,
     max_width: usize,
+    targets: &mut LinkTargets,
 ) -> Option<(usize, Vec<Line<'static>>)> {
     if raw_lines.len() < 2 {
         return None;
@@ -283,7 +310,9 @@ fn take_markdown_table(
 
     Some((
         consumed,
-        render_markdown_table(&header, &aligns, &rows, base_style, theme, max_width),
+        render_markdown_table(
+            &header, &aligns, &rows, base_style, theme, max_width, targets,
+        ),
     ))
 }
 
@@ -363,12 +392,13 @@ fn render_markdown_table(
     base_style: Style,
     theme: Theme,
     max_width: usize,
+    targets: &mut LinkTargets,
 ) -> Vec<Line<'static>> {
     let columns = header.len();
     let header_style = base_style.add_modifier(Modifier::BOLD);
     let header_plain: Vec<Vec<(String, Style)>> = header
         .iter()
-        .map(|cell| styled_chars(&inline_spans(cell, header_style, theme)))
+        .map(|cell| styled_chars(&inline_spans(cell, header_style, theme, targets)))
         .collect();
     let body_plain: Vec<Vec<Vec<(String, Style)>>> = rows
         .iter()
@@ -376,7 +406,7 @@ fn render_markdown_table(
             (0..columns)
                 .map(|column| {
                     let cell = row.get(column).map(String::as_str).unwrap_or("");
-                    styled_chars(&inline_spans(cell, base_style, theme))
+                    styled_chars(&inline_spans(cell, base_style, theme, targets))
                 })
                 .collect()
         })
@@ -414,7 +444,7 @@ fn render_markdown_table(
             theme,
         )
     } else {
-        render_table_stacked(header, rows, base_style, theme, max_width)
+        render_table_stacked(header, rows, base_style, theme, max_width, targets)
     }
 }
 
@@ -557,12 +587,14 @@ fn render_table_stacked(
     base_style: Style,
     theme: Theme,
     max_width: usize,
+    targets: &mut LinkTargets,
 ) -> Vec<Line<'static>> {
     if rows.is_empty() {
         return vec![Line::from(inline_spans(
             &header.join("  "),
             base_style.add_modifier(Modifier::BOLD),
             theme,
+            targets,
         ))];
     }
     let mut lines = Vec::new();
@@ -572,7 +604,9 @@ fn render_table_stacked(
         }
         for (column, label) in header.iter().enumerate() {
             let value = record.get(column).map(String::as_str).unwrap_or("");
-            lines.extend(stacked_field(label, value, base_style, theme, max_width));
+            lines.extend(stacked_field(
+                label, value, base_style, theme, max_width, targets,
+            ));
         }
     }
     lines
@@ -584,9 +618,15 @@ fn stacked_field(
     base_style: Style,
     theme: Theme,
     max_width: usize,
+    targets: &mut LinkTargets,
 ) -> Vec<Line<'static>> {
-    let label_spans = inline_spans(label, theme.subtle().add_modifier(Modifier::BOLD), theme);
-    let value_spans = inline_spans(value, base_style, theme);
+    let label_spans = inline_spans(
+        label,
+        theme.subtle().add_modifier(Modifier::BOLD),
+        theme,
+        targets,
+    );
+    let value_spans = inline_spans(value, base_style, theme, targets);
     let label_width = spans_char_width(&label_spans);
     let value_width = spans_char_width(&value_spans);
     let inline_width = label_width + 2 + value_width;
