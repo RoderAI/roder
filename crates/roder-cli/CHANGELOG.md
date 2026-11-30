@@ -1,3 +1,19 @@
+## 0.4.33 (2026-11-30)
+
+### Fixes
+
+#### Speed up apply_patch on large files and patches
+
+Match against borrowed lines, copy unchanged spans directly to the result, and avoid allocating temporary strings for Unicode punctuation matching. Parse complete patch payloads without buffering lines or cloning streaming previews. Patch matching and line-ending behavior are unchanged.
+
+Build only the diff rows shown by the tool, while retaining full rollback patches. Avoid constructing throwaway file contents during preflight, copying file contents in successful moves, and redundant filesystem lookups during path validation.
+
+#### Open transcript links with Ctrl-click or Cmd-click
+
+Assistant Markdown links now open their destination with a modifier-click, even
+when the displayed label differs from the URL. The TUI also emits native
+terminal hyperlinks, so terminals can handle the gesture themselves.
+
 ## 0.4.32 (2026-11-29)
 
 ### Fixes

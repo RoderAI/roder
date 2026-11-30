@@ -1,3 +1,13 @@
+## 0.4.18 (2026-11-30)
+
+### Fixes
+
+#### Open transcript links with Ctrl-click or Cmd-click
+
+Assistant Markdown links now open their destination with a modifier-click, even
+when the displayed label differs from the URL. The TUI also emits native
+terminal hyperlinks, so terminals can handle the gesture themselves.
+
 ## 0.4.17 (2026-11-29)
 
 ### Features
