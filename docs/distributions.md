@@ -11,7 +11,7 @@ What a Roder binary contains is decided at build time by Cargo features on `rode
 - `base` (the default) is what the released `roder` binary, npm package, and Homebrew formula ship: Anthropic, Claude Code, Gemini, xAI, OpenRouter, and roder.cloud, the Docker runner, and the cua desktop tools (enabled through `[cua] enabled = true`). Every build also includes OpenAI Responses and the Codex, Claude Code, and Pi agent backends, custom OpenAI-compatible providers, git, plan mode, the task ledger, verification, subagents, process tasks, process-hosted extensions, the local runner, MCP, the inference router, terminal and desktop notifications, GitHub review, fork rift, JSONL sessions, and web search through Tavily.
 - `full` turns on every extension.
 - Each opt-in extension has its own feature:
-  - Providers: `vertex`, `opencode`, `fireworks`, `poolside`, `cursor`, `xiaomi-mimo`, `kimi-code`, `synthetic`, `deepseek`, `hopper`, and (CLI only) `antigravity`.
+  - Providers: `vertex`, `opencode`, `fireworks`, `cursor`, `xiaomi-mimo`, `kimi-code`, `synthetic`, `deepseek`, `hopper`, and (CLI only) `antigravity`.
   - Tools: `zerolang`, `design`, `webwright`, `jev`, `chrome`, `browser-use`, `knowledge`, `memory`, `honcho`, `embeddings`, `images`, `speech`.
   - Search backends: `firecrawl-search`, `parallel-search`, `perplexity-search`, `synthetic-search`.
   - Runners: `runner-blaxel`, `runner-cloudflare`, `runner-daytona`, `runner-e2b`, `runner-modal`, `runner-runloop`, `runner-sprites`, `runner-vercel`, or all of them with `hosted-runners`.
@@ -39,10 +39,10 @@ Generated distribution crates depend on `roder` with `default-features = false` 
 - `minimal`: CLI/TUI with JSONL thread storage, plan mode, and terminal notifications.
 - `openai-only`: OpenAI Responses, JSONL thread storage, plan mode, terminal notifications, CLI, TUI, and app server.
 - `anthropic-only`: Anthropic Messages, JSONL thread storage, plan mode, terminal notifications, CLI, TUI, and app server.
-- `research-headless`: no TUI; app server, OpenAI Responses, disk context, memory, subagents, process tasks, plan mode, and terminal notifications.
-- `remote-app-server`: no TUI; app server, OpenAI Responses, JSONL sessions, disk context, process tasks, plan mode, and subagents for sandbox-hosted Roder nodes.
+- `research-headless`: no TUI; app server, OpenAI Responses, memory, subagents, process tasks, plan mode, and terminal notifications.
+- `remote-app-server`: no TUI; app server, OpenAI Responses, JSONL sessions, process tasks, plan mode, and subagents for sandbox-hosted Roder nodes.
 - `tavily`: OpenAI Responses plus the web-search router and Tavily-backed search enabled through `TAVILY_API_KEY`.
-- `zero-coder-edits`: no TUI; app server, OpenAI Responses, JSONL sessions, disk context, process tasks, plan mode, and the Zerolang checked graph-edit tool provider. Intended for Linux AMD64 RL coding environments that run Zero tasks.
+- `zero-coder-edits`: no TUI; app server, OpenAI Responses, JSONL sessions, process tasks, plan mode, and the Zerolang checked graph-edit tool provider. Intended for Linux AMD64 RL coding environments that run Zero tasks.
 - `full`: all first-party extension metadata currently declared in the workspace, including the Webwright browser-agent extension documented in `docs/roder-webwright-browser-agent.md` and the Zerolang checked graph-edit tool provider documented in `docs/roder-zerolang-checked-graph-edits.md`.
 
 List profiles:
@@ -153,7 +153,7 @@ cargo run -p roder-configure -- --format json validate profile.toml
 cargo run -p roder-configure -- generate --profile profile.toml --out dist/research-roder
 ```
 
-The profile includes JSONL replay-oriented thread storage, disk context, memory, subagents, and process tasks.
+The profile includes JSONL replay-oriented thread storage, memory, subagents, and process tasks.
 
 ### Remote App-Server Distribution
 

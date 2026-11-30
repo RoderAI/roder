@@ -2,6 +2,8 @@ use std::{collections::BTreeMap, fmt};
 
 use anyhow::Context;
 use roder_api::remote_runner::{RunnerDestination, RunnerSessionState};
+use roder_ext_runner_hosted_common::config::{first_env, normalize_base_url, string_field};
+pub use roder_ext_runner_hosted_common::redact::{redact_text, redact_value};
 use serde::{Deserialize, Serialize};
 
 pub const PROVIDER_ID: &str = "sprites";
@@ -152,12 +154,11 @@ impl SpritesConfig {
     pub fn from_destination(destination: &RunnerDestination) -> anyhow::Result<Self> {
         let config = &destination.config;
         let token = resolve_token(config)?;
-        let base_url = env_nonempty(RODER_BASE_URL_ENV)
-            .or_else(|| env_nonempty(BASE_URL_ENV))
-            .or_else(|| string_field(config, "base_url"))
-            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string())
-            .trim_end_matches('/')
-            .to_string();
+        let base_url = normalize_base_url(
+            &first_env(&[RODER_BASE_URL_ENV, BASE_URL_ENV])
+                .or_else(|| string_field(config, "base_url"))
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
+        );
         let sprite_name = string_field(config, "sprite_name");
         let sprite_name_prefix =
             string_field(config, "sprite_name_prefix").unwrap_or_else(|| "roder".to_string());
@@ -203,17 +204,14 @@ impl SpritesConfig {
     }
 
     pub fn from_state(state: &RunnerSessionState) -> anyhow::Result<Self> {
-        let token = env_nonempty(RODER_TOKEN_ENV)
-            .or_else(|| env_nonempty(TOKEN_ENV))
-            .ok_or_else(|| {
-                anyhow::anyhow!("sprites runner resume requires {RODER_TOKEN_ENV} or {TOKEN_ENV}")
-            })?;
-        let base_url = env_nonempty(RODER_BASE_URL_ENV)
-            .or_else(|| env_nonempty(BASE_URL_ENV))
-            .or_else(|| string_field(&state.metadata, "base_url"))
-            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string())
-            .trim_end_matches('/')
-            .to_string();
+        let token = first_env(&[RODER_TOKEN_ENV, TOKEN_ENV]).ok_or_else(|| {
+            anyhow::anyhow!("sprites runner resume requires {RODER_TOKEN_ENV} or {TOKEN_ENV}")
+        })?;
+        let base_url = normalize_base_url(
+            &first_env(&[RODER_BASE_URL_ENV, BASE_URL_ENV])
+                .or_else(|| string_field(&state.metadata, "base_url"))
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
+        );
         Ok(Self {
             token,
             base_url,
@@ -255,12 +253,11 @@ fn parse_app_server_config(
 }
 
 fn resolve_token(config: &serde_json::Value) -> anyhow::Result<String> {
-    env_nonempty(RODER_TOKEN_ENV)
-        .or_else(|| env_nonempty(TOKEN_ENV))
+    first_env(&[RODER_TOKEN_ENV, TOKEN_ENV])
         .or_else(|| {
             string_field(config, "token_env")
                 .or_else(|| string_field(config, "secret_env"))
-                .and_then(|name| env_nonempty(&name))
+                .and_then(|name| first_env(&[name.as_str()]))
         })
         .or_else(|| string_field(config, "token"))
         .with_context(|| {
@@ -268,15 +265,6 @@ fn resolve_token(config: &serde_json::Value) -> anyhow::Result<String> {
                 "sprites runner requires {RODER_TOKEN_ENV}, {TOKEN_ENV}, or a destination token_env/secret_env reference"
             )
         })
-}
-
-fn string_field(config: &serde_json::Value, key: &str) -> Option<String> {
-    config
-        .get(key)
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
 }
 
 fn default_app_server_service_name() -> String {
@@ -334,74 +322,5 @@ impl Default for SpritesAppServerConfig {
             allowed_origins: Vec::new(),
             restart: true,
         }
-    }
-}
-
-fn env_nonempty(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-pub fn redact_value(value: Option<&serde_json::Value>) -> serde_json::Value {
-    let Some(value) = value else {
-        return serde_json::Value::Null;
-    };
-    match value {
-        serde_json::Value::Object(object) => serde_json::Value::Object(
-            object
-                .iter()
-                .map(|(key, value)| {
-                    if secret_like_key(key) {
-                        (
-                            key.clone(),
-                            serde_json::Value::String("<redacted>".to_string()),
-                        )
-                    } else {
-                        (key.clone(), redact_value(Some(value)))
-                    }
-                })
-                .collect(),
-        ),
-        serde_json::Value::Array(values) => serde_json::Value::Array(
-            values
-                .iter()
-                .map(|value| redact_value(Some(value)))
-                .collect(),
-        ),
-        _ => value.clone(),
-    }
-}
-
-pub fn redact_text(text: &str, token: &str) -> String {
-    let mut out = text.replace(token, "<redacted>");
-    for marker in ["authorization", "api_key", "secret", "token", "bearer"] {
-        out = out.replace(marker, "<redacted>");
-        out = out.replace(&marker.to_ascii_uppercase(), "<redacted>");
-    }
-    out
-}
-
-fn secret_like_key(key: &str) -> bool {
-    let key = key.to_ascii_lowercase();
-    key.contains("secret")
-        || key.contains("token")
-        || key.contains("api_key")
-        || key.contains("credential")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn redacts_nested_secret_values() {
-        let redacted = redact_value(Some(&serde_json::json!({
-            "connector": {"api_key": "plain"},
-            "policy": {"allow": ["github.com"]}
-        })));
-        assert_eq!(redacted["connector"]["api_key"], "<redacted>");
-        assert_eq!(redacted["policy"]["allow"][0], "github.com");
     }
 }

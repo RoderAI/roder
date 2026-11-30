@@ -4,7 +4,7 @@
 # Starts a local `roder app-server --remote` with a known token/port, then runs
 # a faithful fake-extension WebSocket client (scripts/chrome-bridge-e2e.mjs) that
 # pairs, advertises capabilities, and answers dispatched commands. Proves the
-# whole gode path (transport push → bridge registration → chrome/* dispatch)
+# whole roder path (transport push → bridge registration → chrome/* dispatch)
 # without launching a real browser.
 #
 # Gated behind RODER_CHROME_LIVE=1 so it never runs in the normal test suite.

@@ -12,10 +12,7 @@ use roder_api::tools::{ToolChoice, ToolSpec};
 
 fn sample_request() -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "python-chat-completions".to_string(),
-            model: "gpt-5.5".to_string(),
-        },
+        model: ModelSelection::roder("python-chat-completions", "gpt-5.5"),
         instructions: InstructionBundle {
             system: Some("process extension protocol test".to_string()),
             developer: None,

@@ -11,24 +11,24 @@ pytestmark = pytest.mark.asyncio
 _STARTUP_TIMEOUT = 12
 
 
-async def _ready(tui: TuiSession, gode_bin: str, gode_env: dict[str, str]) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+async def _ready(tui: TuiSession, roder_bin: str, roder_env: dict[str, str]) -> None:
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await tui.wait_for_text("Ask Roder to work on this repo", timeout=_STARTUP_TIMEOUT)
 
 
 async def test_esc_opens_exit_dialog(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("escape")
     await tui.wait_for_text("Exit Roder", timeout=3)
     assert "Close the TUI?" in tui.screen.text
 
 
 async def test_dialog_offers_yes_and_no(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("escape")
     # Wait for the dialog's Yes/No row specifically — the dialog header
     # appears a moment before the body rows finish drawing.
@@ -38,9 +38,9 @@ async def test_dialog_offers_yes_and_no(
 
 
 async def test_dialog_advertises_keys(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("escape")
     # The hint line "Left / Right select   Enter choose   Y/N" is the
     # last row of the dialog — wait for it directly.
@@ -50,9 +50,9 @@ async def test_dialog_advertises_keys(
 
 
 async def test_n_cancels_exit(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("escape")
     await tui.wait_for_text("Exit Roder", timeout=3)
     await tui.press("n")
@@ -65,10 +65,10 @@ async def test_n_cancels_exit(
 
 
 async def test_esc_dismisses_dialog(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
     """A second Esc backs out of the exit dialog (treated as Cancel)."""
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("escape")
     await tui.wait_for_text("Exit Roder", timeout=3)
     await tui.press("escape")
@@ -81,9 +81,9 @@ async def test_esc_dismisses_dialog(
 
 
 async def test_y_quits_app(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await _ready(tui, gode_bin, gode_env)
+    await _ready(tui, roder_bin, roder_env)
     await tui.press("escape")
     await tui.wait_for_text("Exit Roder", timeout=3)
     await tui.press("y")

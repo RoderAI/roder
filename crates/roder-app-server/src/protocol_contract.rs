@@ -419,10 +419,7 @@ mod tests {
     #[test]
     fn completed_snapshot_merges_routing_decision_item_events() {
         let timestamp = OffsetDateTime::UNIX_EPOCH;
-        let selected = ModelSelection {
-            provider: "anthropic".to_string(),
-            model: "claude-sonnet-5".to_string(),
-        };
+        let selected = ModelSelection::roder("anthropic", "claude-sonnet-5");
         let turns = protocol_turns_from_snapshot(&ThreadSnapshot {
             metadata: None,
             events: Vec::new(),
@@ -448,10 +445,7 @@ mod tests {
                             thread_id: "thread-1".to_string(),
                             turn_id: "turn-1".to_string(),
                             round_index: 0,
-                            default_selection: ModelSelection {
-                                provider: "openai".to_string(),
-                                model: "gpt-5.5".to_string(),
-                            },
+                            default_selection: ModelSelection::roder("openai", "gpt-5.5"),
                             selected_selection: selected.clone(),
                             decision: InferenceRoutingDecision::selected(
                                 "local",

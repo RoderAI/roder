@@ -10,7 +10,6 @@ include_cli = true
 extensions = [
   "openai-responses",
   "jsonl-thread-store",
-  "disk-context",
   "plan-mode",
   "task-process",
   "zerolang",

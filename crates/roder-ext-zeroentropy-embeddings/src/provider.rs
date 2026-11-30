@@ -86,7 +86,7 @@ impl ZeroEntropyEmbeddingProvider {
     pub fn new(config: ZeroEntropyEmbeddingsConfig) -> Self {
         Self {
             config,
-            client: reqwest::Client::new(),
+            client: roder_http_kit::shared_http_client().clone(),
         }
     }
 

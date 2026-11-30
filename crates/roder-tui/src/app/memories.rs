@@ -48,7 +48,7 @@ mod tests {
     fn memories_row_includes_scope_and_compact_detail() {
         let row = memory_row(&MemoryRecord {
             id: Some("m1".to_string()),
-            scope: MemoryScope::Project("gode".to_string()),
+            scope: MemoryScope::Project("roder".to_string()),
             text: "remember the sqlite vector memory provider".to_string(),
             content_hash: None,
             metadata: serde_json::json!({}),
@@ -57,7 +57,7 @@ mod tests {
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         });
-        assert!(row.title.contains("project:gode"));
+        assert!(row.title.contains("project:roder"));
         assert!(row.detail.contains("sqlite vector"));
     }
 }

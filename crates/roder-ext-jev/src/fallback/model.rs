@@ -16,9 +16,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use roder_api::catalog::{
-    PROVIDER_CLAUDE_CODE, PROVIDER_CODEX, PROVIDER_CURSOR, PROVIDER_OPENAI, lookup_model,
-};
+use roder_api::ModelRef;
+use roder_api::catalog::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX, PROVIDER_CURSOR, PROVIDER_OPENAI};
 use roder_api::inference::{
     AgentInferenceRequest, InferenceEngine, InferenceEvent, InferenceTurnContext,
     InstructionBundle, ModelSelection, OutputConfig, ReasoningConfig, RuntimeHints, TokenUsage,
@@ -28,7 +27,7 @@ use roder_api::tools::{ToolChoice, ToolSpec};
 use roder_api::transcript::TranscriptItem;
 use serde_json::{Value, json};
 
-use super::settings::{FallbackSettings, PinnedModel};
+use super::settings::FallbackSettings;
 use crate::text_model::Effort;
 
 /// One model call's input.
@@ -100,12 +99,7 @@ impl EngineModel {
 #[async_trait]
 impl FallbackModel for EngineModel {
     fn label(&self) -> String {
-        format!(
-            "{}/{} ({})",
-            self.selection.provider,
-            self.selection.model,
-            self.effort.as_str()
-        )
+        format!("{} ({})", self.selection, self.effort.as_str())
     }
 
     fn sees_tool_result_images(&self) -> bool {
@@ -183,16 +177,10 @@ pub(crate) fn resolve(
     let engine = engines
         .iter()
         .find(|engine| engine.id() == selection.provider)
-        .ok_or_else(|| {
-            format!(
-                "no inference engine serves {}/{} here",
-                selection.provider, selection.model
-            )
-        })?;
+        .ok_or_else(|| format!("no inference engine serves {selection} here"))?;
     if OWN_AGENT.contains(&selection.provider.as_str()) || !engine.capabilities().tool_calls {
         return Err(format!(
-            "{}/{} runs its own agent or takes no tool calls, so it cannot drive the browser tools",
-            selection.provider, selection.model
+            "{selection} runs its own agent or takes no tool calls, so it cannot drive the browser tools"
         ));
     }
     Ok(Arc::new(EngineModel::new(
@@ -203,41 +191,30 @@ pub(crate) fn resolve(
     )))
 }
 
-/// A pinned model's provider: the one it names, else its catalog
-/// provider's engine; an OpenAI model goes through the ChatGPT/Codex
-/// sign-in when Roder holds one, as Jev's text helper does.
+/// Resolve a pinned `ModelRef` to a concrete `ModelSelection`.
+///
+/// Only native `roder` backend references can drive Roder's in-process browser
+/// fallback. When `roder/openai/<model>` is pinned without an OpenAI engine
+/// registered, route through `codex` if Roder holds a ChatGPT/Codex sign-in.
 fn pinned_selection(
-    pinned: &PinnedModel,
+    pinned: &ModelRef,
     engines: &[Arc<dyn InferenceEngine>],
     codex: bool,
 ) -> Result<ModelSelection, String> {
+    if !pinned.is_roder() {
+        return Err(format!(
+            "JEV_FALLBACK_MODEL {pinned} uses backend {}, which cannot drive Roder's browser fallback; use roder/<provider>/<model_id>",
+            pinned.backend
+        ));
+    }
     let has = |id: &str| engines.iter().any(|engine| engine.id() == id);
-    let provider = match &pinned.provider {
-        Some(provider) => provider.clone(),
-        None => {
-            let entry = lookup_model(&pinned.model).ok_or_else(|| {
-                format!(
-                    "JEV_FALLBACK_MODEL {} is not in Roder's catalog; name it as provider/model",
-                    pinned.model
-                )
-            })?;
-            match entry.provider {
-                PROVIDER_OPENAI if codex && has(PROVIDER_CODEX) => PROVIDER_CODEX.to_string(),
-                provider if has(provider) => provider.to_string(),
-                provider => {
-                    return Err(format!(
-                        "JEV_FALLBACK_MODEL {} needs the {provider} provider, which is not \
-                         configured; name it as provider/model",
-                        pinned.model
-                    ));
-                }
-            }
+    let provider = match pinned.provider.as_str() {
+        PROVIDER_OPENAI if codex && has(PROVIDER_CODEX) && !has(PROVIDER_OPENAI) => {
+            PROVIDER_CODEX.to_string()
         }
+        provider => provider.to_string(),
     };
-    Ok(ModelSelection {
-        provider,
-        model: pinned.model.clone(),
-    })
+    Ok(ModelSelection::roder(provider, pinned.model_id.clone()))
 }
 
 #[cfg(test)]
@@ -388,10 +365,7 @@ mod tests {
     }
 
     fn selection(provider: &str, model: &str) -> ModelSelection {
-        ModelSelection {
-            provider: provider.into(),
-            model: model.into(),
-        }
+        ModelSelection::roder(provider, model)
     }
 
     #[test]
@@ -399,32 +373,37 @@ mod tests {
         let settings = FallbackSettings::default();
         let turn = selection("openai", "gpt-6-luna");
         let model = resolve(&settings, Some(&turn), &engines(), "t", true).unwrap();
-        assert_eq!(model.label(), "openai/gpt-6-luna (low)");
-        let pinned = FallbackSettings {
-            model: Some(PinnedModel {
-                provider: None,
-                model: "gpt-6-sol".into(),
-            }),
+        assert_eq!(model.label(), "roder/openai/gpt-6-luna (low)");
+
+        let pinned_codex = FallbackSettings {
+            model: Some(ModelRef::roder("codex", "gpt-6-sol")),
             ..FallbackSettings::default()
         };
-        // Bare, an OpenAI model goes through the Codex sign-in when Roder
-        // holds one, else the OpenAI key.
-        let model = resolve(&pinned, Some(&turn), &engines(), "t", true).unwrap();
-        assert_eq!(model.label(), "codex/gpt-6-sol (low)");
-        let model = resolve(&pinned, Some(&turn), &engines(), "t", false).unwrap();
-        assert_eq!(model.label(), "openai/gpt-6-sol (low)");
-        let named = FallbackSettings {
-            model: Some(PinnedModel {
-                provider: Some("openai".into()),
-                model: "gpt-6-sol".into(),
-            }),
+        let model = resolve(&pinned_codex, Some(&turn), &engines(), "t", true).unwrap();
+        assert_eq!(model.label(), "roder/codex/gpt-6-sol (low)");
+
+        let pinned_openai = FallbackSettings {
+            model: Some(ModelRef::roder("openai", "gpt-6-sol")),
             ..FallbackSettings::default()
         };
         assert_eq!(
-            resolve(&named, None, &engines(), "t", true)
+            resolve(&pinned_openai, None, &engines(), "t", true)
                 .unwrap()
                 .label(),
-            "openai/gpt-6-sol (low)"
+            "roder/openai/gpt-6-sol (low)"
+        );
+
+        // When only Codex is registered and signed in, pinning roder/openai/*
+        // falls back to the Codex engine.
+        let codex_only: Vec<Arc<dyn InferenceEngine>> = vec![Arc::new(Engine {
+            id: "codex",
+            tools: true,
+        })];
+        assert_eq!(
+            resolve(&pinned_openai, None, &codex_only, "t", true)
+                .unwrap()
+                .label(),
+            "roder/codex/gpt-6-sol (low)"
         );
     }
 
@@ -440,16 +419,13 @@ mod tests {
         assert!(error(Some(selection("claude-code", "claude-sonnet"))).contains("own agent"));
         assert!(error(Some(selection("plain", "m"))).contains("no tool calls"));
         assert!(error(Some(selection("gemini", "g"))).contains("no inference engine"));
-        let unknown = FallbackSettings {
-            model: Some(PinnedModel {
-                provider: None,
-                model: "no-such-model".into(),
-            }),
+        let non_roder = FallbackSettings {
+            model: Some(ModelRef::new("codex", "openai", "gpt-6-sol").unwrap()),
             ..FallbackSettings::default()
         };
-        let why = resolve(&unknown, None, &engines(), "t", true)
+        let why = resolve(&non_roder, None, &engines(), "t", true)
             .err()
             .unwrap();
-        assert!(why.contains("provider/model"), "{why}");
+        assert!(why.contains("roder/<provider>/<model_id>"), "{why}");
     }
 }

@@ -340,7 +340,7 @@ mod tests {
             listen_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4545),
             connect_urls: vec!["ws://192.168.1.20:4545".to_string()],
             token_preview: "secr...oken".to_string(),
-            pairing_url: "gode://connect?payload=redacted-fixture".to_string(),
+            pairing_url: "roder://connect?payload=redacted-fixture".to_string(),
             pair_url: "http://127.0.0.1:4545/pair#roder-pair=redacted".to_string(),
         };
         let snapshot = RemotePanelSnapshot::from_handle(&handle, 2);
@@ -370,7 +370,7 @@ mod tests {
                 "ws://100.90.80.70:4545".to_string(),
             ],
             token_preview: "secr...oken".to_string(),
-            pairing_url: "gode://connect?payload=redacted-fixture".to_string(),
+            pairing_url: "roder://connect?payload=redacted-fixture".to_string(),
             pair_url: "http://127.0.0.1:4545/pair#roder-pair=redacted".to_string(),
         };
         let snapshot = RemotePanelSnapshot::from_handle(&handle, 0);
@@ -390,7 +390,7 @@ mod tests {
         let mut controller = RemotePanelController::with_listen(
             app_server(),
             "ws://127.0.0.1:0".to_string(),
-            Some("/tmp/gode".to_string()),
+            Some("/tmp/roder".to_string()),
         );
 
         controller

@@ -8,7 +8,8 @@ use std::path::Path;
 use std::time::Duration;
 use tokio::time::Instant;
 
-use super::{Composer, Event, now};
+use super::{Composer, now};
+use crate::hooks::Event;
 
 mod usage;
 use usage::UsageCursor;

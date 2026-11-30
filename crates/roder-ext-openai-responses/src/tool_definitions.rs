@@ -1,24 +1,30 @@
-use super::*;
+//! Tool definition mapping and model feature support checks for OpenAI Responses.
 
-pub(super) fn responses_tools(
+use roder_api::catalog::{PROVIDER_CODEX, PROVIDER_OPENAI};
+use roder_api::inference::{AgentInferenceRequest, HostedWebSearchMode};
+use roder_api::tool_schema::ToolNameMapper;
+use serde_json::{Value, json};
+
+use crate::dialect::ResponsesDialect;
+
+pub(crate) fn responses_tools(
     request: &AgentInferenceRequest,
-    profile: ResponsesProviderProfile,
-) -> (Vec<Value>, ResponsesToolNameMap) {
+    dialect: &dyn ResponsesDialect,
+) -> (Vec<Value>, ToolNameMapper) {
     let mut tools = Vec::new();
-    let mut used_tool_names = HashSet::new();
-    let mut tool_name_map = ResponsesToolNameMap::default();
+    let mut tool_name_map = ToolNameMapper::new();
     match request.runtime.hosted_web_search.mode {
         HostedWebSearchMode::Disabled => {}
         HostedWebSearchMode::Cached => {
             let mut tool = json!({ "type": "web_search" });
-            if profile != ResponsesProviderProfile::Xai {
+            if dialect.web_search_external_access_field() {
                 tool["external_web_access"] = json!(false);
             }
             tools.push(tool);
         }
         HostedWebSearchMode::Live => {
             let mut tool = json!({ "type": "web_search" });
-            if profile != ResponsesProviderProfile::Xai {
+            if dialect.web_search_external_access_field() {
                 tool["external_web_access"] = json!(true);
             }
             tools.push(tool);
@@ -30,8 +36,7 @@ pub(super) fn responses_tools(
             continue;
         }
         let tool = tool.normalized_for_model(roder_api::ToolSchemaPolicy::warning());
-        let api_name = responses_tool_name(&tool.name, &mut used_tool_names);
-        tool_name_map.register(&tool.name, &api_name);
+        let api_name = tool_name_map.sanitize_and_register(&tool.name);
         let mut entry = if freeform_custom_tool(&tool, request) {
             // Freeform/custom channel: the model emits the raw body (patch
             // text) as a string `input`; no JSON parameters schema is sent.
@@ -65,7 +70,7 @@ pub(super) fn responses_tools(
     (tools, tool_name_map)
 }
 
-pub(super) fn openai_provider_native_tool_search(request: &AgentInferenceRequest) -> bool {
+pub(crate) fn openai_provider_native_tool_search(request: &AgentInferenceRequest) -> bool {
     request.runtime.tool_search.is_provider_native_requested()
         && request.model.provider == PROVIDER_OPENAI
         && openai_model_supports_tool_search(&request.model.model)
@@ -96,7 +101,7 @@ pub fn openai_model_supports_freeform_apply_patch(model: &str) -> bool {
         || model == "codex-auto-review"
 }
 
-pub(super) fn freeform_custom_tool(
+pub(crate) fn freeform_custom_tool(
     tool: &roder_api::tools::ToolSpec,
     request: &AgentInferenceRequest,
 ) -> bool {

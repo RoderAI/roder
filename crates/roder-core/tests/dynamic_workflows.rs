@@ -166,6 +166,7 @@ fn ultracode_degrades_on_models_without_xhigh() {
     );
 
     let supported = RuntimeConfig {
+        default_provider: roder_api::catalog::PROVIDER_OPENAI.to_string(),
         default_model: "gpt-5.5".to_string(),
         dynamic_workflows: RuntimeDynamicWorkflowConfig {
             effort_profile: DynamicWorkflowEffortProfile::Ultracode,

@@ -37,6 +37,55 @@ pub(crate) fn config<'a>(state: &'a Value, category: &str) -> Option<&'a Value> 
     })
 }
 
+pub(crate) fn infer_provider(entry: &Value, id: &str) -> String {
+    for key in ["provider", "modelProvider", "vendor"] {
+        if let Some(provider) = entry
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return roder_api::catalog::normalize_provider_id(provider);
+        }
+    }
+    infer_provider_from_id(id).to_owned()
+}
+
+pub(crate) fn infer_provider_from_id(id: &str) -> &'static str {
+    let lower = id.trim().to_ascii_lowercase();
+    if lower.starts_with("claude-") || lower.starts_with("claude_") || lower == "claude" {
+        "anthropic"
+    } else if lower.starts_with("gpt-") || lower.starts_with("gpt_") {
+        "openai"
+    } else {
+        "google"
+    }
+}
+
+pub(crate) fn normalize_model_id(raw: &str) -> anyhow::Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if let Ok(model_ref) = roder_api::ModelRef::parse(trimmed)
+        && roder_api::is_built_in_backend(&model_ref.backend)
+    {
+        anyhow::ensure!(
+            model_ref.backend == roder_api::BACKEND_ANTIGRAVITY,
+            "Antigravity backend cannot run model for backend {:?}",
+            model_ref.backend
+        );
+        return Ok(model_ref.model_id);
+    }
+    if let Some((provider, id)) = trimmed.split_once('/')
+        && !provider.trim().is_empty()
+        && !id.trim().is_empty()
+    {
+        return Ok(id.trim().to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
 pub(crate) fn models(state: &Value) -> Vec<BackendModel> {
     let thinking = config(state, "thought_level");
     let default_reasoning = thinking
@@ -54,6 +103,7 @@ pub(crate) fn models(state: &Value) -> Vec<BackendModel> {
             .filter_map(|entry| {
                 let id = entry["value"].as_str()?;
                 Some(BackendModel {
+                    provider: infer_provider(entry, id),
                     id: id.into(),
                     context_window: None,
                     name: entry["name"].as_str().unwrap_or(id).into(),
@@ -79,6 +129,7 @@ pub(crate) fn models(state: &Value) -> Vec<BackendModel> {
         .filter_map(|entry| {
             let id = entry["modelId"].as_str()?;
             Some(BackendModel {
+                provider: infer_provider(entry, id),
                 id: id.into(),
                 context_window: None,
                 name: entry["name"].as_str().unwrap_or(id).into(),
@@ -271,5 +322,41 @@ mod tests {
         assert_eq!(raw_output_text(&json!({})), "");
         assert_eq!(raw_output_text(&json!([])), "");
         assert_eq!(raw_output_text(&Value::Null), "");
+    }
+
+    #[test]
+    fn infers_antigravity_upstream_providers_from_metadata_or_id() {
+        assert_eq!(infer_provider(&json!({}), "claude-sonnet-4-5"), "anthropic");
+        assert_eq!(infer_provider(&json!({}), "gpt-5.4"), "openai");
+        assert_eq!(infer_provider(&json!({}), "gemini-2.5-pro"), "google");
+        assert_eq!(
+            infer_provider(&json!({"provider": "Anthropic"}), "custom-id"),
+            "anthropic"
+        );
+        assert_eq!(
+            infer_provider(&json!({"modelProvider": "openai"}), "custom-id"),
+            "openai"
+        );
+    }
+
+    #[test]
+    fn normalizes_antigravity_model_specs() {
+        assert_eq!(
+            normalize_model_id("antigravity/anthropic/claude-sonnet-4-5").unwrap(),
+            "claude-sonnet-4-5"
+        );
+        assert_eq!(
+            normalize_model_id("agy/google/gemini-2.5-pro").unwrap(),
+            "gemini-2.5-pro"
+        );
+        assert_eq!(
+            normalize_model_id("google/gemini-2.5-pro").unwrap(),
+            "gemini-2.5-pro"
+        );
+        assert_eq!(
+            normalize_model_id("gemini-2.5-pro").unwrap(),
+            "gemini-2.5-pro"
+        );
+        assert!(normalize_model_id("codex/openai/gpt-5.4").is_err());
     }
 }

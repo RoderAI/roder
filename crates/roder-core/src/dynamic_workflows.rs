@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use roder_api::ModelRef;
 use roder_api::catalog::REASONING_NONE;
 use roder_api::dynamic_workflows::{
     WorkflowCostEstimate, WorkflowRunLimits, WorkflowRunStatus, WorkflowScript,
@@ -137,11 +138,12 @@ pub struct UltracodeReasoningDecision {
 }
 
 pub fn ultracode_reasoning_decision(
-    model: &str,
+    model_ref: &ModelRef,
     desired_reasoning: &str,
     fallback: ReasoningConfig,
 ) -> UltracodeReasoningDecision {
-    let (reasoning, supported) = reasoning_for_supported_effort(model, desired_reasoning, fallback);
+    let (reasoning, supported) =
+        reasoning_for_supported_effort(model_ref, desired_reasoning, fallback);
     UltracodeReasoningDecision {
         desired_reasoning: desired_reasoning.to_string(),
         applied_reasoning: supported.then(|| desired_reasoning.to_string()),
@@ -151,12 +153,12 @@ pub fn ultracode_reasoning_decision(
 }
 
 pub fn ultracode_reasoning_level_for_model(
-    model: &str,
+    model_ref: &ModelRef,
     desired_reasoning: &str,
     fallback_level: &str,
 ) -> String {
     let fallback = reasoning_config_from_level(fallback_level);
-    ultracode_reasoning_decision(model, desired_reasoning, fallback)
+    ultracode_reasoning_decision(model_ref, desired_reasoning, fallback)
         .reasoning
         .level
         .unwrap_or_else(|| REASONING_NONE.to_string())
@@ -464,7 +466,8 @@ mod tests {
     #[test]
     fn ultracode_reasoning_degrades_on_models_without_xhigh() {
         let fallback = ReasoningConfig::default();
-        let decision = ultracode_reasoning_decision("mock", REASONING_XHIGH, fallback.clone());
+        let mock = ModelRef::roder(roder_api::catalog::PROVIDER_MOCK, "mock");
+        let decision = ultracode_reasoning_decision(&mock, REASONING_XHIGH, fallback.clone());
 
         assert_eq!(decision.desired_reasoning, REASONING_XHIGH);
         assert_eq!(decision.applied_reasoning, None);

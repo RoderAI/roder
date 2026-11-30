@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use roder_ext_runner_hosted_common::config::shell_quote;
+
 use crate::client::BlaxelClient;
 
 use super::COMMAND_TAG_ENV;
@@ -169,17 +171,6 @@ except OSError as error:
 
 raise SystemExit(0 if clean else 1)
 "#;
-
-pub(crate) fn shell_quote(value: &str) -> String {
-    if !value.is_empty()
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'/' | b':' | b'=')
-        })
-    {
-        return value.to_string();
-    }
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
 
 #[cfg(test)]
 mod tests {

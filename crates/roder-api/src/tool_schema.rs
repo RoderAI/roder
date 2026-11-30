@@ -1,5 +1,111 @@
+use std::collections::{HashMap, HashSet};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+/// Bidirectional canonical <-> provider-sanitized tool name mapping.
+///
+/// Shared across Chat Completions, Responses, Anthropic, and Gemini providers
+/// so tool names containing provider-disallowed characters (such as `.` or `:`)
+/// round-trip cleanly without collisions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolNameMapper {
+    canonical_to_api: HashMap<String, String>,
+    api_to_canonical: HashMap<String, String>,
+    used_api_names: HashSet<String>,
+}
+
+impl ToolNameMapper {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.canonical_to_api.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.canonical_to_api.len()
+    }
+
+    /// Explicitly register a canonical <-> provider wire tool name pair.
+    pub fn register(&mut self, canonical_name: &str, api_name: &str) {
+        self.canonical_to_api
+            .insert(canonical_name.to_string(), api_name.to_string());
+        self.api_to_canonical
+            .insert(api_name.to_string(), canonical_name.to_string());
+        self.used_api_names.insert(api_name.to_string());
+    }
+
+    /// Sanitize `canonical_name` to ASCII `[A-Za-z0-9_-]`, resolve any
+    /// collision with a numeric suffix (`_2`, `_3`, ...), register the pair,
+    /// and return the resulting provider wire name.
+    pub fn sanitize_and_register(&mut self, canonical_name: &str) -> String {
+        self.sanitize_with_and_register(canonical_name, sanitize_tool_name)
+    }
+
+    /// Like [`Self::sanitize_and_register`], using a custom provider-specific
+    /// sanitization function before collision deduplication and registration.
+    pub fn sanitize_with_and_register(
+        &mut self,
+        canonical_name: &str,
+        sanitize: impl FnOnce(&str) -> String,
+    ) -> String {
+        if let Some(existing) = self.canonical_to_api.get(canonical_name) {
+            return existing.clone();
+        }
+        let base = sanitize(canonical_name);
+        let base = if base.is_empty() {
+            "tool".to_string()
+        } else {
+            base
+        };
+        let api_name = if !self.used_api_names.contains(&base) {
+            base
+        } else {
+            let mut suffix = 2u32;
+            loop {
+                let candidate = format!("{base}_{suffix}");
+                if !self.used_api_names.contains(&candidate) {
+                    break candidate;
+                }
+                suffix += 1;
+            }
+        };
+        self.register(canonical_name, &api_name);
+        api_name
+    }
+
+    /// Look up the provider wire name for a canonical tool name, falling back
+    /// to `canonical_name` itself if not registered.
+    pub fn api_name<'a>(&'a self, canonical_name: &'a str) -> &'a str {
+        self.canonical_to_api
+            .get(canonical_name)
+            .map_or(canonical_name, String::as_str)
+    }
+
+    /// Look up the canonical tool name for a provider wire name, falling back
+    /// to `api_name` itself if not registered.
+    pub fn canonical_name<'a>(&'a self, api_name: &'a str) -> &'a str {
+        self.api_to_canonical
+            .get(api_name)
+            .map_or(api_name, String::as_str)
+    }
+}
+
+/// Default provider-safe tool name sanitization replacing any character outside
+/// `[A-Za-z0-9_-]` with `_`.
+pub fn sanitize_tool_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -271,5 +377,26 @@ mod tests {
                 .any(|lint| lint.pointer == "/properties/input"
                     && lint.kind == ToolSchemaLintKind::NestedRequiredArray)
         );
+    }
+
+    #[test]
+    fn tool_name_mapper_sanitizes_deduplicates_and_round_trips() {
+        let mut mapper = ToolNameMapper::new();
+        let first = mapper.sanitize_and_register("mcp.server.read");
+        let second = mapper.sanitize_and_register("mcp:server:read");
+        let again = mapper.sanitize_and_register("mcp.server.read");
+
+        assert_eq!(first, "mcp_server_read");
+        assert_eq!(second, "mcp_server_read_2");
+        assert_eq!(again, "mcp_server_read");
+        assert_eq!(mapper.api_name("mcp.server.read"), "mcp_server_read");
+        assert_eq!(mapper.api_name("mcp:server:read"), "mcp_server_read_2");
+        assert_eq!(mapper.canonical_name("mcp_server_read"), "mcp.server.read");
+        assert_eq!(
+            mapper.canonical_name("mcp_server_read_2"),
+            "mcp:server:read"
+        );
+        assert_eq!(mapper.api_name("unregistered"), "unregistered");
+        assert_eq!(mapper.canonical_name("unregistered"), "unregistered");
     }
 }

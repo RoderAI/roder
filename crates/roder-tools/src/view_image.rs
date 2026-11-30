@@ -6,19 +6,16 @@
 //! the working replacement for `media_attach` (which demanded raw base64 the
 //! model cannot supply) and the `chrome_*` tools (which need a live browser).
 
-use std::sync::Arc;
-
 use base64::Engine;
 use roder_api::media::data_url;
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use roder_api::transcript::VIEW_IMAGE_DISPLAY_KEY;
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::backend::{WorkspaceBackendHandle, backend_from_context_or_fallback};
 use crate::files::{parse, require_nonempty, result};
+use crate::registration::ToolRegistrar;
 use crate::workspace::Workspace;
 
 /// Raw byte ceiling for a viewable image. The Responses API caps images near
@@ -27,11 +24,12 @@ use crate::workspace::Workspace;
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 
 pub(crate) fn register(
-    registry: &mut ToolRegistry,
+    registrar: &mut ToolRegistrar<'_>,
     workspace: Workspace,
     backend: WorkspaceBackendHandle,
 ) -> anyhow::Result<()> {
-    registry.register(Arc::new(ViewImageTool { workspace, backend }))
+    registrar.register(ViewImageTool { workspace, backend })?;
+    Ok(())
 }
 
 struct ViewImageTool {
@@ -148,6 +146,8 @@ fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use roder_api::policy_mode::PolicyMode;
     use roder_api::tools::LocalWorkspaceHandle;

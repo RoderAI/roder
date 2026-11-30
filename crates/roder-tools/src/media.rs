@@ -1,22 +1,22 @@
-use std::sync::Arc;
-
 use base64::Engine;
 use roder_api::media::{
     MediaArtifact, MediaDimensions, MediaGenerationOutput, MediaGenerationResponse, MediaKind,
     data_url,
 };
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::json;
 use time::OffsetDateTime;
 
-pub(crate) fn register(registry: &mut ToolRegistry) -> anyhow::Result<()> {
-    registry.register(Arc::new(GenerateImageTool))?;
-    registry.register(Arc::new(GenerateVideoTool))?;
-    registry.register(Arc::new(DescribeMediaTool))?;
-    registry.register(Arc::new(AttachMediaTool))
+use crate::registration::ToolRegistrar;
+
+pub(crate) fn register(registrar: &mut ToolRegistrar<'_>) -> anyhow::Result<()> {
+    registrar
+        .register(GenerateImageTool)?
+        .register(GenerateVideoTool)?
+        .register(DescribeMediaTool)?
+        .register(AttachMediaTool)?;
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -327,8 +327,8 @@ mod tests {
 
     #[tokio::test]
     async fn fake_image_tool_returns_media_artifact_payload() {
-        let mut registry = ToolRegistry::default();
-        register(&mut registry).unwrap();
+        let mut registry = roder_api::tools::ToolRegistry::default();
+        register(&mut ToolRegistrar::new(&mut registry)).unwrap();
         let tool = registry.get("media_generate_image").unwrap();
         let result = tool
             .execute(

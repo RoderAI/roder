@@ -1,18 +1,19 @@
 use roder_api::goals::{
     ThreadGoal, ThreadGoalPatch, ThreadGoalStatus, validate_thread_goal_objective,
 };
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::files::{parse, result};
+use crate::registration::ToolRegistrar;
 
-pub(crate) fn register(registry: &mut ToolRegistry) -> anyhow::Result<()> {
-    registry.register(std::sync::Arc::new(GetGoalTool))?;
-    registry.register(std::sync::Arc::new(CreateGoalTool))?;
-    registry.register(std::sync::Arc::new(UpdateGoalTool))
+pub(crate) fn register(registrar: &mut ToolRegistrar<'_>) -> anyhow::Result<()> {
+    registrar
+        .register(GetGoalTool)?
+        .register(CreateGoalTool)?
+        .register(UpdateGoalTool)?;
+    Ok(())
 }
 
 #[derive(Debug)]

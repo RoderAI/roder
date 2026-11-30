@@ -337,10 +337,7 @@ impl InferenceRouter for TestRouter {
             "test-router:auto",
             "Auto: Test",
             self.id(),
-            ModelSelection {
-                provider: "test-provider".to_string(),
-                model: "test-model".to_string(),
-            },
+            ModelSelection::roder("test-provider", "test-model"),
         )]
     }
 
@@ -350,10 +347,7 @@ impl InferenceRouter for TestRouter {
     ) -> anyhow::Result<InferenceRoutingDecision> {
         Ok(InferenceRoutingDecision::selected(
             self.id(),
-            ModelSelection {
-                provider: context.default_selection.provider,
-                model: context.default_selection.model,
-            },
+            context.default_selection,
             "test router preserves default",
         ))
     }

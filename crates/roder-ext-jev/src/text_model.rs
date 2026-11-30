@@ -10,10 +10,11 @@
 
 use anyhow::{Context, bail};
 use async_trait::async_trait;
+use roder_api::ModelRef;
 use roder_api::catalog::{
-    PROVIDER_KIND_CHAT_COMPLETIONS, PROVIDER_KIND_FIREWORKS, PROVIDER_KIND_OPENAI,
+    PROVIDER_CODEX, PROVIDER_KIND_CHAT_COMPLETIONS, PROVIDER_KIND_FIREWORKS, PROVIDER_KIND_OPENAI,
     PROVIDER_KIND_OPENROUTER, PROVIDER_KIND_XAI, PROVIDER_OPENAI, ProviderCatalogEntry,
-    built_in_providers, lookup_model, lookup_model_for_provider,
+    built_in_providers, lookup_model_ref, lookup_provider_model,
 };
 use roder_api::inference::ModelSelection;
 
@@ -300,31 +301,42 @@ pub(crate) async fn resolve(
     Ok(next())
 }
 
-/// `JEV_TEXT_MODEL` without a key: the provider that serves the model in
-/// Roder's catalog. An OpenAI model goes through the Codex sign-in when
-/// Roder holds one, else through an OpenAI API key.
+/// `JEV_TEXT_MODEL` without a key: canonical `<backend>/<provider>/<model_id>`
+/// resolved against Roder's catalog. An OpenAI or Codex model goes through the
+/// Codex sign-in when Roder holds one, else through an OpenAI API key.
 async fn explicit_model(
     model: &str,
     reasoning: Option<Effort>,
     keys: &dyn KeySource,
     codex: &dyn CodexSignIn,
 ) -> anyhow::Result<TextModel> {
-    let entry = lookup_model(model).with_context(|| {
-        format!("JEV_TEXT_MODEL={model} is not a model in Roder's catalog; set JEV_TEXT_MODEL_API_KEY and JEV_TEXT_MODEL_BASE_URL to use it through another endpoint")
+    let model_ref = ModelRef::parse(model).with_context(|| {
+        format!(
+            "JEV_TEXT_MODEL={model} must use canonical '<backend>/<provider>/<model_id>' format; set JEV_TEXT_MODEL_API_KEY and JEV_TEXT_MODEL_BASE_URL to use it through another endpoint"
+        )
     })?;
-    if entry.provider == PROVIDER_OPENAI && codex.signed_in().await {
+    let entry = lookup_model_ref(&model_ref).with_context(|| {
+        format!(
+            "JEV_TEXT_MODEL={model_ref} is not a model in Roder's catalog; set JEV_TEXT_MODEL_API_KEY and JEV_TEXT_MODEL_BASE_URL to use it through another endpoint"
+        )
+    })?;
+    if matches!(
+        model_ref.provider.as_str(),
+        PROVIDER_OPENAI | PROVIDER_CODEX
+    ) && codex.signed_in().await
+    {
         return codex_model(entry.id, reasoning, "explicit");
     }
-    let provider = chat_completions_provider(entry.provider).with_context(|| {
+    let provider = chat_completions_provider(&model_ref.provider).with_context(|| {
         format!(
-            "JEV_TEXT_MODEL={model} is served by {}, which cannot answer the text helper (sign in with `{}` for OpenAI models)",
-            entry.provider,
+            "JEV_TEXT_MODEL={model_ref} is served by {}, which cannot answer the text helper (sign in with `{}` for OpenAI models)",
+            model_ref.provider,
             roder_api::cli_identity::auth_login_command("codex")
         )
     })?;
     let api_key = keys.key(provider.id).with_context(|| {
         format!(
-            "JEV_TEXT_MODEL={model} needs a {} key, and Roder holds none",
+            "JEV_TEXT_MODEL={model_ref} needs a {} key, and Roder holds none",
             provider.id
         )
     })?;
@@ -350,7 +362,7 @@ fn codex_model(
     source: &'static str,
 ) -> anyhow::Result<TextModel> {
     let effort = reasoning.unwrap_or(Effort::Low);
-    if let Some(entry) = lookup_model(model) {
+    if let Some(entry) = lookup_provider_model(PROVIDER_CODEX, model) {
         anyhow::ensure!(
             entry
                 .supported_reasoning
@@ -383,7 +395,7 @@ fn from_turn_model(
     let selection = turn_model?;
     let provider = chat_completions_provider(&selection.provider)?;
     // The turn may run a model this provider proxies; keep the exact id it used.
-    let model = lookup_model_for_provider(provider.id, &selection.model)
+    let model = lookup_provider_model(provider.id, &selection.model)
         .map(|entry| entry.id.to_string())
         .unwrap_or_else(|| selection.model.clone());
     let base_url = provider.base_url?.to_string();

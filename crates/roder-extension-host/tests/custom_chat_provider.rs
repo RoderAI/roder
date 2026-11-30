@@ -118,10 +118,7 @@ fn provider(base_url: &str, models: Vec<String>) -> CustomInferenceProviderConfi
 
 fn request(transcript: Vec<TranscriptItem>) -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: PROVIDER.into(),
-            model: MODEL.into(),
-        },
+        model: ModelSelection::roder(PROVIDER, MODEL),
         instructions: Default::default(),
         transcript,
         tools: ["echo", "shell"]

@@ -1,4 +1,4 @@
-use super::{PROVIDER_CODEX, PROVIDER_OPENAI, lookup_model_for_provider};
+use super::{PROVIDER_CODEX, PROVIDER_OPENAI, lookup_provider_model};
 
 /// Resolve the working context budget, clamping native GPT overrides to the
 /// model's supported maximum without changing other providers' catalog limits.
@@ -7,7 +7,7 @@ pub fn effective_model_context_window(
     model: &str,
     configured: Option<u32>,
 ) -> Option<u32> {
-    let entry = lookup_model_for_provider(provider, model)?;
+    let entry = lookup_provider_model(provider, model)?;
     let window =
         if matches!(provider, PROVIDER_OPENAI | PROVIDER_CODEX) && model.starts_with("gpt-") {
             configured

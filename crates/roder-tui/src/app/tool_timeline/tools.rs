@@ -1,0 +1,452 @@
+use super::*;
+
+impl TimelineState {
+    pub fn record_tool_requested(&mut self, tool_id: String, entry: ToolTimelineEntry) {
+        self.flush_streaming_animation();
+        if let Some(index) = self.tool_indices.get(&tool_id).copied() {
+            if let Some(TimelineItem {
+                kind: TimelineItemKind::Tool(tool),
+            }) = self.items.get_mut(index)
+            {
+                if !entry.name.trim().is_empty() {
+                    tool.entry.name = entry.name;
+                }
+                if !entry.arguments.trim().is_empty() {
+                    tool.entry.arguments = entry.arguments;
+                }
+                self.mutate_item(index);
+            }
+            return;
+        }
+        let index = self.items.len();
+        if is_shell_like_tool(&entry.name) {
+            self.collapse_previous_shell_tools();
+        }
+        self.items.push(TimelineItem {
+            kind: TimelineItemKind::Tool(ToolTimelineTool {
+                tool_id: tool_id.clone(),
+                entry,
+                status: ToolTimelineStatus::Running,
+                output: None,
+                started_at: local_now(),
+                finished_at: None,
+                swarm_progress: None,
+            }),
+        });
+        self.invalidate_render_cache();
+        self.tool_indices.insert(tool_id, index);
+        self.follow_live_updates_from_composer();
+    }
+
+    pub fn prepend_saved_tool(
+        &mut self,
+        tool_id: String,
+        entry: ToolTimelineEntry,
+        status: roder_protocol::ThreadItemStatus,
+        output: Option<String>,
+    ) {
+        let paths = if status == roder_protocol::ThreadItemStatus::Completed {
+            tool_image_paths(
+                &self.image_origin,
+                &entry.name,
+                &entry.arguments,
+                output.as_deref(),
+            )
+        } else {
+            Vec::new()
+        };
+        let status = match status {
+            roder_protocol::ThreadItemStatus::InProgress => ToolTimelineStatus::Running,
+            roder_protocol::ThreadItemStatus::Completed => ToolTimelineStatus::Completed,
+            roder_protocol::ThreadItemStatus::Failed => ToolTimelineStatus::Failed,
+        };
+        // History items carry no real timing; pin them so the row doesn't count up
+        // from load time. A later live update re-opens the clock if still running.
+        let started_at = local_now();
+        let finished_at = Some(started_at);
+        self.prepend_item(TimelineItemKind::Tool(ToolTimelineTool {
+            tool_id,
+            entry,
+            status,
+            output,
+            started_at,
+            finished_at,
+            swarm_progress: None,
+        }));
+        self.image_previews.attach(0, paths);
+    }
+
+    pub fn remove_tool(&mut self, tool_id: &str) -> bool {
+        let Some(index) = self.tool_indices.remove(tool_id) else {
+            return false;
+        };
+        self.items.remove(index);
+        self.image_previews.remove(index);
+        self.invalidate_render_cache();
+        shift_indices_after_removal(&mut self.tool_indices, index);
+        shift_indices_after_removal(&mut self.subagent_trace_indices, index);
+        shift_indices_after_removal(&mut self.plan_review_indices, index);
+        self.selected = match self.selected {
+            Some(selected) if selected == index => None,
+            Some(selected) if selected > index => Some(selected - 1),
+            selected => selected,
+        };
+        self.hit_rows.clear();
+        self.follow_live_updates_from_composer();
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn record_tool_output_delta(&mut self, tool_id: &str, output_delta: &str) {
+        if output_delta.is_empty() {
+            return;
+        }
+        let Some(index) = self.tool_indices.get(tool_id).copied() else {
+            return;
+        };
+        if let Some(TimelineItem {
+            kind: TimelineItemKind::Tool(tool),
+        }) = self.items.get_mut(index)
+        {
+            tool.output
+                .get_or_insert_with(String::new)
+                .push_str(output_delta);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_tool_session_update(
+        &mut self,
+        tool_id: &str,
+        failed: bool,
+        output_delta: Option<String>,
+        still_running: bool,
+    ) {
+        let Some(index) = self.tool_indices.get(tool_id).copied() else {
+            return;
+        };
+        if let Some(TimelineItem {
+            kind: TimelineItemKind::Tool(tool),
+        }) = self.items.get_mut(index)
+        {
+            tool.status = if failed {
+                ToolTimelineStatus::Failed
+            } else if still_running {
+                ToolTimelineStatus::Running
+            } else {
+                ToolTimelineStatus::Completed
+            };
+            tool.mark_finished_if_terminal();
+            if let Some(delta) = output_delta
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+            {
+                append_tool_output(&mut tool.output, delta);
+            }
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_tool_delta(&mut self, tool_id: &str, arguments_delta: &str) {
+        let index = if let Some(index) = self.tool_indices.get(tool_id).copied() {
+            index
+        } else {
+            let entry = fallback_entry(format!("tool {}", short_id(tool_id)));
+            self.record_tool_requested(tool_id.to_string(), entry);
+            self.tool_indices.get(tool_id).copied().unwrap_or(0)
+        };
+        if let Some(TimelineItem {
+            kind: TimelineItemKind::Tool(tool),
+        }) = self.items.get_mut(index)
+        {
+            tool.entry.arguments.push_str(arguments_delta);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_tool_completed(&mut self, tool_id: &str, failed: bool, output: Option<String>) {
+        let index = if let Some(index) = self.tool_indices.get(tool_id).copied() {
+            index
+        } else {
+            let entry = fallback_entry(format!("tool {}", short_id(tool_id)));
+            self.record_tool_requested(tool_id.to_string(), entry);
+            self.tool_indices.get(tool_id).copied().unwrap_or(0)
+        };
+        if let Some(TimelineItem {
+            kind: TimelineItemKind::Tool(tool),
+        }) = self.items.get_mut(index)
+        {
+            tool.status = if failed {
+                ToolTimelineStatus::Failed
+            } else {
+                ToolTimelineStatus::Completed
+            };
+            tool.mark_finished_if_terminal();
+            tool.output = output.filter(|text| !text.trim().is_empty());
+            if !failed {
+                let paths = tool_image_paths(
+                    &self.image_origin,
+                    &tool.entry.name,
+                    &tool.entry.arguments,
+                    tool.output.as_deref(),
+                );
+                self.image_previews.attach(index, paths);
+            }
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    /// Record a live `agent_swarm` progress tick on its tool row so a running
+    /// swarm shows "swarm: N/total done" until the final result grid arrives.
+    pub fn record_agent_swarm_progress(
+        &mut self,
+        tool_id: &str,
+        snapshot: roder_api::subagents::AgentSwarmProgressSnapshot,
+    ) {
+        let Some(index) = self.tool_indices.get(tool_id).copied() else {
+            return;
+        };
+        if let Some(TimelineItem {
+            kind: TimelineItemKind::Tool(tool),
+        }) = self.items.get_mut(index)
+        {
+            tool.swarm_progress = Some(snapshot);
+            self.mutate_item(index);
+        }
+    }
+
+    pub fn record_subagent_trace_created(&mut self, summary: SubagentTraceSummary) {
+        if let Some(index) = self.subagent_trace_indices.get(&summary.trace_id).copied() {
+            if let Some(TimelineItem {
+                kind: TimelineItemKind::SubagentTrace(trace),
+            }) = self.items.get_mut(index)
+            {
+                trace.update_summary(summary);
+                self.mutate_item(index);
+            }
+            return;
+        }
+
+        let index = self.items.len();
+        self.subagent_trace_indices
+            .insert(summary.trace_id.clone(), index);
+        self.items.push(TimelineItem {
+            kind: TimelineItemKind::SubagentTrace(Box::new(SubagentTraceRow::new(summary))),
+        });
+        self.invalidate_render_cache();
+        self.follow_live_updates_from_composer();
+    }
+
+    pub fn record_subagent_trace_delta(&mut self, delta: SubagentTraceDelta) {
+        if let Some(index) = self.subagent_trace_indices.get(&delta.trace_id).copied()
+            && let Some(TimelineItem {
+                kind: TimelineItemKind::SubagentTrace(trace),
+            }) = self.items.get_mut(index)
+        {
+            trace.push_delta(delta);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_subagent_trace_status(
+        &mut self,
+        trace_id: &str,
+        status: SubagentTraceStatus,
+        detail: Option<String>,
+    ) {
+        if let Some(index) = self.subagent_trace_indices.get(trace_id).copied()
+            && let Some(TimelineItem {
+                kind: TimelineItemKind::SubagentTrace(trace),
+            }) = self.items.get_mut(index)
+        {
+            trace.update_status(status, detail);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_subagent_trace_completed(&mut self, summary: SubagentTraceSummary) {
+        self.record_subagent_trace_terminal(summary);
+    }
+
+    pub fn record_subagent_trace_failed(&mut self, summary: SubagentTraceSummary) {
+        self.record_subagent_trace_terminal(summary);
+    }
+
+    pub fn record_plan_review_created(&mut self, review: roder_api::plan_review::PlanReview) {
+        let index = self.items.len();
+        self.plan_review_indices.insert(review.id.clone(), index);
+        self.items.push(TimelineItem {
+            kind: TimelineItemKind::PlanReview(Box::new(PlanReviewRow::new(review))),
+        });
+        self.invalidate_render_cache();
+        self.follow_live_updates_from_composer();
+    }
+
+    pub fn record_plan_review_status(
+        &mut self,
+        review_id: &str,
+        status: roder_api::plan_review::PlanReviewStatus,
+    ) {
+        if let Some(index) = self.plan_review_indices.get(review_id).copied()
+            && let Some(TimelineItem {
+                kind: TimelineItemKind::PlanReview(row),
+            }) = self.items.get_mut(index)
+        {
+            row.update_status(status);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_plan_review_comment(&mut self, comment: roder_api::plan_review::PlanComment) {
+        if let Some(index) = self.plan_review_indices.get(&comment.review_id).copied()
+            && let Some(TimelineItem {
+                kind: TimelineItemKind::PlanReview(row),
+            }) = self.items.get_mut(index)
+        {
+            row.push_comment(comment);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_plan_review_rewrite(&mut self, rewrite: roder_api::plan_review::PlanRewrite) {
+        if let Some(index) = self.plan_review_indices.get(&rewrite.review_id).copied()
+            && let Some(TimelineItem {
+                kind: TimelineItemKind::PlanReview(row),
+            }) = self.items.get_mut(index)
+        {
+            row.push_rewrite(rewrite);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+        }
+    }
+
+    pub fn record_hunk(&mut self, _hunk: roder_api::plan_review::HunkRecord) {
+        // Hunk records are rollback metadata; rendering them produced noisy restore rows.
+    }
+
+    pub(super) fn collapse_previous_shell_tools(&mut self) {
+        let mut changed = false;
+        for item in &self.items {
+            let TimelineItemKind::Tool(tool) = &item.kind else {
+                continue;
+            };
+            if is_shell_like_tool(&tool.entry.name) {
+                self.fold_state.set_expanded(tool.tool_id.clone(), false);
+                changed = true;
+            }
+        }
+        if changed {
+            self.invalidate_render_cache();
+        }
+    }
+
+    pub(super) fn record_subagent_trace_terminal(&mut self, summary: SubagentTraceSummary) {
+        if let Some(index) = self.subagent_trace_indices.get(&summary.trace_id).copied()
+            && let Some(TimelineItem {
+                kind: TimelineItemKind::SubagentTrace(trace),
+            }) = self.items.get_mut(index)
+        {
+            trace.update_summary(summary);
+            self.mutate_item(index);
+            self.follow_live_updates_from_composer();
+            return;
+        }
+        self.record_subagent_trace_created(summary);
+    }
+}
+
+impl ToolTimelineTool {
+    pub(super) fn detail(&self) -> Option<ToolDetail> {
+        if !is_shell_like_tool(&self.entry.name) {
+            return None;
+        }
+
+        let (command, arguments) = command_and_arguments(&self.entry.arguments);
+        Some(ToolDetail {
+            tool_id: Some(self.tool_id.clone()),
+            title: self.entry.label(),
+            command,
+            arguments,
+            output: self.output.clone().filter(|text| !text.trim().is_empty()),
+            failed: self.status == ToolTimelineStatus::Failed,
+            running: self.status == ToolTimelineStatus::Running,
+        })
+    }
+}
+
+pub(in crate::app) fn is_shell_like_tool(name: &str) -> bool {
+    let normalized = name.to_ascii_lowercase();
+    normalized == "shell"
+        || normalized == "exec"
+        || normalized == "command"
+        || normalized.ends_with("_shell")
+        || normalized.ends_with(".shell")
+        || normalized.contains("shell_command")
+        || normalized.contains("exec_command")
+}
+
+pub(super) fn command_and_arguments(arguments: &str) -> (Option<String>, String) {
+    let trimmed = arguments.trim();
+    if trimmed.is_empty() || trimmed == "{}" {
+        return (None, String::new());
+    }
+
+    let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+        return (Some(trimmed.to_string()), String::new());
+    };
+
+    let command = command_from_json(&value);
+    let pretty_arguments =
+        serde_json::to_string_pretty(&value).unwrap_or_else(|_| trimmed.to_string());
+    (command, pretty_arguments)
+}
+
+pub(super) fn command_from_json(value: &Value) -> Option<String> {
+    let object = value.as_object()?;
+    for key in [
+        "command",
+        "cmd",
+        "shell_command",
+        "script",
+        "input",
+        "query",
+    ] {
+        if let Some(command) = object.get(key).and_then(Value::as_str)
+            && !command.trim().is_empty()
+        {
+            return Some(command.to_string());
+        }
+    }
+    None
+}
+
+pub(super) fn append_tool_output(output: &mut Option<String>, delta: &str) {
+    if delta.trim() == "(no output)" && output.as_ref().is_some_and(|text| !text.trim().is_empty())
+    {
+        return;
+    }
+    let existing = output.get_or_insert_with(String::new);
+    if !existing.is_empty() && !existing.ends_with('\n') {
+        existing.push('\n');
+    }
+    existing.push_str(delta);
+}
+
+pub(super) fn shift_indices_after_removal<K>(
+    indices: &mut HashMap<K, usize>,
+    removed_index: usize,
+) {
+    for index in indices.values_mut() {
+        if *index > removed_index {
+            *index -= 1;
+        }
+    }
+}

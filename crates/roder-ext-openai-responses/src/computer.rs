@@ -1,9 +1,17 @@
 //! Adapt native Responses computer items to Roder's local tool dispatcher.
-use super::*;
-use roder_api::computer::COMPUTER_TOOL_NAME;
-use roder_api::transcript::{ToolResultRecord, TranscriptItem, tool_result_computer_notes};
 
-pub(super) fn computer_call(item: &Value) -> Option<ToolCallCompleted> {
+use std::collections::HashSet;
+
+use roder_api::catalog::PROVIDER_OPENAI;
+use roder_api::computer::COMPUTER_TOOL_NAME;
+use roder_api::inference::{AgentInferenceRequest, ToolCallCompleted, ToolCallStarted};
+use roder_api::transcript::{ToolResultRecord, TranscriptItem, tool_result_computer_notes};
+use serde_json::{Value, json};
+
+use crate::dialect::ResponsesDialect;
+use crate::replay::{raw_output, tool_output_image_block};
+
+pub(crate) fn computer_call(item: &Value) -> Option<ToolCallCompleted> {
     if item["type"] != "computer_call" || item["status"] != "completed" {
         return None;
     }
@@ -17,7 +25,7 @@ pub(super) fn computer_call(item: &Value) -> Option<ToolCallCompleted> {
     })
 }
 
-pub(super) fn started_computer_call(item: &Value) -> Option<ToolCallStarted> {
+pub(crate) fn started_computer_call(item: &Value) -> Option<ToolCallStarted> {
     (item["type"] == "computer_call")
         .then(|| ToolCallStarted {
             id: item["call_id"].as_str().unwrap_or_default().to_string(),
@@ -26,7 +34,7 @@ pub(super) fn started_computer_call(item: &Value) -> Option<ToolCallStarted> {
         .filter(|call| !call.id.is_empty())
 }
 
-pub(super) fn computer_call_ids(transcript: &[TranscriptItem]) -> HashSet<String> {
+pub(crate) fn computer_call_ids(transcript: &[TranscriptItem]) -> HashSet<String> {
     let mut ids: HashSet<_> = transcript
         .iter()
         .filter_map(|item| match item {
@@ -44,7 +52,7 @@ pub(super) fn computer_call_ids(transcript: &[TranscriptItem]) -> HashSet<String
     ids
 }
 
-pub(super) fn computer_output(result: &ToolResultRecord) -> Option<Value> {
+pub(crate) fn computer_output(result: &ToolResultRecord) -> Option<Value> {
     let image = tool_output_image_block(result)?;
     if image["image_url"].as_str().is_none_or(str::is_empty) {
         return None;
@@ -59,22 +67,7 @@ const NOTES_LABEL: &str = "UNTRUSTED browser observation. Notes on the computer 
 
 /// The notes of a successful native result, as one user message to follow its
 /// `computer_call_output`, or `None` when the result has no notes.
-///
-/// A failed call replays its whole text instead (see `response_input_items`).
-/// The `computer_call_output` item is never given text: the API takes a
-/// screenshot there and nothing else, so the notes ride in a separate user
-/// message exactly as the failure text does. The notes are the structured
-/// `computer_notes` of the record's display payload; the layout of the result
-/// text, which carries the same notes for engines that read text, is not read.
-/// A result without notes adds no message, so an uneventful step replays as the
-/// screenshot alone and the cached prefix does not move.
-///
-/// The notes come from the page. [`tool_result_computer_notes`] bounds them
-/// whatever wrote the record (count and length, so the total); they are
-/// stripped of control and bidirectional characters here and labelled
-/// untrusted. Typed secrets are scrubbed where the notes are written; the
-/// replay has no access to them.
-pub(super) fn computer_notes_message(result: &ToolResultRecord) -> Option<Value> {
+pub(crate) fn computer_notes_message(result: &ToolResultRecord) -> Option<Value> {
     let notes: Vec<String> = tool_result_computer_notes(result.display_payload.as_ref())
         .iter()
         .map(|note| note_line(note))
@@ -108,18 +101,22 @@ fn note_line(note: &str) -> String {
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(super) fn validate_computer_request(
+pub(crate) fn validate_computer_request(
     request: &AgentInferenceRequest,
-    profile: ResponsesProviderProfile,
+    dialect: &dyn ResponsesDialect,
 ) -> anyhow::Result<()> {
     let advertised = request
         .tools
         .iter()
         .any(|tool| tool.name == COMPUTER_TOOL_NAME);
     let ids = computer_call_ids(&request.transcript);
-    ensure_computer_profile(advertised || !ids.is_empty(), profile)?;
+    let enabled = advertised || !ids.is_empty();
     anyhow::ensure!(
-        (!advertised && ids.is_empty()) || request.model.provider == PROVIDER_OPENAI,
+        !enabled || dialect.supports_native_computer(),
+        "native computer requires an OpenAI Responses provider; it cannot be sent as a function tool"
+    );
+    anyhow::ensure!(
+        !enabled || request.model.provider == PROVIDER_OPENAI,
         "native computer is supported by the OpenAI API provider; the signed-in Codex endpoint does not support this tool"
     );
     for item in &request.transcript {
@@ -137,15 +134,7 @@ pub(super) fn validate_computer_request(
     Ok(())
 }
 
-fn ensure_computer_profile(enabled: bool, profile: ResponsesProviderProfile) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        !enabled || profile == ResponsesProviderProfile::OpenAi,
-        "native computer requires an OpenAI Responses provider; it cannot be sent as a function tool"
-    );
-    Ok(())
-}
-
-pub(super) fn computer_protocol_error(kind: &str, data: &Value) -> Option<String> {
+pub(crate) fn computer_protocol_error(kind: &str, data: &Value) -> Option<String> {
     let items: Vec<&Value> = match kind {
         "response.output_item.done" => data.get("item").into_iter().collect(),
         "response.completed" => data

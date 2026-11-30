@@ -7,11 +7,12 @@ use roder_api::remote_runner::{
     RunnerFileReadRequest, RunnerFileReadResult, RunnerFileWriteRequest, RunnerPortRequest,
     RunnerPortResult, RunnerSessionState, RunnerSnapshotRef,
 };
+use roder_ext_runner_hosted_common::config::shell_quote;
 use serde_json::json;
 
 use crate::cancellation::{
     ActiveProcessGuard, RunningProcesses, TrackedProcess, cancel_registered_process,
-    cancellation_marker, shell_quote, tagged_environment,
+    cancellation_marker, tagged_environment,
 };
 use crate::client::BlaxelClient;
 use crate::config::{BlaxelConfig, CleanupMode, PROVIDER_ID, SandboxLifecycle};

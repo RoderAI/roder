@@ -1,7 +1,8 @@
 use anyhow::{Context, bail};
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
-pub(crate) async fn decode_response<T: DeserializeOwned>(
+pub async fn decode_response<T: DeserializeOwned>(
     response: reqwest::Response,
     operation: &str,
 ) -> anyhow::Result<T> {
@@ -21,10 +22,7 @@ pub(crate) async fn decode_response<T: DeserializeOwned>(
     })
 }
 
-pub(crate) async fn decode_bytes(
-    response: reqwest::Response,
-    operation: &str,
-) -> anyhow::Result<Vec<u8>> {
+pub async fn decode_bytes(response: reqwest::Response, operation: &str) -> anyhow::Result<Vec<u8>> {
     check_status(&response, operation)?;
     let body = response
         .bytes()
@@ -34,10 +32,7 @@ pub(crate) async fn decode_bytes(
     Ok(body.to_vec())
 }
 
-pub(crate) async fn decode_empty(
-    response: reqwest::Response,
-    operation: &str,
-) -> anyhow::Result<()> {
+pub async fn decode_empty(response: reqwest::Response, operation: &str) -> anyhow::Result<()> {
     check_status(&response, operation)?;
     response
         .bytes()
@@ -45,6 +40,61 @@ pub(crate) async fn decode_empty(
         .map_err(reqwest::Error::without_url)
         .with_context(|| format!("read {operation} response"))?;
     Ok(())
+}
+
+/// Extract a provider error string from a JSON object (`message` or `error`).
+pub fn json_error_message(value: &Value) -> Option<&str> {
+    value
+        .get("message")
+        .or_else(|| value.get("error"))
+        .and_then(Value::as_str)
+}
+
+/// Extract a short error summary from an HTTP error body without returning
+/// unbounded payloads.
+pub fn error_summary(body: &str, max_chars: usize) -> String {
+    if let Ok(value) = serde_json::from_str::<Value>(body)
+        && let Some(message) = json_error_message(&value)
+    {
+        return message.to_string();
+    }
+    body.chars().take(max_chars).collect()
+}
+
+/// Decode a JSON response, formatting upstream failures with a compact error
+/// summary prefixed by `provider`.
+pub async fn decode_json_with_summary<T: DeserializeOwned>(
+    response: reqwest::Response,
+    provider: &str,
+    action: &str,
+) -> anyhow::Result<T> {
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!(
+            "{provider} {action} failed ({status}): {}",
+            error_summary(&body, 200)
+        );
+    }
+    serde_json::from_str(&body).with_context(|| format!("decode {provider} {action} response"))
+}
+
+/// Check that a response succeeded, formatting upstream failures with a compact
+/// error summary prefixed by `provider`.
+pub async fn ensure_ok_with_summary(
+    response: reqwest::Response,
+    provider: &str,
+    action: &str,
+) -> anyhow::Result<()> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = response.text().await.unwrap_or_default();
+    bail!(
+        "{provider} {action} failed ({status}): {}",
+        error_summary(&body, 200)
+    );
 }
 
 fn check_status(response: &reqwest::Response, operation: &str) -> anyhow::Result<()> {
@@ -132,5 +182,15 @@ mod tests {
         assert!(error.contains("decode cancel command response: invalid payload"));
         assert!(!error.contains(SECRET));
         server.await.unwrap();
+    }
+
+    #[test]
+    fn error_summary_extracts_json_or_truncates_plain_text() {
+        assert_eq!(
+            error_summary(r#"{"message":"bad request"}"#, 200),
+            "bad request"
+        );
+        assert_eq!(error_summary(r#"{"error":"not found"}"#, 200), "not found");
+        assert_eq!(error_summary("abcdef", 4), "abcd");
     }
 }

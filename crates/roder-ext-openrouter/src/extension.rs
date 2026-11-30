@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::catalog::PROVIDER_OPENROUTER;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
 use roder_ext_openai_responses::{OpenAiResponsesEngine, OpenRouterRouting};
-use semver::Version;
 
 const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
@@ -31,21 +29,20 @@ impl OpenRouterExtension {
 
 impl RoderExtension for OpenRouterExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new("network.openrouter.ai")];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-openrouter-provider",
+            "OpenRouter Provider",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("OpenRouter API key provider")
+        .provides(ProvidedService::InferenceEngine(
+            PROVIDER_OPENROUTER.to_string(),
+        ))
+        .network_capability("openrouter.ai");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.OPENROUTER_API_KEY"));
+            builder = builder.secret_capability("OPENROUTER_API_KEY");
         }
-        ExtensionManifest {
-            id: "roder-ext-openrouter-provider".to_string(),
-            name: "OpenRouter Provider".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("OpenRouter API key provider".to_string()),
-            provides: vec![ProvidedService::InferenceEngine(
-                PROVIDER_OPENROUTER.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

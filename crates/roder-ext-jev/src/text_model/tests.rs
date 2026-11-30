@@ -35,10 +35,7 @@ const SIGNED_OUT: Codex = Codex(false, false);
 const UNUSABLE: Codex = Codex(true, false);
 
 fn deepseek_turn() -> ModelSelection {
-    ModelSelection {
-        provider: "deepseek".into(),
-        model: "deepseek-chat".into(),
-    }
+    ModelSelection::roder("deepseek", "deepseek-chat")
 }
 
 async fn pick(
@@ -158,7 +155,7 @@ async fn an_unusable_default_sign_in_falls_through_with_a_note() {
 #[tokio::test]
 async fn an_explicit_choice_never_falls_back() {
     let explicit = Explicit {
-        model: Some("gpt-6-sol".into()),
+        model: Some("roder/openai/gpt-6-sol".into()),
         ..Explicit::default()
     };
     let resolved = pick(explicit, None, &[("deepseek", "sk")], &UNUSABLE)
@@ -212,7 +209,7 @@ async fn the_reasoning_variable_sets_the_codex_effort() {
 async fn an_explicit_model_picks_its_own_provider() {
     // Forced DeepSeek even with a Codex sign-in.
     let explicit = Explicit {
-        model: Some("deepseek-chat".into()),
+        model: Some("roder/deepseek/deepseek-chat".into()),
         ..Explicit::default()
     };
     let resolved = pick(explicit, None, &[("deepseek", "sk-deepseek")], &SIGNED_IN)
@@ -229,7 +226,7 @@ async fn an_explicit_model_picks_its_own_provider() {
 
     // An OpenAI model through the sign-in, at the effort asked for.
     let explicit = Explicit {
-        model: Some("gpt-6-sol".into()),
+        model: Some("roder/openai/gpt-6-sol".into()),
         reasoning: Some(Effort::Medium),
         ..Explicit::default()
     };
@@ -249,7 +246,7 @@ async fn an_explicit_model_picks_its_own_provider() {
 #[tokio::test]
 async fn an_explicit_model_nothing_can_serve_is_an_error_not_a_substitute() {
     let unknown = Explicit {
-        model: Some("no-such-model".into()),
+        model: Some("roder/openai/no-such-model".into()),
         ..Explicit::default()
     };
     let error = pick(unknown, None, &[("deepseek", "sk")], &SIGNED_IN)
@@ -259,7 +256,7 @@ async fn an_explicit_model_nothing_can_serve_is_an_error_not_a_substitute() {
     assert!(error.contains("no-such-model"), "{error}");
 
     let keyless = Explicit {
-        model: Some("deepseek-chat".into()),
+        model: Some("roder/deepseek/deepseek-chat".into()),
         ..Explicit::default()
     };
     let error = pick(keyless, None, &[], &SIGNED_IN)
@@ -270,7 +267,7 @@ async fn an_explicit_model_nothing_can_serve_is_an_error_not_a_substitute() {
 
     // gpt-6-sol with neither a sign-in nor an OpenAI key.
     let signed_out = Explicit {
-        model: Some("gpt-6-sol".into()),
+        model: Some("roder/openai/gpt-6-sol".into()),
         ..Explicit::default()
     };
     assert!(pick(signed_out, None, &[], &SIGNED_OUT).await.is_err());
@@ -292,7 +289,7 @@ fn an_effort_the_model_does_not_take_is_refused() {
     for effort in [Effort::None, Effort::Low, Effort::Medium, Effort::High] {
         assert!(codex_model("gpt-6-sol", Some(effort), "codex").is_ok());
     }
-    let model = lookup_model("gpt-6-sol").unwrap();
+    let model = lookup_provider_model(PROVIDER_CODEX, "gpt-6-sol").unwrap();
     assert!(
         model
             .supported_reasoning
@@ -325,10 +322,7 @@ async fn turn_model_serves_the_text_helper_when_signed_out_and_roder_holds_its_k
 async fn turn_model_on_a_native_transport_does_not_serve_the_text_helper() {
     // Cursor speaks protobuf AgentService, so it cannot answer
     // /chat/completions even though Roder holds its key.
-    let selection = ModelSelection {
-        provider: "cursor".into(),
-        model: "claude-opus-5".into(),
-    };
+    let selection = ModelSelection::roder("cursor", "claude-opus-5");
     let resolved = pick(
         Explicit::default(),
         Some(&selection),
@@ -344,10 +338,7 @@ async fn turn_model_on_a_native_transport_does_not_serve_the_text_helper() {
 
 #[tokio::test]
 async fn oauth_only_turn_model_falls_back_to_a_configured_provider() {
-    let selection = ModelSelection {
-        provider: "claude-code".into(),
-        model: "claude-opus-4-8".into(),
-    };
+    let selection = ModelSelection::roder("claude-code", "claude-opus-4-8");
     let resolved = pick(
         Explicit::default(),
         Some(&selection),

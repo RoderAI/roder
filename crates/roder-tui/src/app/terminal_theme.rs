@@ -4,6 +4,69 @@ pub(super) fn detect_dark_background() -> Option<bool> {
     dark_background_from_colorfgbg(std::env::var("COLORFGBG").ok().as_deref())
 }
 
+pub(in crate::app) fn detect_terminal_color_depth() -> TerminalColorDepth {
+    let colorterm = std::env::var("COLORTERM")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if colorterm.contains("truecolor") || colorterm.contains("24bit") {
+        return TerminalColorDepth::TrueColor;
+    }
+
+    if tmux_advertises_truecolor() {
+        return TerminalColorDepth::TrueColor;
+    }
+
+    let term = std::env::var("TERM")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if term.contains("truecolor") || term.contains("24bit") {
+        TerminalColorDepth::TrueColor
+    } else {
+        TerminalColorDepth::Ansi256
+    }
+}
+
+pub(in crate::app) fn tmux_advertises_truecolor() -> bool {
+    if std::env::var_os("TMUX").is_none() {
+        return false;
+    }
+
+    std::process::Command::new("tmux")
+        .arg("info")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .is_some_and(|info| tmux_info_has_truecolor(&info))
+}
+
+pub(in crate::app) fn tmux_info_has_truecolor(info: &str) -> bool {
+    info.lines().any(|line| {
+        let line = line.trim();
+        let capability = line
+            .split_once(':')
+            .map(|(prefix, rest)| {
+                if prefix.trim().chars().all(|ch| ch.is_ascii_digit()) {
+                    rest.trim()
+                } else {
+                    line
+                }
+            })
+            .unwrap_or(line);
+
+        let Some((name, value)) = capability.split_once(':') else {
+            return false;
+        };
+        let name = name.trim();
+        if name != "RGB" && name != "Tc" {
+            return false;
+        }
+
+        let value = value.trim().to_ascii_lowercase();
+        value.contains("true") || value.contains("enabled")
+    })
+}
+
 fn dark_background_from_colorfgbg(value: Option<&str>) -> Option<bool> {
     let background = value?.rsplit(';').next()?.parse::<u8>().ok()?;
     match background {

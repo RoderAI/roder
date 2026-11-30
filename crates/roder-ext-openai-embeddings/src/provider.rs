@@ -58,7 +58,7 @@ impl EmbeddingProvider for OpenAiEmbeddingProvider {
             input: request.inputs,
             dimensions: request.dimensions,
         };
-        let response = reqwest::Client::new()
+        let response = roder_http_kit::shared_http_client()
             .post(format!(
                 "{}/embeddings",
                 self.base_url.trim_end_matches('/')

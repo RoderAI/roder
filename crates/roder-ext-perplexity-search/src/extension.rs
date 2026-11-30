@@ -1,53 +1,31 @@
-use std::sync::Arc;
+use roder_api::extension::{ExtensionManifest, ExtensionRegistryBuilder, RoderExtension};
+use roder_web_search::HttpSearchExtension;
 
-use roder_api::capabilities::CapabilityRequest;
-use roder_api::extension::{
-    ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
-};
-use semver::Version;
-
-use crate::client::PerplexitySearchConfig;
-use crate::tool::PerplexitySearchContributor;
+use crate::client::{PerplexitySearchConfig, PerplexitySearchProvider};
 
 pub struct PerplexitySearchExtension {
-    config: PerplexitySearchConfig,
+    inner: HttpSearchExtension<PerplexitySearchProvider>,
 }
 
 impl PerplexitySearchExtension {
     pub fn new(api_key: impl Into<String>) -> Self {
-        Self {
-            config: PerplexitySearchConfig::new(api_key),
-        }
+        Self::with_config(PerplexitySearchConfig::new(api_key))
     }
 
     pub fn with_config(config: PerplexitySearchConfig) -> Self {
-        Self { config }
+        Self {
+            inner: HttpSearchExtension::with_config(config),
+        }
     }
 }
 
 impl RoderExtension for PerplexitySearchExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-perplexity-search".to_string(),
-            name: "Perplexity Search".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Perplexity raw Search API tool provider".to_string()),
-            provides: vec![ProvidedService::ToolProvider(
-                "perplexity-search".to_string(),
-            )],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.api.perplexity.ai"),
-                CapabilityRequest::new("secret.read.PERPLEXITY_API_KEY"),
-            ],
-        }
+        self.inner.manifest()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
-        registry.tool_contributor(Arc::new(PerplexitySearchContributor::new(
-            self.config.clone(),
-        )?));
-        Ok(())
+        self.inner.install(registry)
     }
 }
 
@@ -58,10 +36,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manifest_declares_perplexity_tool_provider() {
+    fn manifest_and_install_declare_perplexity_tool_provider() {
         let extension = PerplexitySearchExtension::new("test-key");
         let manifest = extension.manifest();
-
         assert_eq!(manifest.id, "roder-ext-perplexity-search");
         assert_eq!(
             manifest.provides,
@@ -69,16 +46,10 @@ mod tests {
                 "perplexity-search".to_string()
             )]
         );
-    }
 
-    #[test]
-    fn installs_tool_contributor() {
-        let extension = PerplexitySearchExtension::new("test-key");
         let mut builder = ExtensionRegistryBuilder::new();
-
         extension.install(&mut builder).unwrap();
         let registry = builder.build().unwrap();
-
         assert_eq!(registry.tools.len(), 1);
         assert_eq!(registry.tools[0].id(), "perplexity-search");
     }

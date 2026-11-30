@@ -12,7 +12,6 @@ extensions = [
   "google-embeddings",
   "zeroentropy-embeddings",
   "jsonl-thread-store",
-  "disk-context",
   "memory",
   "subagents",
   "task-process",

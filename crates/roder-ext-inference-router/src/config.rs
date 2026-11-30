@@ -76,10 +76,10 @@ impl LocalInferenceRouterConfig {
     }
 
     fn baseline_selection(&self) -> Option<ModelSelection> {
-        Some(ModelSelection {
-            provider: self.baseline_provider.clone()?,
-            model: self.baseline_model.clone()?,
-        })
+        Some(ModelSelection::roder(
+            self.baseline_provider.clone()?,
+            self.baseline_model.clone()?,
+        ))
     }
 
     fn active_profile_name(&self) -> Option<&str> {

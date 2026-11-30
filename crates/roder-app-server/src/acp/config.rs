@@ -80,6 +80,7 @@ impl<C: AppClient> AcpAdapter<C> {
                 serde_json::to_value(ModelSelectParams {
                     thread_id: Some(id.clone()),
                     selection: ModelSelectChoice::Manual {
+                        backend: None,
                         provider: provider.into(),
                         model: Some(model.into()),
                         reasoning: None,

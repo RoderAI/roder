@@ -1,4 +1,5 @@
-use roder_api::catalog::{effective_model_context_window, lookup_model_for_provider};
+use roder_api::ModelRef;
+use roder_api::catalog::{effective_model_context_window, lookup_provider_model};
 
 use crate::{Runtime, RuntimeConfig};
 
@@ -25,18 +26,20 @@ pub fn model_context_budgets(
     if !matches!(provider, "openai" | "codex") || !model.starts_with("gpt-") {
         return None;
     }
-    let entry = lookup_model_for_provider(provider, model)?;
+    let model_ref = ModelRef::roder(provider, model);
+    let entry = lookup_provider_model(provider, model)?;
     let window = effective_model_context_window(provider, model, cfg.model_context_window)?;
     let default_threshold = window.saturating_mul(9) / 10;
     let threshold = cfg
         .auto_compact_token_limit
-        .or_else(|| cfg.model_auto_compact_token_limits.get(model).copied())
+        .or_else(|| cfg.model_auto_compact_token_limits.get(&model_ref).copied())
         .or_else(|| {
-            cfg.model_profiles.get(model)
-            .and_then(|profile| profile.auto_compact_token_limit)
-            // Resolved profiles include inherited catalog thresholds. They
-            // are defaults, not explicit overrides of the context setting.
-            .filter(|threshold| *threshold != entry.auto_compact_token_limit)
+            cfg.model_profiles
+                .get(&model_ref)
+                .and_then(|profile| profile.auto_compact_token_limit)
+                // Resolved profiles include inherited catalog thresholds. They
+                // are defaults, not explicit overrides of the context setting.
+                .filter(|threshold| *threshold != entry.auto_compact_token_limit)
         })
         .unwrap_or(if window == entry.context_window {
             entry.auto_compact_token_limit
@@ -104,13 +107,13 @@ mod tests {
             Some((200_000, 180_000))
         );
         cfg.model_auto_compact_token_limits
-            .insert("gpt-6.2-sol".into(), 450_000);
+            .insert(ModelRef::roder("codex", "gpt-6.2-sol"), 450_000);
         assert_eq!(
             model_context_budgets(&cfg, "codex", "gpt-6.2-sol"),
             Some((200_000, 200_000))
         );
         cfg.model_auto_compact_token_limits
-            .insert("gpt-6.2-sol".into(), 75_000);
+            .insert(ModelRef::roder("codex", "gpt-6.2-sol"), 75_000);
         assert_eq!(
             model_context_budgets(&cfg, "codex", "gpt-6.2-sol"),
             Some((200_000, 75_000))

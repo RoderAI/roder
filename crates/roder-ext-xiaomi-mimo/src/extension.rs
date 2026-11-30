@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::catalog::{PROVIDER_XIAOMI_MIMO, PROVIDER_XIAOMI_MIMO_TOKEN_PLAN};
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 use crate::provider::{XiaomiMimoConfig, XiaomiMimoInferenceEngine, XiaomiMimoProviderSpec};
 use crate::speech::XiaomiMimoSpeechSynthesizer;
@@ -22,25 +20,27 @@ impl XiaomiMimoExtension {
 
 impl RoderExtension for XiaomiMimoExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-xiaomi-mimo".to_string(),
-            name: "Xiaomi MiMo Providers".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some(
-                "Xiaomi MiMo pay-as-you-go and Token Plan Chat Completions providers".to_string(),
-            ),
-            provides: vec![
-                ProvidedService::InferenceEngine(PROVIDER_XIAOMI_MIMO.to_string()),
-                ProvidedService::InferenceEngine(PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string()),
-                ProvidedService::SpeechSynthesizer(PROVIDER_XIAOMI_MIMO.to_string()),
-                ProvidedService::SpeechSynthesizer(PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string()),
-            ],
-            required_capabilities: vec![
-                CapabilityRequest::new("network.api.xiaomimimo.com"),
-                CapabilityRequest::new("network.token-plan.xiaomimimo.com"),
-            ],
-        }
+        ExtensionManifest::builder(
+            "roder-ext-xiaomi-mimo",
+            "Xiaomi MiMo Providers",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Xiaomi MiMo pay-as-you-go and Token Plan Chat Completions providers")
+        .provides(ProvidedService::InferenceEngine(
+            PROVIDER_XIAOMI_MIMO.to_string(),
+        ))
+        .provides(ProvidedService::InferenceEngine(
+            PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string(),
+        ))
+        .provides(ProvidedService::SpeechSynthesizer(
+            PROVIDER_XIAOMI_MIMO.to_string(),
+        ))
+        .provides(ProvidedService::SpeechSynthesizer(
+            PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string(),
+        ))
+        .network_capability("api.xiaomimimo.com")
+        .network_capability("token-plan.xiaomimimo.com")
+        .build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
@@ -70,34 +70,13 @@ mod tests {
     #[test]
     fn manifest_exposes_text_and_speech_for_both_billing_modes() {
         let manifest = XiaomiMimoExtension::new(XiaomiMimoConfig::default()).manifest();
-
-        assert!(
-            manifest
-                .provides
-                .contains(&ProvidedService::InferenceEngine(
-                    PROVIDER_XIAOMI_MIMO.to_string()
-                ))
-        );
-        assert!(
-            manifest
-                .provides
-                .contains(&ProvidedService::InferenceEngine(
-                    PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string()
-                ))
-        );
-        assert!(
-            manifest
-                .provides
-                .contains(&ProvidedService::SpeechSynthesizer(
-                    PROVIDER_XIAOMI_MIMO.to_string()
-                ))
-        );
-        assert!(
-            manifest
-                .provides
-                .contains(&ProvidedService::SpeechSynthesizer(
-                    PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string()
-                ))
-        );
+        for service in [
+            ProvidedService::InferenceEngine(PROVIDER_XIAOMI_MIMO.to_string()),
+            ProvidedService::InferenceEngine(PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string()),
+            ProvidedService::SpeechSynthesizer(PROVIDER_XIAOMI_MIMO.to_string()),
+            ProvidedService::SpeechSynthesizer(PROVIDER_XIAOMI_MIMO_TOKEN_PLAN.to_string()),
+        ] {
+            assert!(manifest.provides.contains(&service));
+        }
     }
 }

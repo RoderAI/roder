@@ -1,6 +1,6 @@
 ---
 name: tui-theming
-description: Keep Roder/gode TUI visuals readable, compact, and consistent. Use when changing roder-tui timeline, transcript, composer, tool rows, dialogs, footer/status, phase messages, or terminal colors.
+description: Keep Roder TUI visuals readable, compact, and consistent. Use when changing roder-tui timeline, transcript, composer, tool rows, dialogs, footer/status, phase messages, or terminal colors.
 ---
 
 # TUI Visuals

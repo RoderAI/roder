@@ -12,18 +12,22 @@ for backend selection and policy mapping.
 
 `roder app-server --backend antigravity` uses the same Roder client contract
 with Google's official `agy acp` runtime and personal subscription login.
-The provider ID is `antigravity`, and available models come from the signed-in
-account. See [Agent backends](../agent-backends.md#google-antigravity-subscriptions)
-for prerequisites and the distinction from Roder's Gemini API-key provider.
+Its backend ID is `antigravity`, models are grouped under their upstream
+provider (for example `google` or `anthropic`), and available models come from
+the signed-in account (`antigravity/<provider>/<model_id>`). See
+[Agent backends](../agent-backends.md#google-antigravity-subscriptions) for
+prerequisites and the distinction from Roder's Gemini API-key provider.
 
 `roder app-server --backend claude-code` launches an interactive Claude Code
-CLI in a Roder-owned PTY. Use the same thread, turn, item, approval, and
-question contracts as the Roder TUI. The optional terminal endpoints are for
-Claude-specific diagnostics. See the
+CLI in a Roder-owned PTY. Its backend ID is `claude-code` with upstream
+provider `anthropic` (`claude-code/anthropic/<model_id>`). Use the same thread,
+turn, item, approval, and question contracts as the Roder TUI. The optional
+terminal endpoints are for Claude-specific diagnostics. See the
 [Claude Code backend API](api.md#claude-code-backend).
 
 `roder app-server --backend pi` delegates to the installed Pi CLI in JSONL
-RPC mode. Its provider ID is `pi`. See [Pi](../agent-backends.md#pi) for
+RPC mode. Its backend ID is `pi` and models are grouped by their Pi upstream
+provider (`pi/<provider>/<model_id>`). See [Pi](../agent-backends.md#pi) for
 setup and the Bypass policy requirement.
 
 ## Required Client Methods
@@ -42,8 +46,8 @@ setup and the Bypass policy requirement.
 | `turn/interrupt` | stop button | Interrupt the active turn for a thread; `turnId` is optional when there is a single active turn. | Uses the runtime interrupt path. |
 | `runtime/drain` | app/TUI shutdown | Stop admitting turns, interrupt locally owned turns, and boundedly drain runtime plus app-server-owned task/process work. | Omitted `timeoutMs` uses the effective lifecycle policy (5000 ms by default); explicit values are clamped to 1..45000. Result status is `clean`, `deadline_exceeded`, or `persistence_failed`. |
 | `lifecycle/metrics` | lifecycle health dashboard | Read fixed, redacted process-local counters for drain outcomes, lifecycle persistence, restart reconciliation, and provider cleanup proof. | Params are `{}`. It contains no provider, process, thread, turn, command, prompt, or credential identifiers. |
-| `model/list` | model picker | Return visible model descriptors with `id`, `name`, `modelProvider`, reasoning efforts, and default flags. | Protocol model-picker data. |
-| `model/select` | model picker | Select Manual provider/model/reasoning or a configured Auto routing option. | Manual bypasses routing; Auto routes normal turns through the selected router option. |
+| `model/list` | model picker | Return visible model descriptors with `id`, `name`, `backend`, `modelProvider`, reasoning efforts, and default flags. | Protocol model-picker data (`<backend>/<provider>/<model_id>`). |
+| `model/select` | model picker | Select Manual backend/provider/model/reasoning or a configured Auto routing option. | Manual bypasses routing; Auto routes normal turns through the selected router option. |
 | `settings/get` | settings bootstrap | Return runtime-global settings, including optional `model_context_window`. | Context-window value is the configured override, not the effective per-model window. |
 | `settings/set_model_context_window` | context-window setting | Set a positive `model_context_window` token count; null or omitted resets the catalog default. | Applies on the next native OpenAI/Codex GPT request or next new delegated Codex turn, not active-turn steering; capped at the model's supported maximum, with compaction following the effective window. |
 | `workspace/files/status` | file tree/search bootstrap | Read app-server-owned file-index state for a workspace and optional root. | Returns `missing`, `building`, `ready`, `stale`, or `failed`. |

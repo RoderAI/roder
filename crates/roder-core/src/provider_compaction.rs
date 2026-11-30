@@ -51,10 +51,7 @@ impl Runtime {
         let mut request = self
             .compaction_request_template(thread_id, turn_id, provider, model)
             .await?;
-        request.model = ModelSelection {
-            provider: provider.into(),
-            model: model.into(),
-        };
+        request.model = ModelSelection::roder(provider, model);
         request.transcript = crate::tool_result_images::request_transcript(
             transcript,
             crate::tool_result_images::ToolImages::for_engine(engine.as_ref(), model),

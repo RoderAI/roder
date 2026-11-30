@@ -29,6 +29,7 @@ bytes.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["json", "stream"] }
 roder-api.workspace = true
+roder-http-kit.workspace = true
 roder-config.workspace = true
 semver.workspace = true
 serde = { workspace = true, features = ["derive"] }

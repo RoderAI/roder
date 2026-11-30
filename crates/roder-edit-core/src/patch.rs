@@ -79,3 +79,7 @@ pub fn patch_summary(affected: &[(char, String)]) -> String {
 #[cfg(test)]
 #[path = "patch/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "patch/property_tests.rs"]
+mod property_tests;

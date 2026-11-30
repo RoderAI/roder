@@ -78,12 +78,9 @@ impl RemoteRunnerProvider for SpritesRunnerProvider {
     }
 
     fn setup_hint(&self) -> Option<String> {
-        let has_token = [RODER_TOKEN_ENV, TOKEN_ENV].iter().any(|name| {
-            std::env::var(name)
-                .ok()
-                .is_some_and(|value| !value.trim().is_empty())
-        });
-        if has_token {
+        if roder_ext_runner_hosted_common::config::first_env(&[RODER_TOKEN_ENV, TOKEN_ENV])
+            .is_some()
+        {
             None
         } else {
             Some(format!(
@@ -149,15 +146,11 @@ impl RemoteRunnerProvider for SpritesRunnerProvider {
         if config.token.trim().is_empty() {
             anyhow::bail!("sprites runner token cannot be empty");
         }
-        for mount in &destination.default_manifest.mounts {
-            if !matches!(
-                mount.intent.kind,
-                roder_api::remote_runner::RunnerMountKind::ProviderNative
-            ) {
-                anyhow::bail!("sprites runner only supports provider-native mounts");
-            }
-        }
-        Ok(())
+        roder_ext_runner_hosted_common::validation::validate_mounts(
+            PROVIDER_ID,
+            &destination.default_manifest.mounts,
+            &self.capabilities().mounts,
+        )
     }
 
     async fn resume_session(

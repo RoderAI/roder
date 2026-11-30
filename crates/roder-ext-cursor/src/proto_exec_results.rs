@@ -233,36 +233,6 @@ pub(crate) fn encode_exec_request_context_result(id: u64, workspace_path: &str) 
     ]))
 }
 
-/// exec_client INIT (context handshake): `AgentClientMessage{ 2:{ 10:{ 1:{ 1:{ 2:[files] } } } } }`.
-/// Each file entry is `{ 1: path, 2: content }`. An empty list establishes the
-/// exec channel without pushing workspace files (the model reads on demand).
-///
-/// Kept as a documented encoder for the exec INIT frame (see
-/// docs/roder-cursor-agent-runtime-protocol.md): the live path responds to the
-/// server's `request_context_args` instead of proactively pushing files, so
-/// this is currently exercised only by unit tests.
-#[allow(dead_code)]
-pub(crate) fn encode_exec_init(files: &[(String, Vec<u8>)]) -> Vec<u8> {
-    let entries: Vec<Vec<u8>> = files
-        .iter()
-        .map(|(path, content)| {
-            proto_field_bytes(
-                2,
-                proto_message(vec![
-                    proto_field_string(1, path),
-                    proto_field_bytes(2, content.clone()),
-                ]),
-            )
-        })
-        .collect();
-    let file_list = proto_message(entries);
-    let ctx = proto_message(vec![proto_field_bytes(
-        1,
-        proto_message(vec![proto_field_bytes(1, file_list)]),
-    )]);
-    wrap_exec_client(proto_message(vec![proto_field_bytes(10, ctx)]))
-}
-
 /// client_heartbeat keepalive: AgentClientMessage{ 7:<empty> }. Long turns are
 /// reset by the server without periodic heartbeats.
 pub(crate) fn encode_heartbeat() -> Vec<u8> {

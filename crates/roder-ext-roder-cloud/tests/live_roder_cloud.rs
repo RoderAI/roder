@@ -52,10 +52,7 @@ async fn live_models_and_free_turn() {
     assert!(!models.is_empty(), "live model list must not be empty");
 
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "roder-cloud".to_string(),
-            model: live_model(),
-        },
+        model: ModelSelection::roder("roder-cloud".to_string(), live_model()),
         instructions: InstructionBundle {
             system: Some("Reply with one short sentence.".to_string()),
             developer: None,

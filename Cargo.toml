@@ -110,7 +110,6 @@ roder-ext-claude-code = { path = "crates/roder-ext-claude-code", version = "0.4.
 roder-ext-cursor = { path = "crates/roder-ext-cursor", version = "0.3.1" }
 roder-ext-deepseek = { path = "crates/roder-ext-deepseek", version = "0.3.2" }
 roder-ext-hopper = { path = "crates/roder-ext-hopper", version = "0.1.2" }
-roder-ext-disk-context = { path = "crates/roder-ext-disk-context", version = "0.3.0" }
 roder-ext-gemini = { path = "crates/roder-ext-gemini", version = "0.3.1" }
 roder-ext-fireworks = { path = "crates/roder-ext-fireworks", version = "0.3.0" }
 roder-ext-firecrawl-search = { path = "crates/roder-ext-firecrawl-search", version = "0.3.0" }
@@ -144,7 +143,6 @@ roder-ext-process-host = { path = "crates/roder-ext-process-host", version = "0.
 roder-usage-analytics = { path = "crates/roder-usage-analytics", version = "0.3.0" }
 roder-ext-parallel-search = { path = "crates/roder-ext-parallel-search", version = "0.3.1" }
 roder-ext-perplexity-search = { path = "crates/roder-ext-perplexity-search", version = "0.3.0" }
-roder-ext-poolside = { path = "crates/roder-ext-poolside", version = "0.3.1" }
 roder-ext-roder-cloud = { path = "crates/roder-ext-roder-cloud", version = "0.3.0" }
 roder-ext-plan-mode = { path = "crates/roder-ext-plan-mode", version = "0.3.0" }
 roder-ext-runner-blaxel = { path = "crates/roder-ext-runner-blaxel", version = "0.3.0" }
@@ -172,6 +170,7 @@ roder-ext-xai = { path = "crates/roder-ext-xai", version = "0.3.0" }
 roder-ext-xiaomi-mimo = { path = "crates/roder-ext-xiaomi-mimo", version = "0.3.2" }
 roder-ext-zerolang = { path = "crates/roder-ext-zerolang", version = "0.3.1" }
 roder-extension-host = { path = "crates/roder-extension-host", version = "0.7.7", default-features = false }
+roder-http-kit = { path = "crates/roder-http-kit", version = "0.1.0" }
 roder-evals = { path = "crates/roder-evals", version = "0.4.3" }
 roder-protocol = { path = "crates/roder-protocol", version = "0.5.3" }
 roder-sandbox = { path = "crates/roder-sandbox", version = "0.3.0" }

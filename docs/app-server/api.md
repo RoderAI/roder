@@ -125,7 +125,7 @@ thread object. It is shaped as:
   "status": { "type": "idle", "activeFlags": [] },
   "workspaceId": "ws_abc123",
   "rootId": "root_abc123",
-  "cwd": "/Users/pz/w/gode",
+  "cwd": "/Users/pz/w/roder",
   "name": "optional title",
   "turns": []
 }
@@ -137,9 +137,9 @@ has one or more admitted filesystem roots:
 ```json
 {
   "id": "ws_abc123",
-  "name": "gode",
+  "name": "roder",
   "roots": [
-    { "id": "root_abc123", "path": "/Users/pz/w/gode", "name": "gode" }
+    { "id": "root_abc123", "path": "/Users/pz/w/roder", "name": "roder" }
   ],
   "defaultRootId": "root_abc123",
   "updatedAt": 1770000100
@@ -675,7 +675,7 @@ Response:
 {
   "provider": "openai",
   "model": "gpt-6-sol",
-  "cwd": "/Users/pz/w/gode"
+  "cwd": "/Users/pz/w/roder"
 }
 ```
 
@@ -702,6 +702,7 @@ Response:
 
 ```json
 {
+  "active_backend": "roder",
   "active_provider": "openai",
   "active_model": "gpt-6-sol",
   "active_reasoning": "high",
@@ -717,6 +718,7 @@ Response:
       "label": "Auto: Coding",
       "routerId": "local",
       "baseline": {
+        "backend": "roder",
         "provider": "openai",
         "model": "gpt-6-sol"
       },
@@ -782,7 +784,7 @@ Request:
 
 ```json
 {
-  "provider": "poolside",
+  "provider": "openrouter",
   "api_key": "sk-..."
 }
 ```
@@ -791,7 +793,7 @@ Response:
 
 ```json
 {
-  "provider": "poolside",
+  "provider": "openrouter",
   "authenticated": true
 }
 ```
@@ -825,6 +827,7 @@ Request:
 
 ```json
 {
+  "backend": "roder",
   "provider": "openai",
   "model": "gpt-6-sol",
   "reasoning": "high"
@@ -835,6 +838,7 @@ Response:
 
 ```json
 {
+  "backend": "roder",
   "provider": "openai",
   "model": "gpt-6-sol",
   "reasoning": "high"
@@ -863,6 +867,7 @@ Manual request:
 {
   "selection": {
     "type": "manual",
+    "backend": "roder",
     "provider": "openai",
     "model": "gpt-6-sol",
     "reasoning": "high"
@@ -1031,6 +1036,7 @@ Response:
   "web_search": { "mode": "cached" },
   "search_index": { "enabled": true },
   "shell": { "shell": "bash", "options": ["zsh", "bash"] },
+  "default_backend": "roder",
   "default_provider": "openai",
   "default_model": "gpt-6-sol",
   "default_reasoning": "medium",
@@ -1049,8 +1055,9 @@ Notes:
 - `shell.shell` is the active shell used by the `shell` tool and by
   `exec_command` calls that do not pass a `shell` override. `shell.options`
   lists selectable shells for UI clients.
-- `default_provider`, `default_model`, `default_reasoning`, and `default_mode`
-  initialize client controls; per-turn overrides are supplied to `turn/start`.
+- `default_backend`, `default_provider`, `default_model`, `default_reasoning`,
+  and `default_mode` initialize client controls; per-turn overrides are supplied
+  to `turn/start`.
 - `default_mode` is a `PolicyMode` value from `roder-api`.
 - `agent_swarm_mode` is the runtime-global agent-swarm mode default; use
   `thread/set_agent_swarm_mode` with an optional `threadId` for per-thread
@@ -1302,12 +1309,12 @@ Examples:
 {
   "method": "workspace/create",
   "params": {
-    "name": "gode",
+    "name": "roder",
     "roots": [
-      { "path": "/Users/pz/w/gode", "name": "backend" },
-      { "path": "/Users/pz/w/gode-desktop", "name": "desktop" }
+      { "path": "/Users/pz/w/roder", "name": "backend" },
+      { "path": "/Users/pz/w/roder-desktop", "name": "desktop" }
     ],
-    "defaultRootPath": "/Users/pz/w/gode"
+    "defaultRootPath": "/Users/pz/w/roder"
   }
 }
 ```
@@ -1317,7 +1324,7 @@ Examples:
   "method": "workspace/update",
   "params": {
     "workspaceId": "ws_abc123",
-    "name": "gode platform",
+    "name": "roder platform",
     "defaultRootId": "root_desktop"
   }
 }
@@ -1385,7 +1392,7 @@ Response:
     },
     "workspaceId": "ws_abc123",
     "rootId": "root_abc123",
-    "cwd": "/Users/pz/w/gode",
+    "cwd": "/Users/pz/w/roder",
     "toolAllowlist": ["edit", "read_file"],
     "developerInstructions": "You are embedded in HostApp.",
     "externalTools": [
@@ -1401,7 +1408,7 @@ Response:
   "reasoning": "high",
   "workspaceId": "ws_abc123",
   "rootId": "root_abc123",
-  "cwd": "/Users/pz/w/gode"
+  "cwd": "/Users/pz/w/roder"
 }
 ```
 
@@ -1470,7 +1477,7 @@ Response:
       "status": { "type": "idle", "activeTurnId": null, "activeFlags": [] },
       "workspaceId": "ws_abc123",
       "rootId": "root_abc123",
-      "cwd": "/Users/pz/w/gode",
+      "cwd": "/Users/pz/w/roder",
       "name": "Fix tests"
     }
   ],
@@ -1634,7 +1641,7 @@ Response:
     "status": { "type": "idle", "activeTurnId": null, "activeFlags": [] },
     "workspaceId": "ws_abc123",
     "rootId": "root_abc123",
-    "cwd": "/Users/pz/w/gode",
+    "cwd": "/Users/pz/w/roder",
     "usage": {
       "prompt_tokens": 100,
       "completion_tokens": 10,
@@ -2316,7 +2323,7 @@ Response:
     "roots": [
       {
         "rootId": "root_abc123",
-        "rootName": "gode",
+        "rootName": "roder",
         "state": "ready",
         "stale": false,
         "fileCount": 12874,
@@ -2437,7 +2444,7 @@ Response:
   "entries": [
     {
       "rootId": "root_abc123",
-      "rootName": "gode",
+      "rootName": "roder",
       "path": "roadmap/001-desktop-custom-user-extensions.md",
       "name": "001-desktop-custom-user-extensions.md",
       "kind": "file",
@@ -2489,7 +2496,7 @@ Response:
     {
       "entry": {
         "rootId": "root_abc123",
-        "rootName": "gode",
+        "rootName": "roder",
         "path": "roadmap",
         "name": "roadmap",
         "kind": "directory",
@@ -2501,7 +2508,7 @@ Response:
     {
       "entry": {
         "rootId": "root_abc123",
-        "rootName": "gode",
+        "rootName": "roder",
         "path": "roadmap/001-desktop-custom-user-extensions.md",
         "name": "001-desktop-custom-user-extensions.md",
         "kind": "file",
@@ -2544,7 +2551,7 @@ Response:
 {
   "entry": {
     "rootId": "root_abc123",
-    "rootName": "gode",
+    "rootName": "roder",
     "path": "roadmap/001-desktop-custom-user-extensions.md",
     "name": "001-desktop-custom-user-extensions.md",
     "kind": "file",
@@ -2578,7 +2585,7 @@ Request:
 
 ```json
 {
-  "path": "/Users/pz/w/gode/README.md"
+  "path": "/Users/pz/w/roder/README.md"
 }
 ```
 
@@ -2603,7 +2610,7 @@ Request:
 
 ```json
 {
-  "path": "/Users/pz/w/gode/docs"
+  "path": "/Users/pz/w/roder/docs"
 }
 ```
 
@@ -2634,7 +2641,7 @@ Request:
 {
   "command": ["cargo", "test", "-p", "roder-app-server"],
   "processId": "process-123",
-  "cwd": "/Users/pz/w/gode",
+  "cwd": "/Users/pz/w/roder",
   "env": {
     "RUST_LOG": "info",
     "NO_COLOR": null
@@ -3001,7 +3008,7 @@ Request:
 {
   "name": "test",
   "arguments": "roder-app-server",
-  "workspace": "/Users/pz/w/gode"
+  "workspace": "/Users/pz/w/roder"
 }
 ```
 
@@ -3044,7 +3051,7 @@ Request:
   "thread_id": "thread-123",
   "name": "test",
   "arguments": "roder-app-server",
-  "workspace": "/Users/pz/w/gode"
+  "workspace": "/Users/pz/w/roder"
 }
 ```
 
@@ -3085,7 +3092,7 @@ Request:
   "input": { "prompt": "summarize docs" },
   "thread_id": "thread-123",
   "turn_id": "turn-123",
-  "workspace": "/Users/pz/w/gode"
+  "workspace": "/Users/pz/w/roder"
 }
 ```
 
@@ -3177,7 +3184,7 @@ Key request shapes:
     "task": "Open the fixture page and extract the heading",
     "mode": "run",
     "taskId": "fixture-heading",
-    "workspace": "/Users/pz/w/gode"
+    "workspace": "/Users/pz/w/roder"
   }
 }
 ```
@@ -3187,7 +3194,7 @@ Key request shapes:
   "method": "webwright/rerun",
   "params": {
     "workspace": ".roder/webwright/fixture-heading",
-    "workspaceRoot": "/Users/pz/w/gode"
+    "workspaceRoot": "/Users/pz/w/roder"
   }
 }
 ```
@@ -3197,7 +3204,7 @@ Key request shapes:
   "method": "webwright/export",
   "params": {
     "workspace": ".roder/webwright/fixture-heading",
-    "workspaceRoot": "/Users/pz/w/gode",
+    "workspaceRoot": "/Users/pz/w/roder",
     "outputDir": ".roder/webwright-exports/fixture-heading"
   }
 }
@@ -3208,7 +3215,7 @@ Key request shapes:
   "method": "webwright/visualJudge",
   "params": {
     "workspace": ".roder/webwright/fixture-heading",
-    "workspaceRoot": "/Users/pz/w/gode",
+    "workspaceRoot": "/Users/pz/w/roder",
     "enabled": true
   }
 }
@@ -3918,7 +3925,7 @@ Examples:
 {
   "method": "workflow/scan",
   "params": {
-    "workspace": "/Users/pz/w/gode",
+    "workspace": "/Users/pz/w/roder",
     "includeUser": true
   }
 }
@@ -3928,7 +3935,7 @@ Examples:
 {
   "method": "workflow/enable",
   "params": {
-    "workspace": "/Users/pz/w/gode",
+    "workspace": "/Users/pz/w/roder",
     "itemId": "skill:roder-app-server-docs",
     "approveSideEffects": true
   }
@@ -5048,7 +5055,7 @@ Status:
 {
   "method": "search_index/status",
   "params": {
-    "workspace": "/Users/pz/w/gode"
+    "workspace": "/Users/pz/w/roder"
   }
 }
 ```
@@ -5058,7 +5065,7 @@ Status:
   "status": {
     "state": "ready",
     "enabled": true,
-    "workspace": "/Users/pz/w/gode",
+    "workspace": "/Users/pz/w/roder",
     "storeDir": "/Users/pz/.roder/indexes/workspace-id",
     "indexVersion": "1",
     "documentCount": 2048,
@@ -5074,21 +5081,21 @@ Mutations:
 ```json
 {
   "method": "search_index/warmup",
-  "params": { "workspace": "/Users/pz/w/gode" }
+  "params": { "workspace": "/Users/pz/w/roder" }
 }
 ```
 
 ```json
 {
   "method": "search_index/rebuild",
-  "params": { "workspace": "/Users/pz/w/gode" }
+  "params": { "workspace": "/Users/pz/w/roder" }
 }
 ```
 
 ```json
 {
   "method": "search_index/clear",
-  "params": { "workspace": "/Users/pz/w/gode" }
+  "params": { "workspace": "/Users/pz/w/roder" }
 }
 ```
 
@@ -5122,7 +5129,7 @@ Status and rebuild:
 {
   "method": "index/status",
   "params": {
-    "workspace": "/Users/pz/w/gode"
+    "workspace": "/Users/pz/w/roder"
   }
 }
 ```
@@ -5131,7 +5138,7 @@ Status and rebuild:
 {
   "method": "index/rebuild",
   "params": {
-    "workspace": "/Users/pz/w/gode"
+    "workspace": "/Users/pz/w/roder"
   }
 }
 ```
@@ -5140,7 +5147,7 @@ Status and rebuild:
 {
   "status": {
     "status": "ready",
-    "workspace": "/Users/pz/w/gode",
+    "workspace": "/Users/pz/w/roder",
     "storePath": "/Users/pz/.roder/code-index/workspace-key/code-index.sqlite3",
     "generationId": "generation-123",
     "rootHash": "merkle-root",
@@ -5162,7 +5169,7 @@ Search:
 {
   "method": "index/search",
   "params": {
-    "workspace": "/Users/pz/w/gode",
+    "workspace": "/Users/pz/w/roder",
     "query": "oauth refresh token",
     "limit": 5
   }
@@ -5173,7 +5180,7 @@ Search:
 {
   "status": {
     "status": "ready",
-    "workspace": "/Users/pz/w/gode",
+    "workspace": "/Users/pz/w/roder",
     "storePath": "/Users/pz/.roder/code-index/workspace-key/code-index.sqlite3",
     "generationId": "generation-123",
     "rootHash": "merkle-root",
@@ -5190,7 +5197,7 @@ Search:
     "generation": {
       "id": "generation-123",
       "status": "ready",
-      "workspaceRoot": "/Users/pz/w/gode",
+      "workspaceRoot": "/Users/pz/w/roder",
       "rootHash": "merkle-root",
       "configHash": "config-hash",
       "stats": {
@@ -5239,7 +5246,7 @@ Read source:
 {
   "method": "index/readChunk",
   "params": {
-    "workspace": "/Users/pz/w/gode",
+    "workspace": "/Users/pz/w/roder",
     "chunkHash": "chunk-hash",
     "offset": 0,
     "limit": 1024,
@@ -5254,7 +5261,7 @@ List proofs:
 {
   "method": "index/proofs/list",
   "params": {
-    "workspace": "/Users/pz/w/gode"
+    "workspace": "/Users/pz/w/roder"
   }
 }
 ```
@@ -5672,7 +5679,7 @@ Examples:
 {
   "method": "memory/save",
   "params": {
-    "scope": { "kind": "project", "workspace": "/Users/pz/w/gode" },
+    "scope": { "kind": "project", "workspace": "/Users/pz/w/roder" },
     "text": "Roder app-server uses JSON-RPC.",
     "metadata": { "source": "docs" }
   }
@@ -5683,7 +5690,7 @@ Examples:
 {
   "method": "memory/query",
   "params": {
-    "scope": { "kind": "project", "workspace": "/Users/pz/w/gode" },
+    "scope": { "kind": "project", "workspace": "/Users/pz/w/roder" },
     "text": "app-server JSON-RPC",
     "limit": 10,
     "includeGlobal": true
@@ -5744,7 +5751,7 @@ Examples:
 {
   "method": "knowledge/save",
   "params": {
-    "scope": { "Project": "gode" },
+    "scope": { "Project": "roder" },
     "kind": "decision",
     "title": "Adopt markdown knowledge engine",
     "tags": ["adr"],
@@ -5757,7 +5764,7 @@ Examples:
 {
   "method": "knowledge/search",
   "params": {
-    "scope": { "Project": "gode" },
+    "scope": { "Project": "roder" },
     "text": "markdown engine",
     "limit": 5,
     "includeGlobal": true
@@ -5909,7 +5916,7 @@ or the remote WebSocket notification stream for remote clients.
     "createdAt": 1770000000,
     "updatedAt": 1770000000,
     "status": { "type": "idle", "activeTurnId": null, "activeFlags": [] },
-    "cwd": "/Users/pz/w/gode"
+    "cwd": "/Users/pz/w/roder"
   }
 }
 ```
@@ -6502,11 +6509,13 @@ require a working authenticated session and discover the account's models.
 They return JSON-RPC errors (`-32000`) when sign-in or subscription access is
 unavailable; Roder does not fall back to Gemini API-key billing.
 
-For this backend, the provider ID is `antigravity`. Call `thread/start` with an
-absolute `cwd`, then `turn/start` and consume normal Roder notifications until
-a terminal turn event. Tool permission requests use `thread/resolve_approval`;
-`turn/interrupt` sends ACP cancellation. Antigravity, rather than Roder's
-native inference/tool loop, executes the agent's work. See
+For this backend, `active_backend` is `antigravity` and models are grouped under
+their upstream provider (for example `google` or `anthropic`), yielding
+canonical `antigravity/<provider>/<model_id>` references. Call `thread/start`
+with an absolute `cwd`, then `turn/start` and consume normal Roder
+notifications until a terminal turn event. Tool permission requests use
+`thread/resolve_approval`; `turn/interrupt` sends ACP cancellation. Antigravity,
+rather than Roder's native inference/tool loop, executes the agent's work. See
 [Agent backends](../agent-backends.md#google-antigravity-subscriptions) for
 setup and validation commands.
 
@@ -6522,9 +6531,11 @@ Native session listings can therefore still include that conversation.
 
 ### Pi backend
 
-Run `roder app-server --backend pi --yolo` with the authenticated `pi` CLI
-on PATH. `providers/list` exposes `pi`; `model/list` returns catalog IDs of
-the form `<provider>/<model-id>` reported by Pi. The model descriptors in
+Run `roder app-server --backend pi --yolo` (or `roder app-server --model pi/<provider>/<model_id> --yolo`) with the authenticated `pi` CLI
+on PATH. `providers/list` reports `active_backend: "pi"` and groups models by
+their real upstream provider (for example `anthropic` or `openai`); `model/list`
+returns descriptors with `backend: "pi"`, `modelProvider: "<provider>"`, and
+`id: "<model_id>"` (canonical `pi/<provider>/<model_id>`). The model descriptors in
 `providers/list` include each context window reported by Pi, including
 custom models. For example, call
 `thread/start` with `{"workspaceId":"dev","cwd":"/home/dev/project"}`. Then call `turn/start`

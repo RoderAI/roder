@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 mod provider;
 
@@ -29,21 +27,20 @@ impl OpenAiImagesExtension {
 
 impl RoderExtension for OpenAiImagesExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new("network.api.openai.com")];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-openai-images",
+            "OpenAI GPT Image",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("OpenAI GPT Image generation and editing provider")
+        .provides(ProvidedService::MediaGenerator(
+            OPENAI_IMAGES_PROVIDER_ID.to_string(),
+        ))
+        .network_capability("api.openai.com");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.OPENAI_API_KEY"));
+            builder = builder.secret_capability("OPENAI_API_KEY");
         }
-        ExtensionManifest {
-            id: "roder-ext-openai-images".to_string(),
-            name: "OpenAI GPT Image".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("OpenAI GPT Image generation and editing provider".to_string()),
-            provides: vec![ProvidedService::MediaGenerator(
-                OPENAI_IMAGES_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

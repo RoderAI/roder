@@ -44,7 +44,7 @@ impl Drop for EnvGuard {
 #[test]
 fn discovery_tools_advertise_retrieval_metadata() {
     let mut registry = ToolRegistry::default();
-    register(&mut registry).unwrap();
+    register(&mut ToolRegistrar::new(&mut registry)).unwrap();
 
     assert_eq!(
         registry.get("discovery.list").unwrap().spec().parameters["x-roder"]["retrievalMode"],
@@ -72,7 +72,7 @@ async fn discovery_tools_list_search_read_and_record_promotion() {
     let _state_env = EnvGuard::set("RODER_DISCOVERY_STATE_DIR", &state);
 
     let mut registry = ToolRegistry::default();
-    register(&mut registry).unwrap();
+    register(&mut ToolRegistrar::new(&mut registry)).unwrap();
     let ctx = ToolExecutionContext::new("thread-a", "turn-a", PolicyMode::Default);
     let list = run(&registry, ctx.clone(), "discovery.list", json!({})).await;
     assert!(list.text.contains("tool:builtin/grep"));
@@ -103,7 +103,7 @@ async fn missing_catalog_returns_actionable_fallback_for_all_discovery_tools() {
     let root = temp_dir("missing-catalog").join("not-created");
     let _catalog_env = EnvGuard::set("RODER_DISCOVERY_CATALOG_DIR", &root);
     let mut registry = ToolRegistry::default();
-    register(&mut registry).unwrap();
+    register(&mut ToolRegistrar::new(&mut registry)).unwrap();
 
     for (name, arguments) in [
         ("discovery.list", json!({})),

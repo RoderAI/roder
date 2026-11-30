@@ -99,10 +99,7 @@ pub(crate) fn request_body_with(
     effort: Effort,
 ) -> Value {
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: PROVIDER_CODEX.into(),
-            model: model.into(),
-        },
+        model: ModelSelection::roder(PROVIDER_CODEX, model),
         instructions: InstructionBundle {
             system: Some(system.into()),
             ..InstructionBundle::default()

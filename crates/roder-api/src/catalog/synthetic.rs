@@ -2,6 +2,7 @@ use super::{
     ModelCatalogEntry, PROVIDER_KIND_SYNTHETIC, PROVIDER_SYNTHETIC, ProviderCatalogEntry,
     REASONING_MEDIUM, STANDARD_REASONING,
 };
+use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
 /// Default Synthetic model alias. Synthetic documents that pinning concrete
 /// `hf:` model ids risks 404s when older models rotate out, so the catalog
@@ -189,6 +190,9 @@ const fn model(
         supports_tools: true,
         supports_structured: true,
         edit_tool: Some("edit"),
+        schema_policy: ModelSchemaPolicy::RequiredFirstFlat,
+        instruction_overlay: ModelInstructionOverlay::LiteralToolOutputs,
+        parallel_tool_calls: true,
         hidden: max_output_tokens == 0,
     }
 }

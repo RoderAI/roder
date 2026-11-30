@@ -1,18 +1,17 @@
-use std::sync::Arc;
-
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::files::{parse, require_nonempty, result};
 use crate::paging::{DEFAULT_PAGE_LINES, MAX_PAGE_LINES, clamp_limit};
+use crate::registration::ToolRegistrar;
 
-pub(crate) fn register(registry: &mut ToolRegistry) -> anyhow::Result<()> {
-    registry.register(Arc::new(ReadArtifactTool))?;
-    registry.register(Arc::new(GrepArtifactTool))?;
-    registry.register(Arc::new(TailArtifactTool))
+pub(crate) fn register(registrar: &mut ToolRegistrar<'_>) -> anyhow::Result<()> {
+    registrar
+        .register(ReadArtifactTool)?
+        .register(GrepArtifactTool)?
+        .register(TailArtifactTool)?;
+    Ok(())
 }
 
 struct ReadArtifactTool;

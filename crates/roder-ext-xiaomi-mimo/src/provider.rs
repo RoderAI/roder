@@ -7,7 +7,10 @@ use roder_api::inference::{
     InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ModelDescriptor,
     ProviderAuthType,
 };
-use roder_ext_openai_chat_completions::{ChatCompletionsRequestConfig, stream_chat_completions};
+use roder_ext_openai_chat_completions::{
+    ChatCompletionsDialect, ChatCompletionsEngine, ChatCompletionsRequestConfig, resolve_api_key,
+    resolve_base_url,
+};
 
 const DEFAULT_BASE_URL: &str = "https://api.xiaomimimo.com/v1";
 
@@ -71,49 +74,46 @@ impl XiaomiMimoProviderSpec {
     }
 }
 
-pub struct XiaomiMimoInferenceEngine {
+struct XiaomiMimoDialect {
     config: XiaomiMimoConfig,
     spec: XiaomiMimoProviderSpec,
 }
 
-impl XiaomiMimoInferenceEngine {
-    pub fn new(config: XiaomiMimoConfig, spec: XiaomiMimoProviderSpec) -> Self {
-        Self { config, spec }
-    }
-
-    pub(crate) fn api_key(&self) -> Option<String> {
-        let configured = if self.spec.token_plan {
+impl XiaomiMimoDialect {
+    fn api_key(&self) -> Option<String> {
+        let explicit = if self.spec.token_plan {
             self.config.token_plan_api_key.clone()
         } else {
             self.config.api_key.clone()
         };
-        nonempty(configured)
-            .or_else(|| env_nonempty(self.spec.api_key_env))
-            .or_else(|| first_env_nonempty(self.spec.api_key_aliases))
-            .or_else(|| config_api_key(self.spec.provider_id))
+        resolve_api_key(
+            self.spec.provider_id,
+            explicit,
+            self.spec.api_key_env,
+            self.spec.api_key_aliases,
+        )
     }
 
-    pub(crate) fn base_url(&self) -> Option<String> {
-        let configured = if self.spec.token_plan {
+    fn base_url(&self) -> Option<String> {
+        let explicit = if self.spec.token_plan {
             self.config.token_plan_base_url.clone()
         } else {
             self.config.base_url.clone()
         };
-        nonempty(configured)
-            .or_else(|| config_base_url(self.spec.provider_id))
-            .or_else(|| env_nonempty(self.spec.base_url_env))
-            .or_else(|| first_env_nonempty(self.spec.base_url_aliases))
-            .or_else(|| self.spec.default_base_url.map(ToString::to_string))
-            .map(|value| value.trim_end_matches('/').to_string())
-    }
-
-    pub(crate) fn validate_token_plan(&self, api_key: &str, base_url: &str) -> anyhow::Result<()> {
-        validate_token_plan_auth(api_key, base_url)
+        let mut envs = Vec::with_capacity(1 + self.spec.base_url_aliases.len());
+        envs.push(self.spec.base_url_env);
+        envs.extend_from_slice(self.spec.base_url_aliases);
+        resolve_base_url(
+            self.spec.provider_id,
+            explicit,
+            &envs,
+            self.spec.default_base_url,
+        )
     }
 }
 
 #[async_trait::async_trait]
-impl InferenceEngine for XiaomiMimoInferenceEngine {
+impl ChatCompletionsDialect for XiaomiMimoDialect {
     fn id(&self) -> InferenceEngineId {
         self.spec.provider_id.to_string()
     }
@@ -158,11 +158,11 @@ impl InferenceEngine for XiaomiMimoInferenceEngine {
         Ok(models_for_provider(self.spec.provider_id, false))
     }
 
-    async fn stream_turn(
+    async fn resolve_request_config(
         &self,
         _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
+        _request: &AgentInferenceRequest,
+    ) -> anyhow::Result<ChatCompletionsRequestConfig> {
         let Some(api_key) = self.api_key() else {
             anyhow::bail!(
                 "{} API key is missing; set {} or configure it from the provider menu",
@@ -178,13 +178,63 @@ impl InferenceEngine for XiaomiMimoInferenceEngine {
             )
         };
         if self.spec.token_plan {
-            self.validate_token_plan(&api_key, &base_url)?;
+            validate_token_plan_auth(&api_key, &base_url)?;
         }
-        stream_chat_completions(
-            ChatCompletionsRequestConfig::api_key_header(self.spec.name, base_url, api_key),
-            request,
-        )
-        .await
+        Ok(ChatCompletionsRequestConfig::api_key_header(
+            self.spec.name,
+            base_url,
+            api_key,
+        ))
+    }
+}
+
+pub struct XiaomiMimoInferenceEngine {
+    inner: ChatCompletionsEngine<XiaomiMimoDialect>,
+}
+
+impl XiaomiMimoInferenceEngine {
+    pub fn new(config: XiaomiMimoConfig, spec: XiaomiMimoProviderSpec) -> Self {
+        Self {
+            inner: ChatCompletionsEngine::new(XiaomiMimoDialect { config, spec }),
+        }
+    }
+
+    pub(crate) fn api_key(&self) -> Option<String> {
+        self.inner.dialect().api_key()
+    }
+
+    pub(crate) fn base_url(&self) -> Option<String> {
+        self.inner.dialect().base_url()
+    }
+}
+
+#[async_trait::async_trait]
+impl InferenceEngine for XiaomiMimoInferenceEngine {
+    fn id(&self) -> InferenceEngineId {
+        self.inner.id()
+    }
+
+    fn capabilities(&self) -> InferenceCapabilities {
+        self.inner.capabilities()
+    }
+
+    fn metadata(&self) -> InferenceProviderMetadata {
+        self.inner.metadata()
+    }
+
+    async fn list_models(
+        &self,
+        ctx: InferenceProviderContext<'_>,
+    ) -> anyhow::Result<Vec<ModelDescriptor>> {
+        self.inner.list_models(ctx).await
+    }
+
+    async fn stream_turn(
+        &self,
+        ctx: InferenceTurnContext<'_>,
+        request: AgentInferenceRequest,
+    ) -> anyhow::Result<InferenceEventStream> {
+        self.inner.stream_turn(ctx, request).await
     }
 }
 
@@ -216,40 +266,6 @@ pub(crate) fn is_allowed_token_plan_base_url(base_url: &str) -> bool {
                 | "token-plan-sgp.xiaomimimo.com"
                 | "token-plan-ams.xiaomimimo.com"
         )
-}
-
-fn config_api_key(provider_id: &str) -> Option<String> {
-    roder_config::load_config().ok().and_then(|config| {
-        config.providers.get(provider_id).and_then(|provider| {
-            nonempty(provider.api_key.clone())
-                .or_else(|| provider.api_key_env.as_deref().and_then(env_nonempty))
-        })
-    })
-}
-
-fn config_base_url(provider_id: &str) -> Option<String> {
-    roder_config::load_config().ok().and_then(|config| {
-        config
-            .providers
-            .get(provider_id)
-            .and_then(|provider| nonempty(provider.base_url.clone()))
-    })
-}
-
-fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .and_then(|value| nonempty(Some(value)))
-}
-
-fn first_env_nonempty(keys: &[&str]) -> Option<String> {
-    keys.iter().find_map(|key| env_nonempty(key))
-}
-
-fn nonempty(value: Option<String>) -> Option<String> {
-    value
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]

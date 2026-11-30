@@ -6,7 +6,7 @@ use roder_api::speech::{
     SpeechSynthesisModelDescriptor, SpeechSynthesisRequest, SpeechSynthesisResult,
     SpeechSynthesizer,
 };
-use roder_ext_openai_chat_completions::chat::provider_status_error_with_body;
+use roder_http_kit::{HttpAuth, HttpRequestOptions, post_json, shared_http_client};
 use serde_json::{Value, json};
 
 use crate::provider::{
@@ -103,27 +103,10 @@ impl SpeechSynthesizer for XiaomiMimoSpeechSynthesizer {
             validate_token_plan_auth(&api_key, &base_url)?;
         }
         let body = speech_request_body(&request)?;
-        let response = reqwest::Client::new()
-            .post(format!(
-                "{}/chat/completions",
-                base_url.trim_end_matches('/')
-            ))
-            .header("api-key", &api_key)
-            .json(&body)
-            .send()
-            .await?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(provider_status_error_with_body(
-                self.spec.name,
-                "speech synthesis",
-                status,
-                &body,
-                Some(&api_key),
-            ));
-        }
-        let value: Value = response.json().await?;
+        let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+        let auth = HttpAuth::header("api-key", api_key);
+        let options = HttpRequestOptions::new(self.spec.name, "speech synthesis").with_auth(&auth);
+        let value: Value = post_json(shared_http_client(), &url, &body, &options).await?;
         let audio_base64 = value
             .pointer("/choices/0/message/audio/data")
             .and_then(Value::as_str)

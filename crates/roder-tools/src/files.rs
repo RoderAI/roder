@@ -1,9 +1,5 @@
-use std::sync::Arc;
-
 use anyhow::bail;
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -12,19 +8,22 @@ use crate::paging::{
     DEFAULT_PAGE_LINES, MAX_PAGE_LINES, append_continuation_instruction, clamp_limit,
     omitted_lines, page_lines, page_metadata_with_continuation,
 };
+use crate::registration::ToolRegistrar;
 use crate::response_format::ResponseFormat;
 use crate::workspace::Workspace;
 
 pub(crate) fn register(
-    registry: &mut ToolRegistry,
+    registrar: &mut ToolRegistrar<'_>,
     workspace: Workspace,
     backend: WorkspaceBackendHandle,
 ) -> anyhow::Result<()> {
-    registry.register(Arc::new(ReadFileTool {
-        workspace: workspace.clone(),
-        backend: backend.clone(),
-    }))?;
-    registry.register(Arc::new(ListFilesTool { workspace, backend }))
+    registrar
+        .register(ReadFileTool {
+            workspace: workspace.clone(),
+            backend: backend.clone(),
+        })?
+        .register(ListFilesTool { workspace, backend })?;
+    Ok(())
 }
 
 struct ReadFileTool {

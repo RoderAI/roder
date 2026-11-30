@@ -28,7 +28,8 @@ async-trait.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["json", "stream"] }
 roder-api.workspace = true
-semver.workspace = true
+roder-config.workspace = true
+roder-http-kit.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tokio.workspace = true

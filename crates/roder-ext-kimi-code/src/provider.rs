@@ -1,9 +1,13 @@
 use roder_api::catalog::{PROVIDER_KIMI_CODE, models_for_provider};
+use roder_api::extension::InferenceEngineId;
 use roder_api::inference::{
     AgentInferenceRequest, InferenceCapabilities, InferenceEngine, InferenceEventStream,
-    InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ProviderAuthType,
+    InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ModelDescriptor,
+    ProviderAuthType,
 };
-use roder_ext_openai_chat_completions::{ChatCompletionsRequestConfig, stream_chat_completions};
+use roder_ext_openai_chat_completions::{
+    ChatCompletionsDialect, ChatCompletionsEngine, ChatCompletionsRequestConfig,
+};
 
 use crate::auth::{
     DEFAULT_MANAGED_BASE_URL, DEFAULT_OPEN_PLATFORM_BASE_URL, access_token, has_stored_tokens,
@@ -52,28 +56,22 @@ enum KimiAuth {
     OAuth { token: String },
 }
 
-pub struct KimiCodeInferenceEngine {
+struct KimiCodeDialect {
     config: KimiCodeConfig,
     spec: KimiCodeProviderSpec,
 }
 
-impl KimiCodeInferenceEngine {
-    pub fn new(config: KimiCodeConfig, spec: KimiCodeProviderSpec) -> Self {
-        Self { config, spec }
-    }
-
+impl KimiCodeDialect {
     fn configured_base_url(&self) -> Option<String> {
         self.config
             .base_url
             .clone()
             .or_else(|| std::env::var(self.spec.base_url_env).ok())
             .or_else(|| {
-                for alias in self.spec.base_url_aliases {
-                    if let Ok(v) = std::env::var(alias) {
-                        return Some(v);
-                    }
-                }
-                None
+                self.spec
+                    .base_url_aliases
+                    .iter()
+                    .find_map(|alias| std::env::var(alias).ok())
             })
     }
 
@@ -90,12 +88,10 @@ impl KimiCodeInferenceEngine {
             .clone()
             .or_else(|| std::env::var(self.spec.api_key_env).ok())
             .or_else(|| {
-                for alias in self.spec.api_key_aliases {
-                    if let Ok(v) = std::env::var(alias) {
-                        return Some(v);
-                    }
-                }
-                None
+                self.spec
+                    .api_key_aliases
+                    .iter()
+                    .find_map(|alias| std::env::var(alias).ok())
             })
     }
 
@@ -103,10 +99,8 @@ impl KimiCodeInferenceEngine {
         if let Some(api_key) = self.api_key() {
             return Ok(KimiAuth::ApiKey { key: api_key });
         }
-        if let Some(access_token) = access_token().await? {
-            return Ok(KimiAuth::OAuth {
-                token: access_token,
-            });
+        if let Some(token) = access_token().await? {
+            return Ok(KimiAuth::OAuth { token });
         }
         anyhow::bail!(
             "{} auth is missing; run `{}` or set {} / {}",
@@ -123,8 +117,8 @@ impl KimiCodeInferenceEngine {
 }
 
 #[async_trait::async_trait]
-impl InferenceEngine for KimiCodeInferenceEngine {
-    fn id(&self) -> roder_api::extension::InferenceEngineId {
+impl ChatCompletionsDialect for KimiCodeDialect {
+    fn id(&self) -> InferenceEngineId {
         self.spec.provider_id.to_string()
     }
 
@@ -157,32 +151,71 @@ impl InferenceEngine for KimiCodeInferenceEngine {
     async fn list_models(
         &self,
         _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<roder_api::inference::ModelDescriptor>> {
+    ) -> anyhow::Result<Vec<ModelDescriptor>> {
         Ok(models_for_provider(self.spec.provider_id, false))
     }
 
-    async fn stream_turn(
+    async fn resolve_request_config(
         &self,
         _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
+        _request: &AgentInferenceRequest,
+    ) -> anyhow::Result<ChatCompletionsRequestConfig> {
         let auth = self.resolve_auth().await?;
         let base_url = self.base_url_for(&auth);
-        let mut config = match &auth {
-            KimiAuth::ApiKey { key } => {
-                ChatCompletionsRequestConfig::bearer(self.spec.name.to_string(), base_url, key)
-            }
-            KimiAuth::OAuth { token } => {
-                ChatCompletionsRequestConfig::bearer(self.spec.name.to_string(), base_url, token)
-            }
+        let token = match &auth {
+            KimiAuth::ApiKey { key } => key,
+            KimiAuth::OAuth { token } => token,
         };
+        let mut config = ChatCompletionsRequestConfig::bearer(self.spec.name, base_url, token);
         if matches!(auth, KimiAuth::OAuth { .. }) {
             config.headers = inference_headers()?;
             // Kimi managed coding API rejects some OpenAI-compat fields (e.g. stream_options).
             config.include_stream_usage = false;
             config.include_parallel_tool_calls = false;
         }
-        stream_chat_completions(config, request).await
+        Ok(config)
+    }
+}
+
+pub struct KimiCodeInferenceEngine {
+    inner: ChatCompletionsEngine<KimiCodeDialect>,
+}
+
+impl KimiCodeInferenceEngine {
+    pub fn new(config: KimiCodeConfig, spec: KimiCodeProviderSpec) -> Self {
+        Self {
+            inner: ChatCompletionsEngine::new(KimiCodeDialect { config, spec }),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl InferenceEngine for KimiCodeInferenceEngine {
+    fn id(&self) -> InferenceEngineId {
+        self.inner.id()
+    }
+
+    fn capabilities(&self) -> InferenceCapabilities {
+        self.inner.capabilities()
+    }
+
+    fn metadata(&self) -> InferenceProviderMetadata {
+        self.inner.metadata()
+    }
+
+    async fn list_models(
+        &self,
+        ctx: InferenceProviderContext<'_>,
+    ) -> anyhow::Result<Vec<ModelDescriptor>> {
+        self.inner.list_models(ctx).await
+    }
+
+    async fn stream_turn(
+        &self,
+        ctx: InferenceTurnContext<'_>,
+        request: AgentInferenceRequest,
+    ) -> anyhow::Result<InferenceEventStream> {
+        self.inner.stream_turn(ctx, request).await
     }
 }
 
@@ -191,7 +224,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn metadata_reports_oauth_with_api_key_or_stored_tokens() {
+    fn metadata_and_base_url_routing_follow_auth_mode() {
         let engine = KimiCodeInferenceEngine::new(
             KimiCodeConfig {
                 api_key: Some("test-key".to_string()),
@@ -202,29 +235,19 @@ mod tests {
         let metadata = engine.metadata();
         assert_eq!(metadata.auth_type, ProviderAuthType::OAuth);
         assert_eq!(metadata.auth_configured, Some(true));
-    }
 
-    #[test]
-    fn oauth_uses_managed_base_url_by_default() {
-        let engine = KimiCodeInferenceEngine::new(
-            KimiCodeConfig::default(),
-            KimiCodeProviderSpec::default(),
+        let dialect = engine.inner.dialect();
+        assert_eq!(
+            dialect.base_url_for(&KimiAuth::OAuth {
+                token: "t".to_string()
+            }),
+            DEFAULT_MANAGED_BASE_URL
         );
-        let base_url = engine.base_url_for(&KimiAuth::OAuth {
-            token: "token".to_string(),
-        });
-        assert_eq!(base_url, DEFAULT_MANAGED_BASE_URL);
-    }
-
-    #[test]
-    fn api_key_uses_open_platform_base_url_by_default() {
-        let engine = KimiCodeInferenceEngine::new(
-            KimiCodeConfig::default(),
-            KimiCodeProviderSpec::default(),
+        assert_eq!(
+            dialect.base_url_for(&KimiAuth::ApiKey {
+                key: "k".to_string()
+            }),
+            DEFAULT_OPEN_PLATFORM_BASE_URL
         );
-        let base_url = engine.base_url_for(&KimiAuth::ApiKey {
-            key: "key".to_string(),
-        });
-        assert_eq!(base_url, DEFAULT_OPEN_PLATFORM_BASE_URL);
     }
 }

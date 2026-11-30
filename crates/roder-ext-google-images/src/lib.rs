@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
 };
-use semver::Version;
 
 mod provider;
 
@@ -32,23 +30,20 @@ impl GoogleImagesExtension {
 
 impl RoderExtension for GoogleImagesExtension {
     fn manifest(&self) -> ExtensionManifest {
-        let mut required_capabilities = vec![CapabilityRequest::new(
-            "network.generativelanguage.googleapis.com",
-        )];
+        let mut builder = ExtensionManifest::builder(
+            "roder-ext-google-images",
+            "Google Gemini Images",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Google Gemini Nano Banana image generation provider")
+        .provides(ProvidedService::MediaGenerator(
+            GOOGLE_IMAGES_PROVIDER_ID.to_string(),
+        ))
+        .network_capability("generativelanguage.googleapis.com");
         if self.config.api_key.is_some() {
-            required_capabilities.push(CapabilityRequest::new("secret.read.GEMINI_API_KEY"));
+            builder = builder.secret_capability("GEMINI_API_KEY");
         }
-        ExtensionManifest {
-            id: "roder-ext-google-images".to_string(),
-            name: "Google Gemini Images".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Google Gemini Nano Banana image generation provider".to_string()),
-            provides: vec![ProvidedService::MediaGenerator(
-                GOOGLE_IMAGES_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities,
-        }
+        builder.build()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {

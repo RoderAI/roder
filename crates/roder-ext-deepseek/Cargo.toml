@@ -30,9 +30,7 @@ docs_url = "https://api-docs.deepseek.com/"
 anyhow.workspace = true
 async-trait.workspace = true
 roder-api.workspace = true
-roder-config.workspace = true
 roder-ext-openai-chat-completions.workspace = true
-semver.workspace = true
 
 [dev-dependencies]
 futures.workspace = true

@@ -117,10 +117,7 @@ fn registry(config: XiaomiMimoConfig) -> roder_api::extension::ExtensionRegistry
 
 fn request(provider: &str, model: &str) -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: provider.to_string(),
-            model: model.to_string(),
-        },
+        model: ModelSelection::roder(provider.to_string(), model.to_string()),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text(
             "Reply with exactly: pong",

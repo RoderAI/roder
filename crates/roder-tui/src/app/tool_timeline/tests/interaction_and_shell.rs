@@ -1,0 +1,457 @@
+use super::*;
+
+#[test]
+fn space_is_not_consumed_by_timeline_focus() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_1",
+        "read_file",
+        r#"{"path":"src/main.rs"}"#,
+    );
+
+    timeline.focus_latest();
+    assert!(!timeline.handle_key(key(KeyCode::Char(' '))));
+}
+
+#[test]
+fn keyboard_and_mouse_can_scroll_timeline() {
+    let mut timeline = TimelineState::default();
+    for index in 0..20 {
+        timeline.push_system(format!("event {index}"));
+    }
+
+    timeline.focus_latest();
+    assert!(timeline.handle_key(key(KeyCode::PageUp)));
+    let first_scroll = timeline
+        .render(dark_theme(), Rect::new(0, 0, 100, 5))
+        .scroll;
+
+    let wheel = mouse_event(MouseEventKind::ScrollDown, 2, 4);
+    assert!(timeline.handle_mouse(wheel));
+    let second_scroll = timeline
+        .render(dark_theme(), Rect::new(0, 0, 100, 5))
+        .scroll;
+    assert!(second_scroll >= first_scroll);
+}
+
+#[test]
+fn mouse_wheel_scrolls_fast_and_reverses_direction_immediately() {
+    let mut timeline = TimelineState::new(
+        ScrollSettings {
+            acceleration_enabled: false,
+            fixed_rows_per_tick: 10.0,
+        },
+        TimelineSettings::default(),
+    );
+    for index in 0..40 {
+        timeline.push_system(format!("event {index}"));
+    }
+    let area = Rect::new(0, 0, 100, 5);
+    let at_bottom = timeline.render(dark_theme(), area).scroll;
+
+    let wheel_up = mouse_event(MouseEventKind::ScrollUp, 2, 4);
+    assert!(timeline.handle_mouse(wheel_up));
+    let after_up = timeline.render(dark_theme(), area).scroll;
+
+    assert_eq!(usize::from(at_bottom - after_up), 10);
+
+    let wheel_down = mouse_event(MouseEventKind::ScrollDown, 2, 4);
+    assert!(timeline.handle_mouse(wheel_down));
+    let after_down = timeline.render(dark_theme(), area).scroll;
+
+    assert_eq!(after_down, at_bottom);
+}
+
+#[test]
+fn page_keys_use_viewport_sized_scroll_steps() {
+    let mut timeline = TimelineState::default();
+    for index in 0..80 {
+        timeline.push_system(format!("event {index}"));
+    }
+    let area = Rect::new(0, 0, 100, 30);
+    let at_bottom = timeline.render(dark_theme(), area).scroll;
+
+    timeline.focus_latest();
+    assert!(timeline.handle_key(key(KeyCode::PageUp)));
+    let after_page_up = timeline.render(dark_theme(), area).scroll;
+
+    assert_eq!(at_bottom - after_page_up, area.height - 1);
+}
+
+#[test]
+fn timeline_auto_follows_streaming_deltas() {
+    let mut timeline = TimelineState::default();
+    for index in 0..8 {
+        timeline.push_system(format!("event {index}"));
+    }
+
+    let first = render_at(&mut timeline, 100, 5);
+    let first_scroll = first.scroll;
+
+    timeline.push_reasoning_delta("line 1");
+    timeline.push_reasoning_delta("\nline 2\nline 3\nline 4");
+    let second = render_at(&mut timeline, 100, 5);
+
+    assert!(second.scroll > first_scroll);
+    let visible = visible_lines(&mut timeline, 5);
+    assert!(visible.iter().any(|line| line.contains("line 4")));
+    assert_eq!(visible[2], "");
+    assert_eq!(visible[3], "");
+    assert_eq!(visible[4], "");
+}
+
+#[test]
+fn timeline_manual_scroll_disables_auto_follow_until_end() {
+    let mut timeline = TimelineState::default();
+    for index in 0..12 {
+        timeline.push_system(format!("event {index}"));
+    }
+    render_at(&mut timeline, 100, 5);
+
+    timeline.focus_latest();
+    assert!(timeline.handle_key(key(KeyCode::PageUp)));
+    let scrolled = render_at(&mut timeline, 100, 5);
+    timeline.push_system("event after manual scroll");
+    let after_push = render_at(&mut timeline, 100, 5);
+    assert_eq!(after_push.scroll, scrolled.scroll);
+
+    assert!(timeline.handle_key(key(KeyCode::End)));
+    let followed = visible_lines(&mut timeline, 5);
+    assert!(
+        followed
+            .iter()
+            .any(|line| line.contains("event after manual scroll"))
+    );
+}
+
+#[test]
+fn mouse_click_selects_and_second_click_expands_tool() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "call_1", "glob", r#"{"pattern":"**/*.rs"}"#);
+    timeline.record_tool_completed("call_1", false, Some("src/main.rs".to_string()));
+    timeline.render(dark_theme(), Rect::new(0, 4, 100, 10));
+
+    let click = left_click(2, 4);
+    assert!(timeline.handle_mouse(click));
+    assert!(timeline.handle_mouse(click));
+
+    let lines = rendered_lines(&mut timeline);
+    assert!(lines.iter().any(|line| line.contains("src/main.rs")));
+}
+
+#[test]
+fn mouse_button_up_on_expanded_tool_does_not_reopen_it() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "call_1", "glob", r#"{"pattern":"**/*.rs"}"#);
+    timeline.record_tool_completed("call_1", false, Some("src/main.rs".to_string()));
+    timeline.fold_state.set_expanded("call_1", true);
+    timeline.selected = Some(0);
+    timeline.render(dark_theme(), Rect::new(0, 4, 100, 10));
+
+    let down = left_click(2, 4);
+    let up = MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        ..down
+    };
+
+    assert!(timeline.handle_mouse(down));
+    assert!(timeline.handle_mouse(up));
+    assert!(!timeline.fold_state.is_expanded("call_1"));
+}
+
+#[test]
+fn tool_rows_show_each_tools_own_runtime() {
+    let mut timeline = TimelineState::default();
+    for (id, command) in [
+        ("call_1", "first"),
+        ("call_2", "second"),
+        ("call_3", "third"),
+    ] {
+        timeline.record_tool_requested(
+            id.to_string(),
+            ToolTimelineEntry::new("read_file", format!(r#"{{"path":"{command}"}}"#)),
+        );
+    }
+
+    let base = time::OffsetDateTime::UNIX_EPOCH;
+    let runtimes = [
+        time::Duration::milliseconds(400),
+        time::Duration::seconds(14),
+        time::Duration::seconds(146),
+    ];
+    for (index, runtime) in runtimes.into_iter().enumerate() {
+        if let TimelineItemKind::Tool(tool) = &mut timeline.items[index].kind {
+            // Start times are far apart so a gap-based column would disagree.
+            tool.started_at = base + time::Duration::minutes(index as i64 * 10);
+            tool.finished_at = Some(tool.started_at + runtime);
+            tool.status = ToolTimelineStatus::Completed;
+        }
+    }
+
+    let lines = rendered_lines(&mut timeline);
+    assert!(lines[0].trim_end().ends_with(" 0.4s"), "{}", lines[0]);
+    assert!(lines[1].trim_end().ends_with(" 14s"), "{}", lines[1]);
+    assert!(lines[2].trim_end().ends_with(" 2m 26s"), "{}", lines[2]);
+    // The duration column is fixed-width, so timestamps start in the same column.
+    let ts_col = |line: &str| line.find("00:").expect("timestamp");
+    assert_eq!(ts_col(&lines[0]), ts_col(&lines[1]));
+    assert_eq!(ts_col(&lines[1]), ts_col(&lines[2]));
+}
+
+#[test]
+fn running_tool_row_counts_up_until_completion() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_1",
+        "shell",
+        r#"{"command":"sleep 30"}"#,
+    );
+    let TimelineItemKind::Tool(tool) = &mut timeline.items[0].kind else {
+        panic!("expected tool");
+    };
+    assert_eq!(tool.finished_at, None);
+    let now = tool.started_at + time::Duration::seconds(12);
+    assert_eq!(tool.elapsed(now), time::Duration::seconds(12));
+    tool.started_at -= time::Duration::seconds(30);
+    let row = rendered_lines(&mut timeline)[0].trim_end().to_string();
+    assert!(row.ends_with(" 30s") || row.ends_with(" 31s"), "{row}");
+
+    timeline.record_tool_completed("call_1", false, None);
+    let TimelineItemKind::Tool(tool) = &timeline.items[0].kind else {
+        panic!("expected tool");
+    };
+    let finished_at = tool.finished_at.expect("finished_at set on completion");
+    let later = finished_at + time::Duration::hours(1);
+    assert_eq!(tool.elapsed(later), finished_at - tool.started_at);
+}
+
+#[test]
+fn running_shell_tool_renders_live_tail_as_raw_terminal_rows() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_shell",
+        "shell",
+        r#"{"command":"make test"}"#,
+    );
+    let output = (1..=15)
+        .map(|index| format!("line {index}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    timeline.record_tool_output_delta("call_shell", &output);
+
+    let lines = rendered_lines(&mut timeline);
+
+    let output_rows = lines
+        .iter()
+        .filter(|line| line.starts_with("line "))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(output_rows.len(), 15);
+    assert!(!output_rows.iter().any(|line| line.contains('↳')));
+    assert!(output_rows.iter().any(|line| line.contains("line 1")));
+    assert!(output_rows.iter().any(|line| line.contains("line 15")));
+}
+
+#[test]
+fn expanded_shell_tool_scrolls_completed_output_to_bottom() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_shell",
+        "exec_command",
+        r#"{"cmd":"npm test"}"#,
+    );
+    let output = (1..=40)
+        .map(|index| format!("line {index}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    timeline.record_tool_completed("call_shell", false, Some(output));
+    timeline.fold_state.set_expanded("call_shell", true);
+
+    let lines = rendered_lines_at(&mut timeline, 100, 80);
+
+    let output_rows = lines
+        .iter()
+        .filter(|line| line.starts_with("line "))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(output_rows.len(), 24);
+    assert!(!output_rows.iter().any(|line| line.ends_with("line 1")));
+    assert!(!output_rows.iter().any(|line| line.ends_with("line 16")));
+    assert!(output_rows.iter().any(|line| line.ends_with("line 17")));
+    assert!(output_rows.iter().any(|line| line.ends_with("line 40")));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("output scrolled") && line.contains("16 earlier lines"))
+    );
+}
+
+#[test]
+fn shell_output_renders_truecolor_ansi_without_gutter() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_shell",
+        "shell",
+        r#"{"command":"printf"}"#,
+    );
+    timeline.record_tool_output_delta("call_shell", "plain \u{1b}[38;2;12;34;56mrgb\u{1b}[0m tail");
+
+    let render = render_at(&mut timeline, 100, 20);
+    let line = render
+        .text
+        .lines
+        .iter()
+        .find(|line| line_text(line).contains("plain rgb tail"))
+        .expect("terminal output should render");
+
+    let rendered = line_text(line);
+    assert_eq!(rendered, "plain rgb tail");
+    assert!(!rendered.contains('↳'));
+    assert!(line.spans.iter().any(|span| {
+        span.content.as_ref() == "rgb" && span.style.fg == Some(Color::Rgb(12, 34, 56))
+    }));
+}
+
+#[test]
+fn stdin_session_updates_append_to_original_exec_row() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_exec",
+        "exec_command",
+        r#"{"cmd":"npm test"}"#,
+    );
+    timeline.record_tool_completed("call_exec", false, Some("first chunk".to_string()));
+
+    timeline.record_tool_session_update("call_exec", false, Some("second chunk".to_string()), true);
+
+    assert_eq!(
+        timeline
+            .items
+            .iter()
+            .filter(|item| matches!(item.kind, TimelineItemKind::Tool(_)))
+            .count(),
+        1
+    );
+    let lines = rendered_lines(&mut timeline);
+    assert!(lines.iter().any(|line| line.contains("Exec Command")));
+    assert!(lines.iter().any(|line| line.contains("first chunk")));
+    assert!(lines.iter().any(|line| line.contains("second chunk")));
+    assert!(!lines.iter().any(|line| line.contains("Write Stdin")));
+}
+
+#[test]
+fn new_shell_tool_collapses_previous_shell_output() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "call_one", "shell", r#"{"command":"first"}"#);
+    timeline.record_tool_completed("call_one", false, Some("previous output".to_string()));
+    timeline.fold_state.set_expanded("call_one", true);
+
+    record_tool(
+        &mut timeline,
+        "call_two",
+        "shell",
+        r#"{"command":"second"}"#,
+    );
+
+    assert!(!timeline.fold_state.is_expanded("call_one"));
+    let lines = rendered_lines(&mut timeline);
+    assert!(!lines.iter().any(|line| line.contains("previous output")));
+}
+
+#[test]
+fn clicking_shell_tool_requests_detail_modal() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_1",
+        "shell",
+        r#"{"command":"make test"}"#,
+    );
+    timeline.record_tool_completed(
+        "call_1",
+        false,
+        Some("Exit code: 0\nWall time: 1.000 seconds\nOutput:\nok".to_string()),
+    );
+    timeline.render(dark_theme(), Rect::new(0, 3, 100, 10));
+
+    let click = left_click(2, 3);
+
+    assert!(timeline.handle_mouse(click));
+    let detail = timeline
+        .take_requested_detail()
+        .expect("shell tool click should request detail modal");
+    assert_eq!(detail.command.as_deref(), Some("make test"));
+    assert_eq!(detail.tool_id.as_deref(), Some("call_1"));
+    assert!(detail.output.as_deref().unwrap().contains("Output:\nok"));
+}
+
+#[test]
+fn clicking_non_shell_tool_does_not_request_detail_modal() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "call_1",
+        "read_file",
+        r#"{"path":"README.md"}"#,
+    );
+    timeline.record_tool_completed("call_1", false, Some("contents".to_string()));
+    timeline.render(dark_theme(), Rect::new(0, 3, 100, 10));
+
+    let click = left_click(2, 3);
+
+    assert!(timeline.handle_mouse(click));
+    assert!(timeline.take_requested_detail().is_none());
+}
+
+#[test]
+fn clicking_error_row_requests_detail_modal_with_body() {
+    let mut timeline = TimelineState::default();
+    timeline.push_error(
+        "Synthetic Chat Completions error 502 Bad Gateway: provider server error\n\n--- response body ---\n{\"error\":\"upstream timeout\"}",
+    );
+    timeline.render(dark_theme(), Rect::new(0, 3, 100, 10));
+
+    let click = left_click(2, 3);
+
+    assert!(timeline.handle_mouse(click));
+    let detail = timeline
+        .take_requested_detail()
+        .expect("error row click should request detail modal");
+    assert!(detail.failed);
+    assert!(detail.command.is_none());
+    assert!(
+        detail
+            .output
+            .as_deref()
+            .unwrap()
+            .contains("502 Bad Gateway")
+    );
+    assert!(
+        detail
+            .output
+            .as_deref()
+            .unwrap()
+            .contains("upstream timeout")
+    );
+}
+
+#[test]
+fn enter_on_selected_error_row_requests_detail_modal() {
+    let mut timeline = TimelineState::default();
+    timeline.push_error("Synthetic Chat Completions error 502: provider server error");
+    // Select the error row (it's the only non-message selectable item).
+    timeline.selected = Some(0);
+    timeline.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()));
+
+    let detail = timeline
+        .take_requested_detail()
+        .expect("Enter on error row should request detail modal");
+    assert!(detail.failed);
+    assert!(detail.output.as_deref().unwrap().contains("502"));
+}

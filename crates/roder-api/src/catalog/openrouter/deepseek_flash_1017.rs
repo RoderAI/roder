@@ -17,20 +17,18 @@ pub(in crate::catalog) const DEEPSEEK_DEEPSEEK_V4_1_FLASH_1017: ModelCatalogEntr
 
 #[cfg(test)]
 mod tests {
-    use crate::catalog::{
-        PROVIDER_OPENROUTER, lookup_model_for_provider, model_supports_reasoning_effort,
-    };
+    use crate::catalog::{PROVIDER_OPENROUTER, lookup_model_ref, model_supports_reasoning_effort};
+    use crate::model_ref::ModelRef;
 
     #[test]
     fn snapshot_exposes_browser_capabilities_and_client_compaction() {
-        let model =
-            lookup_model_for_provider(PROVIDER_OPENROUTER, "deepseek/deepseek-v4.1-flash-1017")
-                .unwrap();
+        let model_ref = ModelRef::roder(PROVIDER_OPENROUTER, "deepseek/deepseek-v4.1-flash-1017");
+        let model = lookup_model_ref(&model_ref).unwrap();
         assert!(model.supports_images);
         assert!(model.supports_tools);
         assert!(!model.supports_compaction);
         assert_eq!(model.auto_compact_token_limit, 943_718);
-        assert!(model_supports_reasoning_effort(model.id, "high"));
-        assert!(!model_supports_reasoning_effort(model.id, "max"));
+        assert!(model_supports_reasoning_effort(&model_ref, "high"));
+        assert!(!model_supports_reasoning_effort(&model_ref, "max"));
     }
 }

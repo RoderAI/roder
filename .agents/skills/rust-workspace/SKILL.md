@@ -1,16 +1,16 @@
 ---
 name: rust-workspace
-description: Runs and extends the Gode/Roder Rust workspace using mise, lld, sccache, and Makefile test targets. Use when adding crates or dependencies, running Rust tests, building roder-cli, or configuring local Rust tooling in this repo.
+description: Runs and extends the Roder Rust workspace using mise, lld, sccache, and Makefile test targets. Use when adding crates or dependencies, running Rust tests, building roder-cli, or configuring local Rust tooling in this repo.
 ---
 
-# Rust workspace (Gode / Roder)
+# Rust workspace (Roder)
 
 ## Environment
 
 Work from the repo root with **mise** active (`rust 1.99.1`, `uv`, `python`).
 
 ```sh
-cd /path/to/gode   # mise enter hook warns if Linux lld is missing
+cd /path/to/roder   # mise enter hook warns if Linux lld is missing
 mise run rust:setup   # first time: lld check and nextest
 ```
 
@@ -39,7 +39,7 @@ Optional roadmap experiments: `CARGO_TARGET_DIR=.target-roadmap-local` (gitignor
 Usually another job holds `target/` — often **rust-analyzer** (`cargo check`), not a visible terminal process.
 
 ```sh
-pgrep -fl 'gode/target|cargo.*roder'
+pgrep -fl 'roder/target|cargo.*roder'
 ```
 
 - Wait for it to finish, or reload the Cursor window / pause rust-analyzer.

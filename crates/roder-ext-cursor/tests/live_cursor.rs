@@ -25,10 +25,7 @@ async fn live_cursor_composer_25_proof_token() {
         ..CursorConfig::default()
     });
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: PROVIDER_CURSOR.to_string(),
-            model: "composer-2.5".to_string(),
-        },
+        model: ModelSelection::roder(PROVIDER_CURSOR.to_string(), "composer-2.5".to_string()),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text(format!(
             "Reply with exactly this token and nothing else: {proof}"
@@ -75,10 +72,7 @@ async fn live_cursor_composer_25_short_story() {
         ..CursorConfig::default()
     });
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: PROVIDER_CURSOR.to_string(),
-            model: "composer-2.5".to_string(),
-        },
+        model: ModelSelection::roder(PROVIDER_CURSOR.to_string(), "composer-2.5".to_string()),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text(
             "Write a short story in five sentences about a lighthouse keeper and a lost signal. Return only the story.",

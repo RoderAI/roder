@@ -17,11 +17,11 @@ Three patterns are blessed by the docs. Pick one and stay with it — mixing sty
 2. **Component Architecture** — each widget is a struct implementing a `Component` trait with `handle_events`, `update`, `render`, plus optional `focus`/`hide`/`show`. State lives inside the component. Best for apps with many independent panes. Examples: `gitui` (asymmetric `Component` + `DrawableComponent` traits with `event_pump`/`command_pump` helpers), the official `ratatui/templates/component` template, `gobang`.
 3. **Hybrid with an Action enum** — components emit `Action`s (or `InternalEvent`s in `gitui`) into a shared queue; the app loop drains the queue and applies actions to model + components. Decouples "key pressed" (event) from "what changes" (action). The component template uses this; `gitui` calls it `Queue<InternalEvent>` (`Rc<RefCell<VecDeque<_>>>` for single-threaded sharing).
 
-Inside the gode repo, `crates/roder-tui/src/app.rs` is currently a monolithic `TuiApp` mixing event read, draw, and async-server calls. When growing it past one screen, refactor toward **Component + Action queue** — it matches gode's multi-pane direction (transcript / composer / footer / popups) and keeps async server events orthogonal to keyboard input.
+Inside the roder repo, `crates/roder-tui/src/app.rs` is currently a monolithic `TuiApp` mixing event read, draw, and async-server calls. When growing it past one screen, refactor toward **Component + Action queue** — it matches roder's multi-pane direction (transcript / composer / footer / popups) and keeps async server events orthogonal to keyboard input.
 
 ### Run the event loop on tokio with `EventStream` + `select!`
 
-For any app using tokio (gode does), do **not** use the blocking `event::poll(Duration::from_millis(50))` pattern. It pegs a thread, fights tokio's scheduler, and makes tick/render rates wobble. Use this canonical async pattern:
+For any app using tokio (roder does), do **not** use the blocking `event::poll(Duration::from_millis(50))` pattern. It pegs a thread, fights tokio's scheduler, and makes tick/render rates wobble. Use this canonical async pattern:
 
 ```rust
 let mut reader = crossterm::event::EventStream::new();
@@ -68,7 +68,7 @@ For anything resembling a text editor (composer with multi-line input, cursor, s
 
 ### Theming and color: route through one module
 
-Don't sprinkle `Color::Rgb(...)` or named colors across render code. Define a `Theme` struct with semantic roles (`text`, `text_muted`, `accent`, `border`, `error`, `header_bg`, etc.) and pass it (or store on `App`) so the whole UI restyles in one place. This is exactly what gode's existing `tui-theming` skill enforces on the Bubble Tea side — mirror that discipline in ratatui code. Avoid hard-coding `Color::White`/`Color::Black`; on light terminals they invert. Prefer terminal-default (`Color::Reset`) for primary text unless you have a real reason.
+Don't sprinkle `Color::Rgb(...)` or named colors across render code. Define a `Theme` struct with semantic roles (`text`, `text_muted`, `accent`, `border`, `error`, `header_bg`, etc.) and pass it (or store on `App`) so the whole UI restyles in one place. This is exactly what roder's existing `tui-theming` skill enforces on the Bubble Tea side — mirror that discipline in ratatui code. Avoid hard-coding `Color::White`/`Color::Black`; on light terminals they invert. Prefer terminal-default (`Color::Reset`) for primary text unless you have a real reason.
 
 ### State + async + cancellation
 
@@ -106,7 +106,7 @@ Don't sprinkle `Color::Rgb(...)` or named colors across render code. Define a `T
 - Don't `event::read()` from inside `update`/`view`. Events come from the event task only.
 - Don't allocate large strings every draw (e.g., joining all transcript messages into one `String`). Build a `Vec<Line<'static>>` once when messages mutate and pass a slice to `Paragraph` / `List`.
 - Don't reach for `mouse` events until keyboard navigation is solid — most TUI users disable mouse capture.
-- Don't use `cargo run` for visual sanity — pipe through `gode-tmux-capture` (see related skill) or run interactively.
+- Don't use `cargo run` for visual sanity — pipe through `roder-tmux` (see related skill) or run interactively.
 
 ## Reference apps to read when stuck
 
@@ -124,5 +124,5 @@ The `ratatui/templates` repo (`simple`, `event-driven`, `component`) is the cano
 ## Verification
 
 - After non-trivial UI changes, run the relevant crate tests: `cargo test -p roder-tui` and `cargo clippy -p roder-tui --all-targets -- -D warnings`.
-- For visual changes, capture a session via the `gode-tmux-capture` skill and inspect contrast on a light terminal — see the `tui-theming` skill for the contrast rules.
+- For visual changes, capture a session via the `roder-tmux` skill and inspect contrast on a light terminal — see the `tui-theming` skill for the contrast rules.
 - For event-handling changes, write a unit test that drives a sequence of `Event`s through `update`/`handle_action` and asserts on model state; this is the payoff of keeping `update` pure.

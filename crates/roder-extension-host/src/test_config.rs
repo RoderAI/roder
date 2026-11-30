@@ -1,6 +1,6 @@
 /// Config-dependent tests run in a child so they cannot change another test's
 /// environment or read the user's saved provider credentials.
-pub(super) fn run_in_child(test: &str, default_location: bool) -> bool {
+pub(crate) fn run_in_child(test: &str, default_location: bool) -> bool {
     const MARKER: &str = "RODER_CONFIG_TEST_CHILD";
     if std::env::var(MARKER).as_deref() == Ok(test) {
         return false;

@@ -17,10 +17,7 @@ async fn live_cursor_current_gemini_models() {
         let thread = format!("cursor-gemini-{}", uuid::Uuid::new_v4());
         let proof = "CURSOR_GEMINI_ROSTER_OK";
         let request = AgentInferenceRequest {
-            model: ModelSelection {
-                provider: "cursor".into(),
-                model: model.into(),
-            },
+            model: ModelSelection::roder("cursor", model),
             instructions: InstructionBundle::default(),
             transcript: vec![TranscriptItem::UserMessage(UserMessage::text(format!(
                 "Reply with exactly {proof} and no other text. Do not use tools."

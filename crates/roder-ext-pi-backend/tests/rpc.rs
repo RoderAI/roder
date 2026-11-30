@@ -37,12 +37,20 @@ async fn discovers_models_and_streams_through_retries() {
     let (_dir, backend, mut start) = fixture();
     let models = backend.list_models(start.cwd.clone()).await.unwrap();
     assert_eq!(models.len(), 2);
-    assert_eq!(models[0].id, "example/initial");
+    assert_eq!(models[0].provider, "example");
+    assert_eq!(models[0].id, "initial");
+    assert_eq!(models[0].model_ref("pi").to_string(), "pi/example/initial");
     assert!(models[0].is_default);
     assert_eq!(models[0].default_reasoning, "low");
     assert_eq!(
         models[0].reasoning_efforts,
         ["off", "low", "medium", "high"]
+    );
+    assert_eq!(models[1].provider, "example");
+    assert_eq!(models[1].id, "org/alternate");
+    assert_eq!(
+        models[1].model_ref("pi").to_string(),
+        "pi/example/org/alternate"
     );
     assert!(
         models[1]
@@ -50,7 +58,7 @@ async fn discovers_models_and_streams_through_retries() {
             .iter()
             .any(|level| level == "xhigh")
     );
-    start.model = Some(models[1].id.clone());
+    start.model = Some(models[1].model_ref("pi").to_string());
     let mut session = backend.connect(start).await.unwrap();
     assert_eq!(session.thread_id(), "pi-test");
     assert_eq!(session.model(), "example/org/alternate");

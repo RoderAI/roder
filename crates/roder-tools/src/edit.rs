@@ -1,30 +1,29 @@
-use std::sync::Arc;
-
-use roder_api::tools::{
-    ToolCall, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult, ToolSpec,
-};
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::backend::{TextEdit, WorkspaceBackendHandle, backend_from_context_or_fallback};
 use crate::files::{parse, require_nonempty, result};
 use crate::hunk_output;
+use crate::registration::ToolRegistrar;
 use crate::workspace::Workspace;
 
 pub(crate) fn register(
-    registry: &mut ToolRegistry,
+    registrar: &mut ToolRegistrar<'_>,
     workspace: Workspace,
     backend: WorkspaceBackendHandle,
 ) -> anyhow::Result<()> {
-    registry.register(Arc::new(WriteFileTool {
-        workspace: workspace.clone(),
-        backend: backend.clone(),
-    }))?;
-    registry.register(Arc::new(EditTool {
-        workspace: workspace.clone(),
-        backend: backend.clone(),
-    }))?;
-    registry.register(Arc::new(MultiEditTool { workspace, backend }))
+    registrar
+        .register(WriteFileTool {
+            workspace: workspace.clone(),
+            backend: backend.clone(),
+        })?
+        .register(EditTool {
+            workspace: workspace.clone(),
+            backend: backend.clone(),
+        })?
+        .register(MultiEditTool { workspace, backend })?;
+    Ok(())
 }
 
 struct WriteFileTool {

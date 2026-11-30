@@ -1,19 +1,47 @@
-use super::*;
+//! HTTP transport, retry handling, and failure classification for Responses.
 
-#[path = "openrouter_error.rs"]
-mod openrouter_error;
+use std::time::{Duration, SystemTime};
 
-pub(super) struct RetriedResponse {
-    pub(super) response: reqwest::Response,
-    pub(super) retry_events: Vec<Value>,
-    pub(super) idle_timeout: Duration,
+use roder_api::provider_error::{ProviderFailure, ProviderFailureKind};
+use roder_api::reliability::{
+    ReliabilityRequestPolicy, provider_retry_delay_ms, provider_retry_metadata,
+    provider_retry_status_cause,
+};
+use serde_json::Value;
+
+use crate::provider_errors::openrouter_context_code;
+use crate::request_budget::prepare_request_payload;
+use crate::response_extract::stream_error_message;
+use crate::stream_diagnostics::provider_request_id;
+
+const DEFAULT_RESPONSES_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const RESPONSES_STREAM_IDLE_TIMEOUT_ENV: &str = "RODER_RESPONSES_STREAM_IDLE_TIMEOUT_MS";
+
+pub(crate) struct RetriedResponse {
+    pub(crate) response: reqwest::Response,
+    pub(crate) retry_events: Vec<Value>,
+    pub(crate) idle_timeout: Duration,
 }
 
-pub(super) async fn send_responses_request(
+pub(crate) struct ResponseEndpoint {
+    pub idle_timeout: Duration,
+    pub path: &'static str,
+}
+
+pub(crate) fn responses_stream_idle_timeout() -> Duration {
+    std::env::var(RESPONSES_STREAM_IDLE_TIMEOUT_ENV)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|millis| *millis > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(DEFAULT_RESPONSES_STREAM_IDLE_TIMEOUT)
+}
+
+pub(crate) async fn send_responses_request(
     base_url: &str,
     api_key: &str,
     headers: &[(String, String)],
-    grok_conversation_id: Option<&str>,
+    extra_header: Option<(&str, &str)>,
     body: &Value,
     policy: Option<&ReliabilityRequestPolicy>,
 ) -> anyhow::Result<RetriedResponse> {
@@ -21,7 +49,7 @@ pub(super) async fn send_responses_request(
         base_url,
         api_key,
         headers,
-        grok_conversation_id,
+        extra_header,
         body,
         policy,
         responses_stream_idle_timeout(),
@@ -29,11 +57,11 @@ pub(super) async fn send_responses_request(
     .await
 }
 
-pub(super) async fn send_responses_request_with_idle_timeout(
+pub(crate) async fn send_responses_request_with_idle_timeout(
     base_url: &str,
     api_key: &str,
     headers: &[(String, String)],
-    grok_conversation_id: Option<&str>,
+    extra_header: Option<(&str, &str)>,
     body: &Value,
     policy: Option<&ReliabilityRequestPolicy>,
     idle_timeout: Duration,
@@ -42,7 +70,7 @@ pub(super) async fn send_responses_request_with_idle_timeout(
         base_url,
         api_key,
         headers,
-        grok_conversation_id,
+        extra_header,
         body,
         policy,
         ResponseEndpoint {
@@ -53,16 +81,11 @@ pub(super) async fn send_responses_request_with_idle_timeout(
     .await
 }
 
-pub(super) struct ResponseEndpoint {
-    pub idle_timeout: Duration,
-    pub path: &'static str,
-}
-
-pub(super) async fn send_responses_endpoint(
+pub(crate) async fn send_responses_endpoint(
     base_url: &str,
     api_key: &str,
     headers: &[(String, String)],
-    grok_conversation_id: Option<&str>,
+    extra_header: Option<(&str, &str)>,
     body: &Value,
     policy: Option<&ReliabilityRequestPolicy>,
     endpoint: ResponseEndpoint,
@@ -84,8 +107,10 @@ pub(super) async fn send_responses_endpoint(
         for (key, value) in headers {
             request = request.header(key, value);
         }
-        if let Some(thread_id) = grok_conversation_id.filter(|id| !id.is_empty()) {
-            request = request.header("x-grok-conv-id", thread_id);
+        if let Some((key, value)) = extra_header
+            && !value.is_empty()
+        {
+            request = request.header(key, value);
         }
         let response = tokio::time::timeout(
             idle_timeout,
@@ -111,13 +136,10 @@ pub(super) async fn send_responses_endpoint(
                     .get(reqwest::header::RETRY_AFTER)
                     .and_then(|value| value.to_str().ok())
                     .and_then(retry_after_deadline);
-                let request_id = crate::stream_diagnostics::provider_request_id(response.headers());
+                let request_id = provider_request_id(response.headers());
                 let text = response.text().await.unwrap_or_default();
                 let mut failure = http_failure(status, &text, retry_after);
                 failure.request_id = request_id;
-                // OpenRouter's temporary spending hold has HTTP 402 but the
-                // same recovery semantics as a rate limit. Let the configured
-                // rate-limit retry policy govern only this recognized case.
                 let retry_status = if status == reqwest::StatusCode::PAYMENT_REQUIRED
                     && failure.provider_code.as_deref() == Some("in_flight_budget_exhausted")
                 {
@@ -200,29 +222,28 @@ pub(super) async fn send_responses_endpoint(
     Err(failure.into())
 }
 
-pub(super) fn responses_stream_client(idle_timeout: Duration) -> anyhow::Result<reqwest::Client> {
-    static CLIENTS: std::sync::OnceLock<std::sync::Mutex<HashMap<Duration, reqwest::Client>>> =
-        std::sync::OnceLock::new();
-    let mut clients = CLIENTS
-        .get_or_init(Default::default)
-        .lock()
-        .map_err(|_| anyhow::anyhow!("Responses client pool lock poisoned"))?;
-    if let Some(client) = clients.get(&idle_timeout) {
-        return Ok(client.clone());
+fn push_retry_event(
+    events: &mut Vec<Value>,
+    attempt: u32,
+    cause: &str,
+    policy: &ReliabilityRequestPolicy,
+) {
+    events.push(provider_retry_metadata(attempt, cause, policy));
+}
+
+async fn retry_sleep(policy: &ReliabilityRequestPolicy, attempt: u32) {
+    let delay = provider_retry_delay_ms(policy, attempt);
+    if delay > 0 {
+        tokio::time::sleep(Duration::from_millis(delay)).await;
     }
-    let client = reqwest::Client::builder()
-        .read_timeout(idle_timeout)
-        .build()?;
-    // Keep the cache bounded if an embedding changes timeout settings repeatedly.
-    if clients.len() >= 8 {
-        clients.clear();
-    }
-    clients.insert(idle_timeout, client.clone());
-    Ok(client)
+}
+
+pub(crate) fn responses_stream_client(idle_timeout: Duration) -> anyhow::Result<reqwest::Client> {
+    roder_http_kit::shared_http_client_with_read_timeout(idle_timeout)
 }
 
 /// Capture server advice on receipt; body reads and later callers cannot restart it.
-pub(super) fn retry_after_deadline(value: &str) -> Option<tokio::time::Instant> {
+pub(crate) fn retry_after_deadline(value: &str) -> Option<tokio::time::Instant> {
     let wall_time = SystemTime::now();
     let received_at = tokio::time::Instant::now();
     let value = value.trim();
@@ -237,7 +258,7 @@ pub(super) fn retry_after_deadline(value: &str) -> Option<tokio::time::Instant> 
     received_at.checked_add(delay)
 }
 
-pub(super) fn http_failure(
+pub(crate) fn http_failure(
     status: reqwest::StatusCode,
     body: &str,
     retry_not_before: Option<tokio::time::Instant>,
@@ -263,7 +284,7 @@ pub(super) fn http_failure(
     };
     let code = credit_reason
         .or_else(|| data.pointer("/error/code").and_then(Value::as_str))
-        .or_else(|| openrouter_error::context_code(status, &data));
+        .or_else(|| openrouter_context_code(status, &data));
     let kind = if status == reqwest::StatusCode::PAYMENT_REQUIRED {
         failure_kind(credit_reason, Some(402))
     } else if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
@@ -275,9 +296,6 @@ pub(super) fn http_failure(
             .and_then(Value::as_str)
             .is_some_and(context_window_message)
     {
-        // OpenRouter reports an over-long prompt as HTTP 400 with a numeric
-        // code and only this message, e.g. "This endpoint's maximum context
-        // length is 131072 tokens. However, you requested about 200046 tokens".
         ProviderFailureKind::ContextWindowExceeded
     } else {
         failure_kind(code, Some(status.as_u16()))
@@ -308,7 +326,7 @@ fn context_window_message(message: &str) -> bool {
     .any(|phrase| message.contains(phrase))
 }
 
-pub(super) fn failure_kind(code: Option<&str>, status: Option<u16>) -> ProviderFailureKind {
+pub(crate) fn failure_kind(code: Option<&str>, status: Option<u16>) -> ProviderFailureKind {
     match code {
         Some("websocket_connection_limit_reached") => ProviderFailureKind::StreamInterrupted,
         Some("context_length_exceeded" | "context_window_exceeded") => {
@@ -340,7 +358,7 @@ pub(super) fn failure_kind(code: Option<&str>, status: Option<u16>) -> ProviderF
     }
 }
 
-pub(super) fn sse_failure(data: &Value, kind: &str) -> ProviderFailure {
+pub(crate) fn sse_failure(data: &Value, kind: &str) -> ProviderFailure {
     let error = data
         .get("error")
         .or_else(|| data.pointer("/response/error"))
@@ -368,117 +386,5 @@ pub(super) fn sse_failure(data: &Value, kind: &str) -> ProviderFailure {
 }
 
 #[cfg(test)]
-mod credit_limit_tests {
-    use super::*;
-
-    #[test]
-    fn provider_overflow_and_size_rejections_trigger_compaction_kinds() {
-        // Exact OpenRouter body for a prompt over the endpoint's window.
-        let body = r#"{"error":{"message":"This endpoint's maximum context length is 131072 tokens. However, you requested about 200046 tokens (200030 of text input, 16 in the output). Please reduce the length of either one, or use the context-compression plugin to compress your prompt automatically.","code":400,"metadata":{"provider_name":null}}}"#;
-        let failure = http_failure(reqwest::StatusCode::BAD_REQUEST, body, None);
-        assert_eq!(failure.kind, ProviderFailureKind::ContextWindowExceeded);
-        let failure = http_failure(reqwest::StatusCode::PAYLOAD_TOO_LARGE, "", None);
-        assert_eq!(failure.kind, ProviderFailureKind::RequestTooLarge);
-        let failure = http_failure(
-            reqwest::StatusCode::BAD_REQUEST,
-            r#"{"error":{"message":"Invalid tool schema","code":400}}"#,
-            None,
-        );
-        assert_eq!(failure.kind, ProviderFailureKind::InvalidRequest);
-        let failure = http_failure(
-            reqwest::StatusCode::BAD_REQUEST,
-            r#"{"error":{"message":"context window setting must be positive","code":400}}"#,
-            None,
-        );
-        assert_eq!(failure.kind, ProviderFailureKind::InvalidRequest);
-        let failure = http_failure(
-            reqwest::StatusCode::SERVICE_UNAVAILABLE,
-            r#"{"error":{"message":"maximum context length provider unavailable","code":503}}"#,
-            None,
-        );
-        assert_ne!(failure.kind, ProviderFailureKind::ContextWindowExceeded);
-    }
-
-    #[test]
-    fn openrouter_wrapped_context_overflow_preserves_the_upstream_code() {
-        let raw = serde_json::json!({"error": {
-            "code": "context_length_exceeded", "type": "invalid_request_error",
-            "message": "Input including images exceeds the model context window."
-        }});
-        let body = serde_json::json!({"error": {
-            "code": 400, "message": "Provider returned error",
-            "metadata": {"raw": raw.to_string(), "provider_name": "synthetic-upstream"}
-        }});
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        let failure = http_failure(
-            reqwest::StatusCode::BAD_REQUEST,
-            &body.to_string(),
-            Some(deadline),
-        );
-        assert_eq!(failure.kind, ProviderFailureKind::ContextWindowExceeded);
-        assert_eq!(
-            failure.provider_code.as_deref(),
-            Some("context_length_exceeded")
-        );
-        assert_eq!(failure.status, Some(400));
-        assert_eq!(failure.retry_not_before, Some(deadline));
-    }
-
-    #[test]
-    fn explicit_http_error_codes_keep_precedence_over_wrapped_errors() {
-        let body = serde_json::json!({"error": {
-            "code": "invalid_request_error", "metadata": {
-                "raw": r#"{"error":{"code":"context_length_exceeded"}}"#
-            }
-        }});
-        let failure = http_failure(reqwest::StatusCode::BAD_REQUEST, &body.to_string(), None);
-        assert_eq!(failure.kind, ProviderFailureKind::InvalidRequest);
-        assert_eq!(
-            failure.provider_code.as_deref(),
-            Some("invalid_request_error")
-        );
-    }
-
-    #[test]
-    fn openrouter_in_flight_limit_preserves_retry_advice_and_is_recoverable() {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-        let body = serde_json::json!({"error":{"code":402,"metadata":{
-            "reason":"in_flight_budget_exhausted","limit_source":"openrouter_in_flight_budget"}}});
-        let failure = http_failure(
-            reqwest::StatusCode::PAYMENT_REQUIRED,
-            &body.to_string(),
-            Some(deadline),
-        );
-        assert_eq!(failure.kind, ProviderFailureKind::RateLimited);
-        assert!(failure.kind.is_retryable());
-        assert_eq!(
-            failure.provider_code.as_deref(),
-            Some("in_flight_budget_exhausted")
-        );
-        assert_eq!(failure.status, Some(402));
-        assert_eq!(failure.retry_not_before, Some(deadline));
-    }
-
-    #[test]
-    fn permanent_or_unrecognized_credit_limits_do_not_retry() {
-        for metadata in [
-            serde_json::json!({"reason":"weight_exceeds_budget","limit_source":"openrouter_credits"}),
-            serde_json::json!({"reason":"in_flight_budget_exhausted","limit_source":"other_provider"}),
-            serde_json::json!({"reason":"unknown","limit_source":"openrouter_in_flight_budget"}),
-            serde_json::Value::Null,
-        ] {
-            let body = serde_json::json!({"error":{"code":"in_flight_budget_exhausted","metadata":metadata}});
-            let failure = http_failure(
-                reqwest::StatusCode::PAYMENT_REQUIRED,
-                &body.to_string(),
-                None,
-            );
-            assert_eq!(failure.kind, ProviderFailureKind::QuotaExceeded);
-            assert!(!failure.kind.is_retryable());
-        }
-        assert_eq!(
-            http_failure(reqwest::StatusCode::PAYMENT_REQUIRED, "not JSON", None).kind,
-            ProviderFailureKind::QuotaExceeded
-        );
-    }
-}
+#[path = "tests/credit_limit_tests.rs"]
+mod credit_limit_tests;

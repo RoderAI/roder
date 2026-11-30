@@ -20,6 +20,7 @@ use super::{
     EDIT_TOOL_EDIT, EDIT_TOOL_PATCH, ModelCatalogEntry, OPENROUTER_REASONING, PROVIDER_OPENROUTER,
     REASONING_HIGH, REASONING_MEDIUM, ReasoningOption,
 };
+use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
 #[allow(clippy::too_many_arguments)]
 const fn openrouter_model(
@@ -48,6 +49,9 @@ const fn openrouter_model(
         supports_tools: true,
         supports_structured,
         edit_tool: Some(edit_tool),
+        schema_policy: ModelSchemaPolicy::RequiredFirstFlat,
+        instruction_overlay: ModelInstructionOverlay::LiteralToolOutputs,
+        parallel_tool_calls: true,
         hidden: false,
     }
 }

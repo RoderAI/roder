@@ -250,10 +250,7 @@ impl Runtime {
     ) -> anyhow::Result<Option<String>> {
         let engine = self.engine_for(provider)?;
         let request = AgentInferenceRequest {
-            model: ModelSelection {
-                provider: provider.to_string(),
-                model: model.to_string(),
-            },
+            model: ModelSelection::roder(provider, model),
             instructions: InstructionBundle {
                 system: Some(
                     "You compress conversation history into durable state snapshots.".to_string(),

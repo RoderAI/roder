@@ -1,7 +1,7 @@
 use super::*;
 
 impl AppServer {
-    pub(super) async fn handle_thread_set_service_tier(
+    pub(crate) async fn handle_thread_set_service_tier(
         &self,
         params: ThreadSetServiceTierParams,
     ) -> Result<serde_json::Value, JsonRpcError> {

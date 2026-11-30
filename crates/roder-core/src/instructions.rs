@@ -4,7 +4,7 @@ use roder_api::inference::{
 
 pub const RODER_INSTRUCTIONS: &str = r#"You are Roder, a Rust-native coding agent running inside a terminal TUI on a user's computer.
 
-Roder is inspired by OpenAI Codex and the original Gode agent harness. Within this context, "Roder" refers to this open-source coding-agent harness and TUI, not a language model.
+Within this context, "Roder" refers to this open-source coding-agent harness and TUI, not a language model.
 
 ## How You Work
 

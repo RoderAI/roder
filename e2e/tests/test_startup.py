@@ -22,17 +22,17 @@ async def _wait_ready(tui: TuiSession) -> None:
 
 
 async def test_binary_launches(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await _wait_ready(tui)
     assert tui.alive
 
 
 async def test_status_line_shows_ready(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await _wait_ready(tui)
     status = tui.screen.row(tui.screen.rows - 1)
     assert "ready" in status, f"expected 'ready' in status line, got: {status!r}"
@@ -40,33 +40,33 @@ async def test_status_line_shows_ready(
 
 
 async def test_top_status_shows_app_name(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await _wait_ready(tui)
     top = tui.screen.row(0)
     assert "roder" in top
 
 
 async def test_welcome_message_visible(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
-    await tui.wait_for_text("No transcript yet", timeout=_STARTUP_TIMEOUT)
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
+    await tui.wait_for_text("────✦────", timeout=_STARTUP_TIMEOUT)
 
 
 async def test_composer_placeholder_visible(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await tui.wait_for_text("Ask Roder to work on this repo", timeout=_STARTUP_TIMEOUT)
 
 
 async def test_enables_mouse_and_bracketed_paste(
-    tui: TuiSession, gode_bin: str, gode_env: dict[str, str]
+    tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
     """Roder should enable SGR mouse + bracketed paste during startup."""
-    await tui.start([gode_bin], env=gode_env, cols=140, rows=44)
+    await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await _wait_ready(tui)
     # The emulator's mode-tracking should observe Roder's CSI ? h sequences.
     # SGR 1006 (mouse) and 2004 (paste) are required for the TUI to work.

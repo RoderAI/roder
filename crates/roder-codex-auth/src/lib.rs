@@ -402,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn authorization_url_matches_gode_oauth_shape() {
+    fn authorization_url_matches_roder_oauth_shape() {
         let url = authorize_url("http://localhost:1455/auth/callback", "challenge", "state");
         assert!(url.contains("client_id=app_EMoamEEZ73f0CkXaXp7hrann"));
         assert!(url.contains("redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback"));

@@ -18,10 +18,10 @@ async fn live_anthropic_streaming_emits_incremental_message_deltas() {
 
     let engine = AnthropicEngine::new(Some(api_key));
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "anthropic".to_string(),
-            model: "claude-haiku-4-5-20251001".to_string(),
-        },
+        model: ModelSelection::roder(
+            "anthropic".to_string(),
+            "claude-haiku-4-5-20251001".to_string(),
+        ),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text(
             "Write five numbered one-sentence facts about the ocean.",
@@ -311,10 +311,7 @@ fn tool_search_request(model: &str) -> roder_api::inference::AgentInferenceReque
     use roder_api::transcript::{TranscriptItem, UserMessage};
 
     roder_api::inference::AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "anthropic".to_string(),
-            model: model.to_string(),
-        },
+        model: ModelSelection::roder("anthropic".to_string(), model.to_string()),
         instructions: InstructionBundle {
             system: Some("You are a coding agent; search for the right tool.".to_string()),
             developer: None,

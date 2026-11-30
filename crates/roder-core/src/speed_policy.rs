@@ -1,3 +1,4 @@
+use roder_api::ModelRef;
 use roder_api::catalog::{
     REASONING_HIGH, REASONING_LOW, REASONING_MEDIUM, REASONING_XHIGH,
     model_supports_reasoning_effort,
@@ -58,7 +59,7 @@ impl SpeedPolicyState {
     pub(crate) fn decision(
         &self,
         runtime_profile: RuntimeProfile,
-        model: &str,
+        model_ref: &ModelRef,
         config: &RuntimeSpeedPolicyConfig,
     ) -> Option<SpeedPolicyDecision> {
         if !config.enabled {
@@ -70,7 +71,7 @@ impl SpeedPolicyState {
 
         let phase = self.phase();
         let desired_reasoning = config.reasoning_for_phase(phase).to_string();
-        let supported = model_supports_reasoning_effort(model, &desired_reasoning);
+        let supported = model_supports_reasoning_effort(model_ref, &desired_reasoning);
         Some(SpeedPolicyDecision {
             phase,
             applied_reasoning: supported.then(|| desired_reasoning.clone()),
@@ -117,11 +118,11 @@ pub(crate) fn reasoning_from_decision(
 }
 
 pub(crate) fn reasoning_for_supported_effort(
-    model: &str,
+    model_ref: &ModelRef,
     desired_reasoning: &str,
     fallback: ReasoningConfig,
 ) -> (ReasoningConfig, bool) {
-    if model_supports_reasoning_effort(model, desired_reasoning) {
+    if model_supports_reasoning_effort(model_ref, desired_reasoning) {
         (
             ReasoningConfig {
                 enabled: true,
@@ -137,16 +138,15 @@ pub(crate) fn reasoning_for_supported_effort(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use roder_api::catalog::{REASONING_NONE, REASONING_XHIGH};
+    use roder_api::catalog::{PROVIDER_MOCK, PROVIDER_OPENAI, REASONING_NONE, REASONING_XHIGH};
 
     #[test]
     fn speed_policy_moves_high_to_low_to_high_and_recovery_medium() {
         let mut state = SpeedPolicyState::default();
         let config = RuntimeSpeedPolicyConfig::default();
+        let gpt = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5");
 
-        let orientation = state
-            .decision(RuntimeProfile::Eval, "gpt-5.5", &config)
-            .unwrap();
+        let orientation = state.decision(RuntimeProfile::Eval, &gpt, &config).unwrap();
         assert_eq!(orientation.phase, SpeedPolicyPhase::Orientation);
         assert_eq!(
             orientation.applied_reasoning.as_deref(),
@@ -154,16 +154,12 @@ mod tests {
         );
 
         state.record_model_output(true, 1);
-        let execution = state
-            .decision(RuntimeProfile::Eval, "gpt-5.5", &config)
-            .unwrap();
+        let execution = state.decision(RuntimeProfile::Eval, &gpt, &config).unwrap();
         assert_eq!(execution.phase, SpeedPolicyPhase::Execution);
         assert_eq!(execution.applied_reasoning.as_deref(), Some(REASONING_LOW));
 
         state.record_verification_required();
-        let verification = state
-            .decision(RuntimeProfile::Eval, "gpt-5.5", &config)
-            .unwrap();
+        let verification = state.decision(RuntimeProfile::Eval, &gpt, &config).unwrap();
         assert_eq!(verification.phase, SpeedPolicyPhase::Verification);
         assert_eq!(
             verification.applied_reasoning.as_deref(),
@@ -171,9 +167,7 @@ mod tests {
         );
 
         state.record_failure();
-        let recovery = state
-            .decision(RuntimeProfile::Eval, "gpt-5.5", &config)
-            .unwrap();
+        let recovery = state.decision(RuntimeProfile::Eval, &gpt, &config).unwrap();
         assert_eq!(recovery.phase, SpeedPolicyPhase::Recovery);
         assert_eq!(
             recovery.applied_reasoning.as_deref(),
@@ -185,8 +179,9 @@ mod tests {
     fn unsupported_model_degrades_to_fallback_reasoning() {
         let state = SpeedPolicyState::default();
         let config = RuntimeSpeedPolicyConfig::default();
+        let mock = ModelRef::roder(PROVIDER_MOCK, "mock");
         let decision = state
-            .decision(RuntimeProfile::Eval, "mock", &config)
+            .decision(RuntimeProfile::Eval, &mock, &config)
             .unwrap();
         let fallback = ReasoningConfig {
             enabled: true,
@@ -209,14 +204,16 @@ mod tests {
             enabled: true,
             level: Some(REASONING_MEDIUM.to_string()),
         };
+        let mock = ModelRef::roder(PROVIDER_MOCK, "mock");
+        let gpt = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5");
 
         let (reasoning, supported) =
-            reasoning_for_supported_effort("mock", REASONING_XHIGH, fallback.clone());
+            reasoning_for_supported_effort(&mock, REASONING_XHIGH, fallback.clone());
         assert!(!supported);
         assert_eq!(reasoning, fallback);
 
         let (reasoning, supported) =
-            reasoning_for_supported_effort("gpt-5.5", REASONING_XHIGH, fallback);
+            reasoning_for_supported_effort(&gpt, REASONING_XHIGH, fallback);
         assert!(supported);
         assert_eq!(reasoning.level.as_deref(), Some(REASONING_XHIGH));
     }
@@ -225,8 +222,9 @@ mod tests {
     fn non_eval_profiles_do_not_apply_speed_policy() {
         let state = SpeedPolicyState::default();
         let config = RuntimeSpeedPolicyConfig::default();
+        let gpt = ModelRef::roder(PROVIDER_OPENAI, "gpt-5.5");
         assert_eq!(
-            state.decision(RuntimeProfile::Interactive, "gpt-5.5", &config),
+            state.decision(RuntimeProfile::Interactive, &gpt, &config),
             None
         );
         assert_eq!(

@@ -31,21 +31,23 @@ impl HttpRequestConfig {
 
 #[derive(Debug, Clone)]
 pub struct WebSearchHttpClient {
-    client: reqwest::Client,
+    client: &'static reqwest::Client,
+    user_agent: HeaderValue,
     config: HttpRequestConfig,
 }
 
 impl WebSearchHttpClient {
     pub fn new(config: HttpRequestConfig) -> anyhow::Result<Self> {
-        let client = reqwest::Client::builder()
-            .timeout(config.timeout)
-            .user_agent(config.user_agent.clone())
-            .build()?;
-        Ok(Self { client, config })
+        let user_agent = HeaderValue::from_str(&config.user_agent)?;
+        Ok(Self {
+            client: roder_http_kit::shared_http_client(),
+            user_agent,
+            config,
+        })
     }
 
     pub fn client(&self) -> &reqwest::Client {
-        &self.client
+        self.client
     }
 
     pub fn user_agent(&self) -> &str {
@@ -58,13 +60,28 @@ impl WebSearchHttpClient {
         headers: HeaderMap,
         body: &Value,
     ) -> Result<Value, RedactedHttpError> {
+        self.post_json_with_auth(url, &roder_http_kit::HttpAuth::None, headers, body)
+            .await
+    }
+
+    pub async fn post_json_with_auth(
+        &self,
+        url: &str,
+        auth: &roder_http_kit::HttpAuth,
+        headers: HeaderMap,
+        body: &Value,
+    ) -> Result<Value, RedactedHttpError> {
         let mut attempt = 0;
         loop {
-            let response = self
+            let mut builder = self
                 .client
                 .post(url)
+                .timeout(self.config.timeout)
+                .header(USER_AGENT, self.user_agent.clone())
                 .headers(headers.clone())
-                .json(body)
+                .json(body);
+            builder = auth.apply(builder);
+            let response = builder
                 .send()
                 .await
                 .map_err(|source| RedactedHttpError::transport(url, &headers, source))?;
@@ -75,7 +92,8 @@ impl WebSearchHttpClient {
                     .map_err(|source| RedactedHttpError::transport(url, &headers, source));
             }
 
-            let retry_after = parse_retry_after(response.headers());
+            let retry_delay = roder_http_kit::RetryAfter::from_headers(response.headers())
+                .map(|advice| advice.delay().min(Duration::from_secs(2)));
             let retryable =
                 response.status().as_u16() == 429 || response.status().is_server_error();
             let error = RedactedHttpError::from_response(url, &headers, response).await;
@@ -83,8 +101,8 @@ impl WebSearchHttpClient {
                 return Err(error);
             }
             attempt += 1;
-            if let Some(RetryAfter::Seconds(seconds)) = retry_after {
-                tokio::time::sleep(Duration::from_secs(seconds.min(2))).await;
+            if let Some(delay) = retry_delay {
+                tokio::time::sleep(delay).await;
             }
         }
     }

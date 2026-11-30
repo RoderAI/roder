@@ -59,10 +59,7 @@ fn host_for(config: ProcessExtensionConfig) -> Arc<ProcessHost> {
 
 fn sample_request() -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "fake-process-engine".to_string(),
-            model: "fake-model".to_string(),
-        },
+        model: ModelSelection::roder("fake-process-engine".to_string(), "fake-model".to_string()),
         instructions: InstructionBundle {
             system: Some("offline host test".to_string()),
             developer: None,

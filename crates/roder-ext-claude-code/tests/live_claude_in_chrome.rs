@@ -58,11 +58,10 @@ async fn live_claude_in_chrome_browser_tool_is_invoked() {
     });
 
     let request = AgentInferenceRequest {
-        model: ModelSelection {
-            provider: "claude-code".to_string(),
-            model: std::env::var("RODER_CLAUDE_CODE_MODEL")
-                .unwrap_or_else(|_| "sonnet".to_string()),
-        },
+        model: ModelSelection::roder(
+            "claude-code",
+            std::env::var("RODER_CLAUDE_CODE_MODEL").unwrap_or_else(|_| "sonnet".to_string()),
+        ),
         instructions: InstructionBundle {
             system: Some(
                 "You have the claude-in-chrome browser tools available. When asked about the \

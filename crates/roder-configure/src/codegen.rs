@@ -229,7 +229,6 @@ fn always_built_in(id: &str) -> bool {
             | "subagents"
             | "task-ledger"
             | "task-process"
-            | "task-subagent"
             | "tavily-search"
             | "verification"
             | "web-search"
@@ -265,7 +264,6 @@ fn build_feature(id: &str) -> Option<&'static str> {
         "openrouter" => "openrouter",
         "parallel-search" => "parallel-search",
         "perplexity-search" => "perplexity-search",
-        "poolside" => "poolside",
         "postgres-session" => "postgres-session",
         "roder-cloud" => "roder-cloud",
         "synthetic" => "synthetic",
@@ -366,7 +364,6 @@ fn provider_runtime_id(default_provider: &str) -> &str {
         "gemini" => "gemini",
         "xai" => "xai",
         "opencode" => "opencode",
-        "poolside" => "poolside",
         "cursor" => "cursor",
         "xiaomi-mimo" => "xiaomi-mimo",
         _ => default_provider,

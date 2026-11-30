@@ -34,23 +34,34 @@ impl AgentBackendBridge {
                 && !params.ephemeral,
             "the interactive backend uses Claude Code's local configuration and persistent sessions",
         );
-        let (provider, model, reasoning) = match &params.selection {
+        let (backend, provider, model, reasoning) = match &params.selection {
             Some(ModelSelectChoice::Manual {
+                backend,
                 provider,
                 model,
                 reasoning,
-            }) => (Some(provider.as_str()), model.clone(), reasoning.as_deref()),
+            }) => (
+                backend.clone(),
+                Some(provider.clone()),
+                model.clone(),
+                reasoning.as_deref(),
+            ),
             Some(ModelSelectChoice::Auto { .. }) => {
                 anyhow::bail!("automatic model routing is unavailable for this backend")
             }
             None => (
-                params.model_provider.as_deref(),
+                None,
+                params.model_provider.clone(),
                 params.model.clone(),
                 params.reasoning.as_deref(),
             ),
         };
+        let (provider, model) =
+            super::model_ref::parse_backend_selection(self.backend.id(), backend, provider, model)?;
         anyhow::ensure!(
-            provider.is_none_or(|provider| provider == self.backend.id()),
+            provider
+                .as_deref()
+                .is_none_or(|provider| provider == "anthropic"),
             "invalid model provider for Claude Code"
         );
         anyhow::ensure!(

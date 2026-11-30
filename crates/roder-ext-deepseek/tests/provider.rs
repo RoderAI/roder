@@ -208,7 +208,7 @@ async fn stream_turn_error_body_includes_response_but_scrubs_key() {
         Err(error) => error.to_string(),
     };
 
-    assert!(error.contains("401 Unauthorized"), "error: {error}");
+    assert!(error.contains("401"), "error: {error}");
     assert!(error.contains("authentication or permission failed"));
     assert!(!error.contains("ds-secret-key"), "leaked key: {error}");
     assert!(
@@ -227,10 +227,7 @@ fn turn_context<'a>() -> InferenceTurnContext<'a> {
 
 fn text_request(model: &str) -> AgentInferenceRequest {
     AgentInferenceRequest {
-        model: ModelSelection {
-            provider: PROVIDER_DEEPSEEK.to_string(),
-            model: model.to_string(),
-        },
+        model: ModelSelection::roder(PROVIDER_DEEPSEEK.to_string(), model.to_string()),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text("hello"))],
         tools: Vec::<ToolSpec>::new(),

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-name="${JAEGER_CONTAINER:-gode-jaeger}"
+name="${JAEGER_CONTAINER:-roder-jaeger}"
 image="${JAEGER_IMAGE:-jaegertracing/all-in-one:latest}"
 
 if ! command -v docker >/dev/null 2>&1; then

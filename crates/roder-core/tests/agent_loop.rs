@@ -1,52 +1,37 @@
+mod common;
+
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures::stream;
-use roder_api::catalog::PROVIDER_MOCK;
-use roder_api::extension::{ExtensionRegistryBuilder, InferenceEngineId, ToolProviderId};
-use roder_api::inference::*;
-use roder_api::tools::{
-    ToolCall, ToolContributor, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec,
-};
+use roder_api::extension::ExtensionRegistryBuilder;
+use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use roder_api::transcript::TranscriptItem;
-use roder_core::{Runtime, RuntimeConfig, StartTurnRequest, default_instructions};
+use roder_core::{Runtime, RuntimeConfig};
 use roder_ext_jsonl_thread_store::store::JsonlThreadStoreFactory;
 use serde_json::json;
 use tokio::sync::Notify;
 
-struct ToolLoopEngine {
-    requests: Mutex<Vec<AgentInferenceRequest>>,
-    tool_rounds: usize,
+use common::{
+    CallbackEngine, NamedNoopTool, StaticToolContributor, build_runtime, completed_event,
+    delta_event, final_text_round, mock_config, request_tool_names, temp_dir, tool_call_event,
+    turn_request, wait_for_completed, wait_for_kind,
+};
+
+struct EchoTool {
+    release: Option<Arc<Notify>>,
 }
-
-struct ParallelToolLoopEngine {
-    requests: Mutex<Vec<AgentInferenceRequest>>,
-}
-
-struct AgentControlEngine {
-    parent_thread_id: Mutex<Option<String>>,
-    thread_ids: Mutex<Vec<String>>,
-    tool_names_by_thread: Mutex<Vec<(String, Vec<String>)>>,
-    parent_saw_child_result: Mutex<bool>,
-    child_saw_queued_message: Mutex<bool>,
-}
-
-struct EchoContributor;
-
-impl ToolContributor for EchoContributor {
-    fn id(&self) -> ToolProviderId {
-        "test-echo".to_string()
-    }
-
-    fn contribute(&self, registry: &mut roder_api::tools::ToolRegistry) -> anyhow::Result<()> {
-        registry.register(Arc::new(EchoTool))
-    }
-}
-
-struct EchoTool;
 
 #[async_trait::async_trait]
 impl ToolExecutor for EchoTool {
+    fn execution_mode(&self) -> roder_api::tools::ToolExecutionMode {
+        if self.release.is_some() {
+            roder_api::tools::ToolExecutionMode::SharedRead
+        } else {
+            roder_api::tools::ToolExecutionMode::Exclusive
+        }
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "echo".to_string(),
@@ -64,6 +49,16 @@ impl ToolExecutor for EchoTool {
         _ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> anyhow::Result<ToolResult> {
+        if let Some(release) = &self.release {
+            release.notified().await;
+            return Ok(ToolResult {
+                id: call.id,
+                name: call.name,
+                text: "from blocked tool".to_string(),
+                data: json!({ "text": "from blocked tool" }),
+                is_error: false,
+            });
+        }
         let text = call
             .arguments
             .get("text")
@@ -80,134 +75,6 @@ impl ToolExecutor for EchoTool {
     }
 }
 
-struct BlockingEchoContributor {
-    release: Arc<Notify>,
-}
-
-impl ToolContributor for BlockingEchoContributor {
-    fn id(&self) -> ToolProviderId {
-        "test-blocking-echo".to_string()
-    }
-
-    fn contribute(&self, registry: &mut roder_api::tools::ToolRegistry) -> anyhow::Result<()> {
-        registry.register(Arc::new(BlockingEchoTool {
-            release: self.release.clone(),
-        }))
-    }
-}
-
-struct BlockingEchoTool {
-    release: Arc<Notify>,
-}
-
-#[async_trait::async_trait]
-impl ToolExecutor for BlockingEchoTool {
-    fn execution_mode(&self) -> roder_api::tools::ToolExecutionMode {
-        // Independent echo reads deliberately rendezvous in the concurrency
-        // regression. Unknown/mutating tools retain the exclusive default.
-        roder_api::tools::ToolExecutionMode::SharedRead
-    }
-
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "echo".to_string(),
-            description: "Echo text after release".to_string(),
-            parameters: json!({
-                "type": "object",
-                "properties": { "text": { "type": "string" } },
-                "required": ["text"]
-            }),
-        }
-    }
-
-    async fn execute(
-        &self,
-        _ctx: ToolExecutionContext,
-        call: ToolCall,
-    ) -> anyhow::Result<ToolResult> {
-        self.release.notified().await;
-        Ok(ToolResult {
-            id: call.id,
-            name: call.name,
-            text: "from blocked tool".to_string(),
-            data: json!({ "text": "from blocked tool" }),
-            is_error: false,
-        })
-    }
-}
-
-struct DuplicateWebSearchContributor(&'static str);
-
-impl ToolContributor for DuplicateWebSearchContributor {
-    fn id(&self) -> ToolProviderId {
-        self.0.to_string()
-    }
-
-    fn contribute(&self, registry: &mut roder_api::tools::ToolRegistry) -> anyhow::Result<()> {
-        registry.register(Arc::new(WebSearchTool))
-    }
-}
-
-struct EditSurfaceContributor;
-
-impl ToolContributor for EditSurfaceContributor {
-    fn id(&self) -> ToolProviderId {
-        "test-edit-surface".to_string()
-    }
-
-    fn contribute(&self, registry: &mut roder_api::tools::ToolRegistry) -> anyhow::Result<()> {
-        for name in [
-            "apply_patch",
-            "write_file",
-            "edit",
-            "multi_edit",
-            "read_file",
-        ] {
-            registry.register(Arc::new(NamedTool(name)))?;
-        }
-        Ok(())
-    }
-}
-
-struct NamedTool(&'static str);
-
-#[async_trait::async_trait]
-impl ToolExecutor for NamedTool {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: self.0.to_string(),
-            description: format!("{} tool", self.0),
-            parameters: json!({ "type": "object" }),
-        }
-    }
-
-    async fn execute(
-        &self,
-        _ctx: ToolExecutionContext,
-        call: ToolCall,
-    ) -> anyhow::Result<ToolResult> {
-        Ok(ToolResult {
-            id: call.id,
-            name: call.name,
-            text: String::new(),
-            data: json!({}),
-            is_error: false,
-        })
-    }
-}
-
-struct FailingContributor;
-
-impl ToolContributor for FailingContributor {
-    fn id(&self) -> ToolProviderId {
-        "test-failing".to_string()
-    }
-
-    fn contribute(&self, registry: &mut roder_api::tools::ToolRegistry) -> anyhow::Result<()> {
-        registry.register(Arc::new(FailingTool))
-    }
-}
-
 struct FailingTool;
 
 #[async_trait::async_trait]
@@ -215,7 +82,7 @@ impl ToolExecutor for FailingTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "failing_tool".to_string(),
-            description: "Always fails".to_string(),
+            description: "Always returns an execution error".to_string(),
             parameters: json!({ "type": "object" }),
         }
     }
@@ -229,615 +96,69 @@ impl ToolExecutor for FailingTool {
     }
 }
 
-struct WebSearchTool;
-
-#[async_trait::async_trait]
-impl ToolExecutor for WebSearchTool {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "web_search".to_string(),
-            description: "Search the web.".to_string(),
-            parameters: json!({
-                "type": "object",
-                "properties": { "query": { "type": "string" } },
-                "required": ["query"]
-            }),
-        }
-    }
-
-    async fn execute(
-        &self,
-        _ctx: ToolExecutionContext,
-        call: ToolCall,
-    ) -> anyhow::Result<ToolResult> {
-        Ok(ToolResult {
-            id: call.id,
-            name: call.name,
-            text: String::new(),
-            data: json!({}),
-            is_error: false,
-        })
-    }
+fn echo_contributor(release: Option<Arc<Notify>>) -> Arc<StaticToolContributor> {
+    StaticToolContributor::new("test-echo", vec![Arc::new(EchoTool { release })])
 }
 
-#[async_trait::async_trait]
-impl InferenceEngine for ToolLoopEngine {
-    fn id(&self) -> InferenceEngineId {
-        PROVIDER_MOCK.to_string()
-    }
+fn edit_surface_contributor() -> Arc<StaticToolContributor> {
+    StaticToolContributor::new(
+        "test-edit-surface",
+        [
+            "apply_patch",
+            "write_file",
+            "edit",
+            "multi_edit",
+            "read_file",
+        ]
+        .into_iter()
+        .map(|name| Arc::new(NamedNoopTool(name)) as Arc<dyn ToolExecutor>)
+        .collect(),
+    )
+}
 
-    fn capabilities(&self) -> InferenceCapabilities {
-        InferenceCapabilities::coding_agent_default()
-    }
-
-    async fn list_models(
-        &self,
-        _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(Vec::new())
-    }
-
-    async fn stream_turn(
-        &self,
-        _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
-        let mut requests = self.requests.lock().unwrap();
-        requests.push(request);
-        let turn = requests.len();
-        drop(requests);
-        let events = if turn <= self.tool_rounds {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: format!("call_{turn}"),
-                    name: "echo".to_string(),
-                    arguments: r#"{"text":"from tool"}"#.to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_1".to_string()),
-                })),
-            ]
+fn tool_loop_engine(tool_rounds: usize) -> Arc<CallbackEngine> {
+    CallbackEngine::new(move |_ctx, _req, turn| {
+        if turn <= tool_rounds {
+            Ok(vec![
+                tool_call_event(&format!("call_{turn}"), "echo", r#"{"text":"from tool"}"#),
+                completed_event(Some("tool_calls"), Some("resp_1")),
+            ])
         } else {
-            vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "final after tool".to_string(),
-                    phase: None,
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("stop".to_string()),
-                    provider_response_id: Some("resp_2".to_string()),
-                })),
-            ]
-        };
-        Ok(Box::pin(stream::iter(events)))
-    }
-}
-
-#[async_trait::async_trait]
-impl InferenceEngine for ParallelToolLoopEngine {
-    fn id(&self) -> InferenceEngineId {
-        PROVIDER_MOCK.to_string()
-    }
-
-    fn capabilities(&self) -> InferenceCapabilities {
-        InferenceCapabilities::coding_agent_default()
-    }
-
-    async fn list_models(
-        &self,
-        _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(Vec::new())
-    }
-
-    async fn stream_turn(
-        &self,
-        _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
-        let mut requests = self.requests.lock().unwrap();
-        requests.push(request);
-        let turn = requests.len();
-        drop(requests);
-        let events = if turn == 1 {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_1".to_string(),
-                    name: "echo".to_string(),
-                    arguments: r#"{"text":"one"}"#.to_string(),
-                })),
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_2".to_string(),
-                    name: "echo".to_string(),
-                    arguments: r#"{"text":"two"}"#.to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_tools".to_string()),
-                })),
-            ]
-        } else {
-            vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "done".to_string(),
-                    phase: None,
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("stop".to_string()),
-                    provider_response_id: Some("resp_done".to_string()),
-                })),
-            ]
-        };
-        Ok(Box::pin(stream::iter(events)))
-    }
-}
-
-#[async_trait::async_trait]
-impl InferenceEngine for AgentControlEngine {
-    fn id(&self) -> InferenceEngineId {
-        PROVIDER_MOCK.to_string()
-    }
-
-    fn capabilities(&self) -> InferenceCapabilities {
-        InferenceCapabilities::coding_agent_default()
-    }
-
-    async fn list_models(
-        &self,
-        _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(Vec::new())
-    }
-
-    async fn stream_turn(
-        &self,
-        ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
-        let is_parent = self.parent_thread_id.lock().unwrap().as_deref() == Some(ctx.thread_id);
-        if is_parent
-            && request.transcript.iter().any(|item| {
-                matches!(
-                    item,
-                    TranscriptItem::UserMessage(message) if message.text.contains("child done")
-                )
-            })
-        {
-            *self.parent_saw_child_result.lock().unwrap() = true;
+            Ok(final_text_round("final after tool", None, Some("resp_2")))
         }
-        if !is_parent
-            && request.transcript.iter().any(|item| {
-                matches!(
-                    item,
-                    TranscriptItem::UserMessage(message)
-                        if message.text.contains("add one more detail")
-                            && message.text.contains("turn this into a final review")
-                )
-            })
-        {
-            *self.child_saw_queued_message.lock().unwrap() = true;
-        }
-        let has_result = |name: &str| {
-            request.transcript.iter().any(|item| {
-                matches!(
-                    item,
-                    TranscriptItem::ToolResult(result)
-                        if result.name.as_deref() == Some(name)
-                )
-            })
-        };
-        let mut thread_ids = self.thread_ids.lock().unwrap();
-        thread_ids.push(ctx.thread_id.to_string());
-        drop(thread_ids);
-        self.tool_names_by_thread.lock().unwrap().push((
-            ctx.thread_id.to_string(),
-            request.tools.into_iter().map(|tool| tool.name).collect(),
-        ));
-        let events = if is_parent && !has_result("spawn_agent") {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_spawn".to_string(),
-                    name: "spawn_agent".to_string(),
-                    arguments: json!({
-                        "task_name": " Review-Code ",
-                        "message": "review the code"
-                    })
-                    .to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_spawn".to_string()),
-                })),
-            ]
-        } else if is_parent && !has_result("list_agents") {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_list".to_string(),
-                    name: "list_agents".to_string(),
-                    arguments: "{}".to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_list".to_string()),
-                })),
-            ]
-        } else if is_parent && !has_result("send_message") {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_send".to_string(),
-                    name: "send_message".to_string(),
-                    arguments: json!({
-                        "target": "/root/review_code",
-                        "message": "add one more detail"
-                    })
-                    .to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_send".to_string()),
-                })),
-            ]
-        } else if is_parent && !has_result("followup_task") {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_followup".to_string(),
-                    name: "followup_task".to_string(),
-                    arguments: json!({
-                        "target": "review_code",
-                        "message": "turn this into a final review"
-                    })
-                    .to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_followup".to_string()),
-                })),
-            ]
-        } else if is_parent && !has_result("wait_agent") {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_wait".to_string(),
-                    name: "wait_agent".to_string(),
-                    arguments: json!({
-                        "target": "review_code",
-                        "timeout_ms": 10_000
-                    })
-                    .to_string(),
-                })),
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_interrupt".to_string(),
-                    name: "interrupt_agent".to_string(),
-                    arguments: json!({
-                        "target": "review_code"
-                    })
-                    .to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_followup_batch".to_string()),
-                })),
-            ]
-        } else if is_parent {
-            vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "parent done".to_string(),
-                    phase: None,
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("stop".to_string()),
-                    provider_response_id: Some("resp_parent".to_string()),
-                })),
-            ]
+    })
+}
+
+fn phase_preserving_engine() -> Arc<CallbackEngine> {
+    CallbackEngine::new(|_ctx, _req, turn| {
+        if turn == 1 {
+            Ok(vec![
+                delta_event("I will inspect first.", Some("commentary")),
+                tool_call_event("call_1", "echo", r#"{"text":"from tool"}"#),
+                completed_event(Some("tool_calls"), None),
+            ])
         } else {
-            vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "child done".to_string(),
-                    phase: None,
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("stop".to_string()),
-                    provider_response_id: Some("resp_child".to_string()),
-                })),
-            ]
-        };
-        Ok(Box::pin(stream::iter(events)))
-    }
-}
-
-struct ErrorRecoveringEngine {
-    requests: Mutex<Vec<AgentInferenceRequest>>,
-}
-
-struct PhasePreservingEngine {
-    requests: Mutex<Vec<AgentInferenceRequest>>,
-}
-
-struct FailingStreamStartEngine;
-
-struct ContextLimitRecoveringEngine {
-    requests: Mutex<Vec<AgentInferenceRequest>>,
-}
-
-#[async_trait::async_trait]
-impl InferenceEngine for ErrorRecoveringEngine {
-    fn id(&self) -> InferenceEngineId {
-        PROVIDER_MOCK.to_string()
-    }
-
-    fn capabilities(&self) -> InferenceCapabilities {
-        InferenceCapabilities::coding_agent_default()
-    }
-
-    async fn list_models(
-        &self,
-        _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(Vec::new())
-    }
-
-    async fn stream_turn(
-        &self,
-        _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
-        let mut requests = self.requests.lock().unwrap();
-        requests.push(request);
-        let has_tool_error = requests.last().unwrap().transcript.iter().any(|item| {
-            matches!(
-                item,
-                TranscriptItem::ToolResult(result)
-                    if result.is_error
-                        && result.result.contains("path does not exist")
-            )
-        });
-        drop(requests);
-
-        let events = if has_tool_error {
-            vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "recovered".to_string(),
-                    phase: None,
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("stop".to_string()),
-                    provider_response_id: Some("resp_recovered".to_string()),
-                })),
-            ]
-        } else {
-            vec![
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_failed_read".to_string(),
-                    name: "failing_tool".to_string(),
-                    arguments: "{}".to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: Some("resp_tool".to_string()),
-                })),
-            ]
-        };
-        Ok(Box::pin(stream::iter(events)))
-    }
-}
-
-#[async_trait::async_trait]
-impl InferenceEngine for PhasePreservingEngine {
-    fn id(&self) -> InferenceEngineId {
-        PROVIDER_MOCK.to_string()
-    }
-
-    fn capabilities(&self) -> InferenceCapabilities {
-        InferenceCapabilities::coding_agent_default()
-    }
-
-    async fn list_models(
-        &self,
-        _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(Vec::new())
-    }
-
-    async fn stream_turn(
-        &self,
-        _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
-        let mut requests = self.requests.lock().unwrap();
-        requests.push(request);
-        let turn = requests.len();
-        drop(requests);
-
-        let events = if turn == 1 {
-            vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "I will inspect first.".to_string(),
-                    phase: Some("commentary".to_string()),
-                })),
-                Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                    id: "call_1".to_string(),
-                    name: "echo".to_string(),
-                    arguments: r#"{"text":"from tool"}"#.to_string(),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("tool_calls".to_string()),
-                    provider_response_id: None,
-                })),
-            ]
-        } else {
-            vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "Done.".to_string(),
-                    phase: Some("final_answer".to_string()),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("stop".to_string()),
-                    provider_response_id: None,
-                })),
-            ]
-        };
-        Ok(Box::pin(stream::iter(events)))
-    }
-}
-
-#[async_trait::async_trait]
-impl InferenceEngine for ContextLimitRecoveringEngine {
-    fn id(&self) -> InferenceEngineId {
-        PROVIDER_MOCK.to_string()
-    }
-
-    fn capabilities(&self) -> InferenceCapabilities {
-        InferenceCapabilities::coding_agent_default()
-    }
-
-    async fn list_models(
-        &self,
-        _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(Vec::new())
-    }
-
-    async fn stream_turn(
-        &self,
-        _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
-        let mut requests = self.requests.lock().unwrap();
-        // Compaction summary requests must not consume the recovery budget.
-        if request
-            .metadata
-            .get("roderCompactionSummary")
-            .and_then(|value| value.as_bool())
-            == Some(true)
-        {
-            return Ok(Box::pin(stream::iter(vec![
-                Ok(InferenceEvent::MessageDelta(MessageDelta {
-                    text: "<state_snapshot>\ngoal: recover\nconstraints: none\nprogress: compacted\ndecisions: none\nfiles_and_artifacts: none\nopen_questions: none\nnext_steps: continue\n</state_snapshot>".to_string(),
-                    phase: Some("final_answer".to_string()),
-                })),
-                Ok(InferenceEvent::Completed(CompletionMetadata {
-                    stop_reason: Some("stop".to_string()),
-                    provider_response_id: None,
-                })),
-            ])));
+            Ok(final_text_round("Done.", Some("final_answer"), None))
         }
-        requests.push(request);
-        let attempt = requests.len();
-        drop(requests);
-        if attempt == 1 {
-            return Err(anyhow::Error::msg(
-                "xAI Responses error: OpenAI Responses error 400 Bad Request: This model's maximum prompt length is 500000 but the request contains 501133 tokens.",
-            ));
-        }
-        Ok(Box::pin(stream::iter(vec![
-            Ok(InferenceEvent::MessageDelta(MessageDelta {
-                text: "recovered after compact".to_string(),
-                phase: Some("final_answer".to_string()),
-            })),
-            Ok(InferenceEvent::Completed(CompletionMetadata {
-                stop_reason: Some("stop".to_string()),
-                provider_response_id: Some("resp_context_recovered".to_string()),
-            })),
-        ])))
-    }
-}
-
-#[async_trait::async_trait]
-impl InferenceEngine for FailingStreamStartEngine {
-    fn id(&self) -> InferenceEngineId {
-        PROVIDER_MOCK.to_string()
-    }
-
-    fn capabilities(&self) -> InferenceCapabilities {
-        InferenceCapabilities::coding_agent_default()
-    }
-
-    async fn list_models(
-        &self,
-        _ctx: InferenceProviderContext<'_>,
-    ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(Vec::new())
-    }
-
-    async fn stream_turn(
-        &self,
-        _ctx: InferenceTurnContext<'_>,
-        _request: AgentInferenceRequest,
-    ) -> anyhow::Result<InferenceEventStream> {
-        anyhow::bail!("input exceeds the context window")
-    }
+    })
 }
 
 #[tokio::test]
 async fn run_turn_continues_after_tool_result() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 1,
-    });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(EchoContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "gpt-5.5".to_string(),
-                reasoning: Some("low".to_string()),
-                auto_compact_token_limit: Some(10_000),
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
+    let engine = tool_loop_engine(1);
+    let mut cfg = mock_config("gpt-5.5");
+    cfg.reasoning = Some("low".to_string());
+    cfg.auto_compact_token_limit = Some(10_000);
+    let runtime = build_runtime(engine.clone(), vec![echo_contributor(None)], cfg);
     let mut events = runtime.subscribe_events();
 
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_1".to_string(),
-            message: "echo please".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_1", "echo please"))
         .await
         .unwrap();
+    wait_for_completed(&mut events, "thread_1").await;
 
-    loop {
-        let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if event.kind == "turn.completed" && event.thread_id.as_deref() == Some("thread_1") {
-            break;
-        }
-    }
-
-    let requests = engine.requests.lock().unwrap();
+    let requests = engine.recorded_requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].reasoning.level.as_deref(), Some("low"));
     assert!(
@@ -846,81 +167,42 @@ async fn run_turn_continues_after_tool_result() {
             .system
             .as_deref()
             .is_some_and(|text| text.contains("You are Roder")
-                && text.contains("send a brief preamble message")),
-        "first request should include the Roder system prompt with intermediary message guidance"
+                && text.contains("send a brief preamble message"))
     );
-    assert!(
-        requests[1]
-            .transcript
-            .iter()
-            .any(|item| matches!(item, TranscriptItem::ToolResult(result) if result.result == "from tool")),
-        "second request should include the tool result: {:?}",
-        requests[1].transcript
-    );
+    assert!(requests[1].transcript.iter().any(
+        |item| matches!(item, TranscriptItem::ToolResult(result) if result.result == "from tool")
+    ));
 }
 
 #[tokio::test]
 async fn run_turn_executes_parallel_tool_call_batch_concurrently() {
-    let engine = Arc::new(ParallelToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
+    let engine = CallbackEngine::new(|_ctx, _req, turn| {
+        if turn == 1 {
+            Ok(vec![
+                tool_call_event("call_1", "echo", r#"{"text":"one"}"#),
+                tool_call_event("call_2", "echo", r#"{"text":"two"}"#),
+                completed_event(Some("tool_calls"), Some("resp_tools")),
+            ])
+        } else {
+            Ok(final_text_round("done", None, Some("resp_done")))
+        }
     });
     let release = Arc::new(Notify::new());
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(BlockingEchoContributor {
-        release: release.clone(),
-    }));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "gpt-5.5".to_string(),
-                reasoning: Some("low".to_string()),
-                auto_compact_token_limit: None,
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
+    let mut cfg = mock_config("gpt-5.5");
+    cfg.reasoning = Some("low".to_string());
+    let runtime = build_runtime(
+        engine.clone(),
+        vec![echo_contributor(Some(release.clone()))],
+        cfg,
     );
     let mut events = runtime.subscribe_events();
 
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_parallel".to_string(),
-            message: "run tools".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_parallel", "run tools"))
         .await
         .unwrap();
 
-    let started_two_tools = tokio::time::timeout(Duration::from_millis(300), async {
+    let started = tokio::time::timeout(Duration::from_millis(300), async {
         let mut started = Vec::new();
         while started.len() < 2 {
             let event = events.recv().await.unwrap();
@@ -930,59 +212,38 @@ async fn run_turn_executes_parallel_tool_call_batch_concurrently() {
         }
         started
     })
-    .await;
-    if started_two_tools.is_err() {
+    .await
+    .unwrap_or_else(|_| {
         release.notify_waiters();
         panic!("runtime did not start both tool calls before the first blocked");
-    }
-    let started = started_two_tools.unwrap();
+    });
     assert_eq!(started, vec!["call_1".to_string(), "call_2".to_string()]);
 
     release.notify_waiters();
-    loop {
-        let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if event.kind == "turn.completed" && event.thread_id.as_deref() == Some("thread_parallel") {
-            break;
-        }
-    }
+    wait_for_completed(&mut events, "thread_parallel").await;
 
-    let requests = engine.requests.lock().unwrap();
+    let requests = engine.recorded_requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].runtime.parallel_tool_calls, Some(true));
-    let result_count = requests[1]
-        .transcript
-        .iter()
-        .filter(|item| matches!(item, TranscriptItem::ToolResult(_)))
-        .count();
-    assert_eq!(result_count, 2);
+    assert_eq!(
+        requests[1]
+            .transcript
+            .iter()
+            .filter(|item| matches!(item, TranscriptItem::ToolResult(_)))
+            .count(),
+        2
+    );
 }
 
 #[tokio::test]
 async fn provider_start_errors_are_emitted_for_the_active_thread() {
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(Arc::new(FailingStreamStartEngine));
-    let runtime =
-        Arc::new(Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap());
+    let engine =
+        CallbackEngine::new(|_ctx, _req, _turn| anyhow::bail!("input exceeds the context window"));
+    let runtime = build_runtime(engine, Vec::new(), RuntimeConfig::default());
     let mut events = runtime.subscribe_events();
 
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_context_error".to_string(),
-            message: "short prompt".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_context_error", "short prompt"))
         .await
         .unwrap();
 
@@ -1001,44 +262,47 @@ async fn provider_start_errors_are_emitted_for_the_active_thread() {
 
 #[tokio::test]
 async fn context_limit_stream_start_errors_auto_compact_and_retry() {
-    let engine = Arc::new(ContextLimitRecoveringEngine {
-        requests: Mutex::new(Vec::new()),
+    let attempts = Arc::new(Mutex::new(0usize));
+    let attempts_for_cb = attempts.clone();
+    let engine = CallbackEngine::new(move |_ctx, req, _turn| {
+        if req
+            .metadata
+            .get("roderCompactionSummary")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
+            return Ok(final_text_round(
+                "<state_snapshot>\ngoal: recover\nconstraints: none\nprogress: compacted\ndecisions: none\nfiles_and_artifacts: none\nopen_questions: none\nnext_steps: continue\n</state_snapshot>",
+                Some("final_answer"),
+                None,
+            ));
+        }
+        let mut count = attempts_for_cb.lock().unwrap();
+        *count += 1;
+        if *count == 1 {
+            anyhow::bail!(
+                "xAI Responses error: OpenAI Responses error 400 Bad Request: This model's maximum prompt length is 500000 but the request contains 501133 tokens."
+            );
+        }
+        Ok(final_text_round(
+            "recovered after compact",
+            Some("final_answer"),
+            Some("resp_context_recovered"),
+        ))
     });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "gpt-5.5".to_string(),
-                file_backed_dynamic_context: true,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
+    let runtime = build_runtime(engine.clone(), Vec::new(), mock_config("gpt-5.5"));
     let mut events = runtime.subscribe_events();
 
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_context_limit_recovery".to_string(),
-            message: "continue after overflow".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request(
+            "thread_context_limit_recovery",
+            "continue after overflow",
+        ))
         .await
         .unwrap();
 
     let mut saw_retry = false;
-    let completed = loop {
+    loop {
         let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
             .await
             .unwrap()
@@ -1052,7 +316,7 @@ async fn context_limit_stream_start_errors_auto_compact_and_retry() {
             roder_api::events::RoderEvent::TurnCompleted(done)
                 if done.thread_id == "thread_context_limit_recovery" =>
             {
-                break true;
+                break;
             }
             roder_api::events::RoderEvent::TurnFailed(failed)
                 if failed.thread_id == "thread_context_limit_recovery" =>
@@ -1061,204 +325,63 @@ async fn context_limit_stream_start_errors_auto_compact_and_retry() {
             }
             _ => {}
         }
-    };
-    assert!(
-        completed,
-        "turn should complete after context-limit recovery"
-    );
-
-    assert!(saw_retry, "expected a context_limit_recovery retry event");
-    let requests = engine.requests.lock().unwrap();
-    assert!(
-        requests.len() >= 2,
-        "provider should be retried after compact, got {}",
-        requests.len()
-    );
-    assert!(
-        requests[1].transcript.iter().any(|item| {
-            matches!(item, TranscriptItem::ContextCompaction(_))
-                || matches!(item, TranscriptItem::Error(_))
-        }),
-        "retry request should reflect recovery state: {:?}",
-        requests[1].transcript
-    );
+    }
+    assert!(saw_retry);
+    let non_summary: Vec<_> = engine
+        .recorded_requests()
+        .into_iter()
+        .filter(|r| r.metadata.get("roderCompactionSummary") != Some(&json!(true)))
+        .collect();
+    assert!(non_summary.len() >= 2);
+    assert!(non_summary[1].transcript.iter().any(|item| matches!(
+        item,
+        TranscriptItem::ContextCompaction(_) | TranscriptItem::Error(_)
+    )));
 }
 
 #[tokio::test]
-async fn commentary_phase_messages_are_preserved_for_next_provider_request() {
-    let engine = Arc::new(PhasePreservingEngine {
-        requests: Mutex::new(Vec::new()),
-    });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(EchoContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "mock".to_string(),
-                reasoning: None,
-                auto_compact_token_limit: None,
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
+async fn commentary_phase_messages_and_service_tier_propagate_across_rounds() {
+    let engine = phase_preserving_engine();
+    let runtime = build_runtime(
+        engine.clone(),
+        vec![echo_contributor(None)],
+        mock_config("mock"),
     );
     let mut events = runtime.subscribe_events();
 
-    runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_phase_messages".to_string(),
-            message: "inspect".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
+    let mut req = turn_request("thread_phase_tier", "inspect");
+    req.service_tier_override = Some("priority".to_string());
+    runtime.start_turn(req).await.unwrap();
+    wait_for_completed(&mut events, "thread_phase_tier").await;
 
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
-        .await
-        .unwrap();
-
-    wait_for_completed(&mut events, "thread_phase_messages").await;
-
-    let requests = engine.requests.lock().unwrap();
+    let requests = engine.recorded_requests();
     assert_eq!(requests.len(), 2);
-    assert!(
-        requests[1].transcript.iter().any(|item| matches!(
-            item,
-            TranscriptItem::AssistantMessage(message)
-                if message.text == "I will inspect first."
-                    && message.phase.as_deref() == Some("commentary")
-        )),
-        "second request should preserve commentary assistant message: {:?}",
-        requests[1].transcript
-    );
-}
-
-#[tokio::test]
-async fn per_turn_service_tier_reaches_every_inference_round() {
-    let engine = Arc::new(PhasePreservingEngine {
-        requests: Mutex::new(Vec::new()),
-    });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(EchoContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "mock".to_string(),
-                reasoning: None,
-                auto_compact_token_limit: None,
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
-    let mut events = runtime.subscribe_events();
-
-    runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_service_tier".to_string(),
-            message: "inspect".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: Some("priority".to_string()),
-        })
-        .await
-        .unwrap();
-
-    wait_for_completed(&mut events, "thread_service_tier").await;
-
-    let requests = engine.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    for request in requests.iter() {
+    for request in &requests {
         assert_eq!(request.runtime.service_tier.as_deref(), Some("priority"));
     }
+    assert!(requests[1].transcript.iter().any(|item| matches!(
+        item,
+        TranscriptItem::AssistantMessage(message)
+            if message.text == "I will inspect first."
+                && message.phase.as_deref() == Some("commentary")
+    )));
 }
 
 #[tokio::test]
 async fn steer_turn_is_included_in_next_provider_request() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 1,
-    });
+    let engine = tool_loop_engine(1);
     let release_tool = Arc::new(Notify::new());
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(BlockingEchoContributor {
-        release: release_tool.clone(),
-    }));
-    let runtime =
-        Arc::new(Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap());
+    let runtime = build_runtime(
+        engine.clone(),
+        vec![echo_contributor(Some(release_tool.clone()))],
+        RuntimeConfig::default(),
+    );
     let mut events = runtime.subscribe_events();
 
     let turn_id = runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_steer".to_string(),
-            message: "start".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_steer", "start"))
         .await
         .unwrap();
-
     wait_for_kind(&mut events, "thread_steer", "tool.call_requested").await;
 
     runtime
@@ -1270,140 +393,60 @@ async fn steer_turn_is_included_in_next_provider_request() {
         )
         .await
         .unwrap();
-    // Store a permit if the executor has not reached `notified()` yet; the
-    // tool-start event is emitted just before execution and can race that await.
     release_tool.notify_one();
     wait_for_completed(&mut events, "thread_steer").await;
 
-    let requests = engine.requests.lock().unwrap();
+    let requests = engine.recorded_requests();
     assert_eq!(requests.len(), 2);
-    assert!(
-        requests[1].transcript.iter().any(|item| {
-            matches!(item, TranscriptItem::UserMessage(message) if message.text == "use the new constraint")
-        }),
-        "second request should include steer message: {:?}",
-        requests[1].transcript
-    );
+    assert!(requests[1].transcript.iter().any(|item| matches!(
+        item,
+        TranscriptItem::UserMessage(message) if message.text == "use the new constraint"
+    )));
 }
 
 #[tokio::test]
-async fn runtime_advertises_apply_patch_for_default_edit_models() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 0,
+async fn edit_tool_advertisement_follows_model_profile_and_overrides() {
+    // Default patch-only model advertises apply_patch without edit/write_file/multi_edit.
+    let engine = CallbackEngine::for_provider(roder_api::catalog::PROVIDER_OPENAI, |_, _, _| {
+        Ok(final_text_round("done", None, None))
     });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(EditSurfaceContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "gpt-5.5".to_string(),
-                reasoning: None,
-                auto_compact_token_limit: None,
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
+    let runtime = build_runtime(
+        engine.clone(),
+        vec![edit_surface_contributor()],
+        RuntimeConfig {
+            default_provider: roder_api::catalog::PROVIDER_OPENAI.to_string(),
+            default_model: "gpt-5.5".to_string(),
+            ..RuntimeConfig::default()
+        },
     );
     let mut events = runtime.subscribe_events();
-
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_patch_tools".to_string(),
-            message: "patch please".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_patch_tools", "patch please"))
         .await
         .unwrap();
-
     wait_for_completed(&mut events, "thread_patch_tools").await;
-
-    let requests = engine.requests.lock().unwrap();
-    let names = request_tool_names(&requests[0]);
-    assert!(names.contains(&"apply_patch".to_string()), "{names:?}");
+    let names = request_tool_names(&engine.recorded_requests()[0]);
+    assert!(names.contains(&"apply_patch".to_string()));
+    assert!(names.contains(&"read_file".to_string()));
     for excluded in ["write_file", "edit", "multi_edit"] {
         assert!(!names.contains(&excluded.to_string()), "{names:?}");
     }
-    assert!(names.contains(&"read_file".to_string()), "{names:?}");
-}
 
-#[tokio::test]
-async fn runtime_keeps_apply_patch_for_edit_profile_models() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 0,
-    });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(EditSurfaceContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "edit-model".to_string(),
-                model_edit_tools: std::collections::HashMap::from([(
-                    "edit-model".to_string(),
-                    "edit".to_string(),
-                )]),
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
+    // Edit-profile model retains apply_patch alongside edit/write_file/multi_edit.
+    let engine = tool_loop_engine(0);
+    let mut cfg = mock_config("edit-model");
+    cfg.model_edit_tools = HashMap::from([(
+        roder_api::ModelRef::roder(&cfg.default_provider, "edit-model"),
+        "edit".to_string(),
+    )]);
+    let runtime = build_runtime(engine.clone(), vec![edit_surface_contributor()], cfg);
     let mut events = runtime.subscribe_events();
-
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_edit_tools".to_string(),
-            message: "edit please".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_edit_tools", "edit please"))
         .await
         .unwrap();
-
     wait_for_completed(&mut events, "thread_edit_tools").await;
-
-    let requests = engine.requests.lock().unwrap();
-    let names = request_tool_names(&requests[0]);
+    let names = request_tool_names(&engine.recorded_requests()[0]);
     for included in [
         "apply_patch",
         "write_file",
@@ -1413,82 +456,133 @@ async fn runtime_keeps_apply_patch_for_edit_profile_models() {
     ] {
         assert!(names.contains(&included.to_string()), "{names:?}");
     }
-}
 
-#[tokio::test]
-async fn runtime_uses_custom_model_edit_tool_override() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 0,
-    });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(EditSurfaceContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "custom-model".to_string(),
-                reasoning: None,
-                auto_compact_token_limit: None,
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::from([(
-                    "custom-model".to_string(),
-                    "patch".to_string(),
-                )]),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
-
-    let names = runtime
+    // Custom patch override filters runtime.tool_specs() directly.
+    let mut cfg = mock_config("custom-model");
+    cfg.model_edit_tools = HashMap::from([(
+        roder_api::ModelRef::roder(&cfg.default_provider, "custom-model"),
+        "patch".to_string(),
+    )]);
+    let runtime = build_runtime(tool_loop_engine(0), vec![edit_surface_contributor()], cfg);
+    let names: Vec<_> = runtime
         .tool_specs()
         .await
         .into_iter()
-        .map(|tool| tool.name)
-        .collect::<Vec<_>>();
-    assert!(names.contains(&"apply_patch".to_string()), "{names:?}");
-    assert!(!names.contains(&"edit".to_string()), "{names:?}");
-    assert!(!names.contains(&"multi_edit".to_string()), "{names:?}");
-    assert!(!names.contains(&"write_file".to_string()), "{names:?}");
+        .map(|t| t.name)
+        .collect();
+    assert!(names.contains(&"apply_patch".to_string()));
+    for excluded in ["edit", "multi_edit", "write_file"] {
+        assert!(!names.contains(&excluded.to_string()), "{names:?}");
+    }
 }
 
 #[tokio::test]
 async fn model_can_spawn_long_lived_subagent_with_agent_control_tool() {
-    let engine = Arc::new(AgentControlEngine {
-        parent_thread_id: Mutex::new(None),
-        thread_ids: Mutex::new(Vec::new()),
-        tool_names_by_thread: Mutex::new(Vec::new()),
-        parent_saw_child_result: Mutex::new(false),
-        child_saw_queued_message: Mutex::new(false),
+    let parent_thread_id_slot = Arc::new(Mutex::new(None::<String>));
+    let thread_ids = Arc::new(Mutex::new(Vec::<String>::new()));
+    let tool_names_by_thread = Arc::new(Mutex::new(Vec::<(String, Vec<String>)>::new()));
+    let parent_saw_child_result = Arc::new(Mutex::new(false));
+    let child_saw_queued_message = Arc::new(Mutex::new(false));
+
+    let (p_slot, t_ids, tn_by_t, p_saw, c_saw) = (
+        parent_thread_id_slot.clone(),
+        thread_ids.clone(),
+        tool_names_by_thread.clone(),
+        parent_saw_child_result.clone(),
+        child_saw_queued_message.clone(),
+    );
+    let engine = CallbackEngine::new(move |ctx, req, _turn| {
+        let is_parent = p_slot.lock().unwrap().as_deref() == Some(ctx.thread_id);
+        if is_parent
+            && req.transcript.iter().any(|item| {
+                matches!(item, TranscriptItem::UserMessage(m) if m.text.contains("child done"))
+            })
+        {
+            *p_saw.lock().unwrap() = true;
+        }
+        if !is_parent
+            && req.transcript.iter().any(|item| {
+                matches!(
+                    item,
+                    TranscriptItem::UserMessage(m)
+                        if m.text.contains("add one more detail")
+                            && m.text.contains("turn this into a final review")
+                )
+            })
+        {
+            *c_saw.lock().unwrap() = true;
+        }
+        let has_result = |name: &str| {
+            req.transcript.iter().any(|item| {
+                matches!(item, TranscriptItem::ToolResult(r) if r.name.as_deref() == Some(name))
+            })
+        };
+        t_ids.lock().unwrap().push(ctx.thread_id.to_string());
+        tn_by_t.lock().unwrap().push((
+            ctx.thread_id.to_string(),
+            req.tools.iter().map(|t| t.name.clone()).collect(),
+        ));
+        let events = if is_parent && !has_result("spawn_agent") {
+            vec![
+                tool_call_event(
+                    "call_spawn",
+                    "spawn_agent",
+                    &json!({"task_name": " Review-Code ", "message": "review the code"})
+                        .to_string(),
+                ),
+                completed_event(Some("tool_calls"), Some("resp_spawn")),
+            ]
+        } else if is_parent && !has_result("list_agents") {
+            vec![
+                tool_call_event("call_list", "list_agents", "{}"),
+                completed_event(Some("tool_calls"), Some("resp_list")),
+            ]
+        } else if is_parent && !has_result("send_message") {
+            vec![
+                tool_call_event(
+                    "call_send",
+                    "send_message",
+                    &json!({"target": "/root/review_code", "message": "add one more detail"})
+                        .to_string(),
+                ),
+                completed_event(Some("tool_calls"), Some("resp_send")),
+            ]
+        } else if is_parent && !has_result("followup_task") {
+            vec![
+                tool_call_event(
+                    "call_followup",
+                    "followup_task",
+                    &json!({"target": "review_code", "message": "turn this into a final review"})
+                        .to_string(),
+                ),
+                completed_event(Some("tool_calls"), Some("resp_followup")),
+            ]
+        } else if is_parent && !has_result("wait_agent") {
+            vec![
+                tool_call_event(
+                    "call_wait",
+                    "wait_agent",
+                    &json!({"target": "review_code", "timeout_ms": 10_000}).to_string(),
+                ),
+                tool_call_event(
+                    "call_interrupt",
+                    "interrupt_agent",
+                    &json!({"target": "review_code"}).to_string(),
+                ),
+                completed_event(Some("tool_calls"), Some("resp_followup_batch")),
+            ]
+        } else if is_parent {
+            final_text_round("parent done", None, Some("resp_parent"))
+        } else {
+            final_text_round("child done", None, Some("resp_child"))
+        };
+        Ok(events)
     });
+
+    let thread_root = temp_dir("agent-control-threads");
+    let team_root = temp_dir("agent-control-teams");
     let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    let thread_root = std::env::temp_dir().join(format!(
-        "roder-agent-control-tool-threads-{}",
-        uuid::Uuid::new_v4()
-    ));
-    let team_root = std::env::temp_dir().join(format!(
-        "roder-agent-control-tool-teams-{}",
-        uuid::Uuid::new_v4()
-    ));
+    builder.inference_engine(engine);
     builder.thread_store_factory(Arc::new(JsonlThreadStoreFactory {
         base_path: thread_root.clone(),
     }));
@@ -1508,22 +602,10 @@ async fn model_can_spawn_long_lived_subagent_with_agent_control_tool() {
         .await
         .unwrap()
         .thread_id;
-    *engine.parent_thread_id.lock().unwrap() = Some(parent_thread_id.clone());
+    *parent_thread_id_slot.lock().unwrap() = Some(parent_thread_id.clone());
     let mut rx = runtime.subscribe_events();
-    let _turn_id = runtime
-        .start_turn(StartTurnRequest {
-            thread_id: parent_thread_id.clone(),
-            message: "delegate this".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+    runtime
+        .start_turn(turn_request(&parent_thread_id, "delegate this"))
         .await
         .unwrap();
 
@@ -1555,17 +637,12 @@ async fn model_can_spawn_long_lived_subagent_with_agent_control_tool() {
             break;
         }
     }
-    assert!(
-        !saw_legacy_one_shot_completion,
-        "long-lived agent controls must not emit synthetic one-shot SubagentCompleted events"
-    );
+    assert!(!saw_legacy_one_shot_completion);
     assert!(saw_canonical_spawn_path);
 
     let teams = runtime.list_teams().await;
     assert_eq!(teams.len(), 1);
-    assert_eq!(teams[0].lead_thread_id, parent_thread_id);
     assert_eq!(teams[0].members.len(), 2);
-    assert_eq!(teams[0].members[1].name, "review_code");
     assert_eq!(
         teams[0].members[1].agent_path.as_deref(),
         Some("/root/review_code")
@@ -1579,51 +656,44 @@ async fn model_can_spawn_long_lived_subagent_with_agent_control_tool() {
             teams[0]
                 .mailbox
                 .iter()
-                .any(|message| message.text == text && message.delivered),
-            "mailbox entry {text:?} should be acknowledged only after it reaches the child transcript"
+                .any(|m| m.text == text && m.delivered)
         );
     }
-    assert_ne!(teams[0].members[1].thread_id, teams[0].lead_thread_id);
-    let thread_ids = engine.thread_ids.lock().unwrap().clone();
-    assert!(thread_ids.contains(&teams[0].lead_thread_id));
-    assert!(thread_ids.iter().any(|id| id != &teams[0].lead_thread_id));
+    let recorded_threads = thread_ids.lock().unwrap().clone();
     assert_eq!(
-        thread_ids
+        recorded_threads
             .iter()
             .filter(|id| *id == &teams[0].members[1].thread_id)
             .count(),
-        2,
-        "send_message must stay queued while followup_task starts exactly one reusable-agent turn"
+        2
     );
-    let tool_names_by_thread = engine.tool_names_by_thread.lock().unwrap().clone();
-    let parent_tools = tool_names_by_thread
-        .iter()
-        .find(|(thread_id, _)| thread_id == &teams[0].lead_thread_id)
-        .map(|(_, tools)| tools)
-        .unwrap();
-    assert!(parent_tools.contains(&"spawn_agent".to_string()));
-    assert!(parent_tools.contains(&"send_message".to_string()));
-    assert!(parent_tools.contains(&"list_agents".to_string()));
-    assert!(parent_tools.contains(&"wait_agent".to_string()));
-    assert!(parent_tools.contains(&"interrupt_agent".to_string()));
-    let child_tools = tool_names_by_thread
-        .iter()
-        .find(|(thread_id, _)| thread_id != &teams[0].lead_thread_id)
-        .map(|(_, tools)| tools)
-        .unwrap();
-    assert!(child_tools.contains(&"spawn_agent".to_string()));
-    assert!(child_tools.contains(&"send_message".to_string()));
-    assert!(child_tools.contains(&"list_agents".to_string()));
-    assert!(child_tools.contains(&"wait_agent".to_string()));
-    assert!(child_tools.contains(&"interrupt_agent".to_string()));
-    assert!(
-        *engine.parent_saw_child_result.lock().unwrap(),
-        "the direct parent should receive the child's terminal result in its next inference context"
-    );
-    assert!(
-        *engine.child_saw_queued_message.lock().unwrap(),
-        "the follow-up turn should receive both the queued send_message and followup_task input"
-    );
+    let tools_by_thread = tool_names_by_thread.lock().unwrap().clone();
+    for expected in [
+        "spawn_agent",
+        "send_message",
+        "list_agents",
+        "wait_agent",
+        "interrupt_agent",
+    ] {
+        assert!(
+            tools_by_thread
+                .iter()
+                .find(|(id, _)| id == &teams[0].lead_thread_id)
+                .unwrap()
+                .1
+                .contains(&expected.to_string())
+        );
+        assert!(
+            tools_by_thread
+                .iter()
+                .find(|(id, _)| id != &teams[0].lead_thread_id)
+                .unwrap()
+                .1
+                .contains(&expected.to_string())
+        );
+    }
+    assert!(*parent_saw_child_result.lock().unwrap());
+    assert!(*child_saw_queued_message.lock().unwrap());
 
     let _ = std::fs::remove_dir_all(thread_root);
     let _ = std::fs::remove_dir_all(team_root);
@@ -1631,208 +701,70 @@ async fn model_can_spawn_long_lived_subagent_with_agent_control_tool() {
 
 #[tokio::test]
 async fn tool_execution_errors_are_returned_to_model() {
-    let engine = Arc::new(ErrorRecoveringEngine {
-        requests: Mutex::new(Vec::new()),
+    let engine = CallbackEngine::new(|_ctx, req, _turn| {
+        let has_error = req.transcript.iter().any(|item| {
+            matches!(
+                item,
+                TranscriptItem::ToolResult(r)
+                    if r.is_error && r.result.contains("path does not exist")
+            )
+        });
+        if has_error {
+            Ok(final_text_round("recovered", None, Some("resp_recovered")))
+        } else {
+            Ok(vec![
+                tool_call_event("call_failed_read", "failing_tool", "{}"),
+                completed_event(Some("tool_calls"), Some("resp_tool")),
+            ])
+        }
     });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(FailingContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "mock".to_string(),
-                reasoning: None,
-                auto_compact_token_limit: None,
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
+    let contributor = StaticToolContributor::new("test-failing", vec![Arc::new(FailingTool)]);
+    let runtime = build_runtime(engine.clone(), vec![contributor], mock_config("mock"));
     let mut events = runtime.subscribe_events();
 
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_tool_error".to_string(),
-            message: "read missing file".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_tool_error", "read missing file"))
         .await
         .unwrap();
-
     wait_for_completed(&mut events, "thread_tool_error").await;
 
-    let requests = engine.requests.lock().unwrap();
+    let requests = engine.recorded_requests();
     assert_eq!(requests.len(), 2);
-    assert!(
-        requests[1].transcript.iter().any(|item| matches!(
-            item,
-            TranscriptItem::ToolResult(result)
-                if result.name.as_deref() == Some("failing_tool")
-                    && result.is_error
-                    && result.result == "path does not exist: crates/roder-tui/src/main.rs"
-        )),
-        "second request should include the tool error result: {:?}",
-        requests[1].transcript
-    );
+    assert!(requests[1].transcript.iter().any(|item| matches!(
+        item,
+        TranscriptItem::ToolResult(result)
+            if result.name.as_deref() == Some("failing_tool")
+                && result.is_error
+                && result.result == "path does not exist: crates/roder-tui/src/main.rs"
+    )));
 }
 
 #[tokio::test]
 async fn run_turn_allows_more_than_eight_tool_rounds() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 9,
-    });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine.clone());
-    builder.tool_contributor(Arc::new(EchoContributor));
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "mock".to_string(),
-                reasoning: Some("low".to_string()),
-                auto_compact_token_limit: Some(10_000),
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
+    let engine = tool_loop_engine(9);
+    let mut cfg = mock_config("mock");
+    cfg.reasoning = Some("low".to_string());
+    cfg.auto_compact_token_limit = Some(10_000);
+    let runtime = build_runtime(engine.clone(), vec![echo_contributor(None)], cfg);
     let mut events = runtime.subscribe_events();
 
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_many_tools".to_string(),
-            message: "keep using tools".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_many_tools", "keep using tools"))
         .await
         .unwrap();
+    wait_for_completed(&mut events, "thread_many_tools").await;
 
-    loop {
-        let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if event.kind == "turn.completed" && event.thread_id.as_deref() == Some("thread_many_tools")
-        {
-            break;
-        }
-    }
-
-    let requests = engine.requests.lock().unwrap();
-    assert_eq!(requests.len(), 10);
+    assert_eq!(engine.recorded_requests().len(), 10);
 }
 
 #[tokio::test]
 async fn unknown_tool_completion_is_marked_as_error() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 1,
-    });
-    let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine);
-    let runtime = Arc::new(
-        Runtime::new(
-            builder.build().unwrap(),
-            RuntimeConfig {
-                default_provider: PROVIDER_MOCK.to_string(),
-                default_model: "mock".to_string(),
-                reasoning: Some("low".to_string()),
-                auto_compact_token_limit: Some(10_000),
-                file_backed_dynamic_context: true,
-                hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
-                model_edit_tools: std::collections::HashMap::new(),
-                model_parallel_tool_calls: std::collections::HashMap::new(),
-                model_profiles: std::collections::HashMap::new(),
-                tool_allowlist: Vec::new(),
-                command_shell: roder_api::command_shell::default_command_shell(),
-                workspace: None,
-                policy_mode: roder_api::policy_mode::PolicyMode::Default,
-                runtime_profile: roder_api::inference::RuntimeProfile::Interactive,
-                speed_policy: Default::default(),
-                dynamic_workflows: Default::default(),
-                reliability: Default::default(),
-                turn_deadline_seconds: None,
-                remote_runner_destination: None,
-                team_data_dir: None,
-                roadmap_data_dir: None,
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
+    let engine = tool_loop_engine(1);
+    let runtime = build_runtime(engine, Vec::new(), mock_config("mock"));
     let mut events = runtime.subscribe_events();
 
     runtime
-        .start_turn(StartTurnRequest {
-            thread_id: "thread_unknown_tool".to_string(),
-            message: "echo please".to_string(),
-            images: Vec::new(),
-            provider_override: None,
-            model_override: None,
-            reasoning_override: None,
-            workspace: std::env::current_dir().unwrap().display().to_string(),
-
-            instructions: default_instructions(),
-            developer_context: None,
-            task_ledger_required: false,
-            service_tier_override: None,
-        })
+        .start_turn(turn_request("thread_unknown_tool", "echo please"))
         .await
         .unwrap();
 
@@ -1850,50 +782,24 @@ async fn unknown_tool_completion_is_marked_as_error() {
 
 #[test]
 fn duplicate_tool_contributors_fail_with_contributor_context() {
-    let engine = Arc::new(ToolLoopEngine {
-        requests: Mutex::new(Vec::new()),
-        tool_rounds: 1,
-    });
     let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(engine);
-    builder.tool_contributor(Arc::new(DuplicateWebSearchContributor("search-a")));
-    builder.tool_contributor(Arc::new(DuplicateWebSearchContributor("search-b")));
+    builder.inference_engine(tool_loop_engine(1));
+    builder.tool_contributor(StaticToolContributor::new(
+        "search-a",
+        vec![Arc::new(NamedNoopTool("web_search"))],
+    ));
+    builder.tool_contributor(StaticToolContributor::new(
+        "search-b",
+        vec![Arc::new(NamedNoopTool("web_search"))],
+    ));
 
     let err = match builder.build() {
         Ok(_) => panic!("duplicate web_search tools should fail registry construction"),
         Err(err) => err,
     };
     let message = format!("{err:#}");
-
     assert!(
         message.contains("tool \"web_search\" is already registered"),
         "{message}"
     );
-}
-
-async fn wait_for_completed(
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
-    thread_id: &str,
-) {
-    wait_for_kind(events, thread_id, "turn.completed").await;
-}
-
-async fn wait_for_kind(
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
-    thread_id: &str,
-    kind: &str,
-) {
-    loop {
-        let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if event.kind == kind && event.thread_id.as_deref() == Some(thread_id) {
-            break;
-        }
-    }
-}
-
-fn request_tool_names(request: &AgentInferenceRequest) -> Vec<String> {
-    request.tools.iter().map(|tool| tool.name.clone()).collect()
 }

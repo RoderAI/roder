@@ -156,24 +156,27 @@ impl Drop for Server {
 fn antigravity_cli_streams_a_turn_through_official_acp_backend() {
     let mut server = Server::start(true);
     let initialized = server.request(1, "initialize", json!({}));
-    assert_eq!(initialized["provider"], "antigravity");
+    assert_eq!(initialized["backend"], "antigravity");
+    assert_eq!(initialized["provider"], "google");
 
     let providers = server.request(2, "providers/list", json!({}));
-    assert_eq!(providers["active_provider"], "antigravity");
-    assert_eq!(providers["providers"][0]["name"], "Antigravity");
+    assert_eq!(providers["active_backend"], "antigravity");
+    assert_eq!(providers["active_provider"], "google");
+    assert_eq!(providers["providers"][0]["name"], "Google");
     assert!(!providers.to_string().contains("Codex"));
 
     let models = server.request(3, "model/list", json!({}));
+    assert_eq!(models["models"][0]["backend"], "antigravity");
     assert_eq!(models["models"][0]["id"], "gemini-test");
-    assert_eq!(models["models"][0]["modelProvider"], "antigravity");
+    assert_eq!(models["models"][0]["modelProvider"], "google");
 
     let started = server.request(
         4,
         "thread/start",
-        json!({"workspaceId":"test","cwd":server.root,"model":"gemini-test"}),
+        json!({"workspaceId":"test","cwd":server.root,"model":"antigravity/google/gemini-test"}),
     );
     let thread_id = started["thread"]["id"].as_str().unwrap().to_string();
-    assert_eq!(started["thread"]["modelProvider"], "antigravity");
+    assert_eq!(started["thread"]["modelProvider"], "google");
     let turn = server.request(
         5,
         "turn/start",
@@ -205,13 +208,10 @@ fn live_antigravity_cli_reads_a_file_through_subscription_tools() {
             .as_nanos()
     );
     std::fs::write(server.root.join("subscription-probe.txt"), &marker).unwrap();
-    assert_eq!(
-        server.request(1, "initialize", json!({}))["provider"],
-        "antigravity"
-    );
+    let initialized = server.request(1, "initialize", json!({}));
+    assert_eq!(initialized["backend"], "antigravity");
     let providers = server.request(2, "providers/list", json!({}));
-    assert_eq!(providers["active_provider"], "antigravity");
-    assert_eq!(providers["providers"][0]["name"], "Antigravity");
+    assert_eq!(providers["active_backend"], "antigravity");
     let catalog = server.request(3, "model/list", json!({}));
     let models = catalog["models"].as_array().expect("live account models");
     let is_gemini = |model: &&Value| {
@@ -233,7 +233,7 @@ fn live_antigravity_cli_reads_a_file_through_subscription_tools() {
         "thread/start",
         json!({"workspaceId":"live-test","cwd":server.root,"model":model}),
     );
-    assert_eq!(started["thread"]["modelProvider"], "antigravity");
+    assert_eq!(started["thread"]["modelProvider"], "google");
     let thread_id = started["thread"]["id"].as_str().unwrap().to_string();
     server.request(
         5,

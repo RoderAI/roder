@@ -31,7 +31,7 @@ Live methods currently available through the app-server / desktop request bridge
   - Use `workflow/scan`, `workflow/preview`, `workflow/enable`, `workflow/refresh`, and `workflow/remove` for workflow-import state.
   - Use `discovery/refresh` after workflow or skill changes so tool/skill/MCP discovery catalogs reflect the new state.
 
-When operating through Roder Desktop (`../gode-desktop`), the renderer can call the same methods through `window.roderDesktop.request(method, params)`; the existing `src/lib/roder-ipc.ts` wrappers cover some settings and skills but the generic request bridge can reach all app-server methods. Desktop also exposes `window.roderDesktop.restart()` as a fallback; do not use it when a live method works.
+When operating through Roder Desktop (`../roder-desktop`), the renderer can call the same methods through `window.roderDesktop.request(method, params)`; the existing `src/lib/roder-ipc.ts` wrappers cover some settings and skills but the generic request bridge can reach all app-server methods. Desktop also exposes `window.roderDesktop.restart()` as a fallback; do not use it when a live method works.
 
 ## MCP config paste workflow
 

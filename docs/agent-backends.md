@@ -9,15 +9,31 @@ the Roder protocol.
 
 ## Switching backends in the TUI
 
-Press Ctrl+P and choose **Agent backend** to switch between Roder, Codex,
-Antigravity, Claude Code, and Pi. A backend is bound when the app-server starts,
-so choosing a different one restarts Roder with `--backend <id>` and keeps your other flags,
-such as `--yolo` and `--config-dir`. The restart drops `--model` and `resume`
-because models and threads belong to a backend. Antigravity runs its guided
-setup on first use. A running turn must finish or be interrupted first. The
-menu lists only backends built into the running binary; Antigravity needs the
-`antigravity` Cargo feature, which the released `base` build leaves out (see
-[Distributions](distributions.md)).
+Models across all backends use canonical `<backend>/<provider>/<model_id>`
+references (for example `roder/openai/gpt-6.2-astra`, `codex/openai/gpt-6.2-astra`,
+`claude-code/anthropic/sonnet`, `pi/anthropic/claude-sonnet-4-5`, or
+`antigravity/google/<model_id>`).
+
+You can switch backends in three ways:
+
+- Press Ctrl+P and choose **Agent backend** (or pick a `Switch backend -> <id>`
+  row in **Ctrl+P > Models**) to switch between Roder, Codex, Antigravity,
+  Claude Code, and Pi.
+- Run `/backend` to open the backend picker directly, `/backend <id>` to switch
+  backends, or `/backend <backend>/<provider>/<model_id>` to switch to a
+  specific backend model.
+- Run `/model <backend>/<provider>/<model_id>`: if `<backend>` matches the
+  active backend, Roder switches models live in-session; if `<backend>` is
+  different, Roder relaunches directly into that backend on that exact model.
+
+A backend is bound when the app-server starts, so switching backends restarts
+Roder with `--model <backend>/<provider>/<model_id>` (when a target model was
+given) or `--backend <id>`, keeping other flags such as `--yolo` and
+`--config-dir`. The restart drops `resume` because threads belong to a backend.
+Antigravity runs its guided setup on first use. A running turn must finish or
+be interrupted first. The menu lists only backends built into the running
+binary; Antigravity needs the `antigravity` Cargo feature, which the released
+`base` build leaves out (see [Distributions](distributions.md)).
 
 ## Pi
 
@@ -28,7 +44,7 @@ This adapter was developed against Pi 1.7.0's `--mode rpc` protocol.
 
 ```sh
 roder --backend pi --yolo
-roder --backend pi --yolo --model 'anthropic/claude-sonnet-4-5'
+roder --model pi/anthropic/claude-sonnet-4-5 --yolo
 roder app-server --backend pi --yolo
 ```
 
@@ -40,7 +56,8 @@ project-trust settings; Roder does not pass `--approve`.
 
 The normal Roder composer and timeline support text and inline image prompts,
 streaming text, tool output, token usage, steering, and interruption. Models
-are identified by `<provider>/<model-id>`. The model and thinking level shown
+are identified by canonical `pi/<provider>/<model-id>` references (for example
+`pi/anthropic/claude-sonnet-4-5`). The model and thinking level shown
 by Roder update when a Pi extension changes them and the turn finishes.
 Pi extension commands and tools can
 open choice, confirmation, text, and multiline editor dialogs in Roder.
@@ -98,7 +115,7 @@ and timeline:
 
 ```sh
 roder --backend claude-code
-roder --backend claude-code --model haiku
+roder --model claude-code/anthropic/haiku
 roder --backend claude-code --yolo
 ```
 
@@ -153,7 +170,7 @@ roder --backend codex
 Select a Codex model or resume a Codex thread by its id:
 
 ```sh
-roder --backend codex --model gpt-6-sol
+roder --model codex/openai/gpt-6-sol
 roder --backend codex resume <codex-thread-id>
 ```
 
@@ -249,7 +266,7 @@ Gemini catalog. Choose a model in Roder's model picker, or pass its exact
 account-provided ID:
 
 ```sh
-roder --backend antigravity --model '<model-id>'
+roder --model 'antigravity/google/<model-id>'
 roder app-server --backend antigravity
 ```
 
@@ -267,9 +284,12 @@ Switching a normally launched session to Bypass uses Roder's host-side approval
 handling instead.
 
 App-server clients continue to use Roder's `providers/list`, `model/list`,
-`thread/start`, `turn/start`, `turn/interrupt`, and approval methods. The selected
-provider ID is `antigravity`. Missing sign-in or subscription access is reported
-as an error rather than falling back to another provider or an API key.
+`thread/start`, `turn/start`, `turn/interrupt`, and approval methods. The active
+backend ID is `antigravity`, and models are grouped under their upstream
+provider (for example `google` or `anthropic`), yielding canonical
+`antigravity/<provider>/<model_id>` references. Missing sign-in or subscription
+access is reported as an error rather than falling back to another provider or
+an API key.
 
 Session listing and resume depend on the installed agent's advertised ACP
 capabilities. Archiving stops Roder's active Antigravity process; it does not

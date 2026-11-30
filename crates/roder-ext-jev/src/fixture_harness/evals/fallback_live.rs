@@ -7,7 +7,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use roder_api::catalog::PROVIDER_CODEX;
+use roder_api::ModelRef;
+use roder_api::catalog::{PROVIDER_CODEX, PROVIDER_OPENAI};
 use roder_api::inference::{
     AgentInferenceRequest, InferenceCapabilities, InferenceEngine, InferenceEventStream,
     InferenceProviderContext, InferenceTurnContext, ModelDescriptor,
@@ -16,7 +17,7 @@ use roder_ext_openai_responses::{OpenAiResponsesEngine, forwards_tool_result_ima
 
 use super::live::env;
 use crate::fallback::model::{FallbackModel, resolve};
-use crate::fallback::settings::{FallbackSettings, PinnedModel};
+use crate::fallback::settings::FallbackSettings;
 
 /// Whether this run falls back, and on what; `None` when it does not.
 pub(crate) async fn live_fallback() -> Option<Arc<dyn FallbackModel>> {
@@ -24,15 +25,19 @@ pub(crate) async fn live_fallback() -> Option<Arc<dyn FallbackModel>> {
         return None;
     }
     let mut settings = FallbackSettings::from_env().expect("JEV_FALLBACK_* settings");
-    settings.model.get_or_insert(PinnedModel {
-        provider: None,
-        model: "gpt-6-sol".into(),
-    });
     let mut engines: Vec<Arc<dyn InferenceEngine>> = vec![Arc::new(CodexEngine)];
     if let Some(key) = env("OPENAI_API_KEY") {
         engines.push(Arc::new(OpenAiResponsesEngine::new(Some(key))));
     }
     let codex = matches!(roder_codex_auth::status().await, Ok(Some(_)));
+    let default_provider = if codex {
+        PROVIDER_CODEX
+    } else {
+        PROVIDER_OPENAI
+    };
+    settings
+        .model
+        .get_or_insert_with(|| ModelRef::roder(default_provider, "gpt-6-sol"));
     Some(resolve(&settings, None, &engines, "jev-eval", codex).expect("a fallback model"))
 }
 
