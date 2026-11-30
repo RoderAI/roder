@@ -32,6 +32,7 @@ impl Pane {
         claude: &Path,
         cwd: &Path,
         model: &str,
+        effort: Option<&str>,
         mode: &str,
         session: (&str, &str),
         settings: &str,
@@ -64,6 +65,9 @@ impl Pane {
             "--settings",
             settings,
         ]);
+        if let Some(effort) = effort {
+            command.arg(format!("--effort={effort}"));
+        }
         let parser = Arc::new(Mutex::new(vt100::Parser::new(
             NonZeroU16::new(START_SIZE.rows).unwrap(),
             NonZeroU16::new(START_SIZE.cols).unwrap(),

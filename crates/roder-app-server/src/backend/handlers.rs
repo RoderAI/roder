@@ -35,7 +35,8 @@ impl AgentBackendBridge {
         let selected = self.selected_model.read().await.clone();
         let (requested_provider, requested_model, selection_reasoning) =
             if self.backend.has_terminal() {
-                (None, self.terminal_start_model(&params)?, None)
+                let (model, reasoning) = self.terminal_start_selection(&params)?;
+                (None, model, reasoning)
             } else {
                 match &params.selection {
                     Some(ModelSelectChoice::Manual {
@@ -66,7 +67,7 @@ impl AgentBackendBridge {
                     }
                 }
             };
-        let reasoning = if self.backend.id() == BACKEND_PI {
+        let reasoning = if self.backend.has_terminal() || self.backend.id() == BACKEND_PI {
             params
                 .reasoning
                 .clone()

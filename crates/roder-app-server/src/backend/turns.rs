@@ -53,10 +53,6 @@ impl AgentBackendBridge {
     }
 
     pub(super) async fn turn_steer(&self, params: Value) -> anyhow::Result<Value> {
-        anyhow::ensure!(
-            !self.backend.has_terminal(),
-            "use terminal input for native Claude Code steering"
-        );
         let params: TurnSteerParams = serde_json::from_value(params)?;
         let message = backend_message(params.prompt, params.input)?;
         let turn_id = self

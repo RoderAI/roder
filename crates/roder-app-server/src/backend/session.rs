@@ -73,7 +73,7 @@ pub(super) async fn run_session(
                         if let Ok(id) = &result && *id != turn_id {
                             turn_id = id.clone();
                             let mut thread = thread.write().await;
-                            if pi_session {
+                            if pi_session || backend_id == roder_api::BACKEND_CLAUDE_CODE {
                                 update_thread_model(backend_id, &mut thread, &*session, &runtime, Some(id));
                             }
                             thread.message_count = Some(thread.message_count.unwrap_or(0) + 1);

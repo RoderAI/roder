@@ -126,6 +126,17 @@ assistant text, tool activity, workspace trust, permission requests, and
 supported Claude questions appear in Roder's own UI. The backend runs without
 a tmux installation or user tmux configuration.
 
+The model picker uses the catalog from the installed Claude CLI, including
+Fable when your CLI and account offer it. The effort picker shows the levels
+supported by that model; **Auto** leaves the choice to Claude. Change either
+setting between turns without changing your global Claude defaults or
+discarding the conversation.
+
+Send a correction from Roder's composer during an active turn to steer
+Claude without interrupting it. Claude queues the correction and decides
+when to read it. Steering accepts text only and is unavailable while Claude
+is waiting for an approval or answer, or when its native composer has a draft.
+
 Roder maps `--yolo` to Claude Code's `bypassPermissions` mode. Use
 `--mode plan` for plan mode or `--mode accept_edits` for accepted edits.
 Claude owns its tools, login, and workspace configuration. Complete CLI

@@ -20,10 +20,10 @@ impl AgentBackendBridge {
         })
     }
 
-    pub(super) fn terminal_start_model(
+    pub(super) fn terminal_start_selection(
         &self,
         params: &ThreadStartParams,
-    ) -> anyhow::Result<Option<String>> {
+    ) -> anyhow::Result<(Option<String>, Option<String>)> {
         anyhow::ensure!(
             params.service_tier.is_none()
                 && params.tool_allowlist.is_none()
@@ -64,11 +64,7 @@ impl AgentBackendBridge {
                 .is_none_or(|provider| provider == "anthropic"),
             "invalid model provider for Claude Code"
         );
-        anyhow::ensure!(
-            reasoning.is_none_or(|value| value == "medium"),
-            "use Claude Code's native controls to change effort"
-        );
-        Ok(model)
+        Ok((model, reasoning.map(str::to_owned)))
     }
 
     pub(super) async fn resume_backend(&self, params: Value) -> anyhow::Result<Value> {

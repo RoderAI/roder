@@ -1542,8 +1542,10 @@ Build a conversation UI with the same calls and notifications as the Roder
 TUI:
 
 1. Call `initialize` to confirm `provider: "claude-code"`.
-2. Call `thread/start` with `workspaceId`, an absolute `cwd`, and optional
-   `model`. The response contains the Roder thread ID.
+2. Call `model/list` for the installed CLI's available model aliases and
+   `reasoningEfforts`. Call `thread/start` with `workspaceId`, an absolute
+   `cwd`, and optional `model` and `reasoning`. The response contains the
+   Roder thread ID.
 3. Call `turn/start` with text items such as
    `{"threadId":"<id>","input":[{"type":"text","text":"Explain this project."}]}`.
 4. Render `turn/started`, `item/started`, `item/agentMessage/delta`,
@@ -1567,9 +1569,21 @@ TUI:
    history. History pages contain whole turns and use the first included
    turn ID as the cursor for the previous page.
 
-Use one structured turn at a time. The model and Roder policy are chosen
-when opening the thread. Roder persists the submitted prompt and final
-structured turn. Claude maintains its own native session context.
+Use one structured turn at a time. Choose Roder policy when opening the
+thread. Call `model/select` with `threadId` and a manual selection to change
+the model or effort while idle. The harness reopens the private PTY and
+resumes Claude's native context; `auto` leaves effort to Claude's defaults.
+A model or effort change during a turn is rejected.
+
+Call `turn/steer` with `threadId`, `expectedTurnId`, and a text `prompt` to
+submit a correction to Claude's native queue. The result contains the same
+`turnId`. This acknowledges submission, not the time Claude reads the
+correction. A stale turn ID, an approval or question, or an unavailable or
+nonempty native composer returns JSON-RPC error `-32000`. Attachments are
+not supported for steering.
+
+Roder persists submitted input and the final structured turn. Claude
+maintains its own native session context.
 
 #### Terminal diagnostics
 
