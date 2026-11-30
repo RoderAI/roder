@@ -1,15 +1,16 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::ensure;
 use roder_api::backend::{
-    AgentBackendSession, BackendEvent, BackendHistoryTurn, BackendTerminalFrame,
-    BackendTerminalInput, BackendThreadSnapshot,
+    AgentBackendSession, BackendEvent, BackendHistoryItem, BackendHistoryTurn,
+    BackendTerminalFrame, BackendTerminalInput, BackendThreadSnapshot,
 };
 use roder_api::policy_mode::PolicyMode;
+use roder_api::transcript::UserMessage;
 use serde::Deserialize;
 use time::OffsetDateTime;
 use tokio::time::{Interval, MissedTickBehavior};
@@ -21,6 +22,9 @@ use crate::store::{NativeSession, Record, Store, read_json};
 
 mod requests;
 mod screen;
+#[cfg(all(test, unix))]
+#[path = "session/tests.rs"]
+mod tests;
 mod turn;
 use requests::{Request, permission_mode};
 use screen::{Composer, trust_selection};
@@ -28,6 +32,7 @@ use turn::ActiveTurn;
 
 pub(crate) struct Session {
     pane: Pane,
+    cli: PathBuf,
     store: Arc<Store>,
     record: Record,
     _lock: File,
@@ -54,6 +59,28 @@ impl Session {
         mode: PolicyMode,
     ) -> anyhow::Result<Self> {
         let history = store.history(record.id)?;
+        let pane = Self::launch_pane(cli, &record, mode)?;
+        record.updated_at = now();
+        store.save(&record)?;
+        let mut poll = tokio::time::interval(Duration::from_millis(110));
+        poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        Ok(Self {
+            pane,
+            cli: cli.to_owned(),
+            store,
+            id: record.id.to_string(),
+            record,
+            _lock: lock,
+            mode,
+            history,
+            turn: None,
+            events: VecDeque::new(),
+            requests: HashMap::new(),
+            poll,
+        })
+    }
+
+    fn launch_pane(cli: &Path, record: &Record, mode: PolicyMode) -> anyhow::Result<Pane> {
         let native = record
             .native
             .as_ref()
@@ -66,31 +93,15 @@ impl Session {
         } else {
             "--session-id"
         };
-        let pane = Pane::start(
+        Pane::start(
             cli,
             &record.cwd,
             &record.model,
+            record.effort.as_deref(),
             permission_mode(mode),
             (flag, &session_id),
             &hooks::settings(),
-        )?;
-        record.updated_at = now();
-        store.save(&record)?;
-        let mut poll = tokio::time::interval(Duration::from_millis(110));
-        poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        Ok(Self {
-            pane,
-            store,
-            id: record.id.to_string(),
-            record,
-            _lock: lock,
-            mode,
-            history,
-            turn: None,
-            events: VecDeque::new(),
-            requests: HashMap::new(),
-            poll,
-        })
+        )
     }
 
     fn refresh_record(&mut self) -> anyhow::Result<()> {
@@ -197,13 +208,86 @@ impl AgentBackendSession for Session {
         &self.record.model
     }
     fn reasoning(&self) -> &str {
-        "medium"
+        self.record.effort.as_deref().unwrap_or("auto")
     }
 
     fn snapshot(&self) -> BackendThreadSnapshot {
         BackendThreadSnapshot {
             turns: self.history.clone(),
             ..self.record.snapshot()
+        }
+    }
+
+    async fn select_model(
+        &mut self,
+        model: Option<String>,
+        reasoning: Option<String>,
+    ) -> anyhow::Result<()> {
+        let mut next = self.record.clone();
+        if let Some(model) = model {
+            next.model = crate::normalize_claude_model_id(&model)?;
+            ensure!(!next.model.is_empty(), "Claude Code model is empty");
+            if next.model != self.record.model {
+                // The previous model may support efforts this one does not.
+                next.effort = None;
+            }
+        }
+        if let Some(reasoning) = reasoning {
+            ensure!(
+                reasoning == "auto" || crate::catalog::EFFORTS.contains(&reasoning.as_str()),
+                "unsupported Claude Code effort {reasoning:?}"
+            );
+            next.effort = (reasoning != "auto").then_some(reasoning);
+        }
+        if next.model == self.record.model && next.effort == self.record.effort {
+            return Ok(());
+        }
+        ensure!(
+            self.turn.is_none(),
+            "finish the current Claude Code turn before changing its model or effort"
+        );
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let (frame, composer) = loop {
+            let frame = self.observe().await?;
+            let composer = Composer::from_frame(&frame);
+            if frame.closed
+                || composer.ready
+                || composer.busy
+                || !self.requests.is_empty()
+                || self.record.native.is_none() && self.history.is_empty()
+                || tokio::time::Instant::now() >= deadline
+            {
+                break (frame, composer);
+            }
+            // A saved thread can be reconnecting while the picker is open.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        ensure!(
+            self.requests.is_empty()
+                && !composer.busy
+                && (composer.ready && composer.empty
+                    || frame.closed
+                    || self.record.native.is_none() && self.history.is_empty() && !composer.ready),
+            "finish the Claude Code dialog or clear its draft before changing model or effort"
+        );
+        next.native = self.record.native.clone();
+        next.updated_at = now();
+        self.pane.stop().await?;
+        match Self::launch_pane(&self.cli, &next, self.mode).and_then(|pane| {
+            self.store.save(&next)?;
+            Ok(pane)
+        }) {
+            Ok(pane) => {
+                self.pane = pane;
+                self.record = next;
+                Ok(())
+            }
+            Err(err) => {
+                if let Ok(pane) = Self::launch_pane(&self.cli, &self.record, self.mode) {
+                    self.pane = pane;
+                }
+                Err(err)
+            }
         }
     }
 
@@ -221,19 +305,9 @@ impl AgentBackendSession for Session {
             !text.trim_start().starts_with(['/', '!']),
             "use Claude Code's native terminal for slash commands and shell mode",
         );
-        let normalized_model = match model.as_deref() {
-            Some(raw) => Some(crate::normalize_claude_model_id(raw)?),
-            None => None,
-        };
         ensure!(
-            normalized_model
-                .as_deref()
-                .is_none_or(|model| model == self.model())
-                && reasoning
-                    .as_deref()
-                    .is_none_or(|reasoning| reasoning == self.reasoning())
-                && policy_mode.is_none_or(|mode| mode == self.mode),
-            "choose the Claude model and permissions when opening the thread",
+            policy_mode.is_none_or(|mode| mode == self.mode),
+            "choose Claude Code permissions when opening the thread",
         );
         ensure!(
             self.turn.is_none(),
@@ -243,6 +317,7 @@ impl AgentBackendSession for Session {
             !self.observe().await?.closed,
             "Claude Code exited. Unload and resume the thread to reopen it."
         );
+        self.select_model(model, reasoning).await?;
         let id = Uuid::new_v4().to_string();
         let turn = ActiveTurn::new(id.clone(), text);
         self.store.save_turn(self.record.id, &turn.history)?;
@@ -261,6 +336,41 @@ impl AgentBackendSession for Session {
         self.pane.key("Escape").await?;
         self.finish("interrupted");
         Ok(())
+    }
+
+    async fn steer(&mut self, text: String) -> anyhow::Result<String> {
+        let text = text.replace("\r\n", "\n");
+        validate_text(&text, true)?;
+        ensure!(
+            !text.trim().is_empty() && !text.trim_start().starts_with(['/', '!']),
+            "Claude Code steering requires a plain text correction"
+        );
+        let frame = self.observe().await?;
+        let composer = Composer::from_frame(&frame);
+        let turn = self
+            .turn
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("no active Claude Code turn to steer"))?;
+        ensure!(
+            !frame.closed
+                && composer.busy
+                && composer.empty
+                && turn.pending_prompt.is_none()
+                && self.requests.is_empty(),
+            "Claude Code is not accepting steering input right now"
+        );
+        self.pane.submit(&text).await?;
+        let id = turn.history.id.clone();
+        turn.history.items.push(BackendHistoryItem::User {
+            id: format!("{id}-steer-{}", turn.history.items.len()),
+            text: text.clone(),
+            images: Vec::new(),
+        });
+        // The PTY has accepted the input. Never report a later cache write
+        // failure as a failed send, which could cause the caller to resend it.
+        self.events
+            .push_back(BackendEvent::QueuedInputDelivered(UserMessage::text(text)));
+        Ok(id)
     }
 
     async fn archive(&mut self) -> anyhow::Result<()> {

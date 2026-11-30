@@ -1,3 +1,4 @@
+mod catalog;
 mod hooks;
 mod pane;
 mod session;
@@ -80,7 +81,7 @@ impl AgentBackend for ClaudeCodeBackend {
                     .filter(|model| !model.is_empty())
                 {
                     Some(raw) => normalize_claude_model_id(raw)?,
-                    None => "sonnet".into(),
+                    None => "default".into(),
                 };
                 let record = Record::new(start.cwd.canonicalize()?, model);
                 let lock = self.store.lock(record.id)?;
@@ -107,22 +108,8 @@ impl AgentBackend for ClaudeCodeBackend {
     }
 
     async fn list_models(&self, _cwd: PathBuf) -> anyhow::Result<Vec<BackendModel>> {
-        Ok([
-            ("sonnet", "Claude Sonnet"),
-            ("opus", "Claude Opus"),
-            ("haiku", "Claude Haiku"),
-        ]
-        .into_iter()
-        .map(|(id, name)| BackendModel {
-            provider: "anthropic".into(),
-            id: id.into(),
-            context_window: None,
-            name: name.into(),
-            is_default: id == "sonnet",
-            default_reasoning: "medium".into(),
-            reasoning_efforts: vec![],
-        })
-        .collect())
+        let cli = pane::executable(self.cli_path.as_deref().map(std::path::Path::as_os_str))?;
+        catalog::list(&cli).await
     }
 }
 
@@ -153,31 +140,6 @@ pub(crate) fn normalize_claude_model_id(raw: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn lists_anthropic_models_with_canonical_model_refs() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = ClaudeCodeBackend {
-            store: Arc::new(Store::new(dir.path().to_path_buf())),
-            cli_path: None,
-        };
-        let models = backend.list_models(dir.path().to_path_buf()).await.unwrap();
-        assert_eq!(models.len(), 3);
-        assert_eq!(models[0].provider, "anthropic");
-        assert_eq!(models[0].id, "sonnet");
-        assert_eq!(
-            models[0].model_ref(ID).to_string(),
-            "claude-code/anthropic/sonnet"
-        );
-        assert_eq!(
-            models[1].model_ref(ID).to_string(),
-            "claude-code/anthropic/opus"
-        );
-        assert_eq!(
-            models[2].model_ref(ID).to_string(),
-            "claude-code/anthropic/haiku"
-        );
-    }
 
     #[test]
     fn normalizes_claude_model_specs() {

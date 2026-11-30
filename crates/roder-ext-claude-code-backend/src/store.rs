@@ -10,11 +10,13 @@ use uuid::Uuid;
 
 const MAX_RECORD_BYTES: u64 = 1024 * 1024;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Record {
     pub id: Uuid,
     pub cwd: PathBuf,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub preview: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -22,7 +24,7 @@ pub(crate) struct Record {
     pub native: Option<NativeSession>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub(crate) struct NativeSession {
     pub session_id: Uuid,
     pub transcript_path: PathBuf,
@@ -35,6 +37,7 @@ impl Record {
             id: Uuid::new_v4(),
             cwd,
             model,
+            effort: None,
             preview: String::new(),
             created_at: now,
             updated_at: now,
@@ -45,6 +48,7 @@ impl Record {
 
     pub fn snapshot(&self) -> BackendThreadSnapshot {
         BackendThreadSnapshot {
+            reasoning: Some(self.effort.clone().unwrap_or_else(|| "auto".into())),
             preview: self.preview.clone(),
             cwd: self.cwd.to_string_lossy().into_owned(),
             created_at: self.created_at,

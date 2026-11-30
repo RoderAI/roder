@@ -5,7 +5,10 @@ where
     C: AppClient,
 {
     pub(in crate::app) fn apply_provider_list_defaults(&mut self, list: &ProvidersListResult) {
-        if self.agent_backend != AgentBackendChoice::Pi {
+        if !matches!(
+            self.agent_backend,
+            AgentBackendChoice::Pi | AgentBackendChoice::ClaudeCode
+        ) {
             self.provider.clone_from(&list.active_provider);
             self.model.clone_from(&list.active_model);
             self.reasoning_effort.clone_from(&list.active_reasoning);
@@ -276,8 +279,11 @@ where
         mut params: ModelSelectParams,
         persist_as_default: bool,
     ) {
-        if self.agent_backend == AgentBackendChoice::Pi {
-            // A Pi selection is applied to the running thread. Use the
+        if matches!(
+            self.agent_backend,
+            AgentBackendChoice::Pi | AgentBackendChoice::ClaudeCode
+        ) {
+            // A delegated selection is applied to the running thread. Use the
             // confirmed settings from that request for the model picker.
             if params.thread_id.is_none() {
                 params.thread_id = Some(self.focused_thread_id().to_owned());

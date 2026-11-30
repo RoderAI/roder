@@ -180,7 +180,21 @@ impl AgentBackendBridge {
             parse_backend_selection(self.backend.id(), backend, Some(provider), model)?;
         let (models, current_provider, current_model, _) = self.catalog().await?;
         let provider = requested_provider.unwrap_or_else(|| current_provider.clone());
+        let terminal_thread = if self.backend.has_terminal()
+            && let Some(id) = &thread_id
+        {
+            Some(self.ensure_backend_connected(id).await?)
+        } else {
+            None
+        };
         let model = match (&thread_id, requested_model) {
+            (Some(_), None)
+                if terminal_thread
+                    .as_ref()
+                    .is_some_and(|thread| thread.model_provider == provider) =>
+            {
+                terminal_thread.expect("checked terminal thread").model
+            }
             (Some(id), None) if self.backend.id() == BACKEND_PI => {
                 let handle = self
                     .threads
@@ -239,10 +253,12 @@ impl AgentBackendBridge {
             })?;
         let reasoning = reasoning.unwrap_or_else(|| selected.default_reasoning.clone());
         anyhow::ensure!(
-            !self.backend.has_terminal() || reasoning == selected.default_reasoning,
-            "use Claude Code's native controls to change effort",
+            !self.backend.has_terminal()
+                || reasoning == selected.default_reasoning
+                || selected.reasoning_efforts.contains(&reasoning),
+            "Claude Code model {model} does not support effort {reasoning}",
         );
-        let applied = if self.backend.id() == BACKEND_PI
+        let applied = if (self.backend.id() == BACKEND_PI || self.backend.has_terminal())
             && let Some(thread_id) = &thread_id
         {
             self.command(thread_id, |reply| {
