@@ -1,3 +1,9 @@
+## 0.7.16 (2026-11-30)
+
+### Fixes
+
+- Skip unsupported plugin sources when refreshing and searching marketplaces
+
 ## 0.7.15 (2026-11-30)
 
 ### Features
