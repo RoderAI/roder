@@ -62,6 +62,7 @@ mod thread_resume;
 mod thread_stats;
 mod tool_detail;
 mod tool_timeline;
+mod transcript_hyperlinks;
 mod turn_timer;
 mod voice;
 mod webwright;
@@ -1460,6 +1461,8 @@ where
     context_counter_hovered: bool,
     last_frame_width: u16,
     selectable_lines: Vec<SelectableLine>,
+    transcript_links: transcript_hyperlinks::LinkHits,
+    command_key: transcript_hyperlinks::CommandKey,
     mouse_selection: Option<MouseSelection>,
     copied_helper: Option<CopiedHelper>,
     reasoning_effort: String,
@@ -1990,6 +1993,8 @@ where
             context_counter_hovered: false,
             last_frame_width: 0,
             selectable_lines: Vec::new(),
+            transcript_links: transcript_hyperlinks::LinkHits::default(),
+            command_key: transcript_hyperlinks::CommandKey::default(),
             mouse_selection: None,
             copied_helper: None,
             reasoning_effort: reasoning,
@@ -2185,7 +2190,7 @@ where
             if self.claude_menu.is_none() {
                 needs_redraw |= self.submit_next_queued_prompt().await;
             }
-            let images_visible = self.image_previews_visible();
+            let images_visible = self.transcript_unobscured();
             needs_redraw |= self.timeline.set_image_previews_visible(images_visible);
             needs_redraw |= self.timeline.update_image_previews(self.last_frame_width);
             self.stop_idle_voice_recording(now).await;
@@ -2219,6 +2224,7 @@ where
                         let (seq, at_ms) = recorder.next_seq_at_ms();
                         let _ = recorder.push(ApiTranscriptRecord::UiFrame { seq, at_ms, frame });
                     }
+                    self.transcript_links.encode_osc8(f.buffer_mut());
                 })?;
                 needs_redraw = false;
             }
@@ -2237,6 +2243,10 @@ where
             if input.poll(poll_timeout)? {
                 needs_redraw = true;
                 match input.read()? {
+                    Event::Key(key) if self.command_key.observe(key) => {}
+                    Event::FocusLost | Event::FocusGained => {
+                        self.command_key = transcript_hyperlinks::CommandKey::default();
+                    }
                     Event::Key(key) => {
                         if self.claude_menu.is_some() && should_handle_key_event(key) {
                             self.handle_claude_menu_key(key).await;
@@ -4746,6 +4756,9 @@ where
         if self.handle_plan_counter_mouse(mouse) {
             return;
         }
+        if self.handle_transcript_link(mouse, browser::open_url_detached) {
+            return;
+        }
         // Give an in-progress text selection first chance to handle drag/up,
         // but let fresh clicks hit interactive timeline rows before the
         // transcript selection layer. Otherwise selectable transcript text
@@ -4767,6 +4780,24 @@ where
             return;
         }
         let _ = self.handle_mouse_selection(mouse);
+    }
+
+    fn handle_transcript_link(
+        &mut self,
+        mouse: MouseEvent,
+        open: impl FnOnce(&str) -> anyhow::Result<()>,
+    ) -> bool {
+        if !self.transcript_unobscured() {
+            return false;
+        }
+        let Some(url) = self.transcript_links.clicked(self.command_key.apply(mouse)) else {
+            return false;
+        };
+        self.mouse_selection = None;
+        if let Err(error) = open(&url) {
+            self.push_event(format!("{error}"));
+        }
+        true
     }
 
     fn handle_image_attachment_mouse(&mut self, mouse: MouseEvent) -> bool {
@@ -4925,6 +4956,7 @@ where
     }
 
     fn render(&mut self, f: &mut Frame<'_>) {
+        self.transcript_links.clear();
         let area = f.area();
         self.last_frame_width = area.width;
         if let Some(bg) = self.theme.body_background {
@@ -5056,12 +5088,14 @@ where
                 chunks[transcript_index],
             );
         } else {
-            f.render_widget(
-                self.transcript(chunks[transcript_index]),
-                chunks[transcript_index],
-            );
-            self.timeline
-                .render_image_previews(f, chunks[transcript_index]);
+            let transcript_area = chunks[transcript_index];
+            let (paragraph, links) = self.transcript(transcript_area);
+            f.render_widget(paragraph, transcript_area);
+            links.extract(f.buffer_mut(), transcript_area, &mut self.transcript_links);
+            if !self.transcript_unobscured() {
+                self.transcript_links.clear();
+            }
+            self.timeline.render_image_previews(f, transcript_area);
             if self.show_welcome() {
                 self.welcome.render(
                     f,
@@ -5291,10 +5325,13 @@ where
         })
     }
 
-    fn transcript(&mut self, area: Rect) -> Paragraph<'static> {
-        let render = self
-            .timeline
-            .render_with_frame(self.theme, area, self.animation_frame);
+    fn transcript(
+        &mut self,
+        area: Rect,
+    ) -> (Paragraph<'static>, Arc<transcript_hyperlinks::LinkTargets>) {
+        let (render, links) =
+            self.timeline
+                .render_with_links(self.theme, area, self.animation_frame);
         self.selectable_lines = selectable_lines_from_text(&render.text, area, render.text_scroll);
         let text = if let Some(selection) = &self.mouse_selection {
             if selection.dragging {
@@ -5305,10 +5342,13 @@ where
         } else {
             render.text
         };
-        Paragraph::new(text)
-            .style(self.theme.text())
-            .scroll((render.text_scroll, 0))
-            .wrap(Wrap { trim: false })
+        (
+            Paragraph::new(text)
+                .style(self.theme.text())
+                .scroll((render.text_scroll, 0))
+                .wrap(Wrap { trim: false }),
+            links,
+        )
     }
 
     fn roadmap_document(&mut self, area: Rect) -> Paragraph<'static> {
@@ -10788,6 +10828,8 @@ mod tests {
             context_counter_hovered: false,
             last_frame_width: 100,
             selectable_lines: Vec::new(),
+            transcript_links: transcript_hyperlinks::LinkHits::default(),
+            command_key: transcript_hyperlinks::CommandKey::default(),
             mouse_selection: None,
             copied_helper: None,
             reasoning_effort: "medium".to_string(),

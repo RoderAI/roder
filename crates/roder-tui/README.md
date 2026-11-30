@@ -20,6 +20,12 @@ Thread titles can come from the first prompt. To keep thread text out of Rex's
 title and status metadata without disabling activity, start Roder with
 `RODER_REX_THREAD_TITLES=0 roder`.
 
+## Transcript links
+
+Ctrl-click a linked label in the assistant transcript to open its URL, or use
+Cmd-click on macOS with a terminal that supports native hyperlinks or reports
+the Command key. A plain click still works for selecting text.
+
 ## Transcript image previews
 
 Local image attachments and successful `view_image`, `media_generate_image`, and

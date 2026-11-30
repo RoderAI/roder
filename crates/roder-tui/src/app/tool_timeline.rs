@@ -13,8 +13,11 @@ mod virtualization;
 use std::{
     collections::HashMap,
     hash::{Hash, Hasher},
+    sync::Arc,
     time::{Duration, Instant},
 };
+
+use super::transcript_hyperlinks::LinkTargets;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
@@ -285,6 +288,7 @@ struct TimelineRenderCache {
     lines: Vec<Line<'static>>,
     row_items: Vec<(usize, usize)>,
     visual_height: usize,
+    link_targets: Arc<LinkTargets>,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -1266,6 +1270,17 @@ impl TimelineState {
         area: Rect,
         animation_frame: u64,
     ) -> TimelineRender {
+        let (mut render, links) = self.render_with_links(theme, area, animation_frame);
+        links.strip_tags(&mut render.text);
+        render
+    }
+
+    pub fn render_with_links(
+        &mut self,
+        theme: Theme,
+        area: Rect,
+        animation_frame: u64,
+    ) -> (TimelineRender, Arc<LinkTargets>) {
         self.prepare_render_cache(theme, area.width, animation_frame);
         self.last_viewport_height = area.height;
         self.last_area = Some(area);
@@ -1295,38 +1310,34 @@ impl TimelineState {
             TIMELINE_OVERSCAN_ROWS,
             area.width,
         );
-        TimelineRender {
-            text: Text::from(window.lines),
-            scroll,
-            text_scroll: window.text_scroll,
-        }
+        (
+            TimelineRender {
+                text: Text::from(window.lines),
+                scroll,
+                text_scroll: window.text_scroll,
+            },
+            cached_render.link_targets.clone(),
+        )
     }
 
     fn prepare_render_cache(&mut self, theme: Theme, width: u16, animation_frame: u64) {
-        if self.has_dynamic_render() {
-            let (lines, row_items, visual_height) = self.build_lines(theme, width, animation_frame);
-            self.render_cache = Some(TimelineRenderCache {
-                key: self.render_cache_key(theme, width),
-                lines,
-                row_items,
-                visual_height,
-            });
-            return;
-        }
-
         let key = self.render_cache_key(theme, width);
-        if let Some(cache) = &self.render_cache
+        if !self.has_dynamic_render()
+            && let Some(cache) = &self.render_cache
             && cache.key == key
         {
             return;
         }
 
-        let (lines, row_items, visual_height) = self.build_lines(theme, width, animation_frame);
+        let mut link_targets = LinkTargets::default();
+        let (lines, row_items, visual_height) =
+            self.build_lines(theme, width, animation_frame, &mut link_targets);
         self.render_cache = Some(TimelineRenderCache {
             key,
             lines,
             row_items,
             visual_height,
+            link_targets: Arc::new(link_targets),
         });
     }
 
@@ -1626,6 +1637,7 @@ impl TimelineState {
         theme: Theme,
         width: u16,
         animation_frame: u64,
+        link_targets: &mut LinkTargets,
     ) -> (Vec<Line<'static>>, Vec<(usize, usize)>, usize) {
         let mut lines = Vec::new();
         let mut row_items = Vec::new();
@@ -1683,6 +1695,7 @@ impl TimelineState {
                 self.settings.message_folding,
                 now,
                 &mut lines,
+                link_targets,
             );
             self.image_previews
                 .append_rows(index, theme, width, &mut lines);
