@@ -36,12 +36,18 @@ impl Runtime {
         provider: &str,
         model: &str,
         transcript: Vec<TranscriptItem>,
-        options: CompactionOptions,
+        mut options: CompactionOptions,
         threshold_override: Option<u32>,
     ) -> anyhow::Result<Vec<TranscriptItem>> {
         let cfg = self.status().await;
         let engine = self.engine_for(provider)?;
         let requires_native_compaction = engine.requires_native_compaction();
+        if requires_native_compaction {
+            // Long tool-driven turns can fill the model window more than once.
+            // The watermark and hysteresis still prevent repeated compaction
+            // of the same window.
+            options.allow_repeat = true;
+        }
         let images = ToolImages::for_engine(engine.as_ref(), model);
         let mut compaction_model = model_entry_for_compaction(provider, model).cloned();
         let budgets = crate::context_window::model_context_budgets(&cfg, provider, model);
@@ -82,7 +88,7 @@ impl Runtime {
         }
 
         let mut working = transcript;
-        // OpenAI must see the full window and own all compaction decisions.
+        // Give the native provider the full window on the first attempt.
         let prune_result = if requires_native_compaction {
             crate::compaction::ToolOutputPruneResult {
                 items: working.clone(),
@@ -175,7 +181,10 @@ impl Runtime {
                 .await;
                 return Ok(window);
             }
-            crate::provider_compaction::NativeCompactionOutcome::Compacted(compacted) => {
+            crate::provider_compaction::NativeCompactionOutcome::Compacted {
+                window: compacted,
+                reduced_tool_count,
+            } => {
                 self.record_compaction_hysteresis(
                     thread_id,
                     estimate_prompt_tokens(&compacted, images),
@@ -190,7 +199,7 @@ impl Runtime {
                         compacted_estimated_tokens: estimate_prompt_tokens(&compacted, images),
                         file_backed: false,
                         strategy: Some("provider_native".into()),
-                        pruned_tool_count: Some(pruned_tool_count),
+                        pruned_tool_count: Some(pruned_tool_count + reduced_tool_count),
                         duration_ms: u64::try_from(compaction_started_at.elapsed().as_millis())
                             .ok(),
                         timestamp: OffsetDateTime::now_utc(),

@@ -321,6 +321,7 @@ fn context_window_message(message: &str) -> bool {
         "maximum context length",
         "context length exceeded",
         "context window exceeded",
+        "input exceeds the context window",
     ]
     .iter()
     .any(|phrase| message.contains(phrase))
@@ -364,8 +365,13 @@ pub(crate) fn sse_failure(data: &Value, kind: &str) -> ProviderFailure {
         .or_else(|| data.pointer("/response/error"))
         .unwrap_or(data);
     let code = error.get("code").and_then(Value::as_str);
-    let mut failure =
-        ProviderFailure::new(failure_kind(code, None), stream_error_message(data, kind));
+    let message = stream_error_message(data, kind);
+    let failure_kind = if code.is_none() && context_window_message(&message) {
+        ProviderFailureKind::ContextWindowExceeded
+    } else {
+        failure_kind(code, None)
+    };
+    let mut failure = ProviderFailure::new(failure_kind, message);
     failure.provider_code = code.map(String::from);
     failure.response_id = data
         .pointer("/response/id")

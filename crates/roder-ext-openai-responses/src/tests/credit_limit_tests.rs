@@ -2,7 +2,22 @@ use std::time::Duration;
 
 use roder_api::provider_error::ProviderFailureKind;
 
-use crate::response_transport::http_failure;
+use crate::response_transport::{http_failure, sse_failure};
+
+#[test]
+fn native_overflow_is_classified_even_when_the_provider_omits_an_error_code() {
+    let message = "Your input exceeds the context window of this model. Please adjust your input and try again.";
+    let body = serde_json::json!({"error": {"message": message}});
+    assert_eq!(
+        http_failure(reqwest::StatusCode::BAD_REQUEST, &body.to_string(), None).kind,
+        ProviderFailureKind::ContextWindowExceeded
+    );
+    let event = serde_json::json!({"response": {"error": {"message": message}}});
+    assert_eq!(
+        sse_failure(&event, "response.failed").kind,
+        ProviderFailureKind::ContextWindowExceeded
+    );
+}
 
 #[test]
 fn provider_overflow_and_size_rejections_trigger_compaction_kinds() {
