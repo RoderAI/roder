@@ -14,8 +14,9 @@ pub(crate) use prune_summary::truncate;
 pub(crate) use prune_summary::{
     accept_llm_compaction_summary, build_compaction_summary_prompt, build_compaction_verify_prompt,
     format_llm_compaction_summary, head_items_for_summary_prompt, prune_avoids_full_compaction,
-    prune_tool_outputs_in_transcript, select_compaction_suffix, split_transcript_for_summarization,
-    strip_last_message_before_error, summarize_transcript,
+    prune_tool_outputs_in_transcript, reduce_native_compaction_tool_outputs,
+    select_compaction_suffix, split_transcript_for_summarization, strip_last_message_before_error,
+    summarize_transcript,
 };
 
 pub(crate) const TOOL_OUTPUT_PROTECT_TOKENS: u32 = 40_000;

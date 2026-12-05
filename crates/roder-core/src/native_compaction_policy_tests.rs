@@ -5,7 +5,7 @@ use roder_api::{
     extension::ExtensionRegistryBuilder,
     inference::*,
     provider_error::{ProviderFailure, ProviderFailureKind},
-    transcript::{ToolResultRecord, TranscriptItem, UserMessage},
+    transcript::{ToolCallRecord, ToolResultRecord, TranscriptItem, UserMessage},
 };
 use serde_json::json;
 
@@ -16,6 +16,7 @@ enum Outcome {
     Complete,
     Unsupported,
     TooLarge,
+    RecoverOnRetry,
 }
 
 struct Engine {
@@ -52,15 +53,25 @@ impl InferenceEngine for Engine {
         _: InferenceTurnContext<'_>,
         request: AgentInferenceRequest,
     ) -> anyhow::Result<Option<InferenceEventStream>> {
-        self.requests.lock().unwrap().push(request);
-        match self.outcome {
-            Outcome::Unsupported => Ok(None),
-            Outcome::TooLarge => Err(ProviderFailure::new(
+        let attempts = {
+            let mut requests = self.requests.lock().unwrap();
+            requests.push(request);
+            requests.len()
+        };
+        let overflow = || {
+            ProviderFailure::new(
                 ProviderFailureKind::ContextWindowExceeded,
                 "native context too large",
             )
-            .into()),
-            Outcome::Complete => Ok(Some(Box::pin(stream::iter(vec![
+            .into()
+        };
+        match self.outcome {
+            Outcome::Unsupported => Ok(None),
+            Outcome::TooLarge => Err(overflow()),
+            Outcome::RecoverOnRetry if attempts == 1 => {
+                Ok(Some(Box::pin(stream::iter([Err(overflow())]))))
+            }
+            Outcome::Complete | Outcome::RecoverOnRetry => Ok(Some(Box::pin(stream::iter(vec![
                 Ok(InferenceEvent::ProviderMetadata(json!({
                     "output": [{"type":"compaction","encrypted_content":"opaque"}],
                     "compacted_input": [{"type":"compaction","encrypted_content":"opaque"}]
@@ -72,6 +83,104 @@ impl InferenceEngine for Engine {
             ])))),
         }
     }
+}
+
+#[tokio::test]
+async fn native_overflow_retries_once_with_less_tool_text_and_no_local_summary() {
+    let user = TranscriptItem::UserMessage(UserMessage::text("keep the active request"));
+    let call = TranscriptItem::ToolCall(ToolCallRecord {
+        id: "read-1".into(),
+        name: "read_file".into(),
+        arguments: "{}".into(),
+    });
+    let result = TranscriptItem::ToolResult(ToolResultRecord {
+        id: "read-1".into(),
+        name: Some("read_file".into()),
+        result: "evidence: 界".repeat(8_000),
+        display_payload: Some(json!({"test_payload": true})),
+        is_error: false,
+    });
+    let history = vec![user, call, result];
+    for outcome in [Outcome::RecoverOnRetry, Outcome::TooLarge] {
+        let (runtime, engine) = runtime(outcome);
+        runtime
+            .config
+            .write()
+            .await
+            .reliability
+            .provider_retry_max_attempts = 1;
+        let result = runtime
+            .compact_transcript_if_needed(
+                &"thread".into(),
+                &"turn".into(),
+                "openai",
+                "gpt-6.2-sol",
+                history.clone(),
+                CompactionOptions::default(),
+            )
+            .await;
+        let requests = engine.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].transcript, history);
+        assert_eq!(&requests[1].transcript[..2], &history[..2]);
+        let TranscriptItem::ToolResult(reduced) = &requests[1].transcript[2] else {
+            panic!("expected the original call's tool result");
+        };
+        assert_eq!(reduced.id, "read-1");
+        assert_eq!(reduced.display_payload, Some(json!({"test_payload": true})));
+        assert!(reduced.result.len() <= 16_000);
+        assert!(reduced.result.starts_with("evidence: 界"));
+        assert!(reduced.result.contains("tool output pruned from context"));
+        if matches!(outcome, Outcome::RecoverOnRetry) {
+            assert!(matches!(
+                result.unwrap().as_slice(),
+                [TranscriptItem::ProviderMetadata(_)]
+            ));
+            assert_eq!(runtime.compaction_generation(&"thread".into()), 1);
+        } else {
+            assert!(crate::compaction::is_context_overflow_failure(
+                &result.unwrap_err()
+            ));
+            assert_eq!(runtime.compaction_generation(&"thread".into()), 0);
+        }
+    }
+}
+
+#[tokio::test]
+async fn native_compaction_can_repeat_in_a_long_turn_after_the_window_fills_again() {
+    let (runtime, engine) = runtime(Outcome::Complete);
+    let thread = "thread".into();
+    let turn = "turn".into();
+    let mut history = vec![TranscriptItem::UserMessage(UserMessage::text(
+        "initial context ".repeat(500),
+    ))];
+    for pass in 0..3 {
+        history = runtime
+            .compact_transcript_if_needed(
+                &thread,
+                &turn,
+                "openai",
+                "gpt-6.2-sol",
+                history,
+                runtime.compaction_options_for_turn(&thread, pass == 0),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            runtime.compaction_generation(&thread),
+            if pass == 2 { 2 } else { 1 }
+        );
+        if pass == 1 {
+            history.push(TranscriptItem::ToolResult(ToolResultRecord {
+                id: "more-evidence".into(),
+                name: Some("read".into()),
+                result: "new context ".repeat(2_000),
+                display_payload: None,
+                is_error: false,
+            }));
+        }
+    }
+    assert_eq!(engine.requests.lock().unwrap().len(), 2);
 }
 
 fn runtime(outcome: Outcome) -> (Runtime, Arc<Engine>) {
@@ -218,7 +327,7 @@ async fn openai_native_failures_never_fall_back_to_local_summaries() {
             Outcome::Unsupported => {
                 assert!(error.to_string().contains("requires native compaction"))
             }
-            Outcome::Complete => unreachable!(),
+            Outcome::Complete | Outcome::RecoverOnRetry => unreachable!(),
         }
         assert_eq!(engine.requests.lock().unwrap().len(), 1);
         assert_eq!(runtime.compaction_generation(&"thread".into()), 0);

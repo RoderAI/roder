@@ -12,6 +12,40 @@ use super::{
 
 pub(super) const PRUNED_TOOL_OUTPUT_NOTICE: &str = "[tool output pruned from context to save tokens; rerun the tool with narrower scope if needed]";
 
+/// Reduce just the text of tool results after native compaction rejects a
+/// window. Keep the newest evidence first, and leave messages, call IDs,
+/// images (including required computer screenshots), and opaque state intact.
+pub(crate) fn reduce_native_compaction_tool_outputs(items: &mut [TranscriptItem]) -> u32 {
+    const MAX_RECENT_RESULT_BYTES: usize = 16_000;
+    let mut remaining = TOOL_OUTPUT_PROTECT_TOKENS as usize * 4;
+    let mut reduced = 0;
+    for item in items.iter_mut().rev() {
+        let TranscriptItem::ToolResult(result) = item else {
+            continue;
+        };
+        let limit = remaining.min(MAX_RECENT_RESULT_BYTES);
+        if result.result.len() <= limit {
+            remaining -= result.result.len();
+            continue;
+        }
+        let notice = pruned_tool_output_text(&result.name, &result.result);
+        if notice.len() >= result.result.len() {
+            continue;
+        }
+        let keep = result
+            .result
+            .floor_char_boundary(limit.saturating_sub(notice.len() + 1));
+        result.result.truncate(keep);
+        if keep > 0 {
+            result.result.push('\n');
+        }
+        result.result.push_str(&notice);
+        remaining = remaining.saturating_sub(result.result.len());
+        reduced += 1;
+    }
+    reduced
+}
+
 pub(crate) fn prune_tool_outputs_in_transcript(items: &[TranscriptItem]) -> ToolOutputPruneResult {
     let mut protected_tokens = 0_u32;
     let mut pruned_tool_count = 0_u32;

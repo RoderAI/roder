@@ -12,7 +12,10 @@ mod transaction_tests;
 
 pub(crate) enum NativeCompactionOutcome {
     Unsupported,
-    Compacted(Vec<TranscriptItem>),
+    Compacted {
+        window: Vec<TranscriptItem>,
+        reduced_tool_count: u32,
+    },
     Preempted(Vec<TranscriptItem>),
 }
 
@@ -67,6 +70,7 @@ impl Runtime {
         let mut steering = self.compaction_steering(turn_id).await;
         let attempts = cfg.reliability.provider_retry_max_attempts.max(1);
         let mut spent = 0u32;
+        let mut reduced_tool_count = 0;
         while spent < attempts {
             request
                 .runtime
@@ -165,7 +169,7 @@ impl Runtime {
             spent = spent.saturating_add(1);
             match outcome {
                 Err(error) if error.is::<CompactionPreempted>() => {
-                    return Ok(NativeCompactionOutcome::Preempted(request.transcript));
+                    return Ok(NativeCompactionOutcome::Preempted(transcript.to_vec()));
                 }
                 Err(error)
                     if spent < attempts
@@ -197,10 +201,15 @@ impl Runtime {
                     .await
                     .is_err()
                     {
-                        return Ok(NativeCompactionOutcome::Preempted(request.transcript));
+                        return Ok(NativeCompactionOutcome::Preempted(transcript.to_vec()));
                     }
                 }
-                Ok(Some(window)) => return Ok(NativeCompactionOutcome::Compacted(window)),
+                Ok(Some(window)) => {
+                    return Ok(NativeCompactionOutcome::Compacted {
+                        window,
+                        reduced_tool_count,
+                    });
+                }
                 Ok(None) if engine.requires_native_compaction() => {
                     anyhow::bail!(
                         "provider {provider} requires native compaction but returned unsupported"
@@ -208,16 +217,23 @@ impl Runtime {
                 }
                 Ok(None) => return Ok(NativeCompactionOutcome::Unsupported),
                 Err(error)
+                    if engine.requires_native_compaction()
+                        && reduced_tool_count == 0
+                        && crate::compaction::is_context_overflow_failure(&error) =>
+                {
+                    reduced_tool_count = crate::compaction::reduce_native_compaction_tool_outputs(
+                        &mut request.transcript,
+                    );
+                    if reduced_tool_count == 0 {
+                        return Err(error);
+                    }
+                    // One additional attempt with smaller input, without
+                    // replenishing retries spent on transport failures.
+                    spent = spent.saturating_sub(1);
+                }
+                Err(error)
                     if !engine.requires_native_compaction()
-                        && error
-                            .downcast_ref::<ProviderFailure>()
-                            .is_some_and(|failure| {
-                                matches!(
-                                    failure.kind,
-                                    ProviderFailureKind::ContextWindowExceeded
-                                        | ProviderFailureKind::RequestTooLarge
-                                )
-                            }) =>
+                        && crate::compaction::is_context_overflow_failure(&error) =>
                 {
                     self.persist_turn_item(
                         thread_id,
