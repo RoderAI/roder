@@ -1,3 +1,13 @@
+## 0.6.1 (2026-12-05)
+
+### Fixes
+
+#### Recover native compaction from oversized tool history
+
+Retry rejected OpenAI and Codex compaction with smaller tool outputs without
+rewriting the stored transcript. Long turns can compact again when they refill
+the context window.
+
 ## 0.6.0 (2026-11-30)
 
 ### Breaking Changes

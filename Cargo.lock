@@ -3740,7 +3740,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.4.36"
+version = "0.4.37"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -3988,7 +3988,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4663,7 +4663,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-openai-responses"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-stream",
