@@ -335,3 +335,21 @@ fn model_selection_and_backend_model_roundtrip_model_ref() {
     };
     assert_eq!(backend_model.model_ref("pi"), pi_ref);
 }
+
+#[test]
+fn runtime_hints_workspace_omits_none_and_roundtrips_some() {
+    let default_json = serde_json::to_value(RuntimeHints::default()).unwrap();
+    assert!(default_json.get("workspace").is_none());
+
+    let hints = RuntimeHints {
+        workspace: Some(std::path::PathBuf::from("/tmp/repo")),
+        ..RuntimeHints::default()
+    };
+    let encoded = serde_json::to_value(&hints).unwrap();
+    assert_eq!(encoded["workspace"], "/tmp/repo");
+    let decoded: RuntimeHints = serde_json::from_value(encoded).unwrap();
+    assert_eq!(
+        decoded.workspace,
+        Some(std::path::PathBuf::from("/tmp/repo"))
+    );
+}

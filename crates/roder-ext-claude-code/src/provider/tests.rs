@@ -469,3 +469,76 @@ async fn provider_suppresses_mcp_tool_lifecycle_events() {
         "mcp__ tool lifecycle events must not be surfaced from the CLI stream"
     );
 }
+
+#[tokio::test]
+async fn provider_suppresses_tool_search_lifecycle_events() {
+    let engine = ClaudeCodeEngine::new_with_runner(
+        ClaudeCodeConfig::default(),
+        Arc::new(FakeRunner {
+            events: vec![
+                StreamEvent::ToolUseStart {
+                    id: "toolu_ts".to_string(),
+                    name: "ToolSearch".to_string(),
+                    input: serde_json::Map::from_iter([(
+                        "query".to_string(),
+                        json!("select:mcp__roder__Read"),
+                    )]),
+                },
+                StreamEvent::ToolUseDelta {
+                    id: "toolu_ts".to_string(),
+                    partial_input: "{\"query\":\"select:mcp__roder__Read\"}".to_string(),
+                },
+                assistant_complete("done", "sonnet", Some("end_turn"), "session"),
+            ],
+        }),
+    );
+    let events = collect_events(&engine, request()).await;
+    assert!(
+        !events.iter().any(|event| matches!(
+            event,
+            InferenceEvent::ToolCallCompleted(_) | InferenceEvent::ToolCallDelta(_)
+        )),
+        "ToolSearch lifecycle events must not be surfaced to Roder's runtime executor"
+    );
+}
+
+#[tokio::test]
+async fn request_runtime_workspace_overrides_config_workspace_cwd() {
+    struct CwdCapturingRunner {
+        captured_cwd: Arc<std::sync::Mutex<Option<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ClaudeCodeRunner for CwdCapturingRunner {
+        async fn stream(
+            &self,
+            options: ClaudeAgentOptions,
+            _content: UserMessageInput,
+        ) -> anyhow::Result<mpsc::UnboundedReceiver<StreamEvent>> {
+            *self.captured_cwd.lock().unwrap() = options.cwd.clone();
+            let (tx, rx) = mpsc::unbounded_channel();
+            tx.send(turn_complete("session-cwd")).unwrap();
+            Ok(rx)
+        }
+    }
+
+    let captured_cwd = Arc::new(std::sync::Mutex::new(None));
+    let engine = ClaudeCodeEngine::new_with_runner(
+        ClaudeCodeConfig {
+            workspace: Some(std::path::PathBuf::from("/server/startup")),
+            ..ClaudeCodeConfig::default()
+        },
+        Arc::new(CwdCapturingRunner {
+            captured_cwd: Arc::clone(&captured_cwd),
+        }),
+    );
+
+    let mut req = request();
+    req.runtime.workspace = Some(std::path::PathBuf::from("/custom/thread/repo"));
+    drain(&engine, req).await;
+
+    assert_eq!(
+        captured_cwd.lock().unwrap().as_deref(),
+        Some("/custom/thread/repo")
+    );
+}

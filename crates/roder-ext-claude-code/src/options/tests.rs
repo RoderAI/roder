@@ -51,7 +51,10 @@ fn options_for_tools(names: &[&str]) -> ClaudeAgentOptions {
         })
         .collect();
     build_options(
-        &ClaudeCodeConfig::default(),
+        &ClaudeCodeConfig {
+            enable_claude_in_chrome: Some(false),
+            ..ClaudeCodeConfig::default()
+        },
         &request,
         Some(Arc::new(FakeToolExecutor)),
         None,
@@ -132,7 +135,10 @@ fn registers_roder_tools_as_sdk_mcp_server() {
     }];
 
     let options = build_options(
-        &ClaudeCodeConfig::default(),
+        &ClaudeCodeConfig {
+            enable_claude_in_chrome: Some(false),
+            ..ClaudeCodeConfig::default()
+        },
         &request,
         Some(Arc::new(FakeToolExecutor)),
         None,
@@ -141,23 +147,78 @@ fn registers_roder_tools_as_sdk_mcp_server() {
     .unwrap();
 
     assert!(options.mcp_servers.contains_key("roder"));
-    assert_eq!(options.allowed_tools, vec!["mcp__roder__Grep"]);
+    assert_eq!(
+        options.allowed_tools,
+        vec!["ToolSearch", "mcp__roder__Grep"]
+    );
     assert_eq!(roder_server_tool_names(&options), vec!["Grep"]);
 
-    // Built-in Claude Code tools must be disabled so the model uses the
-    // Roder MCP tools instead of bare built-ins (which would be denied).
+    // Only ToolSearch is kept enabled among built-in Claude Code tools so MCP
+    // tool schemas load on demand instead of eagerly on every turn, while bare
+    // built-in coding tools (Read/Bash/Edit/...) remain disabled.
     assert!(options.tools_set);
-    assert!(options.tools.is_empty());
+    assert_eq!(options.tools, vec!["ToolSearch"]);
     // Only the Roder MCP server is loaded, not the user's own servers.
     assert!(options.strict_mcp_config);
 
     request.tool_choice = ToolChoice::None;
-    let options = build_options(&ClaudeCodeConfig::default(), &request, None, None, None).unwrap();
+    let options = build_options(
+        &ClaudeCodeConfig {
+            enable_claude_in_chrome: Some(false),
+            ..ClaudeCodeConfig::default()
+        },
+        &request,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert!(options.sdk_mcp_servers.is_empty());
     assert!(options.allowed_tools.is_empty());
     // With no Roder tools advertised we leave the built-in tool set alone.
     assert!(!options.tools_set);
     assert!(options.strict_mcp_config);
+}
+
+#[tokio::test]
+async fn can_use_tool_allows_tool_search_and_roder_mcp_but_denies_bare_builtins() {
+    let options = options_for_tools(&["read_file"]);
+    let can_use_tool = options.can_use_tool.expect("permission callback set");
+
+    let allow_search = can_use_tool
+        .call(
+            "ToolSearch".to_string(),
+            serde_json::Map::new(),
+            claude_code_sdk_rust::ToolPermissionContext::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(allow_search, PermissionResult::Allow { .. }));
+
+    let allow_roder = can_use_tool
+        .call(
+            "mcp__roder__Read".to_string(),
+            serde_json::Map::new(),
+            claude_code_sdk_rust::ToolPermissionContext::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(allow_roder, PermissionResult::Allow { .. }));
+
+    for denied_tool in ["Read", "Bash"] {
+        let denied = can_use_tool
+            .call(
+                denied_tool.to_string(),
+                serde_json::Map::new(),
+                claude_code_sdk_rust::ToolPermissionContext::default(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            matches!(denied, PermissionResult::Deny { .. }),
+            "bare built-in {denied_tool} must be denied"
+        );
+    }
 }
 
 #[test]
@@ -186,6 +247,7 @@ fn offers_claude_code_one_copy_of_each_needed_tool() {
     assert_eq!(
         options.allowed_tools,
         vec![
+            "ToolSearch",
             "mcp__roder__Read",
             "mcp__roder__Edit",
             "mcp__roder__spawn_agent",

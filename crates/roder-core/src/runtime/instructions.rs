@@ -360,6 +360,8 @@ impl Runtime {
                     .service_tier_override
                     .clone()
                     .or_else(|| state.thread_overrides.service_tier.clone()),
+                workspace: (!state.req.workspace.trim().is_empty())
+                    .then(|| std::path::PathBuf::from(&state.req.workspace)),
                 ..RuntimeHints::default()
             },
             metadata: request_metadata,

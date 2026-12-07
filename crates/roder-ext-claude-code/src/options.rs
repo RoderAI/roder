@@ -92,23 +92,35 @@ pub fn build_options(
             let server = roder_sdk_mcp_server(request, executor);
             builder = builder.sdk_mcp_server("roder", server);
         }
-        // Disable every built-in Claude Code tool (Read/Bash/Edit/Glob/...).
-        // Roder mediates all tool access through its own executor, so the
-        // model must use the `mcp__roder__*` tools we advertise. Leaving the
-        // built-ins enabled lets the model call e.g. bare `Read`, which our
-        // `can_use_tool` callback then denies -- burning retries until the
-        // turn trips the consecutive-tool-failure reliability limit.
-        builder = builder.tools(Vec::new());
-        builder = builder.allowed_tools(
-            allowed_tool_names
-                .iter()
-                .map(|name| format!("mcp__roder__{name}"))
-                .collect(),
-        );
+        // Disable every built-in Claude Code tool (Read/Bash/Edit/Glob/...) so
+        // the model uses the `mcp__roder__*` tools we advertise through Roder's
+        // executor. Keep only Claude Code's built-in `ToolSearch` when MCP
+        // tools are attached so the CLI defers MCP schemas and loads them on
+        // demand instead of sending every tool schema eagerly on every turn.
+        let use_tool_search = !allowed_tool_names.is_empty() || chrome_enabled;
+        if use_tool_search {
+            builder = builder.tools(vec!["ToolSearch".to_string()]);
+            let mut allowed = Vec::with_capacity(allowed_tool_names.len() + 1);
+            allowed.push("ToolSearch".to_string());
+            allowed.extend(
+                allowed_tool_names
+                    .iter()
+                    .map(|name| format!("mcp__roder__{name}")),
+            );
+            builder = builder.allowed_tools(allowed);
+        } else {
+            builder = builder.tools(Vec::new());
+            builder = builder.allowed_tools(Vec::new());
+        }
     }
     builder = builder.can_use_tool(move |tool_name, _input, _context| {
         let allowed_tool_names = allowed_tool_names.clone();
         async move {
+            // Allow Claude Code's built-in ToolSearch so deferred MCP schemas
+            // can be loaded on demand.
+            if tool_name == "ToolSearch" {
+                return Ok(PermissionResult::allow());
+            }
             // Let the CLI execute its own Claude-in-Chrome browser tools when the
             // integration is enabled; Roder does not mediate these (they drive
             // the user's real browser through the CLI's native host).
@@ -197,11 +209,7 @@ fn detect_claude_in_chrome_setup() -> bool {
         .and_then(|ext| ext.get("pairedDeviceId"))
         .map(|id| !id.is_null())
         .unwrap_or(false);
-    let installed = value
-        .get("cachedChromeExtensionInstalled")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    default_enabled || paired || installed
+    default_enabled || paired
 }
 
 /// Path to the Claude Code config JSON, honoring `CLAUDE_CONFIG_DIR`.

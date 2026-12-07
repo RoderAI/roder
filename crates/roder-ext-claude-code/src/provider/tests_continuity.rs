@@ -184,12 +184,12 @@ async fn second_turn_resumes_session_and_sends_only_the_new_tail() {
 
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 2);
-    // Turn 1: fresh, replays the whole transcript.
+    // Turn 1: fresh, sends clean user prompt text without Debug wrapper noise.
     assert_eq!(calls[0].0, None);
-    assert!(calls[0].1.contains("first question"));
-    // Turn 2: resumes and sends ONLY the new tail.
+    assert_eq!(calls[0].1, "first question");
+    // Turn 2: resumes and sends ONLY the new tail as clean user text.
     assert_eq!(calls[1].0.as_deref(), Some("session-1"));
-    assert!(calls[1].1.contains("second question"));
+    assert_eq!(calls[1].1, "second question");
     assert!(
         !calls[1].1.contains("first answer"),
         "resumed turn must not replay prior assistant output: {}",

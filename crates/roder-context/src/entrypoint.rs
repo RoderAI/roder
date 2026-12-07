@@ -124,11 +124,6 @@ fn score_file(
         reasons.push("fresh search hit".to_string());
     }
 
-    if likely_entrypoint_name(path) {
-        score += 4;
-        reasons.push("entrypoint-like filename".to_string());
-    }
-
     if let Ok(metadata) = std::fs::metadata(path)
         && metadata.len() <= MAX_CONTENT_BYTES
         && let Ok(text) = std::fs::read_to_string(path)
@@ -140,6 +135,11 @@ fn score_file(
                 reasons.push(format!("bounded content matches `{token}`"));
             }
         }
+    }
+
+    if score > 0 && likely_entrypoint_name(path) {
+        score += 4;
+        reasons.push("entrypoint-like filename".to_string());
     }
 
     Ok((score > 0).then_some(EntrypointCandidate {
@@ -318,6 +318,26 @@ mod tests {
 
         assert!(block.text.len() < 1_000);
         assert!(!block.text.contains(&"runtime ".repeat(100)));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn entrypoint_planner_skips_unrelated_conversational_prompts() {
+        let root = test_workspace("entrypoint-unrelated");
+        write(&root, "src/main.rs", "fn main() {}\n");
+        write(&root, "src/index.ts", "export const ok = true;\n");
+        let planner = EntrypointContextPlanner::new(root.clone());
+
+        let plan = planner
+            .plan(&query("hello there"), Vec::new())
+            .await
+            .unwrap();
+        assert!(
+            plan.blocks.is_empty(),
+            "unrelated conversational prompts should not emit entrypoint hints: {:?}",
+            plan.blocks
+        );
 
         let _ = std::fs::remove_dir_all(root);
     }
