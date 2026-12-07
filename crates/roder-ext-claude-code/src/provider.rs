@@ -212,11 +212,12 @@ impl InferenceEngine for ClaudeCodeEngine {
     ) -> anyhow::Result<InferenceEventStream> {
         validate_request(&request)?;
         let current_dir = std::env::current_dir().ok();
-        let cwd = self
-            .config
+        let cwd = request
+            .runtime
             .workspace
             .as_deref()
-            .or_else(|| current_dir.as_deref());
+            .or(self.config.workspace.as_deref())
+            .or(current_dir.as_deref());
         let plan = plan_turn(
             self.config.session_reuse_enabled(),
             &self.continuity,

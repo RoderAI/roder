@@ -92,9 +92,10 @@ pub(super) fn map_stream_events(
                             std::mem::take(&mut segment_text),
                         ));
                     }
-                    if name.starts_with("mcp__roder__") {
-                        // Executed in-process via the MCP handler; the executor
-                        // owns the canonical tool-call events. Skip emission.
+                    if name.starts_with("mcp__roder__") || name == "ToolSearch" {
+                        // Executed in-process via the MCP handler (or by the
+                        // CLI itself for deferred-tool schema lookup). Skip
+                        // runtime tool-call emission.
                         mcp_tool_ids.insert(id);
                         continue;
                     }

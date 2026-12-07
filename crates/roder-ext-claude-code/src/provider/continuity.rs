@@ -108,39 +108,82 @@ fn prompt_from_delta(request: &AgentInferenceRequest, boundary: usize) -> UserMe
     prompt_from_items(request, tail)
 }
 
-/// Renders the transcript `items` into a CLI prompt. Text is replayed as the
-/// Debug form of each item (the historical behavior); any images carried by
-/// user messages are decoded into real image content blocks so Claude actually
-/// receives the pixels instead of a base64 string dumped into the text.
+/// Renders the transcript `items` into a CLI prompt. When all visible items
+/// are user messages (first turn or a resumed-session delta), their text is
+/// forwarded verbatim without wrapper noise; multi-role replays (after
+/// compaction or a session reset) use compact readable section headers. Any
+/// images carried by user messages are decoded into real image content blocks
+/// so Claude receives the pixels instead of a base64 string dumped into text.
 fn prompt_from_items(
     request: &AgentInferenceRequest,
     items: &[TranscriptItem],
 ) -> UserMessageInput {
+    let visible: Vec<&TranscriptItem> = items
+        .iter()
+        .filter(|item| !matches!(item, TranscriptItem::ProviderMetadata(_)))
+        .collect();
+    let only_user_messages = visible
+        .iter()
+        .all(|item| matches!(item, TranscriptItem::UserMessage(_)));
+
     let mut parts = Vec::new();
     let mut images = Vec::new();
-    for item in items {
-        // Provider metadata (rate-limit blobs, tool-result echoes) is internal
-        // bookkeeping, not conversational input. Never replay it as a prompt.
-        if matches!(item, TranscriptItem::ProviderMetadata(_)) {
-            continue;
-        }
-        if let TranscriptItem::UserMessage(message) = item
-            && !message.images.is_empty()
-        {
-            for image in &message.images {
-                if let Some(block) = image_block_from_url(&image.image_url) {
-                    images.push(block);
+    for item in visible {
+        match item {
+            TranscriptItem::UserMessage(message) => {
+                for image in &message.images {
+                    if let Some(block) = image_block_from_url(&image.image_url) {
+                        images.push(block);
+                    }
+                }
+                if !message.text.is_empty() {
+                    if only_user_messages {
+                        parts.push(message.text.clone());
+                    } else {
+                        parts.push(format!("[User]\n{}", message.text));
+                    }
                 }
             }
-            // Replay only the text; embedding the raw base64 data URL as Debug
-            // text would balloon the prompt and duplicate the image bytes.
-            let text_only = TranscriptItem::UserMessage(roder_api::transcript::UserMessage::text(
-                message.text.clone(),
-            ));
-            parts.push(format!("{text_only:?}"));
-            continue;
+            TranscriptItem::AssistantMessage(message) => {
+                if !message.text.is_empty() {
+                    parts.push(format!("[Assistant]\n{}", message.text));
+                }
+            }
+            TranscriptItem::ReasoningSummary(summary) => {
+                if !summary.text.is_empty() {
+                    parts.push(format!("[Reasoning]\n{}", summary.text));
+                }
+            }
+            TranscriptItem::ToolCall(call) => {
+                parts.push(format!(
+                    "[Tool call: {} ({})]\n{}",
+                    call.name, call.id, call.arguments
+                ));
+            }
+            TranscriptItem::ToolResult(result) => {
+                let label = result.name.as_deref().unwrap_or(result.id.as_str());
+                let header = if result.is_error {
+                    format!("[Tool error: {label} ({})]", result.id)
+                } else {
+                    format!("[Tool result: {label} ({})]", result.id)
+                };
+                parts.push(format!("{header}\n{}", result.result));
+            }
+            TranscriptItem::FileChange(change) => {
+                parts.push(format!("[File {}: {}]", change.change_type, change.path));
+            }
+            TranscriptItem::ContextCompaction(compaction) => {
+                if !compaction.summary.is_empty() {
+                    parts.push(format!("[Context summary]\n{}", compaction.summary));
+                }
+            }
+            TranscriptItem::Error(err) => {
+                if !err.message.is_empty() {
+                    parts.push(format!("[Error]\n{}", err.message));
+                }
+            }
+            TranscriptItem::ProviderMetadata(_) => {}
         }
-        parts.push(format!("{item:?}"));
     }
     if let Some(value) = request
         .metadata
