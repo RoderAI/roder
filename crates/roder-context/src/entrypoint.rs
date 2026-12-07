@@ -71,7 +71,7 @@ fn discover_entrypoints(root: &Path, prompt: &str) -> anyhow::Result<Vec<Entrypo
         return Ok(Vec::new());
     }
 
-    let changed = changed_paths(root);
+    let mut changed: Option<HashSet<String>> = None;
     let search_hits = fresh_search_hits(root, &tokens);
     let mut candidates = Vec::new();
     let mut scanned = 0usize;
@@ -80,7 +80,7 @@ fn discover_entrypoints(root: &Path, prompt: &str) -> anyhow::Result<Vec<Entrypo
             return Ok(());
         }
         scanned += 1;
-        if let Some(candidate) = score_file(root, path, &tokens, &changed, &search_hits)? {
+        if let Some(candidate) = score_file(root, path, &tokens, &mut changed, &search_hits)? {
             candidates.push(candidate);
         }
         Ok(())
@@ -94,7 +94,7 @@ fn score_file(
     root: &Path,
     path: &Path,
     tokens: &[String],
-    changed: &HashSet<String>,
+    changed: &mut Option<HashSet<String>>,
     search_hits: &HashSet<String>,
 ) -> anyhow::Result<Option<EntrypointCandidate>> {
     let rel = path
@@ -112,11 +112,6 @@ fn score_file(
             score += 8;
             reasons.push(format!("path matches `{token}`"));
         }
-    }
-
-    if changed.contains(&rel) {
-        score += 10;
-        reasons.push("recent git change".to_string());
     }
 
     if search_hits.contains(&rel) {
@@ -137,9 +132,16 @@ fn score_file(
         }
     }
 
-    if score > 0 && likely_entrypoint_name(path) {
-        score += 4;
-        reasons.push("entrypoint-like filename".to_string());
+    if score > 0 {
+        let changed_files = changed.get_or_insert_with(|| changed_paths(root));
+        if changed_files.contains(&rel) {
+            score += 10;
+            reasons.push("recent git change".to_string());
+        }
+        if likely_entrypoint_name(path) {
+            score += 4;
+            reasons.push("entrypoint-like filename".to_string());
+        }
     }
 
     Ok((score > 0).then_some(EntrypointCandidate {
@@ -337,6 +339,62 @@ mod tests {
             plan.blocks.is_empty(),
             "unrelated conversational prompts should not emit entrypoint hints: {:?}",
             plan.blocks
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn entrypoint_planner_only_boosts_dirty_git_files_that_match_prompt() {
+        let root = test_workspace("entrypoint-dirty-git");
+        write(&root, "src/unrelated.rs", "fn unrelated() {}\n");
+        write(&root, "src/auth.rs", "fn verify_token() {}\n");
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .expect("git available");
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@roder.sh"]);
+        git(&["config", "user.name", "Roder Test"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+        write(
+            &root,
+            "src/unrelated.rs",
+            "fn unrelated() { /* dirty */ }\n",
+        );
+        write(&root, "src/auth.rs", "fn verify_token() { /* dirty */ }\n");
+
+        let planner = EntrypointContextPlanner::new(root.clone());
+
+        let unrelated = planner
+            .plan(&query("hello world today"), Vec::new())
+            .await
+            .unwrap();
+        assert!(
+            unrelated.blocks.is_empty(),
+            "dirty git files without prompt matches must not be emitted: {:?}",
+            unrelated.blocks
+        );
+
+        let matching = planner
+            .plan(&query("fix auth token"), Vec::new())
+            .await
+            .unwrap();
+        let block = matching.blocks.first().expect("auth candidate expected");
+        let candidates = block.metadata["candidates"].as_array().unwrap();
+        assert_eq!(candidates[0]["path"].as_str(), Some("src/auth.rs"));
+        assert!(
+            candidates[0]["reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|reason| reason.as_str() == Some("recent git change"))
         );
 
         let _ = std::fs::remove_dir_all(root);

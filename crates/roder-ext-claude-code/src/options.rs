@@ -69,6 +69,15 @@ pub fn build_options(
         let budget = i32::try_from(max_tokens).unwrap_or(i32::MAX);
         builder = builder.max_thinking_tokens(budget);
     }
+    // Suppress nonessential Claude Code CLI background traffic (`/api/hello`,
+    // feedback access checks) and duplicate automatic `<session>` title side
+    // calls unless explicitly configured by the caller.
+    if std::env::var_os("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC").is_none() {
+        builder = builder.env_var("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
+    }
+    if std::env::var_os("CLAUDE_CODE_DISABLE_TERMINAL_TITLE").is_none() {
+        builder = builder.env_var("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1");
+    }
     // When the Claude-in-Chrome integration is enabled, force the CLI to wire
     // its browser MCP server even in the SDK's headless/streaming mode and blank
     // API-key auth so the CLI falls back to claude.ai subscription auth -- the

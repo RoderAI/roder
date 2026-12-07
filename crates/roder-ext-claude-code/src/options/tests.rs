@@ -325,6 +325,20 @@ fn chrome_disabled_sets_no_chrome_env() {
     assert!(!options.env.contains_key("CLAUDE_CODE_ENABLE_CFC"));
     assert!(!options.env.contains_key("ANTHROPIC_API_KEY"));
     assert!(!options.env.contains_key("ANTHROPIC_AUTH_TOKEN"));
+    assert_eq!(
+        options
+            .env
+            .get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+            .map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        options
+            .env
+            .get("CLAUDE_CODE_DISABLE_TERMINAL_TITLE")
+            .map(String::as_str),
+        Some("1")
+    );
 }
 
 #[tokio::test]
