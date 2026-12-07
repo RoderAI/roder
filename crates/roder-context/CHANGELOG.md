@@ -1,3 +1,9 @@
+## 0.3.2 (2026-12-07)
+
+### Fixes
+
+- Disable nonessential Claude Code CLI background traffic and duplicate session-title side calls by default, and defer `git status` in entrypoint context planning until prompt tokens match workspace files.
+
 ## 0.3.1 (2026-12-07)
 
 ### Fixes
