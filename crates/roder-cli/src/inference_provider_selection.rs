@@ -1,15 +1,28 @@
 use crate::ProviderKeys;
+use crate::bootstrap::env_nonempty;
 use roder_extension_host::InferenceProviderSelection;
 
 pub(super) fn stock_inference_providers(
     keys: &ProviderKeys,
 ) -> Vec<roder_extension_host::InferenceProviderSelection> {
-    providers_from_keys(
+    let mut providers = providers_from_keys(
         keys,
         std::env::var("KIMI_CODE_API_KEY").is_ok()
             || std::env::var("RODER_KIMI_CODE_API_KEY").is_ok()
             || kimi_code_has_stored_tokens(),
-    )
+    );
+    if !providers.contains(&InferenceProviderSelection::Bedrock)
+        && bedrock_has_ambient_credentials()
+    {
+        providers.push(InferenceProviderSelection::Bedrock);
+    }
+    providers
+}
+
+fn bedrock_has_ambient_credentials() -> bool {
+    env_nonempty("AWS_WEB_IDENTITY_TOKEN_FILE").is_some()
+        || env_nonempty("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI").is_some()
+        || env_nonempty("AWS_CONTAINER_CREDENTIALS_FULL_URI").is_some()
 }
 
 #[cfg(feature = "kimi-code")]
@@ -38,6 +51,14 @@ pub(super) fn providers_from_keys(
     }
     if keys.vertex_credentials_path.is_some() || keys.vertex_credentials_json.is_some() {
         providers.push(InferenceProviderSelection::Vertex);
+    }
+    if keys.bedrock_bearer_token.is_some()
+        || (keys.bedrock_access_key_id.is_some() && keys.bedrock_secret_access_key.is_some())
+        || keys.bedrock_profile.is_some()
+        || keys.bedrock_region.is_some()
+        || keys.bedrock_base_url.is_some()
+    {
+        providers.push(InferenceProviderSelection::Bedrock);
     }
     if keys.xai.is_some() {
         providers.push(InferenceProviderSelection::Xai);

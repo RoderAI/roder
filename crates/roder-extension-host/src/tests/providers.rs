@@ -3,7 +3,8 @@ use roder_api::catalog::PROVIDER_FIREWORKS;
 #[cfg(feature = "xai")]
 use roder_api::catalog::PROVIDER_SUPERGROK;
 use roder_api::catalog::{
-    PROVIDER_ANTHROPIC, PROVIDER_GEMINI, PROVIDER_OPENAI, PROVIDER_VERTEX, PROVIDER_XAI,
+    PROVIDER_ANTHROPIC, PROVIDER_BEDROCK, PROVIDER_GEMINI, PROVIDER_OPENAI, PROVIDER_VERTEX,
+    PROVIDER_XAI,
 };
 #[cfg(all(
     feature = "vertex",
@@ -47,6 +48,7 @@ fn default_registry_with_keys_has_roder_provider_ids() {
             InferenceProviderSelection::OpenAi,
             InferenceProviderSelection::Gemini,
             InferenceProviderSelection::Vertex,
+            InferenceProviderSelection::Bedrock,
             InferenceProviderSelection::Xai,
         ],
         openai_api_key: Some("openai".to_string()),
@@ -65,6 +67,14 @@ fn default_registry_with_keys_has_roder_provider_ids() {
         vertex_credentials_json: None,
         vertex_project: None,
         vertex_location: None,
+        bedrock_bearer_token: None,
+        bedrock_access_key_id: None,
+        bedrock_secret_access_key: None,
+        bedrock_session_token: None,
+        bedrock_profile: None,
+        bedrock_region: None,
+        bedrock_base_url: None,
+        bedrock_force_http1: false,
         xai_api_key: Some("xai".to_string()),
         xai_base_url: None,
         opencode_api_key: Some("opencode".to_string()),
@@ -133,6 +143,7 @@ fn default_registry_with_keys_has_roder_provider_ids() {
         PROVIDER_ANTHROPIC,
         PROVIDER_GEMINI,
         PROVIDER_VERTEX,
+        PROVIDER_BEDROCK,
         PROVIDER_SUPERGROK,
         PROVIDER_XAI,
         PROVIDER_OPENCODE,
@@ -370,7 +381,7 @@ fn default_registry_hopper_provider_reports_configured_with_key() {
     assert_eq!(engine.metadata().auth_configured, Some(true));
 }
 
-#[cfg(feature = "vertex")]
+#[cfg(all(feature = "vertex", feature = "bedrock"))]
 #[test]
 fn declared_providers_register_without_keys_and_report_unauthenticated() {
     use crate::InferenceProviderSelection;
@@ -381,6 +392,7 @@ fn declared_providers_register_without_keys_and_report_unauthenticated() {
             InferenceProviderSelection::OpenAi,
             InferenceProviderSelection::Gemini,
             InferenceProviderSelection::Vertex,
+            InferenceProviderSelection::Bedrock,
             InferenceProviderSelection::Xai,
         ],
         ..DefaultRegistryConfig::default()
@@ -392,6 +404,7 @@ fn declared_providers_register_without_keys_and_report_unauthenticated() {
         PROVIDER_OPENAI,
         PROVIDER_GEMINI,
         PROVIDER_VERTEX,
+        PROVIDER_BEDROCK,
         PROVIDER_XAI,
     ] {
         let engine = registry
@@ -413,6 +426,7 @@ fn undeclared_providers_stay_unregistered_even_with_keys() {
         anthropic_api_key: Some("anthropic".to_string()),
         gemini_api_key: Some("gemini".to_string()),
         vertex_credentials_json: Some("{}".to_string()),
+        bedrock_bearer_token: Some("bedrock".to_string()),
         xai_api_key: Some("xai".to_string()),
         ..DefaultRegistryConfig::default()
     })
@@ -423,6 +437,7 @@ fn undeclared_providers_stay_unregistered_even_with_keys() {
         PROVIDER_OPENAI,
         PROVIDER_GEMINI,
         PROVIDER_VERTEX,
+        PROVIDER_BEDROCK,
         PROVIDER_XAI,
     ] {
         assert!(

@@ -155,6 +155,14 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-antigravity-backend/CHANGELOG.md"
 
+[packages."roder-ext-bedrock"]
+versioned_files = [
+    "crates/roder-ext-bedrock/Cargo.toml",
+    "Cargo.lock",
+    { path = "Cargo.toml", dependency = "roder-ext-bedrock" },
+]
+changelog = "crates/roder-ext-bedrock/CHANGELOG.md"
+
 [packages."roder-ext-browser-use"]
 versioned_files = [
     "crates/roder-ext-browser-use/Cargo.toml",

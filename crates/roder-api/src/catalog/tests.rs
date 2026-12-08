@@ -75,6 +75,7 @@ fn provider_model_lists_match_roder_catalog() {
     assert_eq!(models_for_provider(PROVIDER_CLAUDE_CODE, false).len(), 12);
     assert_eq!(models_for_provider(PROVIDER_GEMINI, false).len(), 7);
     assert_eq!(models_for_provider(PROVIDER_VERTEX, false).len(), 6);
+    assert_eq!(models_for_provider(PROVIDER_BEDROCK, false).len(), 6);
     assert_eq!(models_for_provider(PROVIDER_XAI, false).len(), 6);
     assert_eq!(models_for_provider(PROVIDER_SUPERGROK, false).len(), 3);
     assert_eq!(models_for_provider(PROVIDER_OPENCODE, false).len(), 7);

@@ -242,6 +242,7 @@ fn always_built_in(id: &str) -> bool {
 fn build_feature(id: &str) -> Option<&'static str> {
     Some(match id {
         "anthropic" => "anthropic",
+        "bedrock" => "bedrock",
         "browser-use" => "browser-use",
         "chrome" => "chrome",
         "claude-code" => "claude-code",
@@ -361,6 +362,7 @@ fn provider_runtime_id(default_provider: &str) -> &str {
     match default_provider {
         "openai-responses" => "openai",
         "anthropic" => "anthropic",
+        "bedrock" => "bedrock",
         "gemini" => "gemini",
         "xai" => "xai",
         "opencode" => "opencode",

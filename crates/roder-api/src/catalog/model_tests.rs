@@ -18,6 +18,7 @@ fn catalog_contains_roder_providers() {
             "claude-code",
             "gemini",
             "vertex",
+            "bedrock",
             "xai",
             "supergrok",
             "opencode",

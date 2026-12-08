@@ -34,6 +34,8 @@ pub struct ProviderConfig {
     pub capabilities: roder_api::provider_capabilities::ResponsesProviderCapabilities,
     pub project_id: Option<String>,
     pub project_id_env: Option<String>,
+    pub region: Option<String>,
+    pub profile: Option<String>,
     pub http_referer: Option<String>,
     pub app_title: Option<String>,
     pub cli_path: Option<String>,

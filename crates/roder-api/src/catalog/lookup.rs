@@ -150,6 +150,9 @@ pub fn normalize_provider_id(provider: &str) -> String {
         }
         "deepseek" | "deepseek-platform" | "deepseek_platform" => PROVIDER_DEEPSEEK.to_string(),
         "hopper" | "withhopper" | "withhopper.com" => PROVIDER_HOPPER.to_string(),
+        "bedrock" | "aws-bedrock" | "aws_bedrock" | "amazon-bedrock" | "amazon_bedrock" => {
+            PROVIDER_BEDROCK.to_string()
+        }
         provider => provider.to_string(),
     }
 }
