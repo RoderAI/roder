@@ -8,6 +8,7 @@ mod messages;
 mod patch_preview;
 mod preview;
 mod render;
+mod shell_summary;
 mod source_copy;
 #[cfg(test)]
 mod tests;

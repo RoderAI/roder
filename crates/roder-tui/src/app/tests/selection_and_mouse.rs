@@ -91,7 +91,7 @@ fn write_stdin_started_without_args_stays_hidden_and_updates_exec_row() {
         .collect::<Vec<_>>();
 
     assert_eq!(rows.iter().filter(|row| row.contains("↻")).count(), 1);
-    assert!(rows.iter().any(|row| row.contains("Exec Command")));
+    assert!(rows.iter().any(|row| row.contains("Run  cargo test")));
     assert!(rows.iter().any(|row| row.contains("finished")));
     assert!(!rows.iter().any(|row| row.contains("Write Stdin")));
     assert!(!rows.iter().any(|row| row.contains("tool call_stdin")));

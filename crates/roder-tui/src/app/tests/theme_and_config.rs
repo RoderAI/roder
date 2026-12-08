@@ -375,7 +375,7 @@ fn write_stdin_updates_original_exec_tool_in_timeline() {
         .collect::<Vec<_>>();
 
     assert_eq!(rows.iter().filter(|row| row.contains("↻")).count(), 1);
-    assert!(rows.iter().any(|row| row.contains("Exec Command")));
+    assert!(rows.iter().any(|row| row.contains("Run  npm test")));
     assert!(rows.iter().any(|row| row.contains("done")));
     assert!(!rows.iter().any(|row| row.contains("Write Stdin")));
     assert!(app.exec_session_tools.contains_key(&7));

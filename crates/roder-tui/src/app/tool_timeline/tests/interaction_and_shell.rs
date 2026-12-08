@@ -339,10 +339,66 @@ fn stdin_session_updates_append_to_original_exec_row() {
         1
     );
     let lines = rendered_lines(&mut timeline);
-    assert!(lines.iter().any(|line| line.contains("Exec Command")));
+    assert!(lines.iter().any(|line| line.contains("Run  npm test")));
     assert!(lines.iter().any(|line| line.contains("first chunk")));
     assert!(lines.iter().any(|line| line.contains("second chunk")));
     assert!(!lines.iter().any(|line| line.contains("Write Stdin")));
+}
+
+#[test]
+fn collapsed_exec_is_a_single_summary_and_expands_to_the_raw_command() {
+    let mut timeline = TimelineState::default();
+    let command = "rg -ni 'todo|plan' crates/tui -g '*.rs' | head -65";
+    record_tool(
+        &mut timeline,
+        "call_exec",
+        "exec_command",
+        &serde_json::json!({"cmd": command, "workdir": "/private/work"}).to_string(),
+    );
+    timeline.record_tool_completed("call_exec", false, Some("match.rs:1:todo".to_string()));
+    let lines = rendered_lines_at(&mut timeline, 80, 10);
+    let visible: Vec<_> = lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .collect();
+    assert_eq!(visible, ["● ▶ Search  “todo|plan” in crates/tui"]);
+
+    let narrow = render_at(&mut timeline, 26, 10);
+    assert!(narrow.text.lines[0].width() <= 26);
+    assert!(line_text(&narrow.text.lines[0]).contains("Search"));
+
+    timeline.fold_state.set_expanded("call_exec", true);
+    let lines = rendered_lines_at(&mut timeline, 100, 10);
+    assert!(lines.iter().any(|line| line.contains(command)));
+    assert!(lines.iter().any(|line| line == "match.rs:1:todo"));
+    assert_eq!(
+        timeline
+            .detail_for_tool_id("call_exec")
+            .unwrap()
+            .command
+            .as_deref(),
+        Some(command)
+    );
+}
+
+#[test]
+fn exec_with_no_output_can_still_expand_to_show_the_command() {
+    let mut timeline = TimelineState::default();
+    record_tool(
+        &mut timeline,
+        "silent",
+        "exec_command",
+        r#"{"cmd":"git status --short"}"#,
+    );
+    timeline.record_tool_completed("silent", false, None);
+    assert!(timeline.item_can_expand(0));
+    timeline.fold_state.set_expanded("silent", true);
+    assert!(
+        rendered_lines(&mut timeline)
+            .iter()
+            .any(|line| line.contains("$ git status --short"))
+    );
 }
 
 #[test]
