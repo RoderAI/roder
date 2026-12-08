@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.4.44"
+version = "0.4.45"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -4176,7 +4176,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4469,7 +4469,7 @@ dependencies = [
 
 [[package]]
 name = "roder-evals"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4625,7 +4625,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-codex-backend"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5075,7 +5075,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-openai-responses"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -5401,7 +5401,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-subagents"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5711,7 +5711,7 @@ dependencies = [
 
 [[package]]
 name = "roder-http-kit"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "async-stream",
