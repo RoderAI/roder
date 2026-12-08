@@ -1,0 +1,42 @@
+[package]
+name = "roder-ext-bedrock"
+version = "0.1.0"
+edition.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[package.metadata.roder.distribution]
+id = "bedrock"
+category = "inference-engine"
+display_name = "Amazon Bedrock"
+description = "Amazon Bedrock ConverseStream inference with AWS SigV4 and bearer API key auth, streaming text, reasoning, prompt caching, and tool calls."
+default_in_profiles = ["full"]
+required_env = []
+optional_env = ["AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "BEDROCK_BASE_URL", "AWS_BEDROCK_FORCE_HTTP1"]
+conflicts_with = []
+required_capabilities = ["network.bedrock-runtime.amazonaws.com", "secret.read.AWS_BEARER_TOKEN_BEDROCK", "secret.read.AWS_SECRET_ACCESS_KEY"]
+extension_path = "::BedrockExtension::new"
+docs_url = "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStream.html"
+
+[dependencies]
+anyhow.workspace = true
+async-stream.workspace = true
+async-trait.workspace = true
+aws-config.workspace = true
+aws-credential-types.workspace = true
+aws-sigv4.workspace = true
+aws-smithy-runtime-api.workspace = true
+bytes.workspace = true
+crc32fast.workspace = true
+futures.workspace = true
+http.workspace = true
+reqwest = { workspace = true, features = ["json", "stream"] }
+roder-api.workspace = true
+roder-config.workspace = true
+roder-http-kit.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+urlencoding.workspace = true

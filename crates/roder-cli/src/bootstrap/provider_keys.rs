@@ -1,5 +1,5 @@
 use roder_api::catalog::{
-    PROVIDER_CLAUDE_CODE, PROVIDER_DEEPSEEK, PROVIDER_FIREWORKS, PROVIDER_HOPPER,
+    PROVIDER_BEDROCK, PROVIDER_CLAUDE_CODE, PROVIDER_DEEPSEEK, PROVIDER_FIREWORKS, PROVIDER_HOPPER,
     PROVIDER_KIMI_CODE, PROVIDER_OPENAI, PROVIDER_OPENROUTER, PROVIDER_RODER_CLOUD,
     PROVIDER_SYNTHETIC, PROVIDER_XIAOMI_MIMO, PROVIDER_XIAOMI_MIMO_TOKEN_PLAN,
 };
@@ -22,6 +22,14 @@ pub(crate) struct ProviderKeys {
     pub(crate) vertex_credentials_json: Option<String>,
     pub(crate) vertex_project: Option<String>,
     pub(crate) vertex_location: Option<String>,
+    pub(crate) bedrock_bearer_token: Option<String>,
+    pub(crate) bedrock_access_key_id: Option<String>,
+    pub(crate) bedrock_secret_access_key: Option<String>,
+    pub(crate) bedrock_session_token: Option<String>,
+    pub(crate) bedrock_profile: Option<String>,
+    pub(crate) bedrock_region: Option<String>,
+    pub(crate) bedrock_base_url: Option<String>,
+    pub(crate) bedrock_force_http1: bool,
     pub(crate) xai: Option<String>,
     pub(crate) xai_base_url: Option<String>,
     pub(crate) opencode: Option<String>,
@@ -114,6 +122,7 @@ fn provider_project_id(
 
 pub(crate) fn provider_keys(cfg: &roder_config::Config) -> ProviderKeys {
     let claude = cfg.providers.get(PROVIDER_CLAUDE_CODE);
+    let bedrock_cfg = cfg.providers.get(PROVIDER_BEDROCK);
     let openrouter_cfg = cfg.providers.get(PROVIDER_OPENROUTER);
     ProviderKeys {
         openai: first_env(&["OPENAI_API_KEY"])
@@ -172,6 +181,24 @@ pub(crate) fn provider_keys(cfg: &roder_config::Config) -> ProviderKeys {
         vertex_credentials_json: first_env(&["VERTEX_CREDENTIALS_JSON"]),
         vertex_project: provider_project_id(cfg, "vertex", &["VERTEX_PROJECT"]),
         vertex_location: first_env(&["VERTEX_LOCATION"]),
+        bedrock_bearer_token: provider_api_key(
+            cfg,
+            PROVIDER_BEDROCK,
+            &["AWS_BEARER_TOKEN_BEDROCK"],
+        ),
+        bedrock_access_key_id: first_env(&["AWS_ACCESS_KEY_ID"]),
+        bedrock_secret_access_key: first_env(&["AWS_SECRET_ACCESS_KEY"]),
+        bedrock_session_token: first_env(&["AWS_SESSION_TOKEN"]),
+        bedrock_profile: first_env(&["AWS_PROFILE"])
+            .or_else(|| bedrock_cfg.and_then(|p| p.profile.clone())),
+        bedrock_region: first_env(&["AWS_REGION", "AWS_DEFAULT_REGION"])
+            .or_else(|| bedrock_cfg.and_then(|p| p.region.clone())),
+        bedrock_base_url: provider_base_url(
+            cfg,
+            PROVIDER_BEDROCK,
+            &["BEDROCK_BASE_URL", "RODER_BEDROCK_BASE_URL"],
+        ),
+        bedrock_force_http1: first_env(&["AWS_BEDROCK_FORCE_HTTP1"]).as_deref() == Some("1"),
         xai: first_env(&["XAI_API_KEY", "RODER_XAI_API_KEY"])
             .or_else(|| cfg.providers.get("xai").and_then(|p| p.api_key.clone())),
         xai_base_url: first_env(&["RODER_XAI_BASE_URL", "XAI_BASE_URL"]),

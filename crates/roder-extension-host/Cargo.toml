@@ -19,6 +19,7 @@ roder-code-index.workspace = true
 roder-config.workspace = true
 roder-context.workspace = true
 roder-ext-anthropic = { workspace = true, optional = true }
+roder-ext-bedrock = { workspace = true, optional = true }
 roder-ext-browser-use = { workspace = true, optional = true }
 roder-ext-chrome = { workspace = true, optional = true }
 roder-ext-cua = { workspace = true, optional = true }
@@ -95,10 +96,11 @@ tokio.workspace = true
 # Build-time distributions. `base` is what the released `roder` binary ships;
 # everything else is opt-in. `full` turns every extension on.
 default = ["base"]
-base = ["anthropic", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "cua"]
+base = ["anthropic", "bedrock", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "cua"]
 hosted-runners = ["runner-blaxel", "runner-cloudflare", "runner-daytona", "runner-e2b", "runner-modal", "runner-runloop", "runner-sprites", "runner-vercel"]
 full = ["vertex", "opencode", "fireworks", "cursor", "xiaomi-mimo", "kimi-code", "synthetic", "deepseek", "hopper", "webwright", "chrome", "cua", "jev", "browser-use", "zerolang", "memory", "honcho", "knowledge", "design", "embeddings", "images", "speech", "firecrawl-search", "parallel-search", "perplexity-search", "synthetic-search", "mysql-session", "postgres-session", "base", "hosted-runners"]
 anthropic = ["dep:roder-ext-anthropic"]
+bedrock = ["dep:roder-ext-bedrock"]
 claude-code = ["dep:roder-ext-claude-code"]
 gemini = ["dep:roder-ext-gemini"]
 xai = ["dep:roder-ext-xai"]

@@ -79,6 +79,17 @@ pub const BUILT_IN_PROVIDERS: &[ProviderCatalogEntry] = &[
         supports_websockets: false,
     },
     ProviderCatalogEntry {
+        id: PROVIDER_BEDROCK,
+        name: "Amazon Bedrock",
+        kind: PROVIDER_KIND_BEDROCK,
+        default_model: "global.anthropic.claude-sonnet-4-6",
+        base_url: None,
+        env_key: Some("AWS_BEARER_TOKEN_BEDROCK"),
+        env_aliases: BEDROCK_ENV_ALIASES,
+        requires_auth: true,
+        supports_websockets: false,
+    },
+    ProviderCatalogEntry {
         id: PROVIDER_XAI,
         name: "xAI",
         kind: PROVIDER_KIND_XAI,

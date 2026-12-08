@@ -3,6 +3,7 @@ use serde::Serialize;
 use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
 mod anthropic;
+mod bedrock;
 mod constructors;
 mod context_window;
 mod deepseek;
@@ -46,6 +47,7 @@ pub const PROVIDER_ANTHROPIC: &str = "anthropic";
 pub const PROVIDER_CLAUDE_CODE: &str = "claude-code";
 pub const PROVIDER_GEMINI: &str = "gemini";
 pub const PROVIDER_VERTEX: &str = "vertex";
+pub const PROVIDER_BEDROCK: &str = "bedrock";
 pub const PROVIDER_GOOGLE: &str = "google";
 pub const PROVIDER_ZEROENTROPY: &str = "zeroentropy";
 pub const PROVIDER_XAI: &str = "xai";
@@ -70,6 +72,7 @@ pub const PROVIDER_KIND_ANTHROPIC: &str = "anthropic";
 pub const PROVIDER_KIND_CLAUDE_CODE: &str = "claude_code";
 pub const PROVIDER_KIND_GEMINI: &str = "gemini";
 pub const PROVIDER_KIND_VERTEX: &str = "vertex";
+pub const PROVIDER_KIND_BEDROCK: &str = "bedrock";
 pub const PROVIDER_KIND_XAI: &str = "xai";
 pub const PROVIDER_KIND_OPENCODE: &str = "opencode";
 pub const PROVIDER_KIND_OPENROUTER: &str = "openrouter";
@@ -262,6 +265,13 @@ pub const GEMINI_ENV_ALIASES: &[&str] = &[
 ];
 
 pub const VERTEX_ENV_ALIASES: &[&str] = &["VERTEX_CREDENTIALS_JSON"];
+
+pub const BEDROCK_ENV_ALIASES: &[&str] = &[
+    "AWS_ACCESS_KEY_ID",
+    "AWS_PROFILE",
+    "AWS_REGION",
+    "AWS_DEFAULT_REGION",
+];
 
 pub const XAI_ENV_ALIASES: &[&str] = &["RODER_XAI_API_KEY"];
 

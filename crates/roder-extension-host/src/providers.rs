@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use futures::stream;
 use roder_api::catalog::{
-    PROVIDER_ANTHROPIC, PROVIDER_CODEX, PROVIDER_CURSOR, PROVIDER_DEEPSEEK, PROVIDER_FIREWORKS,
-    PROVIDER_GEMINI, PROVIDER_HOPPER, PROVIDER_KIMI_CODE, PROVIDER_MOCK, PROVIDER_OPENAI,
-    PROVIDER_OPENCODE, PROVIDER_OPENCODE_GO, PROVIDER_OPENROUTER, PROVIDER_RODER_CLOUD,
-    PROVIDER_SUPERGROK, PROVIDER_SYNTHETIC, PROVIDER_VERTEX, PROVIDER_XAI, PROVIDER_XIAOMI_MIMO,
-    PROVIDER_XIAOMI_MIMO_TOKEN_PLAN, models_for_provider,
+    PROVIDER_ANTHROPIC, PROVIDER_BEDROCK, PROVIDER_CODEX, PROVIDER_CURSOR, PROVIDER_DEEPSEEK,
+    PROVIDER_FIREWORKS, PROVIDER_GEMINI, PROVIDER_HOPPER, PROVIDER_KIMI_CODE, PROVIDER_MOCK,
+    PROVIDER_OPENAI, PROVIDER_OPENCODE, PROVIDER_OPENCODE_GO, PROVIDER_OPENROUTER,
+    PROVIDER_RODER_CLOUD, PROVIDER_SUPERGROK, PROVIDER_SYNTHETIC, PROVIDER_VERTEX, PROVIDER_XAI,
+    PROVIDER_XIAOMI_MIMO, PROVIDER_XIAOMI_MIMO_TOKEN_PLAN, models_for_provider,
 };
 use roder_api::extension::{
     ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
@@ -18,6 +18,8 @@ use roder_api::inference::{
 };
 #[cfg(feature = "anthropic")]
 use roder_ext_anthropic::AnthropicExtension;
+#[cfg(feature = "bedrock")]
+use roder_ext_bedrock::{BedrockConfig, BedrockExtension};
 #[cfg(feature = "claude-code")]
 use roder_ext_claude_code::{ClaudeCodeConfig, ClaudeCodeExtension};
 #[cfg(feature = "cursor")]
@@ -103,6 +105,19 @@ pub(crate) fn install_inference_providers(
             credentials_json: config.vertex_credentials_json.clone(),
             project: config.vertex_project.clone(),
             location: config.vertex_location.clone(),
+        }))?;
+    }
+    #[cfg(feature = "bedrock")]
+    if declared(InferenceProviderSelection::Bedrock) {
+        builder.install(BedrockExtension::new(BedrockConfig {
+            bearer_token: config.bedrock_bearer_token.clone(),
+            access_key_id: config.bedrock_access_key_id.clone(),
+            secret_access_key: config.bedrock_secret_access_key.clone(),
+            session_token: config.bedrock_session_token.clone(),
+            profile: config.bedrock_profile.clone(),
+            region: config.bedrock_region.clone(),
+            base_url: config.bedrock_base_url.clone(),
+            force_http1: config.bedrock_force_http1,
         }))?;
     }
     #[cfg(feature = "xai")]
@@ -248,6 +263,7 @@ fn known_provider_id(id: &str) -> bool {
             | PROVIDER_ANTHROPIC
             | PROVIDER_GEMINI
             | PROVIDER_VERTEX
+            | PROVIDER_BEDROCK
             | PROVIDER_XAI
             | PROVIDER_SUPERGROK
             | PROVIDER_OPENCODE

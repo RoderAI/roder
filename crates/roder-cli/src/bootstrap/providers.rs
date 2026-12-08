@@ -1,9 +1,10 @@
 use roder_api::catalog::{
-    DEFAULT_MODEL_ID, PROVIDER_ANTHROPIC, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX, PROVIDER_CURSOR,
-    PROVIDER_DEEPSEEK, PROVIDER_FIREWORKS, PROVIDER_GEMINI, PROVIDER_HOPPER, PROVIDER_KIMI_CODE,
-    PROVIDER_MOCK, PROVIDER_OPENAI, PROVIDER_OPENCODE, PROVIDER_OPENCODE_GO, PROVIDER_OPENROUTER,
-    PROVIDER_RODER_CLOUD, PROVIDER_SUPERGROK, PROVIDER_SYNTHETIC, PROVIDER_VERTEX, PROVIDER_XAI,
-    PROVIDER_XIAOMI_MIMO, PROVIDER_XIAOMI_MIMO_TOKEN_PLAN, normalize_provider_id,
+    DEFAULT_MODEL_ID, PROVIDER_ANTHROPIC, PROVIDER_BEDROCK, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX,
+    PROVIDER_CURSOR, PROVIDER_DEEPSEEK, PROVIDER_FIREWORKS, PROVIDER_GEMINI, PROVIDER_HOPPER,
+    PROVIDER_KIMI_CODE, PROVIDER_MOCK, PROVIDER_OPENAI, PROVIDER_OPENCODE, PROVIDER_OPENCODE_GO,
+    PROVIDER_OPENROUTER, PROVIDER_RODER_CLOUD, PROVIDER_SUPERGROK, PROVIDER_SYNTHETIC,
+    PROVIDER_VERTEX, PROVIDER_XAI, PROVIDER_XIAOMI_MIMO, PROVIDER_XIAOMI_MIMO_TOKEN_PLAN,
+    normalize_provider_id,
 };
 use roder_extension_host::CustomInferenceProviderConfig;
 
@@ -50,6 +51,7 @@ fn is_builtin_provider_id(id: &str) -> bool {
             | "anthropic"
             | "gemini"
             | "vertex"
+            | "bedrock"
             | "xai"
             | "supergrok"
             | "opencode"
@@ -152,6 +154,17 @@ fn provider_can_be_registered(
         PROVIDER_GEMINI => keys.gemini.is_some(),
         PROVIDER_VERTEX => {
             keys.vertex_credentials_path.is_some() || keys.vertex_credentials_json.is_some()
+        }
+        PROVIDER_BEDROCK => {
+            keys.bedrock_bearer_token.is_some()
+                || (keys.bedrock_access_key_id.is_some()
+                    && keys.bedrock_secret_access_key.is_some())
+                || keys.bedrock_profile.is_some()
+                || keys.bedrock_region.is_some()
+                || keys.bedrock_base_url.is_some()
+                || env_nonempty("AWS_WEB_IDENTITY_TOKEN_FILE").is_some()
+                || env_nonempty("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI").is_some()
+                || env_nonempty("AWS_CONTAINER_CREDENTIALS_FULL_URI").is_some()
         }
         PROVIDER_XAI => keys.xai.is_some(),
         provider => custom_providers.iter().any(|custom| custom.id == provider),

@@ -245,6 +245,12 @@ pub const BUILT_IN_MODELS: &[ModelCatalogEntry] = &[
     opencode_cursor::MODEL_30,
     opencode_cursor::MODEL_31,
     opencode_cursor::MODEL_32,
+    bedrock::CLAUDE_SONNET_45,
+    bedrock::CLAUDE_HAIKU_45,
+    bedrock::CLAUDE_OPUS_46,
+    bedrock::CLAUDE_SONNET_46,
+    bedrock::NOVA_PRO,
+    bedrock::NOVA_LITE,
     ModelCatalogEntry {
         id: "text-embedding-3-large",
         display_name: "Text Embedding 3 Large",

@@ -60,11 +60,12 @@ tokio.workspace = true
 # released binary ships, `full` turns every extension on.
 default = ["base"]
 base = ["roder-extension-host/base", "roder-cloud"]
-full = ["roder-extension-host/full", "base", "antigravity", "hosted-runners", "anthropic", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "vertex", "opencode", "fireworks", "cursor", "xiaomi-mimo", "kimi-code", "synthetic", "deepseek", "hopper", "runner-blaxel", "runner-cloudflare", "runner-daytona", "runner-e2b", "runner-modal", "runner-runloop", "runner-sprites", "runner-vercel", "webwright", "chrome", "cua", "jev", "browser-use", "zerolang", "memory", "honcho", "knowledge", "design", "embeddings", "images", "speech", "firecrawl-search", "parallel-search", "perplexity-search", "synthetic-search", "mysql-session", "postgres-session"]
+full = ["roder-extension-host/full", "base", "antigravity", "hosted-runners", "anthropic", "bedrock", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "vertex", "opencode", "fireworks", "cursor", "xiaomi-mimo", "kimi-code", "synthetic", "deepseek", "hopper", "runner-blaxel", "runner-cloudflare", "runner-daytona", "runner-e2b", "runner-modal", "runner-runloop", "runner-sprites", "runner-vercel", "webwright", "chrome", "cua", "jev", "browser-use", "zerolang", "memory", "honcho", "knowledge", "design", "embeddings", "images", "speech", "firecrawl-search", "parallel-search", "perplexity-search", "synthetic-search", "mysql-session", "postgres-session"]
 hosted-runners = ["roder-extension-host/hosted-runners"]
 # Antigravity sign-in and setup commands.
 antigravity = ["dep:roder-ext-antigravity-backend"]
 anthropic = ["roder-extension-host/anthropic"]
+bedrock = ["roder-extension-host/bedrock"]
 claude-code = ["roder-extension-host/claude-code"]
 gemini = ["roder-extension-host/gemini"]
 xai = ["roder-extension-host/xai"]
