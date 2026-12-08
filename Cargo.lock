@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.4.45"
+version = "0.4.46"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -4177,7 +4177,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4204,7 +4204,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.7.17"
+version = "0.7.18"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -4288,7 +4288,7 @@ dependencies = [
 
 [[package]]
 name = "roder-code-index"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "ignore",
@@ -4302,7 +4302,7 @@ dependencies = [
 
 [[package]]
 name = "roder-codex-auth"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4332,7 +4332,7 @@ dependencies = [
 
 [[package]]
 name = "roder-config"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -4377,7 +4377,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4591,7 +4591,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-claude-code"
-version = "0.4.9"
+version = "0.4.10"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4864,7 +4864,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-inference-router"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5078,7 +5078,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-openai-responses"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -5624,7 +5624,7 @@ dependencies = [
 
 [[package]]
 name = "roder-extension-host"
-version = "0.7.9"
+version = "0.7.10"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5767,7 +5767,7 @@ dependencies = [
 
 [[package]]
 name = "roder-search"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ignore",
  "regex",
@@ -5828,7 +5828,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tools"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "anyhow",
  "async-trait",
