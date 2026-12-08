@@ -1,3 +1,13 @@
+## 0.4.22 (2026-12-08)
+
+### Fixes
+
+#### Keep typing responsive in long terminal sessions
+
+Reuse the transcript layout while editing, jump directly to the visible rows,
+and update the changed tail during streaming. Scrolling and mouse targeting
+continue to work past 65,535 transcript rows.
+
 ## 0.4.21 (2026-12-08)
 
 ### Fixes
