@@ -14,10 +14,18 @@ use ratatui::{
 /// Ratatui spans have no user metadata. Use the otherwise unused underline
 /// color to carry a link ID through Markdown tables, animation, and Paragraph's
 /// wrapping. The tag is removed before the cells or spans leave the renderer.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct LinkTargets(Vec<Arc<str>>);
 
 impl LinkTargets {
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(super) fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
+
     pub(super) fn tag_url(&mut self, url: &str, style: Style) -> Style {
         if !["https://", "http://", "mailto:"].iter().any(|prefix| {
             url.strip_prefix(prefix)

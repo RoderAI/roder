@@ -17,7 +17,6 @@ mod virtualization;
 
 use std::{
     collections::HashMap,
-    hash::{Hash, Hasher},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -283,7 +282,7 @@ pub(super) enum TimelineFocus {
 pub(super) struct TimelineRender {
     pub text: Text<'static>,
     #[allow(dead_code)]
-    pub scroll: u16,
+    pub scroll: usize,
     pub text_scroll: u16,
 }
 
@@ -294,16 +293,30 @@ struct TimelineRenderCacheKey {
     selected: Option<usize>,
     show_all_tools: bool,
     message_folding: bool,
-    fold_state_hash: u64,
 }
 
 #[derive(Debug, Clone)]
 struct TimelineRenderCache {
     key: TimelineRenderCacheKey,
     lines: Vec<Line<'static>>,
+    line_ends: Vec<usize>,
     row_items: Vec<(usize, usize)>,
+    items: Vec<CachedTimelineItem>,
     visual_height: usize,
+    tool_visibility: layout::ToolVisibility,
+    latest_reasoning: Option<usize>,
+    first_running_tool: Option<usize>,
+    animation_frame: u64,
     link_targets: Arc<LinkTargets>,
+    #[cfg(test)]
+    rebuilt_from: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CachedTimelineItem {
+    line_start: usize,
+    link_start: usize,
+    last_row: Option<usize>,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -326,6 +339,8 @@ pub(super) struct TimelineState {
     subagent_trace_indices: HashMap<SubagentTraceId, usize>,
     plan_review_indices: HashMap<String, usize>,
     render_cache: Option<TimelineRenderCache>,
+    render_dirty_from: Option<usize>,
+    streaming_item: Option<usize>,
     selected: Option<usize>,
     fold_state: TranscriptFoldState,
     focus: TimelineFocus,

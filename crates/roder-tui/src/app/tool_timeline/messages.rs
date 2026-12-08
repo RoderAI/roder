@@ -39,13 +39,11 @@ impl TimelineState {
         self.focus = TimelineFocus::Composer;
         self.selected = None;
         self.auto_follow = true;
-        self.invalidate_render_cache();
     }
 
     pub fn follow_latest(&mut self) {
         self.auto_follow = true;
         self.selected = None;
-        self.invalidate_render_cache();
     }
 
     pub fn scroll_offset(&self) -> usize {
@@ -125,7 +123,9 @@ impl TimelineState {
     pub fn render_image_previews(&self, frame: &mut ratatui::Frame<'_>, area: Rect) {
         if let Some(cache) = &self.render_cache {
             self.image_previews
-                .render(frame, area, self.scroll_offset, &cache.row_items);
+                .render(frame, area, self.scroll_offset, |index| {
+                    cache.items.get(index).and_then(|item| item.last_row)
+                });
         }
     }
 
@@ -177,7 +177,7 @@ impl TimelineState {
         {
             existing.text.push_str(text);
             existing.sync_animation();
-            self.invalidate_render_cache();
+            self.refresh_last_message();
             self.follow_live_updates_from_composer();
             return;
         }
@@ -200,7 +200,7 @@ impl TimelineState {
             && existing.phase == phase
         {
             existing.push_delta(text, now);
-            self.invalidate_render_cache();
+            self.refresh_last_message();
             self.follow_live_updates_from_composer();
             return;
         }
@@ -208,6 +208,7 @@ impl TimelineState {
         self.push_item(TimelineItemKind::Assistant(AssistantMessage::streaming(
             text, phase, now,
         )));
+        self.refresh_last_message();
     }
 
     pub fn push_reasoning_delta(&mut self, text: &str) {
@@ -217,7 +218,7 @@ impl TimelineState {
         {
             existing.text.push_str(text);
             existing.sync_animation();
-            self.invalidate_render_cache();
+            self.refresh_last_message();
             self.follow_live_updates_from_composer();
             return;
         }
@@ -240,7 +241,7 @@ impl TimelineState {
         }) = self.items.last_mut()
         {
             existing.push_delta(text, now);
-            self.invalidate_render_cache();
+            self.refresh_last_message();
             self.follow_live_updates_from_composer();
             return;
         }
@@ -248,6 +249,7 @@ impl TimelineState {
         self.push_item(TimelineItemKind::Reasoning(AnimatedMessage::streaming(
             text, now,
         )));
+        self.refresh_last_message();
     }
 
     pub fn latest_reasoning_heading(&self) -> Option<String> {
@@ -279,74 +281,69 @@ impl TimelineState {
     }
 
     pub fn flush_streaming_animation(&mut self) -> bool {
-        let mut changed = false;
-        for item in &mut self.items {
-            match &mut item.kind {
-                TimelineItemKind::Assistant(message) => changed |= message.animator.flush(),
-                TimelineItemKind::Reasoning(message) => changed |= message.animator.flush(),
-                _ => {}
-            }
-        }
-        if changed {
-            self.invalidate_render_cache();
-        }
-        changed
+        self.update_streaming_animation(StreamAnimator::flush)
     }
 
     pub fn tick_streaming_animation(&mut self, now: Instant, width: u16) -> bool {
-        let mut changed = false;
-        for item in &mut self.items {
-            match &mut item.kind {
-                TimelineItemKind::Assistant(message) => {
-                    changed |= message.animator.tick(now, width);
-                }
-                TimelineItemKind::Reasoning(message) => {
-                    changed |= message.animator.tick(now, width);
-                }
-                _ => {}
-            }
-        }
+        let changed = self.update_streaming_animation(|animator| animator.tick(now, width));
         if changed {
-            self.invalidate_render_cache();
             self.follow_live_updates_from_composer();
         }
         changed
     }
 
     pub fn has_streaming_animation(&self) -> bool {
-        self.items.iter().any(|item| {
-            matches!(
-                &item.kind,
-                TimelineItemKind::Assistant(message) if message.animator.is_animating()
-            ) || matches!(
-                &item.kind,
-                TimelineItemKind::Reasoning(message) if message.animator.is_animating()
-            )
-        })
+        self.streaming_item.is_some()
     }
 
-    pub(super) fn has_dynamic_render(&self) -> bool {
-        self.has_streaming_animation()
-            || self.items.iter().any(|item| {
-                matches!(
-                    &item.kind,
-                    TimelineItemKind::Tool(tool) if tool.status == ToolTimelineStatus::Running
-                )
-            })
+    fn refresh_last_message(&mut self) {
+        let index = self.items.len() - 1;
+        if let Some(animator) = self.items[index].animator_mut() {
+            if animator.is_animating() {
+                debug_assert!(self.streaming_item.is_none_or(|active| active == index));
+                self.streaming_item = Some(index);
+            } else if self.streaming_item == Some(index) {
+                self.streaming_item = None;
+            }
+        }
+        self.mutate_item(index);
+    }
+
+    fn update_streaming_animation(
+        &mut self,
+        update: impl FnOnce(&mut StreamAnimator) -> bool,
+    ) -> bool {
+        let Some(index) = self.streaming_item.take() else {
+            return false;
+        };
+        let Some(animator) = self.items[index].animator_mut() else {
+            return false;
+        };
+        let changed = update(animator);
+        self.streaming_item = animator.is_animating().then_some(index);
+        if changed {
+            self.mutate_item(index);
+        }
+        changed
     }
 
     pub(super) fn invalidate_render_cache(&mut self) {
         self.render_cache = None;
+        self.render_dirty_from = None;
     }
 
     pub(super) fn mutate_item(&mut self, index: usize) {
-        if index < self.items.len() {
-            self.invalidate_render_cache();
+        if self.render_cache.is_some() && index < self.items.len() {
+            self.render_dirty_from = Some(
+                self.render_dirty_from
+                    .map_or(index, |previous| previous.min(index)),
+            );
         }
     }
 
     pub(super) fn prepend_item(&mut self, kind: TimelineItemKind) {
         self.items.insert(0, TimelineItem { kind });
+        self.streaming_item = self.streaming_item.map(|index| index + 1);
         self.image_previews.prepend();
         self.selected = self.selected.map(|index| {
             if index == TOOL_OVERFLOW_INDEX {
@@ -390,6 +387,16 @@ impl TimelineState {
     pub(super) fn follow_live_updates_from_composer(&mut self) {
         if self.focus == TimelineFocus::Composer {
             self.auto_follow = true;
+        }
+    }
+}
+
+impl TimelineItem {
+    fn animator_mut(&mut self) -> Option<&mut StreamAnimator> {
+        match &mut self.kind {
+            TimelineItemKind::Assistant(message) => Some(&mut message.animator),
+            TimelineItemKind::Reasoning(message) => Some(&mut message.animator),
+            _ => None,
         }
     }
 }

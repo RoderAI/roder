@@ -326,6 +326,111 @@ fn timeline_static_render_cache_invalidates_on_new_item() {
 }
 
 #[test]
+fn composer_redraws_reuse_long_timeline_and_follow_past_u16_rows() {
+    let mut timeline = TimelineState::default();
+    let history_len = 70_000;
+    for index in 0..history_len {
+        timeline.push_system(format!("event {index}"));
+    }
+    let area = Rect::new(0, 3, 90, 12);
+    let (first, cached_links) = timeline.render_with_links(dark_theme(), area, 0);
+    assert!(first.scroll > usize::from(u16::MAX));
+    assert!(
+        first
+            .text
+            .lines
+            .iter()
+            .any(|line| line_text(line).contains("event 69999"))
+    );
+
+    // Each composer edit calls focus_composer. Height can change as the composer wraps.
+    for frame in 1..=30 {
+        timeline.focus_composer();
+        let resized = Rect {
+            height: area.height - (frame % 2) as u16,
+            ..area
+        };
+        let (next, links) = timeline.render_with_links(dark_theme(), resized, frame);
+        assert!(Arc::ptr_eq(&cached_links, &links));
+        assert!(next.scroll >= first.scroll);
+        assert!(next.text.lines.len() <= usize::from(area.height) + TIMELINE_OVERSCAN_ROWS);
+        assert!(
+            timeline
+                .hit_rows
+                .iter()
+                .any(|(_, index)| *index == history_len - 1)
+        );
+    }
+}
+
+#[test]
+fn streaming_updates_rebuild_only_the_changed_tail() {
+    let mut timeline = TimelineState::default();
+    for index in 0..1_000 {
+        timeline.push_system(format!("event {index}"));
+    }
+    timeline.push_assistant_delta("[previous link](https://example.com/previous)", None);
+    let active_index = timeline.items.len();
+    let now = Instant::now();
+    timeline.push_assistant_delta_streaming_at("Starting", Some("commentary".into()), now);
+    let area = Rect::new(0, 0, 80, 12);
+    timeline.render(dark_theme(), area);
+    assert!(timeline.has_streaming_animation());
+
+    timeline.push_assistant_delta_streaming_at(" the rest.", Some("commentary".into()), now);
+    assert!(timeline.flush_streaming_animation());
+    assert!(!timeline.has_streaming_animation());
+    let incremental = timeline.render(dark_theme(), area);
+    assert_eq!(
+        timeline.render_cache.as_ref().unwrap().rebuilt_from,
+        active_index
+    );
+    assert!(
+        incremental
+            .text
+            .lines
+            .iter()
+            .any(|line| line_text(line).contains("Starting the rest."))
+    );
+    let hit_rows = timeline.hit_rows.clone();
+
+    timeline.invalidate_render_cache();
+    let rebuilt = timeline.render(dark_theme(), area);
+    assert_eq!(incremental.text, rebuilt.text);
+    assert_eq!(incremental.scroll, rebuilt.scroll);
+    assert_eq!(timeline.hit_rows, hit_rows);
+}
+
+#[test]
+fn running_tool_animation_does_not_rebuild_old_rows() {
+    let mut timeline = TimelineState::default();
+    for index in 0..1_000 {
+        timeline.push_system(format!("event {index}"));
+    }
+    record_tool(
+        &mut timeline,
+        "running",
+        "exec_command",
+        r#"{"cmd":"cargo test"}"#,
+    );
+    let area = Rect::new(0, 0, 80, 12);
+    timeline.render_with_links(dark_theme(), area, 0);
+    timeline.focus_composer();
+    timeline.render_with_links(dark_theme(), area, 1);
+    assert_eq!(timeline.render_cache.as_ref().unwrap().rebuilt_from, 1_000);
+    timeline.record_tool_output_delta("running", "compiling");
+    let updated = timeline.render_with_frame(dark_theme(), area, 1);
+    assert!(
+        updated
+            .text
+            .lines
+            .iter()
+            .any(|line| line_text(line).contains("compiling"))
+    );
+    assert_eq!(timeline.render_cache.as_ref().unwrap().rebuilt_from, 1_000);
+}
+
+#[test]
 fn long_timeline_virtualization_bounds_mixed_transcript_output() {
     let mut timeline = TimelineState::default();
     for index in 0..250 {
@@ -347,7 +452,7 @@ fn long_timeline_virtualization_bounds_mixed_transcript_output() {
         false,
         Some("expanded output\nsecond line".to_string()),
     );
-    timeline.fold_state.toggle("call_expand".to_string());
+    timeline.set_tool_expanded("call_expand", true);
     record_tool(&mut timeline, "call_diff", "apply_patch", "");
     timeline.record_tool_delta(
         "call_diff",

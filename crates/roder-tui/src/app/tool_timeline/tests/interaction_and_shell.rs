@@ -54,7 +54,7 @@ fn mouse_wheel_scrolls_fast_and_reverses_direction_immediately() {
     assert!(timeline.handle_mouse(wheel_up));
     let after_up = timeline.render(dark_theme(), area).scroll;
 
-    assert_eq!(usize::from(at_bottom - after_up), 10);
+    assert_eq!(at_bottom - after_up, 10);
 
     let wheel_down = mouse_event(MouseEventKind::ScrollDown, 2, 4);
     assert!(timeline.handle_mouse(wheel_down));
@@ -76,7 +76,7 @@ fn page_keys_use_viewport_sized_scroll_steps() {
     assert!(timeline.handle_key(key(KeyCode::PageUp)));
     let after_page_up = timeline.render(dark_theme(), area).scroll;
 
-    assert_eq!(at_bottom - after_page_up, area.height - 1);
+    assert_eq!(at_bottom - after_page_up, usize::from(area.height - 1));
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn collapsed_exec_is_a_single_summary_and_expands_to_the_raw_command() {
     assert!(narrow.text.lines[0].width() <= 26);
     assert!(line_text(&narrow.text.lines[0]).contains("Search"));
 
-    timeline.fold_state.set_expanded("call_exec", true);
+    timeline.set_tool_expanded("call_exec", true);
     let lines = rendered_lines_at(&mut timeline, 100, 10);
     assert!(lines.iter().any(|line| line.contains(command)));
     assert!(lines.iter().any(|line| line == "match.rs:1:todo"));
