@@ -63,6 +63,21 @@ pub fn build_workspace_merkle_with_options(
     }
 
     let scopes = canonical_scopes(&workspace_root, &options.scopes)?;
+    if workspace_root == Path::new("/") && scopes.iter().any(|scope| scope == Path::new("/")) {
+        let root_hash = hash_node("dir", Path::new(""), &[]);
+        return Ok(MerkleBuild {
+            tree: WorkspaceMerkleTree {
+                workspace_root,
+                root_hash,
+                similarity_hash: WorkspaceSimilarityHash {
+                    algorithm: "roder-simhash-v1".to_string(),
+                    value: similarity_hash(&[]),
+                },
+                nodes: Vec::new(),
+            },
+            files: Vec::new(),
+        });
+    }
     let mut files = Vec::new();
     let mut directory_children: BTreeMap<PathBuf, BTreeSet<MerkleHash>> = BTreeMap::new();
 
@@ -248,6 +263,14 @@ fn should_skip(root: &Path, entry: &DirEntry) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return true;
     };
+    if root == Path::new("/")
+        && let Some(first) = rel.components().next()
+    {
+        let top = first.as_os_str().to_string_lossy();
+        if matches!(top.as_ref(), "proc" | "sys" | "dev" | "run") {
+            return true;
+        }
+    }
     rel.components().any(|component| {
         let value = component.as_os_str().to_string_lossy();
         matches!(
@@ -345,6 +368,14 @@ mod tests {
         assert_eq!(diff.changed_files, vec![PathBuf::from("src/a.rs")]);
         assert_eq!(diff.deleted_files, vec![PathBuf::from("src/b.rs")]);
         assert_ne!(first.tree.root_hash, second.tree.root_hash);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn root_filesystem_workspace_returns_empty_immediately() {
+        let build = build_workspace_merkle(Path::new("/")).unwrap();
+        assert!(build.files.is_empty());
+        assert!(build.tree.nodes.is_empty());
     }
 
     fn write(path: PathBuf, contents: &str) {

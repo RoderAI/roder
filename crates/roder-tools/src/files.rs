@@ -72,7 +72,19 @@ impl ToolExecutor for ReadFileTool {
         ctx.require_workspace()?;
         let args = parse::<ReadFileArgs>(&call)?;
         let backend = backend_from_context_or_fallback(&ctx, &self.workspace, &self.backend)?;
-        let (path, text) = backend.read_text(&args.path).await?;
+        let (path, text) = match backend.read_text(&args.path).await {
+            Ok(loaded) => loaded,
+            Err(read_err) => {
+                if let Ok((img_path, bytes)) = backend.read_bytes(&args.path).await
+                    && let Some(mime_type) = crate::view_image::detect_image_mime(&bytes)
+                {
+                    return Ok(crate::view_image::build_image_tool_result(
+                        call, img_path, &bytes, mime_type,
+                    ));
+                }
+                return Err(read_err);
+            }
+        };
         let start_line = args.start_line.unwrap_or(1).max(1);
         let limit = clamp_limit(args.limit);
         let response_format = args.response_format.unwrap_or_default();

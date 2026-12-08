@@ -196,6 +196,11 @@ impl AppServer {
         let cfg = self.runtime.status().await;
         let requested_selection = if let Some(selection) = selection {
             self.resolve_model_select_choice(selection, false).await?.0
+        } else if is_auto_selection(model_provider.as_deref(), model.as_deref()) {
+            let auto = roder_protocol::ModelSelectChoice::Auto {
+                option_id: roder_api::catalog::MODEL_AUTO.to_string(),
+            };
+            self.resolve_model_select_choice(auto, false).await?.0
         } else if model_provider.is_some() || model.is_some() || reasoning.is_some() {
             let (provider, model) =
                 crate::handlers::provider::resolve_native_backend_provider_model(
@@ -483,4 +488,9 @@ impl AppServer {
             .map_err(internal_error)?;
         Ok(serde_json::to_value(ThreadResolveUserInputResult { resolved }).unwrap())
     }
+}
+
+fn is_auto_selection(provider: Option<&str>, model: Option<&str>) -> bool {
+    provider.is_some_and(|p| p.eq_ignore_ascii_case(roder_api::catalog::PROVIDER_AUTO))
+        || model.is_some_and(|m| m.eq_ignore_ascii_case(roder_api::catalog::MODEL_AUTO))
 }

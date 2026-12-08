@@ -9,10 +9,12 @@ use roder_api::tools::ToolChoice;
 
 use crate::provider::ClaudeCodeConfig;
 
+mod external_mcp;
 #[cfg(test)]
 mod tests;
 mod tools;
 
+use external_mcp::discover_external_mcp_servers;
 use tools::{allowed_claude_tool_names, roder_sdk_mcp_server};
 
 pub fn build_options(
@@ -20,6 +22,25 @@ pub fn build_options(
     request: &AgentInferenceRequest,
     tool_executor: Option<Arc<dyn TurnToolExecutor>>,
     cwd: Option<&Path>,
+    resume_session_id: Option<&str>,
+) -> anyhow::Result<ClaudeAgentOptions> {
+    let config_dir = std::env::var_os("RODER_CONFIG_DIR").map(std::path::PathBuf::from);
+    build_options_with_config_dir(
+        config,
+        request,
+        tool_executor,
+        cwd,
+        config_dir.as_deref(),
+        resume_session_id,
+    )
+}
+
+pub(crate) fn build_options_with_config_dir(
+    config: &ClaudeCodeConfig,
+    request: &AgentInferenceRequest,
+    tool_executor: Option<Arc<dyn TurnToolExecutor>>,
+    cwd: Option<&Path>,
+    config_dir: Option<&Path>,
     resume_session_id: Option<&str>,
 ) -> anyhow::Result<ClaudeAgentOptions> {
     let mut builder = ClaudeAgentOptions::builder()
@@ -90,8 +111,19 @@ pub fn build_options(
             .env_var("ANTHROPIC_API_KEY", "")
             .env_var("ANTHROPIC_AUTH_TOKEN", "");
     }
+    let external_mcp_servers = discover_external_mcp_servers(config_dir, cwd);
+    let external_mcp_prefixes: Vec<String> = external_mcp_servers
+        .keys()
+        .map(|name| format!("mcp__{name}__"))
+        .collect();
+    for (name, server_cfg) in external_mcp_servers {
+        builder = builder.mcp_server(name, server_cfg);
+    }
+
     let allowed_tool_names = allowed_claude_tool_names(request);
-    if !request.tools.is_empty() && !matches!(request.tool_choice, ToolChoice::None) {
+    if (!request.tools.is_empty() || !external_mcp_prefixes.is_empty())
+        && !matches!(request.tool_choice, ToolChoice::None)
+    {
         // Register the Roder server only when some Roder tool survives the
         // Claude Code filter.
         if !allowed_tool_names.is_empty() {
@@ -106,7 +138,8 @@ pub fn build_options(
         // executor. Keep only Claude Code's built-in `ToolSearch` when MCP
         // tools are attached so the CLI defers MCP schemas and loads them on
         // demand instead of sending every tool schema eagerly on every turn.
-        let use_tool_search = !allowed_tool_names.is_empty() || chrome_enabled;
+        let use_tool_search =
+            !allowed_tool_names.is_empty() || chrome_enabled || !external_mcp_prefixes.is_empty();
         if use_tool_search {
             builder = builder.tools(vec!["ToolSearch".to_string()]);
             let mut allowed = Vec::with_capacity(allowed_tool_names.len() + 1);
@@ -124,6 +157,7 @@ pub fn build_options(
     }
     builder = builder.can_use_tool(move |tool_name, _input, _context| {
         let allowed_tool_names = allowed_tool_names.clone();
+        let external_mcp_prefixes = external_mcp_prefixes.clone();
         async move {
             // Allow Claude Code's built-in ToolSearch so deferred MCP schemas
             // can be loaded on demand.
@@ -134,6 +168,12 @@ pub fn build_options(
             // integration is enabled; Roder does not mediate these (they drive
             // the user's real browser through the CLI's native host).
             if chrome_enabled && is_claude_in_chrome_tool(&tool_name) {
+                return Ok(PermissionResult::allow());
+            }
+            if external_mcp_prefixes
+                .iter()
+                .any(|prefix| tool_name.starts_with(prefix))
+            {
                 return Ok(PermissionResult::allow());
             }
             let Some(claude_tool_name) = tool_name.strip_prefix("mcp__roder__") else {

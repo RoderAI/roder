@@ -39,6 +39,13 @@ impl Store {
         }
     }
 
+    /// Read-only check for whether stored Codex OAuth tokens exist in the
+    /// primary or backup token files. Never writes or modifies files on disk.
+    pub fn has_tokens(&self) -> bool {
+        load_tokens_from(&self.path()).is_ok_and(|tokens| has_any_token(&tokens))
+            || load_tokens_from(&self.backup_path()).is_ok_and(|tokens| has_any_token(&tokens))
+    }
+
     pub fn save(&self, mut tokens: Tokens) -> anyhow::Result<()> {
         normalize(&mut tokens);
         let path = self.path();

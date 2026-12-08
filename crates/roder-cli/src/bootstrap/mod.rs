@@ -1,3 +1,4 @@
+pub(crate) mod auto_and_mcp;
 pub(crate) mod provider_keys;
 pub(crate) mod providers;
 pub(crate) mod runtime_config;
@@ -7,7 +8,7 @@ pub(crate) mod web_search;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use roder_api::catalog::{DEFAULT_MODEL_ID, PROVIDER_MOCK};
+use roder_api::catalog::{DEFAULT_MODEL_ID, MODEL_AUTO, PROVIDER_AUTO, PROVIDER_MOCK};
 use roder_api::policy_mode::PolicyMode;
 use roder_core::model_profiles::resolve_model_profiles;
 use roder_core::{Runtime, RuntimeConfig};
@@ -25,6 +26,7 @@ use crate::stats;
 use provider_keys::provider_keys;
 use providers::{
     custom_inference_providers, repair_unregistered_default_provider, resolve_provider_model,
+    select_initial_auto_baseline,
 };
 use runtime_config::{
     model_profile_overrides_from_config, resolve_dynamic_workflows_config,
@@ -58,7 +60,6 @@ pub(crate) async fn build_runtime_with_config(
     let policy_mode = resolve_policy_mode(&options, &cfg)?;
     let runtime_profile = resolve_runtime_profile(&options, &cfg)?;
     let speed_policy = resolve_speed_policy_config(cfg.speed_policy.as_ref());
-    let inference_router = resolve_inference_router_config(cfg.inference_router.as_ref())?;
     let dynamic_workflows = resolve_dynamic_workflows_config(cfg.dynamic_workflows.as_ref());
     let reliability = resolve_reliability_config(cfg.reliability.as_ref(), runtime_profile);
     let custom_inference_provider_configs = custom_inference_providers(&cfg);
@@ -71,6 +72,16 @@ pub(crate) async fn build_runtime_with_config(
         } else {
             resolve_provider_model(cfg.provider, cfg.model)
         };
+    let auto_mode_requested = default_provider == PROVIDER_AUTO
+        || configured_model
+            .as_deref()
+            .is_some_and(|model| model.eq_ignore_ascii_case(MODEL_AUTO));
+    if auto_mode_requested {
+        let (baseline_provider, baseline_model) =
+            select_initial_auto_baseline(&keys, &custom_inference_provider_configs);
+        default_provider = baseline_provider;
+        configured_model = Some(baseline_model);
+    }
     if let Some(repair) = repair_unregistered_default_provider(
         &default_provider,
         &keys,
@@ -98,6 +109,17 @@ pub(crate) async fn build_runtime_with_config(
             DEFAULT_MODEL_ID.to_string()
         }
     });
+    let effective_inference_router_cfg = if auto_mode_requested {
+        Some(auto_and_mcp::auto_frontier_router_config(
+            cfg.inference_router.as_ref(),
+            &default_provider,
+            &default_model,
+        ))
+    } else {
+        cfg.inference_router.clone()
+    };
+    let inference_router =
+        resolve_inference_router_config(effective_inference_router_cfg.as_ref())?;
     let agent_swarm_config = roder_config::resolve_agent_swarm_config(cfg.agent_swarm.as_ref());
     let subagents = resolve_subagents_config(
         cfg.subagents.as_ref(),
@@ -137,8 +159,13 @@ pub(crate) async fn build_runtime_with_config(
     let tool_search = resolve_tool_search_config(cfg.tool_search.as_ref());
     let provider_tool_search = resolve_provider_tool_search_configs(&cfg.providers);
     let model_tool_search = resolve_model_tool_search_configs(&cfg.models);
-    let extra_extensions =
+    let mut extra_extensions =
         stats::extensions_with_usage_analytics(distribution_extensions(), cfg.analytics.clone());
+    if let Some(mcp_ext) =
+        auto_and_mcp::discover_http_mcp_extension(&extra_extensions, workspace.as_deref()).await
+    {
+        extra_extensions.0.push(mcp_ext);
+    }
     let inference_providers =
         distribution_inference_providers().unwrap_or_else(|| stock_inference_providers(&keys));
     let custom_chat_providers = custom_inference_provider_configs
@@ -230,7 +257,7 @@ pub(crate) async fn build_runtime_with_config(
         policy_mode,
         notifications,
         remote_runner_destination: remote_runner_destination.clone(),
-        inference_router: cfg.inference_router.clone(),
+        inference_router: effective_inference_router_cfg,
         extra_extensions,
         github_review: roder_extension_host::github_review_config(cfg.review.as_ref())?,
         process_extensions: packages::merged_process_extensions(
@@ -305,7 +332,12 @@ pub(crate) async fn build_runtime_with_config(
         eprintln!("warning: discovery catalog unavailable: {error:#}");
     }
 
-    Ok((runtime, default_model))
+    let startup_model = if auto_mode_requested {
+        MODEL_AUTO.to_string()
+    } else {
+        default_model
+    };
+    Ok((runtime, startup_model))
 }
 
 /**

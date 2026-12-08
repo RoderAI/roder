@@ -470,7 +470,8 @@ async fn codex_http_zstd_turn_state_and_separated_timeouts() {
             }
             let body = bytes[header_end..header_end + content_len].to_vec();
             recorded.lock().unwrap().push((headers, body));
-            let sse = "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_sticky\"}}\n\n";
+            let sse =
+                "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_sticky\"}}\n\n";
             let reply = if turn == 2 {
                 let err_body = "{\"error\":{\"message\":\"stale turn state\"}}";
                 format!(
@@ -548,8 +549,16 @@ async fn codex_http_zstd_turn_state_and_separated_timeouts() {
         assert_eq!(json0["model"], "gpt-6-luna");
         assert!(!captured[0].0.contains("x-codex-turn-state:"));
         assert!(captured[1].0.contains("session_id: thread-sticky-1"));
-        assert!(captured[1].0.contains("x-codex-turn-state: sticky-route-xyz"));
-        assert!(captured[2].0.contains("x-codex-turn-state: sticky-route-xyz"));
+        assert!(
+            captured[1]
+                .0
+                .contains("x-codex-turn-state: sticky-route-xyz")
+        );
+        assert!(
+            captured[2]
+                .0
+                .contains("x-codex-turn-state: sticky-route-xyz")
+        );
         assert!(
             !captured[3].0.contains("x-codex-turn-state:"),
             "stale turn state should be evicted after non-2xx failure: {}",

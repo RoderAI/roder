@@ -101,33 +101,54 @@ impl ToolExecutor for ViewImageTool {
             ));
         };
 
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        let url = data_url(mime_type, &encoded);
-        let text = format!(
-            "Viewing image {path} ({mime_type}, {} bytes). The image is attached below.",
-            bytes.len()
-        );
-        Ok(result(
-            call,
-            text,
-            json!({
-                "path": path,
-                "mime_type": mime_type,
-                "byte_size": bytes.len(),
-                VIEW_IMAGE_DISPLAY_KEY: {
-                    "image_url": url,
-                    "detail": "auto",
-                },
-            }),
-            false,
-        ))
+        Ok(build_image_tool_result(call, path, &bytes, mime_type))
     }
+}
+
+pub(crate) fn build_image_tool_result(
+    call: ToolCall,
+    path: String,
+    bytes: &[u8],
+    mime_type: &str,
+) -> ToolResult {
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return result(
+            call,
+            format!(
+                "image {path} is {} bytes, over the {} byte view_image limit",
+                bytes.len(),
+                MAX_IMAGE_BYTES
+            ),
+            json!({ "path": path }),
+            true,
+        );
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let url = data_url(mime_type, &encoded);
+    let text = format!(
+        "Viewing image {path} ({mime_type}, {} bytes). The image is attached below.",
+        bytes.len()
+    );
+    result(
+        call,
+        text,
+        json!({
+            "path": path,
+            "mime_type": mime_type,
+            "byte_size": bytes.len(),
+            VIEW_IMAGE_DISPLAY_KEY: {
+                "image_url": url,
+                "detail": "auto",
+            },
+        }),
+        false,
+    )
 }
 
 /// Identify the image format from its magic bytes, returning the MIME type.
 /// Detection is content-based rather than extension-based so a mislabeled or
 /// extensionless file is still handled correctly (and non-images are rejected).
-fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
     const PNG: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
     if bytes.starts_with(PNG) {
         return Some("image/png");
@@ -248,5 +269,42 @@ mod tests {
             Some("image/webp")
         );
         assert_eq!(detect_image_mime(b"plain text"), None);
+    }
+
+    #[tokio::test]
+    async fn read_file_attaches_image_instead_of_utf8_error() {
+        let (root, workspace, backend) = temp_workspace("read-file-image");
+        std::fs::write(root.join("diagram.png"), PNG_BYTES).unwrap();
+
+        let mut registry = roder_api::tools::ToolRegistry::default();
+        let mut registrar = crate::registration::ToolRegistrar::new(&mut registry);
+        crate::files::register(&mut registrar, workspace, backend).unwrap();
+        let read_tool = registry.get("read_file").unwrap();
+
+        let res = read_tool
+            .execute(
+                context(&root),
+                ToolCall {
+                    id: "call-read-img".to_string(),
+                    name: "read_file".to_string(),
+                    arguments: json!({ "path": "diagram.png" }),
+                    raw_arguments: String::new(),
+                    thread_id: "thread".to_string(),
+                    turn_id: "turn".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(!res.is_error);
+        assert_eq!(res.data["mime_type"], "image/png");
+        assert!(
+            res.data[VIEW_IMAGE_DISPLAY_KEY]["image_url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }

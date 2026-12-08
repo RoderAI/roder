@@ -1,10 +1,10 @@
 use roder_api::catalog::{
-    DEFAULT_MODEL_ID, PROVIDER_ANTHROPIC, PROVIDER_BEDROCK, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX,
-    PROVIDER_CURSOR, PROVIDER_DEEPSEEK, PROVIDER_FIREWORKS, PROVIDER_GEMINI, PROVIDER_HOPPER,
-    PROVIDER_KIMI_CODE, PROVIDER_MOCK, PROVIDER_OPENAI, PROVIDER_OPENCODE, PROVIDER_OPENCODE_GO,
-    PROVIDER_OPENROUTER, PROVIDER_RODER_CLOUD, PROVIDER_SUPERGROK, PROVIDER_SYNTHETIC,
-    PROVIDER_VERTEX, PROVIDER_XAI, PROVIDER_XIAOMI_MIMO, PROVIDER_XIAOMI_MIMO_TOKEN_PLAN,
-    normalize_provider_id,
+    DEFAULT_MODEL_ID, PROVIDER_ANTHROPIC, PROVIDER_AUTO, PROVIDER_BEDROCK, PROVIDER_CLAUDE_CODE,
+    PROVIDER_CODEX, PROVIDER_CURSOR, PROVIDER_DEEPSEEK, PROVIDER_FIREWORKS, PROVIDER_GEMINI,
+    PROVIDER_HOPPER, PROVIDER_KIMI_CODE, PROVIDER_MOCK, PROVIDER_OPENAI, PROVIDER_OPENCODE,
+    PROVIDER_OPENCODE_GO, PROVIDER_OPENROUTER, PROVIDER_RODER_CLOUD, PROVIDER_SUPERGROK,
+    PROVIDER_SYNTHETIC, PROVIDER_VERTEX, PROVIDER_XAI, PROVIDER_XIAOMI_MIMO,
+    PROVIDER_XIAOMI_MIMO_TOKEN_PLAN, normalize_provider_id,
 };
 use roder_extension_host::CustomInferenceProviderConfig;
 
@@ -42,7 +42,8 @@ pub(crate) fn custom_inference_providers(
 fn is_builtin_provider_id(id: &str) -> bool {
     matches!(
         id,
-        "mock"
+        "auto"
+            | "mock"
             | "openai"
             | "openai-speech"
             | "google-speech"
@@ -133,7 +134,8 @@ fn provider_can_be_registered(
     custom_providers: &[CustomInferenceProviderConfig],
 ) -> bool {
     match provider {
-        PROVIDER_MOCK
+        PROVIDER_AUTO
+        | PROVIDER_MOCK
         | PROVIDER_CODEX
         | PROVIDER_CLAUDE_CODE
         | PROVIDER_SUPERGROK
@@ -169,4 +171,89 @@ fn provider_can_be_registered(
         PROVIDER_XAI => keys.xai.is_some(),
         provider => custom_providers.iter().any(|custom| custom.id == provider),
     }
+}
+
+/// Select the best locally authenticated frontier `(provider, model)` pair as
+/// the initial baseline for `auto` model mode without performing network I/O.
+pub(crate) fn select_initial_auto_baseline(
+    keys: &ProviderKeys,
+    custom_providers: &[CustomInferenceProviderConfig],
+) -> (String, String) {
+    if claude_code_locally_authenticated(keys) {
+        return (
+            PROVIDER_CLAUDE_CODE.to_string(),
+            "claude-opus-5-5".to_string(),
+        );
+    }
+    if roder_codex_auth::Store::new().has_tokens() {
+        return (PROVIDER_CODEX.to_string(), "gpt-6.2-sol".to_string());
+    }
+    if keys.anthropic.is_some() {
+        return (
+            PROVIDER_ANTHROPIC.to_string(),
+            "claude-opus-5-5".to_string(),
+        );
+    }
+    if keys.openai.is_some() {
+        return (PROVIDER_OPENAI.to_string(), "gpt-6.2-sol".to_string());
+    }
+    if keys.gemini.is_some() {
+        return (
+            PROVIDER_GEMINI.to_string(),
+            "gemini-3.1-pro-preview".to_string(),
+        );
+    }
+    if keys.openrouter.is_some() {
+        return (
+            PROVIDER_OPENROUTER.to_string(),
+            "anthropic/claude-opus-4.6".to_string(),
+        );
+    }
+    if let Some(custom) = custom_providers
+        .iter()
+        .find(|provider| !provider.models.is_empty())
+    {
+        return (custom.id.clone(), custom.models[0].clone());
+    }
+    (PROVIDER_CODEX.to_string(), DEFAULT_MODEL_ID.to_string())
+}
+
+fn claude_code_locally_authenticated(keys: &ProviderKeys) -> bool {
+    let has_cli = keys
+        .claude_code_cli_path
+        .as_deref()
+        .is_some_and(|path| !path.trim().is_empty())
+        || binary_on_path("claude");
+    if !has_cli {
+        return false;
+    }
+    if env_nonempty("ANTHROPIC_API_KEY").is_some()
+        || env_nonempty("CLAUDE_CODE_OAUTH_TOKEN").is_some()
+        || keys.anthropic.is_some()
+    {
+        return true;
+    }
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR")
+        && std::path::PathBuf::from(dir)
+            .join(".credentials.json")
+            .is_file()
+    {
+        return true;
+    }
+    if let Some(home) = std::env::var_os("HOME")
+        && std::path::PathBuf::from(home)
+            .join(".claude")
+            .join(".credentials.json")
+            .is_file()
+    {
+        return true;
+    }
+    cfg!(target_os = "macos")
+}
+
+fn binary_on_path(binary: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_var).any(|dir| dir.join(binary).is_file())
 }

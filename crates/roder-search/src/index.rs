@@ -260,6 +260,9 @@ fn walk_text_files(
     max_file_size: u64,
     bypass_ancestor_ignores: bool,
 ) -> Result<Vec<TextFile>, SearchError> {
+    if scope == Path::new("/") {
+        return Ok(Vec::new());
+    }
     let mut files = Vec::new();
     let mut walk = WalkBuilder::new(scope);
     walk.standard_filters(true)
@@ -343,6 +346,14 @@ fn ignored_path(root: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(root) else {
         return true;
     };
+    if root == Path::new("/")
+        && let Some(first) = relative.components().next()
+    {
+        let top = first.as_os_str().to_string_lossy();
+        if matches!(top.as_ref(), "proc" | "sys" | "dev" | "run") {
+            return true;
+        }
+    }
     relative.components().any(|component| {
         let value = component.as_os_str().to_string_lossy();
         matches!(
@@ -442,4 +453,15 @@ fn estimate_index_bytes(
         .map(|ids| 3 + (ids.len() as u64 * std::mem::size_of::<FileId>() as u64))
         .sum::<u64>();
     document_bytes + postings_bytes
+}
+
+#[cfg(all(test, unix))]
+mod root_guard_tests {
+    use super::*;
+
+    #[test]
+    fn root_scope_walk_returns_empty_without_scanning_filesystem() {
+        let files = collect_text_files(Path::new("/"), Path::new("/"), 1024 * 1024).unwrap();
+        assert!(files.is_empty());
+    }
 }

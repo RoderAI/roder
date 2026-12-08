@@ -10,6 +10,7 @@ mod eager_tools;
 mod events_cache;
 mod execution_receipts;
 mod instructions;
+mod model_fallback;
 mod model_policy;
 mod owner_handoff;
 mod patch_progress;
@@ -175,7 +176,6 @@ pub(crate) use types::{
     TurnRunOutcome,
 };
 
-const MAX_TOOL_ROUNDS_PER_TURN: usize = 1024;
 /// Injected when `continue_on_failure_limit` turns a consecutive-tool-failure
 /// limit into a continuation, or as the empty-tool-call persistence nudge, so
 /// the model keeps working instead of ending the turn early.

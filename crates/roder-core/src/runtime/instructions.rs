@@ -33,7 +33,11 @@ impl Runtime {
         let mut routing_reasoning = None;
         let mut routing_decision = None;
 
-        if state.turn_inference_router.is_active() {
+        if let Some((forced_selection, forced_reasoning)) = state.forced_round_selection.take() {
+            state.provider = forced_selection.provider;
+            state.model = forced_selection.model;
+            routing_reasoning = forced_reasoning;
+        } else if state.turn_inference_router.is_active() {
             if state.routing_candidates.is_none() {
                 state.routing_candidates =
                     Some(collect_inference_routing_candidates(&self.registry).await);
@@ -50,6 +54,7 @@ impl Runtime {
                 transcript_failure_count_since(&state.transcript, state.routing_transcript_start)
                     .max(state.reliability.tool_failure_count())
                     .saturating_add(state.provider_stream_retry_attempts);
+            let extra_signals = super::model_fallback::exclusion_signals(state);
             let routing_selection = route_inference_selection(
                 &self.registry,
                 &state.turn_inference_router,
@@ -67,6 +72,7 @@ impl Runtime {
                     transcript: &state.transcript,
                     tools: &pre_tools,
                     candidates: state.routing_candidates.as_deref(),
+                    extra_signals: &extra_signals,
                     prior_failures,
                     prior_escalations: state.routing_escalations,
                 },

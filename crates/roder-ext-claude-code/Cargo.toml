@@ -36,3 +36,4 @@ which.workspace = true
 [dev-dependencies]
 roder-core.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true

@@ -172,6 +172,10 @@ impl InferenceEngine for ClaudeCodeEngine {
         PROVIDER_CLAUDE_CODE.to_string()
     }
 
+    fn tool_result_image_input(&self, _model: &str) -> bool {
+        true
+    }
+
     fn capabilities(&self) -> InferenceCapabilities {
         InferenceCapabilities {
             streaming: true,

@@ -1,0 +1,61 @@
+{
+  "job_name": "roder-tbench-41-blaxel-auto-xhigh",
+  "jobs_dir": "evals/harbor/jobs",
+  "n_attempts": 1,
+  "timeout_multiplier": 1.0,
+  "orchestrator": {
+    "type": "local",
+    "n_concurrent_trials": 8,
+    "quiet": false,
+    "retry": {
+      "max_retries": 0,
+      "include_exceptions": null,
+      "exclude_exceptions": [
+        "AgentTimeoutError",
+        "VerifierTimeoutError"
+      ],
+      "wait_multiplier": 1.0,
+      "min_wait_sec": 1.0,
+      "max_wait_sec": 60.0
+    }
+  },
+  "environment": {
+    "type": "blaxel",
+    "force_build": false,
+    "delete": true
+  },
+  "verifier": {
+    "override_timeout_sec": null,
+    "max_timeout_sec": null,
+    "disable": false
+  },
+  "agents": [
+    {
+      "import_path": "roder_harbor_agent:RoderCli",
+      "model_name": "auto",
+      "kwargs": {
+        "reasoning": "xhigh",
+        "runtime_profile": "non_interactive",
+        "policy_mode": "bypass",
+        "benchmark_guidance_enabled": "false",
+        "task_ledger_required": "false",
+        "per_task_deadlines": "false",
+        "include_local_source": "false",
+        "agent_timeout_multiplier_hint": 1.0,
+        "policy_block_max_retries": 2,
+        "reliability_max_consecutive_tool_failures": 24
+      },
+      "env": {}
+    }
+  ],
+  "datasets": [
+    {
+      "name": "terminal-bench-cpu-only",
+      "version": "4.1.0",
+      "registry": {
+        "url": "https://raw.githubusercontent.com/laude-institute/harbor/main/registry.json"
+      }
+    }
+  ],
+  "artifacts": []
+}

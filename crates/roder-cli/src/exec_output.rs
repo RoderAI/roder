@@ -15,6 +15,8 @@ pub(crate) struct ExecOutput {
     message_items: HashMap<String, String>,
     emitted_completed: bool,
     final_message: Option<String>,
+    #[cfg(test)]
+    captured_events: Vec<ExecEvent>,
 }
 
 impl ExecOutput {
@@ -25,6 +27,8 @@ impl ExecOutput {
             message_items: HashMap::new(),
             emitted_completed: false,
             final_message: None,
+            #[cfg(test)]
+            captured_events: Vec::new(),
         }
     }
 
@@ -32,6 +36,8 @@ impl ExecOutput {
         if self.json {
             println!("{}", serde_json::to_string(&event)?);
         }
+        #[cfg(test)]
+        self.captured_events.push(event);
         Ok(())
     }
 
@@ -67,6 +73,19 @@ impl ExecOutput {
                     && params.turn_id == turn_id
                     && let ThreadItemEventKind::ItemStarted { item } = params.event
                 {
+                    if let Item::AgentMessage {
+                        id, text, phase, ..
+                    } = &item
+                    {
+                        if text.is_empty() {
+                            self.message_items.remove(id);
+                        } else {
+                            self.message_items.insert(id.clone(), text.clone());
+                            if phase.as_deref() != Some("reasoning") {
+                                self.final_message = Some(text.clone());
+                            }
+                        }
+                    }
                     self.emit_event(ExecEvent::ItemStarted { item: item.into() })?;
                 }
             }
@@ -76,8 +95,19 @@ impl ExecOutput {
                     && params.turn_id == turn_id
                     && let ThreadItemEventKind::ItemCompleted { item } = params.event
                 {
-                    if let Item::AgentMessage { text, .. } = &item {
-                        self.final_message = Some(text.to_string());
+                    match &item {
+                        Item::AgentMessage {
+                            id, text, phase, ..
+                        } => {
+                            self.message_items.remove(id);
+                            if phase.as_deref() != Some("reasoning") {
+                                self.final_message = Some(text.to_string());
+                            }
+                        }
+                        Item::Reasoning { id, .. } => {
+                            self.message_items.remove(id);
+                        }
+                        _ => {}
                     }
                     self.emit_event(ExecEvent::ItemCompleted { item: item.into() })?;
                 }
@@ -89,19 +119,17 @@ impl ExecOutput {
                     && let ThreadItemEventKind::ItemDelta { item_id, delta } = params.event
                     && let ThreadItemDelta::AgentMessageText { delta, phase } = delta
                 {
-                    let text = {
+                    if phase.as_deref() != Some("reasoning") {
                         let text = self.message_items.entry(item_id.clone()).or_default();
                         text.push_str(&delta);
-                        text.clone()
-                    };
-                    if phase.as_deref() != Some("reasoning") {
                         self.final_message = Some(text.clone());
                     }
                     self.emit_event(ExecEvent::ItemUpdated {
                         item: ExecItem {
                             id: item_id,
                             kind: "agentMessage".to_string(),
-                            text: Some(text.clone()),
+                            text: None,
+                            delta: Some(delta),
                             status: Some("inProgress".to_string()),
                             phase,
                             tool_name: None,
@@ -118,16 +146,12 @@ impl ExecOutput {
                     && let ThreadItemEventKind::ItemDelta { item_id, delta } = params.event
                     && let ThreadItemDelta::ReasoningText { delta, .. } = delta
                 {
-                    let text = {
-                        let text = self.message_items.entry(item_id.clone()).or_default();
-                        text.push_str(&delta);
-                        text.clone()
-                    };
                     self.emit_event(ExecEvent::ItemUpdated {
                         item: ExecItem {
                             id: item_id,
                             kind: "reasoning".to_string(),
-                            text: Some(text),
+                            text: None,
+                            delta: Some(delta),
                             status: Some("inProgress".to_string()),
                             phase: Some("reasoning".to_string()),
                             tool_name: None,
@@ -244,5 +268,152 @@ mod tests {
             .unwrap();
         assert_eq!(state, None);
         assert_eq!(output.final_message.as_deref(), Some("hello"));
+    }
+
+    fn delta_notification(
+        method: &str,
+        item_id: &str,
+        delta_json: serde_json::Value,
+    ) -> JsonRpcNotification {
+        JsonRpcNotification {
+            jsonrpc: "2.0".to_string(),
+            method: method.to_string(),
+            params: serde_json::json!({
+                "seq": 1,
+                "eventId": "event_1",
+                "threadId": "thread_1",
+                "turnId": "turn_1",
+                "timestamp": "1970-01-01T00:00:00Z",
+                "event": {
+                    "type": "itemDelta",
+                    "itemId": item_id,
+                    "delta": delta_json
+                }
+            }),
+        }
+    }
+
+    fn item_lifecycle_notification(
+        method: &str,
+        event_type: &str,
+        item_id: &str,
+        text: &str,
+        status: &str,
+    ) -> JsonRpcNotification {
+        JsonRpcNotification {
+            jsonrpc: "2.0".to_string(),
+            method: method.to_string(),
+            params: serde_json::json!({
+                "seq": 1,
+                "eventId": "event_1",
+                "threadId": "thread_1",
+                "turnId": "turn_1",
+                "timestamp": "1970-01-01T00:00:00Z",
+                "event": {
+                    "type": event_type,
+                    "item": {
+                        "type": "agentMessage",
+                        "id": item_id,
+                        "text": text,
+                        "phase": "commentary",
+                        "status": status
+                    }
+                }
+            }),
+        }
+    }
+
+    #[test]
+    fn exec_output_emits_incremental_delta_not_quadratic_cumulative_text() {
+        let mut output = ExecOutput::new(false, None);
+        for chunk in ["alpha ", "beta ", "gamma"] {
+            let note = delta_notification(
+                "item/agentMessage/delta",
+                "turn_1-agent-commentary",
+                serde_json::json!({
+                    "type": "agentMessageText",
+                    "delta": chunk,
+                    "phase": "commentary"
+                }),
+            );
+            output
+                .process_notification(&note, "thread_1", "turn_1")
+                .unwrap();
+        }
+        let reasoning_note = delta_notification(
+            "item/reasoning/textDelta",
+            "turn_1-reasoning",
+            serde_json::json!({
+                "type": "reasoningText",
+                "delta": "think",
+                "contentIndex": 0
+            }),
+        );
+        output
+            .process_notification(&reasoning_note, "thread_1", "turn_1")
+            .unwrap();
+
+        assert_eq!(output.final_message.as_deref(), Some("alpha beta gamma"));
+        assert!(!output.message_items.contains_key("turn_1-reasoning"));
+        let serialized: Vec<serde_json::Value> = output
+            .captured_events
+            .iter()
+            .map(|event| serde_json::to_value(event).unwrap())
+            .collect();
+        assert_eq!(serialized.len(), 4);
+        assert_eq!(serialized[0]["item"]["delta"], "alpha ");
+        assert!(serialized[0]["item"].get("text").is_none());
+        assert_eq!(serialized[1]["item"]["delta"], "beta ");
+        assert!(serialized[1]["item"].get("text").is_none());
+        assert_eq!(serialized[2]["item"]["delta"], "gamma");
+        assert!(serialized[2]["item"].get("text").is_none());
+        assert_eq!(serialized[3]["item"]["type"], "reasoning");
+        assert_eq!(serialized[3]["item"]["delta"], "think");
+        assert!(serialized[3]["item"].get("text").is_none());
+    }
+
+    #[test]
+    fn exec_output_resets_message_buffer_across_reused_item_ids() {
+        let mut output = ExecOutput::new(false, None);
+        let id = "turn_1-agent-commentary";
+
+        for (round_text, chunks) in [
+            ("round one", ["round ", "one"]),
+            ("round two", ["round ", "two"]),
+        ] {
+            let started =
+                item_lifecycle_notification("item/started", "itemStarted", id, "", "inProgress");
+            output
+                .process_notification(&started, "thread_1", "turn_1")
+                .unwrap();
+            for chunk in chunks {
+                let delta = delta_notification(
+                    "item/agentMessage/delta",
+                    id,
+                    serde_json::json!({
+                        "type": "agentMessageText",
+                        "delta": chunk,
+                        "phase": "commentary"
+                    }),
+                );
+                output
+                    .process_notification(&delta, "thread_1", "turn_1")
+                    .unwrap();
+            }
+            assert_eq!(output.final_message.as_deref(), Some(round_text));
+            let completed = item_lifecycle_notification(
+                "item/completed",
+                "itemCompleted",
+                id,
+                round_text,
+                "completed",
+            );
+            output
+                .process_notification(&completed, "thread_1", "turn_1")
+                .unwrap();
+            assert!(!output.message_items.contains_key(id));
+        }
+
+        assert_eq!(output.final_message.as_deref(), Some("round two"));
     }
 }

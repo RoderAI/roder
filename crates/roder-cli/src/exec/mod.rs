@@ -65,16 +65,27 @@ async fn run_exec_session<C: AppClient>(
     let thread_id = match &options.resume {
         ExecResume::New => {
             let workspace = create_single_root_workspace(client, &cwd).await?;
+            let (selection, model) =
+                if default_model.eq_ignore_ascii_case(roder_api::catalog::MODEL_AUTO) {
+                    (
+                        Some(roder_protocol::ModelSelectChoice::Auto {
+                            option_id: roder_api::catalog::MODEL_AUTO.to_string(),
+                        }),
+                        None,
+                    )
+                } else {
+                    (None, Some(default_model))
+                };
             let res = client
                 .send_request(JsonRpcRequest {
                     jsonrpc: "2.0".to_string(),
                     id: Some(serde_json::json!("exec-thread-start")),
                     method: "thread/start".to_string(),
                     params: Some(serde_json::to_value(ThreadStartParams {
-                        selection: None,
+                        selection,
                         workspace_id: workspace.0,
                         root_id: Some(workspace.1),
-                        model: Some(default_model),
+                        model,
                         model_provider: None,
                         reasoning: None,
                         cwd: None,

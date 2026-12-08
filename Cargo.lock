@@ -4149,6 +4149,7 @@ dependencies = [
  "roder-ext-claude-code-backend",
  "roder-ext-codex-backend",
  "roder-ext-kimi-code",
+ "roder-ext-mcp",
  "roder-ext-mysql-session",
  "roder-ext-openai-responses",
  "roder-ext-pi-backend",
@@ -4388,6 +4389,7 @@ dependencies = [
  "roder-dynamic-workflows",
  "roder-edit-core",
  "roder-ext-git",
+ "roder-ext-inference-router",
  "roder-ext-jsonl-thread-store",
  "roder-ext-knowledge-md",
  "roder-ext-openai-responses",
@@ -4600,6 +4602,7 @@ dependencies = [
  "roder-core",
  "semver",
  "serde_json",
+ "tempfile",
  "tokio",
  "which 8.0.6",
 ]

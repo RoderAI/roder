@@ -44,9 +44,7 @@
         "include_local_source": "false",
         "agent_timeout_multiplier_hint": 1.0,
         "policy_block_max_retries": 2,
-        "tool_allowlist": "read_file,list_files,write_file,grep,glob,shell,exec_command,write_stdin,unified_exec,apply_patch,edit,multi_edit,view_image",
-        "reliability_max_consecutive_tool_failures": 24,
-        "reliability_max_model_calls_per_turn": 400
+        "reliability_max_consecutive_tool_failures": 24
       },
       "env": {}
     }

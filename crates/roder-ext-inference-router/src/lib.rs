@@ -1,3 +1,4 @@
+pub mod auto;
 pub mod config;
 pub mod extension;
 mod policy;

@@ -6,6 +6,16 @@ import time
 from pathlib import Path
 
 try:
+    from harbor.agents.capabilities import AgentCapabilities
+except ImportError:
+    from dataclasses import dataclass as _dataclass
+
+    @_dataclass(frozen=True)
+    class AgentCapabilities:  # type: ignore[no-redef]
+        skills: bool = False
+        mcp_servers: bool = False
+
+try:
     from harbor.agents.installed.base import BaseInstalledAgent, ExecInput
 except ImportError:
     from dataclasses import dataclass
@@ -21,6 +31,7 @@ from harbor.models.agent.context import AgentContext
 from harbor.models.trial.paths import EnvironmentPaths
 
 from roder_benchmark_guidance import TERMINAL_BENCH_GUIDANCE
+from roder_claude_code_staging import stage_claude_code_into_environment
 from roder_config_shell import rewrite_reasoning_shell_fragment
 from roder_harbor_agent_config import (
     optional_bool,
@@ -49,6 +60,11 @@ from tbench_task_windows import (
 
 
 PROVIDER_ENV_KEYS = {
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "claude-code": (
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+    ),
     "gemini": (
         "GEMINI_API_TOKEN",
         "GEMINI_API_KEY",
@@ -56,12 +72,21 @@ PROVIDER_ENV_KEYS = {
         "GOOGLE_GENAI_API_KEY",
         "GOOGLE_AI_API_KEY",
     ),
+    "openrouter": (
+        "OPENROUTER_API_KEY",
+        "RODER_OPENROUTER_API_KEY",
+    ),
 }
 
 SIGNAL_TERMINATED_STATUSES = {124, 130, 137, 143}
 
 
 class RoderCli(BaseInstalledAgent):
+    capabilities = AgentCapabilities(
+        skills=True,
+        mcp_servers=True,
+    )
+
     @staticmethod
     def name() -> str:
         return "roder-cli"
@@ -78,9 +103,13 @@ class RoderCli(BaseInstalledAgent):
         self._settings = settings
         self._provider = settings.provider
         self._reasoning = settings.reasoning
+        self._runtime_profile = settings.runtime_profile
         self._policy_mode = settings.policy_mode
         self._source_dir = settings.source_dir
         self._auth_file = settings.auth_file
+        self._claude_binary = settings.claude_binary
+        self._claude_credentials_file = settings.claude_credentials_file
+        self._claude_config_file = settings.claude_config_file
         self._include_local_source = settings.include_local_source
         self._include_prebuilt_binary = settings.include_prebuilt_binary
         self._prebuilt_binary = settings.prebuilt_binary
@@ -116,6 +145,16 @@ class RoderCli(BaseInstalledAgent):
         for key in ("RODER_HARBOR_GIT_URL", "RODER_HARBOR_GIT_REF"):
             if value := os.environ.get(key):
                 env[key] = value
+        provider = self._resolved_provider_model()[0]
+        if provider == "claude-code" or (
+            provider == "auto"
+            and (
+                self._claude_credentials_file.exists()
+                or os.environ.get("ANTHROPIC_API_KEY")
+                or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
+            )
+        ):
+            env["RODER_HARBOR_NEED_CLAUDE"] = "1"
         return env
 
     async def install(self, environment: BaseEnvironment) -> None:
@@ -130,7 +169,12 @@ class RoderCli(BaseInstalledAgent):
             raise RuntimeError(f"Roder install failed with status {result.return_code}")
 
     def _resolved_provider_model(self) -> tuple[str, str]:
-        model_name = self.model_name or DEFAULT_MODEL
+        model_name = (self.model_name or DEFAULT_MODEL).strip()
+        if (
+            model_name.lower() in {"auto", "auto/auto", "roder/auto/auto"}
+            or (self._provider or "").strip().lower() == "auto"
+        ):
+            return "auto", "auto"
         if "/" in model_name:
             provider, model = model_name.split("/", 1)
         else:
@@ -139,11 +183,28 @@ class RoderCli(BaseInstalledAgent):
         return self._provider or provider, model
 
     def _provider_env(self, provider: str) -> dict[str, str]:
-        return {
+        if provider == "auto":
+            env: dict[str, str] = {}
+            for keys in PROVIDER_ENV_KEYS.values():
+                for key in keys:
+                    if value := os.environ.get(key):
+                        env[key] = value
+            env.setdefault("RODER_CLAUDE_CODE_ENABLE_CHROME", "0")
+            env.setdefault("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            env.setdefault("CLAUDE_CODE_DISABLE_AUTOUPDATER", "1")
+            env.setdefault("DISABLE_AUTOUPDATER", "1")
+            return env
+        env = {
             key: value
             for key in PROVIDER_ENV_KEYS.get(provider, ())
             if (value := os.environ.get(key))
         }
+        if provider == "claude-code":
+            env.setdefault("RODER_CLAUDE_CODE_ENABLE_CHROME", "0")
+            env.setdefault("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            env.setdefault("CLAUDE_CODE_DISABLE_AUTOUPDATER", "1")
+            env.setdefault("DISABLE_AUTOUPDATER", "1")
+        return env
 
     def _resolved_task_name(self) -> str | None:
         return task_name_from_logs_dir(getattr(self, "logs_dir", None))
@@ -269,6 +330,15 @@ class RoderCli(BaseInstalledAgent):
                 source_path=self._auth_file,
                 target_path="/installed-agent/roder-auth.json",
             )
+        provider, _ = self._resolved_provider_model()
+        await stage_claude_code_into_environment(
+            environment,
+            provider=provider,
+            claude_binary=self._claude_binary,
+            claude_credentials_file=self._claude_credentials_file,
+            claude_config_file=self._claude_config_file,
+            source_dir=self._source_dir,
+        )
         await super().setup(environment)
 
     def create_run_agent_commands(self, instruction: str) -> list[ExecInput]:

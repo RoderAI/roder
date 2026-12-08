@@ -138,6 +138,13 @@ pub fn build_default_registry(config: DefaultRegistryConfig) -> anyhow::Result<E
     }
 
     for extension in config.extra_extensions.0 {
+        let manifest = extension.manifest();
+        if manifest.id == "roder-ext-mcp" {
+            builder.grant_capability(
+                &manifest.id,
+                roder_api::capabilities::CapabilityGrant::new("network.mcp"),
+            );
+        }
         builder.install(extension)?;
     }
 

@@ -308,8 +308,13 @@ mod tests {
     fn default_model_call_limit_allows_long_agentic_turns() {
         let mut state = TurnReliabilityState::default();
         let cfg = RuntimeReliabilityConfig::default();
-        for _ in 0..2048 {
+        for idx in 0..2048 {
             assert!(state.record_model_call(&cfg, false).is_none());
+            assert!(
+                state
+                    .record_tool_results(&cfg, &[result(&format!("ok-{idx}"), false)], false)
+                    .is_none()
+            );
         }
     }
 

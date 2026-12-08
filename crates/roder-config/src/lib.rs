@@ -175,6 +175,11 @@ impl Config {
             .filter(|value| !value.is_empty());
 
         let Some(model_str) = raw_model else {
+            if raw_provider
+                .is_some_and(|p| p.eq_ignore_ascii_case(roder_api::catalog::PROVIDER_AUTO))
+            {
+                return Ok(Some(roder_api::ModelRef::auto()));
+            }
             return Ok(None);
         };
 
@@ -183,6 +188,12 @@ impl Config {
                 .map(roder_api::normalize_backend_id)
                 .unwrap_or_else(|| roder_api::BACKEND_RODER.to_string());
             let provider = roder_api::catalog::normalize_provider_id(provider_str);
+            if provider == roder_api::catalog::PROVIDER_AUTO
+                && (model_str.eq_ignore_ascii_case(roder_api::catalog::MODEL_AUTO)
+                    || model_str.eq_ignore_ascii_case("roder/auto/auto"))
+            {
+                return Ok(Some(roder_api::ModelRef::auto()));
+            }
             if let Ok(parsed) = roder_api::ModelRef::parse(model_str)
                 && roder_api::is_built_in_backend(&parsed.backend)
             {
@@ -205,7 +216,7 @@ impl Config {
             )?));
         }
 
-        let parsed = roder_api::ModelRef::parse(model_str)?;
+        let parsed = roder_api::ModelRef::parse_or_auto(model_str)?;
         if let Some(backend_str) = raw_backend {
             let expected_backend = roder_api::normalize_backend_id(backend_str);
             if parsed.backend != expected_backend {

@@ -15,10 +15,12 @@ def roder_exec_shell_fragment(
     soft_timeout_sec: int | None,
     task_ledger_required: bool,
     resume_thread_env_var: str | None = None,
+    runtime_profile: str = "non_interactive",
 ) -> str:
     ledger_flag = " --task-ledger-required" if task_ledger_required else ""
     base_args = (
-        f"--json --profile eval --mode {shlex.quote(str(policy_mode))} "
+        f"--json --profile {shlex.quote(str(runtime_profile))} "
+        f"--mode {shlex.quote(str(policy_mode))} "
         f"--skip-git-repo-check{ledger_flag} "
         f"--output-last-message {shlex.quote(last_message_path)} - "
         f">{shlex.quote(events_path)} 2>{shlex.quote(stderr_path)}"

@@ -40,6 +40,8 @@ pub use providers::BUILT_IN_PROVIDERS;
 pub use synthetic::{SYNTHETIC_DEFAULT_BASE_URL, SYNTHETIC_DEFAULT_MODEL, SYNTHETIC_ENV_ALIASES};
 pub use xiaomi_mimo::{XIAOMI_MIMO_ENV_ALIASES, XIAOMI_MIMO_TOKEN_PLAN_ENV_ALIASES};
 
+pub const PROVIDER_AUTO: &str = "auto";
+pub const MODEL_AUTO: &str = "auto";
 pub const PROVIDER_MOCK: &str = "mock";
 pub const PROVIDER_OPENAI: &str = "openai";
 pub const PROVIDER_CODEX: &str = "codex";

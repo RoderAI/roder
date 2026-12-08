@@ -159,16 +159,21 @@ impl AppServer {
         option_id: &str,
     ) -> Result<(ProtocolThreadModelSelection, String), JsonRpcError> {
         let cfg = self.runtime.status().await;
-        let option = self
-            .selectable_routing_options(&cfg.inference_router)
-            .await
-            .into_iter()
-            .find(|option| option.id == option_id)
-            .ok_or_else(|| {
-                invalid_params(format!(
-                    "unknown or unavailable routing option {option_id:?}"
-                ))
-            })?;
+        let options = self.selectable_routing_options(&cfg.inference_router).await;
+        let option = if option_id.eq_ignore_ascii_case(roder_api::catalog::MODEL_AUTO) {
+            options
+                .iter()
+                .find(|option| option.id == "local:auto")
+                .or_else(|| options.first())
+                .cloned()
+        } else {
+            options.into_iter().find(|option| option.id == option_id)
+        }
+        .ok_or_else(|| {
+            invalid_params(format!(
+                "unknown or unavailable routing option {option_id:?}"
+            ))
+        })?;
         let cfg = self
             .runtime
             .preview_provider_selection(

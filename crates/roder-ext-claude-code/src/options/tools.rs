@@ -27,7 +27,7 @@ const TOOLS_HIDDEN_FROM_CLAUDE: [&str; 5] = [
 /// Claude Code already has its own browser through Claude-in-Chrome, so the
 /// Roder browser stacks (`chrome_*`, `jev_*`, `browser_use_*`, `webwright.*`)
 /// would be extra copies. The other families are specialist tools.
-const TOOL_PREFIXES_HIDDEN_FROM_CLAUDE: [&str; 8] = [
+const TOOL_PREFIXES_HIDDEN_FROM_CLAUDE: [&str; 9] = [
     "chrome_",
     "jev_",
     "browser_use_",
@@ -36,6 +36,7 @@ const TOOL_PREFIXES_HIDDEN_FROM_CLAUDE: [&str; 8] = [
     "knowledge_",
     "webwright.",
     "memory_",
+    "mcp__",
 ];
 
 /// Whether a Roder tool is offered to Claude Code.
@@ -113,7 +114,13 @@ fn sdk_tool_for_spec(
                     } else {
                         outcome.result
                     };
-                    Ok(vec![MCPContent::Text { text }])
+                    let mut content = vec![MCPContent::Text { text }];
+                    if !outcome.is_error
+                        && let Some(image) = extract_mcp_image_content(&outcome.data)
+                    {
+                        content.push(image);
+                    }
+                    Ok(content)
                 }
                 Err(err) => Err(err.to_string()),
             }
@@ -238,4 +245,22 @@ fn normalize_sdk_mcp_aliases(
     {
         object.insert("path".to_string(), value);
     }
+}
+
+pub(super) fn extract_mcp_image_content(data: &serde_json::Value) -> Option<MCPContent> {
+    let url = data
+        .get(roder_api::transcript::VIEW_IMAGE_DISPLAY_KEY)
+        .and_then(|value| value.get("image_url"))
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| {
+            data.get("attachment")
+                .and_then(|value| value.get("dataUrl"))
+                .and_then(serde_json::Value::as_str)
+        })?;
+    let rest = url.strip_prefix("data:")?;
+    let (mime_type, payload) = rest.split_once(";base64,")?;
+    if mime_type.is_empty() || payload.is_empty() {
+        return None;
+    }
+    Some(MCPContent::image(payload, mime_type))
 }

@@ -43,7 +43,7 @@ impl InferenceEngine for CodexOAuthInferenceEngine {
             description: Some("ChatGPT account provider for Codex models".to_string()),
             auth_type: ProviderAuthType::OAuth,
             auth_label: Some("ChatGPT Plus/Pro".to_string()),
-            auth_configured: None,
+            auth_configured: Some(roder_codex_auth::Store::new().has_tokens()),
             recommended: true,
             sort_order: 10,
         }

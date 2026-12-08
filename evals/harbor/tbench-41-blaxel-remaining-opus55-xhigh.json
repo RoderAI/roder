@@ -1,0 +1,81 @@
+{
+  "schema_version": 2,
+  "job_name": "roder-tbench-41-blaxel-remaining-opus55-xhigh",
+  "jobs_dir": "evals/harbor/jobs",
+  "n_samples": 1,
+  "timeout_multiplier": 1.0,
+  "agent_setup_timeout_multiplier": 4.0,
+  "environment_build_timeout_multiplier": 2.0,
+  "debug": false,
+  "n_concurrent_trials": 7,
+  "quiet": false,
+  "retry": {
+    "max_retries": 0
+  },
+  "environment": {
+    "type": "blaxel",
+    "force_build": false,
+    "delete": true,
+    "extra_allowed_hosts": [
+      "api.anthropic.com",
+      "claude.ai",
+      "downloads.claude.ai",
+      "platform.claude.com",
+      "code.claude.com"
+    ],
+    "kwargs": {}
+  },
+  "verifier": {
+    "disable": false
+  },
+  "agents": [
+    {
+      "import_path": "roder_harbor_agent:RoderCli",
+      "model_name": "claude-code/claude-opus-5-5",
+      "skip_model_parsing": true,
+      "extra_allowed_hosts": [
+        "api.anthropic.com",
+        "claude.ai",
+        "downloads.claude.ai",
+        "platform.claude.com",
+        "code.claude.com"
+      ],
+      "kwargs": {
+        "reasoning": "xhigh",
+        "runtime_profile": "non_interactive",
+        "benchmark_guidance_enabled": false,
+        "task_ledger_required": false,
+        "plan_first_enabled": false,
+        "speed_policy_enabled": false,
+        "policy_mode": "bypass",
+        "include_prebuilt_binary": "true",
+        "include_local_source": "false",
+        "agent_timeout_multiplier_hint": 1.0,
+        "policy_block_max_retries": 2,
+        "reliability_max_consecutive_tool_failures": 64,
+        "reliability_max_tool_failures_per_turn": 4294967295
+      }
+    }
+  ],
+  "datasets": [
+    {
+      "name": "terminal-bench/terminal-bench-cpu-only",
+      "ref": "4.1.0",
+      "exclude_task_names": [
+        "terminal-bench/formal-crypto",
+        "terminal-bench/kv-live-surgery",
+        "terminal-bench/live-database-cutover",
+        "terminal-bench/nextjs-performance",
+        "terminal-bench/legacy-utility-triage",
+        "terminal-bench/freight-dispatch-shift",
+        "terminal-bench/heat-pump-warranty",
+        "terminal-bench/cumulative-layout-shift",
+        "terminal-bench/medical-claims-processing",
+        "terminal-bench/intrastat-meldung",
+        "terminal-bench/payments-pipeline-fix",
+        "terminal-bench/ctr-optimization"
+      ]
+    }
+  ],
+  "artifacts": []
+}

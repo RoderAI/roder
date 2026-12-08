@@ -31,6 +31,7 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 roder-ext-openai-responses.workspace = true
 roder-context.workspace = true
 roder-ext-git.workspace = true
+roder-ext-inference-router.workspace = true
 roder-ext-knowledge-md.workspace = true
 roder-ext-jsonl-thread-store.workspace = true
 roder-ext-runner-sprites.workspace = true

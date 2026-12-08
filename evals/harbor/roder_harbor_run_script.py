@@ -66,6 +66,41 @@ def _trial_paths() -> dict[str, str]:
     return {key: (agent_dir / name).as_posix() for key, name in names.items()}
 
 
+def _skills_and_mcp_setup_fragment(agent: Any) -> str:
+    parts: list[str] = []
+    skills_dir = getattr(agent, "skills_dir", None)
+    if skills_dir:
+        quoted = shlex.quote(str(skills_dir))
+        parts.append(
+            f'mkdir -p "${{HOME:-/root}}/.agents/skills" {CONFIG_DIR}/skills && '
+            f'cp -r {quoted}/* "${{HOME:-/root}}/.agents/skills/" 2>/dev/null || true && '
+            f"cp -r {quoted}/* {CONFIG_DIR}/skills/ 2>/dev/null || true && "
+        )
+    mcp_servers = getattr(agent, "mcp_servers", None) or ()
+    if mcp_servers:
+        servers_map: dict[str, Any] = {}
+        for server in mcp_servers:
+            transport = getattr(server, "transport", "sse")
+            if transport == "stdio":
+                servers_map[server.name] = {
+                    "command": getattr(server, "command", ""),
+                    "args": list(getattr(server, "args", ()) or ()),
+                }
+            else:
+                servers_map[server.name] = {
+                    "type": transport,
+                    "url": getattr(server, "url", ""),
+                }
+        mcp_json = json.dumps({"mcpServers": servers_map}, indent=2)
+        parts.append(
+            f"cat > {CONFIG_DIR}/mcp.json <<'MCPEOF'\n"
+            f"{mcp_json}\n"
+            "MCPEOF\n"
+            "true && "
+        )
+    return "".join(parts)
+
+
 def _build_setup_command(
     agent: Any,
     *,
@@ -91,16 +126,29 @@ def _build_setup_command(
     )
     return (
         f"mkdir -p {CONFIG_DIR}/auth /logs/agent && "
+        f"{_skills_and_mcp_setup_fragment(agent)}"
         f"touch {touch_targets} && "
         f"printf 'Roder run command setup started\\n' >> {shlex.quote(paths['setup_summary'])} && "
         "if [ -f /installed-agent/roder-auth.json ]; then "
         f"cp /installed-agent/roder-auth.json {CONFIG_DIR}/auth/codex.json; "
         "fi && "
+        "if [ -f /installed-agent/claude-credentials.json ]; then "
+        'mkdir -p /root/.claude "${HOME:-/root}/.claude" && '
+        "install -m 0600 /installed-agent/claude-credentials.json /root/.claude/.credentials.json && "
+        'install -m 0600 /installed-agent/claude-credentials.json "${HOME:-/root}/.claude/.credentials.json"; '
+        "fi && "
+        "if [ -f /installed-agent/claude-config.json ]; then "
+        'mkdir -p /root/.claude "${HOME:-/root}/.claude" && '
+        "install -m 0600 /installed-agent/claude-config.json /root/.claude.json && "
+        "install -m 0600 /installed-agent/claude-config.json /root/.claude/.claude.json && "
+        'install -m 0600 /installed-agent/claude-config.json "${HOME:-/root}/.claude.json" && '
+        'install -m 0600 /installed-agent/claude-config.json "${HOME:-/root}/.claude/.claude.json"; '
+        "fi && "
         f"cat > {CONFIG_DIR}/config.toml <<'EOF'\n"
         f"provider = {json.dumps(provider)}\n"
         f"model = {json.dumps(model)}\n"
         f"reasoning = {json.dumps(str(agent._reasoning))}\n"
-        'runtime_profile = "eval"\n'
+        f"runtime_profile = {json.dumps(str(getattr(agent, '_runtime_profile', 'non_interactive')))}\n"
         f"{speed_policy_config_toml(enabled=agent._speed_policy_enabled, eval_deadline_seconds=eval_deadline_seconds, reasoning=agent._speed_policy_reasoning)}"
         f"{reliability_config_toml(agent._reliability)}"
         f"{tools_config_toml(agent._tool_allowlist)}"
@@ -129,6 +177,10 @@ def _build_run_script(
     run_summary_path = paths["run_summary"]
     return (
         "set -uo pipefail\n"
+        'if [ "$PWD" = "/" ]; then '
+        'for candidate_dir in /app /task /workspace; do '
+        'if [ -d "$candidate_dir" ]; then cd "$candidate_dir" && break; fi; '
+        "done; fi\n"
         f": > {shlex.quote(events_path)}\n"
         f": > {shlex.quote(stderr_path)}\n"
         f": > {shlex.quote(output_path)}\n"
@@ -175,6 +227,7 @@ def _build_run_script(
             resume_thread_env_var=(
                 "RODER_HARBOR_PLAN_THREAD_ID" if agent._plan_first_enabled else None
             ),
+            runtime_profile=str(getattr(agent, "_runtime_profile", "non_interactive")),
         )
         + "status=$?\n"
         'case "$status" in 124|130|137|143) soft_timed_out=1 ;; esac\n'

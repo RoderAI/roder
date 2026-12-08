@@ -46,45 +46,61 @@ async fn item_event_kinds_for_event(
     envelope: &EventEnvelope,
 ) -> anyhow::Result<Option<(ThreadId, TurnId, OffsetDateTime, Vec<ThreadItemEventKind>)>> {
     match &envelope.event {
-        RoderEvent::ToolCallRequested(event) => Ok(Some((
-            event.thread_id.clone(),
-            event.turn_id.clone(),
-            event.timestamp,
-            vec![ThreadItemEventKind::ItemStarted {
-                item: ThreadItem::ToolExecution {
-                    id: event.tool_id.clone(),
-                    tool_call_id: event.tool_id.clone(),
-                    tool_name: event.tool_name.clone(),
-                    status: ThreadItemStatus::InProgress,
-                    input: event.display_payload.clone(),
-                    output: None,
-                    error: None,
-                },
-            }],
-        ))),
-        RoderEvent::ToolCallCompleted(event) => Ok(Some((
-            event.thread_id.clone(),
-            event.turn_id.clone(),
-            event.timestamp,
-            vec![ThreadItemEventKind::ItemCompleted {
-                item: ThreadItem::ToolExecution {
-                    id: event.tool_id.clone(),
-                    tool_call_id: event.tool_id.clone(),
-                    tool_name: event
-                        .tool_name
-                        .clone()
-                        .unwrap_or_else(|| "Codex tool".into()),
-                    status: if event.is_error {
-                        ThreadItemStatus::Failed
-                    } else {
-                        ThreadItemStatus::Completed
+        RoderEvent::ToolCallRequested(event) => {
+            if runtime
+                .thread_item_exists(&event.thread_id, &event.turn_id, &event.tool_id)
+                .await?
+            {
+                return Ok(None);
+            }
+            Ok(Some((
+                event.thread_id.clone(),
+                event.turn_id.clone(),
+                event.timestamp,
+                vec![ThreadItemEventKind::ItemStarted {
+                    item: ThreadItem::ToolExecution {
+                        id: event.tool_id.clone(),
+                        tool_call_id: event.tool_id.clone(),
+                        tool_name: event.tool_name.clone(),
+                        status: ThreadItemStatus::InProgress,
+                        input: event.display_payload.clone(),
+                        output: None,
+                        error: None,
                     },
-                    input: event.display_payload.clone(),
-                    output: event.output.clone(),
-                    error: None,
-                },
-            }],
-        ))),
+                }],
+            )))
+        }
+        RoderEvent::ToolCallCompleted(event) => {
+            if runtime
+                .thread_item_completed(&event.thread_id, &event.turn_id, &event.tool_id)
+                .await?
+            {
+                return Ok(None);
+            }
+            Ok(Some((
+                event.thread_id.clone(),
+                event.turn_id.clone(),
+                event.timestamp,
+                vec![ThreadItemEventKind::ItemCompleted {
+                    item: ThreadItem::ToolExecution {
+                        id: event.tool_id.clone(),
+                        tool_call_id: event.tool_id.clone(),
+                        tool_name: event
+                            .tool_name
+                            .clone()
+                            .unwrap_or_else(|| "Codex tool".into()),
+                        status: if event.is_error {
+                            ThreadItemStatus::Failed
+                        } else {
+                            ThreadItemStatus::Completed
+                        },
+                        input: event.display_payload.clone(),
+                        output: event.output.clone(),
+                        error: None,
+                    },
+                }],
+            )))
+        }
         RoderEvent::InferenceEventReceived(event) => {
             let item_id = if matches!(event.event, InferenceEvent::ReasoningDelta(_)) {
                 reasoning_item_id_for_delta(runtime, &event.thread_id, &event.turn_id).await?
@@ -122,6 +138,23 @@ async fn item_event_kinds_for_event(
             let Some(item) = &event.item else {
                 return Ok(None);
             };
+            match item {
+                roder_api::transcript::TranscriptItem::ToolCall(call)
+                    if runtime
+                        .thread_item_exists(&event.thread_id, &event.turn_id, &call.id)
+                        .await? =>
+                {
+                    return Ok(None);
+                }
+                roder_api::transcript::TranscriptItem::ToolResult(result)
+                    if runtime
+                        .thread_item_completed(&event.thread_id, &event.turn_id, &result.id)
+                        .await? =>
+                {
+                    return Ok(None);
+                }
+                _ => {}
+            }
             let item_index = if let Some(item_index) = event.item_index {
                 item_index
             } else {

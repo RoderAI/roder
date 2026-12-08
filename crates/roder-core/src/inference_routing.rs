@@ -38,6 +38,7 @@ pub(crate) struct InferenceRoutingRequest<'a> {
     pub(crate) transcript: &'a [TranscriptItem],
     pub(crate) tools: &'a [ToolSpec],
     pub(crate) candidates: Option<&'a [InferenceRoutingCandidate]>,
+    pub(crate) extra_signals: &'a [InferenceRoutingSignal],
     pub(crate) prior_failures: u32,
     pub(crate) prior_escalations: u32,
 }
@@ -84,6 +85,8 @@ pub(crate) async fn route_inference_selection(
         collected_candidates = collect_inference_routing_candidates(registry).await;
         &collected_candidates
     };
+    let mut signals = initial_signals(request.phase, request.profile);
+    signals.extend_from_slice(request.extra_signals);
     let context = InferenceRoutingContext {
         thread_id: request.thread_id.to_string(),
         turn_id: request.turn_id.to_string(),
@@ -95,7 +98,7 @@ pub(crate) async fn route_inference_selection(
         transcript: transcript_summary(request.transcript),
         tools: tool_summary(request.tools),
         candidates: candidates.to_vec(),
-        signals: initial_signals(request.phase, request.profile),
+        signals,
         prior_failures: request.prior_failures,
         prior_escalations: request.prior_escalations,
         estimated_input_tokens: approximate_transcript_tokens(request.transcript),

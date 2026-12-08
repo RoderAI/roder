@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) struct StreamRoundOutput {
     pub(super) assistant_text: String,
+    pub(super) reasoning_text: String,
     pub(super) phase_messages: Vec<AssistantMessage>,
     pub(super) replayed_tool_call: bool,
     pub(super) tool_calls: Vec<ToolCallCompleted>,
@@ -23,6 +24,7 @@ impl Runtime {
     pub(super) async fn sample_inference_round(
         self: &Arc<Self>,
         state: &mut TurnState,
+        round_index: u32,
         engine: &Arc<dyn InferenceEngine>,
         request: AgentInferenceRequest,
         mut eager_tools: EagerTools,
@@ -62,7 +64,9 @@ impl Runtime {
             Ok(stream) => stream,
             Err(err) => {
                 self.finish_sampling_cleanup(&state.turn_id).await?;
-                return self.handle_sampling_error(state, err, steering).await;
+                return self
+                    .handle_sampling_error(state, round_index, err, steering)
+                    .await;
             }
         };
 
@@ -132,7 +136,9 @@ impl Runtime {
                         state.transcript.push(TranscriptItem::ToolResult(result));
                     }
                     self.finish_sampling_cleanup(&state.turn_id).await?;
-                    return self.handle_sampling_error(state, err, steering).await;
+                    return self
+                        .handle_sampling_error(state, round_index, err, steering)
+                        .await;
                 }
             };
 
@@ -232,6 +238,12 @@ impl Runtime {
                     let error = failure.message;
                     if self
                         .try_recover_from_context_limit(state, &error, false)
+                        .await?
+                    {
+                        return Ok(RoundSampleOutcome::RetryRound);
+                    }
+                    if self
+                        .try_fallback_after_error(state, &error, round_index)
                         .await?
                     {
                         return Ok(RoundSampleOutcome::RetryRound);
@@ -349,6 +361,7 @@ impl Runtime {
 
         Ok(RoundSampleOutcome::Completed(Box::new(StreamRoundOutput {
             assistant_text,
+            reasoning_text,
             phase_messages,
             replayed_tool_call,
             tool_calls,
@@ -362,6 +375,7 @@ impl Runtime {
     async fn handle_sampling_error(
         &self,
         state: &mut TurnState,
+        round_index: u32,
         err: anyhow::Error,
         steering: &mut tokio::sync::watch::Receiver<u64>,
     ) -> anyhow::Result<RoundSampleOutcome> {
@@ -391,6 +405,12 @@ impl Runtime {
         let typed_overflow = crate::compaction::is_context_overflow_failure(&err);
         if self
             .try_recover_from_context_limit(state, &error, typed_overflow)
+            .await?
+        {
+            return Ok(RoundSampleOutcome::RetryRound);
+        }
+        if self
+            .try_fallback_after_error(state, &error, round_index)
             .await?
         {
             return Ok(RoundSampleOutcome::RetryRound);

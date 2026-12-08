@@ -22,7 +22,7 @@ impl Runtime {
             .prepare_turn(req, turn_id, initial_mailbox_ack, automatic_goal_turn)
             .await?;
 
-        for round_index in 0..MAX_TOOL_ROUNDS_PER_TURN {
+        for round_index in 0usize.. {
             match self.check_round_start(&mut state, &mut steering).await? {
                 RoundStartAction::Proceed => {}
                 RoundStartAction::ContinueNextRound => continue,
@@ -37,6 +37,10 @@ impl Runtime {
             } else {
                 ToolChoice::Auto
             };
+            let has_verification_tool = selected
+                .tools
+                .iter()
+                .any(|tool| tool.name == crate::verification_gate::VERIFICATION_TOOL_NAME);
             self.maybe_append_model_switch_summary(&mut state, &selected.tools)
                 .await?;
 
@@ -146,6 +150,7 @@ impl Runtime {
             let output = match self
                 .sample_inference_round(
                     &mut state,
+                    round_index as u32,
                     &selected.engine,
                     built.request,
                     eager_tools,
@@ -164,7 +169,13 @@ impl Runtime {
             );
             if output.tool_calls.is_empty() {
                 match self
-                    .handle_no_tool_calls(&mut state, output, &mut steering)
+                    .handle_no_tool_calls(
+                        &mut state,
+                        round_index as u32,
+                        output,
+                        &mut steering,
+                        has_verification_tool,
+                    )
                     .await?
                 {
                     NoToolCallsAction::ContinueRound => continue,
@@ -294,7 +305,6 @@ impl Runtime {
             thread_overrides,
             final_assistant_text: String::new(),
             final_provider_metadata: None,
-            exhausted_tool_rounds: true,
             verification_gate,
             speed_policy: SpeedPolicyState::default(),
             reliability: TurnReliabilityState::default(),
@@ -311,15 +321,32 @@ impl Runtime {
             routing_transcript_start,
             routing_escalations: 0,
             model_switch_summary_selection: None,
+            excluded_models: Vec::new(),
+            excluded_provider_families: Vec::new(),
+            forced_round_selection: None,
+            model_fallback_attempts: 0,
         })
     }
 
     async fn handle_no_tool_calls(
         &self,
         state: &mut TurnState,
+        round_index: u32,
         mut output: StreamRoundOutput,
         steering: &mut tokio::sync::watch::Receiver<u64>,
+        has_verification_tool: bool,
     ) -> anyhow::Result<NoToolCallsAction> {
+        if self
+            .try_fallback_after_refusal(
+                state,
+                &output.reasoning_text,
+                &output.assistant_text,
+                round_index,
+            )
+            .await?
+        {
+            return Ok(NoToolCallsAction::ContinueRound);
+        }
         if output.provider_requests_continuation || output.replayed_tool_call {
             if let Some(metadata) = output.provider_metadata {
                 let item = TranscriptItem::ProviderMetadata(metadata);
@@ -355,7 +382,8 @@ impl Runtime {
             state.transcript.push(item);
             return Ok(NoToolCallsAction::ContinueRound);
         }
-        if !state.deadline_finalization_requested
+        if has_verification_tool
+            && !state.deadline_finalization_requested
             && let Some(prompt) = state.verification_gate.blocking_prompt()
         {
             state.speed_policy.record_verification_required();
@@ -418,19 +446,10 @@ impl Runtime {
         }
         state.final_assistant_text = output.assistant_text;
         state.final_provider_metadata = output.provider_metadata;
-        state.exhausted_tool_rounds = false;
         Ok(NoToolCallsAction::FinishTurn)
     }
 
     async fn finish_turn(&self, state: TurnState) -> anyhow::Result<TurnRunOutcome> {
-        if state.exhausted_tool_rounds {
-            let message =
-                format!("tool call limit reached after {MAX_TOOL_ROUNDS_PER_TURN} rounds");
-            self.fail_turn_with_error(&state.req.thread_id, &state.turn_id, message)
-                .await?;
-            return Ok(TurnRunOutcome::Stopped);
-        }
-
         if let Some(metadata) = state.final_provider_metadata {
             self.persist_turn_item(
                 &state.req.thread_id,

@@ -33,6 +33,7 @@ roder-evals.workspace = true
 roder-ext-antigravity-backend = { workspace = true, optional = true }
 roder-ext-claude-code-backend.workspace = true
 roder-ext-codex-backend.workspace = true
+roder-ext-mcp.workspace = true
 roder-ext-pi-backend.workspace = true
 roder-ext-openai-responses.workspace = true
 roder-ext-mysql-session = { workspace = true, optional = true }

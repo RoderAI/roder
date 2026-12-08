@@ -394,8 +394,9 @@ impl InferenceEngine for OpenAiResponsesEngine {
         {
             return Ok(stream);
         }
-        let turn_state_key = (is_codex && !ctx.thread_id.is_empty())
-            .then(|| codex_turn_state_key(&self.base_url, &request_headers, api_key, ctx.thread_id));
+        let turn_state_key = (is_codex && !ctx.thread_id.is_empty()).then(|| {
+            codex_turn_state_key(&self.base_url, &request_headers, api_key, ctx.thread_id)
+        });
         let response = send_responses_request_with_codex_state(
             &self.base_url,
             api_key,
@@ -423,9 +424,7 @@ pub(crate) fn is_gpt6_2_or_newer(model: &str) -> bool {
     let model = model.strip_prefix("openai/").unwrap_or(model);
     if let Some(rest) = model.strip_prefix("gpt-6.") {
         let minor_digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        return minor_digits
-            .parse::<u32>()
-            .is_ok_and(|minor| minor >= 2);
+        return minor_digits.parse::<u32>().is_ok_and(|minor| minor >= 2);
     }
     model
         .strip_prefix("gpt-")

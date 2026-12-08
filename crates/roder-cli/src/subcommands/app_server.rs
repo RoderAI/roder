@@ -451,8 +451,10 @@ mod tests {
         // 2) Threshold: 20KB + 20KB crosses 32 KiB inside the batch (flush 1), followed by
         // a 3rd small item flushed at batch end (flush 2) and EOF (flush 3).
         let (tx2, rx2) = mpsc::unbounded_channel();
-        tx2.send(json!({ "id": 1, "data": "x".repeat(20_000) })).unwrap();
-        tx2.send(json!({ "id": 2, "data": "y".repeat(20_000) })).unwrap();
+        tx2.send(json!({ "id": 1, "data": "x".repeat(20_000) }))
+            .unwrap();
+        tx2.send(json!({ "id": 2, "data": "y".repeat(20_000) }))
+            .unwrap();
         tx2.send(json!({ "id": 3, "data": "tail" })).unwrap();
         drop(tx2);
 

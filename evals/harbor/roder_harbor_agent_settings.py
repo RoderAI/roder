@@ -25,9 +25,13 @@ DEFAULT_POLICY_BLOCK_MAX_RETRIES = 2
 class RoderAgentSettings:
     provider: str | None
     reasoning: str
+    runtime_profile: str
     policy_mode: str
     source_dir: Path
     auth_file: Path
+    claude_binary: Path | None
+    claude_credentials_file: Path
+    claude_config_file: Path
     include_local_source: bool
     include_prebuilt_binary: bool
     prebuilt_binary: Path
@@ -58,6 +62,7 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
     plan_first = optional_bool(_kwarg_or_env(kwargs, "plan_first_enabled"))
     policy_mode = str(kwargs.get("policy_mode", "bypass"))
     reasoning = str(kwargs.get("reasoning", "medium"))
+    runtime_profile = str(_kwarg_or_env(kwargs, "runtime_profile") or "non_interactive")
     plan_first_enabled = False if plan_first is None else plan_first
     plan_first_soft_timeout_sec = optional_int(
         kwargs.get("plan_first_soft_timeout_sec")
@@ -78,9 +83,13 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
     policy_block_max_retries = optional_int(
         _kwarg_or_env(kwargs, "policy_block_max_retries")
     )
+    claude_binary_raw = kwargs.get("claude_binary") or os.environ.get(
+        "RODER_HARBOR_CLAUDE_BINARY"
+    )
     return RoderAgentSettings(
         provider=kwargs.get("provider"),
         reasoning=reasoning,
+        runtime_profile=runtime_profile,
         policy_mode=policy_mode,
         source_dir=_path_setting(
             kwargs.get("source_dir") or os.environ.get("RODER_HARBOR_SOURCE_DIR"),
@@ -89,6 +98,19 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
         auth_file=_path_setting(
             kwargs.get("auth_file") or os.environ.get("RODER_HARBOR_AUTH_FILE"),
             default=Path("~/.roder/auth/codex.json"),
+        ),
+        claude_binary=(
+            Path(str(claude_binary_raw)).expanduser() if claude_binary_raw else None
+        ),
+        claude_credentials_file=_path_setting(
+            kwargs.get("claude_credentials_file")
+            or os.environ.get("RODER_HARBOR_CLAUDE_CREDENTIALS_FILE"),
+            default=Path("~/.claude/.credentials.json"),
+        ),
+        claude_config_file=_path_setting(
+            kwargs.get("claude_config_file")
+            or os.environ.get("RODER_HARBOR_CLAUDE_CONFIG_FILE"),
+            default=Path("~/.claude.json"),
         ),
         include_local_source=_flag_not_disabled(kwargs.get("include_local_source", "true")),
         include_prebuilt_binary=_flag_not_disabled(
@@ -171,6 +193,12 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
             ),
             "max_model_calls_per_turn": optional_int(
                 _kwarg_or_env(kwargs, "reliability_max_model_calls_per_turn")
+            ),
+            "continue_on_failure_limit": optional_bool(
+                _kwarg_or_env(kwargs, "reliability_continue_on_failure_limit")
+            ),
+            "empty_tool_call_nudges": optional_int(
+                _kwarg_or_env(kwargs, "reliability_empty_tool_call_nudges")
             ),
         },
         tool_allowlist=str_tuple(_kwarg_or_env(kwargs, "tool_allowlist")),

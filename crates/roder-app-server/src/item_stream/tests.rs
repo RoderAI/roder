@@ -176,3 +176,120 @@ fn reasoning_delta_starts_reasoning_item_before_delta() {
         ]
     );
 }
+
+#[tokio::test]
+async fn duplicate_tool_call_and_result_events_emit_once() {
+    use roder_api::events::{ToolCallCompleted, ToolCallRequested};
+    use roder_api::transcript::{ToolCallRecord, ToolResultRecord};
+
+    let mut builder = ExtensionRegistryBuilder::new();
+    builder.inference_engine(Arc::new(FakeInferenceEngine));
+    let runtime = Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap();
+    let timestamp = OffsetDateTime::UNIX_EPOCH;
+
+    let req_env = EventEnvelope {
+        event_id: "e1".to_string(),
+        seq: 1,
+        timestamp,
+        source: EventSource::Core,
+        kind: "tool.call_requested".to_string(),
+        thread_id: Some("t1".to_string()),
+        turn_id: Some("turn1".to_string()),
+        event: RoderEvent::ToolCallRequested(ToolCallRequested {
+            thread_id: "t1".to_string(),
+            turn_id: "turn1".to_string(),
+            tool_id: "call-1".to_string(),
+            tool_name: "shell".to_string(),
+            display_payload: None,
+            timestamp,
+        }),
+    };
+    let started1 = item_stream_notifications_for_event(&runtime, &req_env)
+        .await
+        .unwrap();
+    assert_eq!(started1.len(), 1);
+
+    let transcript_call_env = EventEnvelope {
+        event_id: "e2".to_string(),
+        seq: 2,
+        timestamp,
+        source: EventSource::Core,
+        kind: "transcript.item_appended".to_string(),
+        thread_id: Some("t1".to_string()),
+        turn_id: Some("turn1".to_string()),
+        event: RoderEvent::TranscriptItemAppended(TranscriptItemAppended {
+            thread_id: "t1".to_string(),
+            turn_id: "turn1".to_string(),
+            item_type: "tool_call".to_string(),
+            item_index: Some(0),
+            item: Some(TranscriptItem::ToolCall(ToolCallRecord {
+                id: "call-1".to_string(),
+                name: "shell".to_string(),
+                arguments: "{}".to_string(),
+            })),
+            timestamp,
+        }),
+    };
+    let started2 = item_stream_notifications_for_event(&runtime, &transcript_call_env)
+        .await
+        .unwrap();
+    assert!(
+        started2.is_empty(),
+        "duplicate ToolCall start must be suppressed"
+    );
+
+    let transcript_res_env = EventEnvelope {
+        event_id: "e3".to_string(),
+        seq: 3,
+        timestamp,
+        source: EventSource::Core,
+        kind: "transcript.item_appended".to_string(),
+        thread_id: Some("t1".to_string()),
+        turn_id: Some("turn1".to_string()),
+        event: RoderEvent::TranscriptItemAppended(TranscriptItemAppended {
+            thread_id: "t1".to_string(),
+            turn_id: "turn1".to_string(),
+            item_type: "tool_result".to_string(),
+            item_index: Some(1),
+            item: Some(TranscriptItem::ToolResult(ToolResultRecord {
+                id: "call-1".to_string(),
+                name: Some("shell".to_string()),
+                result: "ok".to_string(),
+                display_payload: None,
+                is_error: false,
+            })),
+            timestamp,
+        }),
+    };
+    let completed1 = item_stream_notifications_for_event(&runtime, &transcript_res_env)
+        .await
+        .unwrap();
+    assert_eq!(completed1.len(), 1);
+
+    let completed_env = EventEnvelope {
+        event_id: "e4".to_string(),
+        seq: 4,
+        timestamp,
+        source: EventSource::Core,
+        kind: "tool.call_completed".to_string(),
+        thread_id: Some("t1".to_string()),
+        turn_id: Some("turn1".to_string()),
+        event: RoderEvent::ToolCallCompleted(ToolCallCompleted {
+            thread_id: "t1".to_string(),
+            turn_id: "turn1".to_string(),
+            tool_id: "call-1".to_string(),
+            tool_name: Some("shell".to_string()),
+            display_payload: None,
+            is_error: false,
+            output: Some("ok".to_string()),
+            timestamp,
+        }),
+    };
+    let completed2 = item_stream_notifications_for_event(&runtime, &completed_env)
+        .await
+        .unwrap();
+    assert!(
+        completed2.is_empty(),
+        "duplicate ToolCallCompleted notification must be suppressed"
+    );
+}

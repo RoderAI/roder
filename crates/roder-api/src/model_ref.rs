@@ -123,6 +123,25 @@ impl ModelRef {
         }
     }
 
+    pub fn auto() -> Self {
+        Self::roder(crate::catalog::PROVIDER_AUTO, crate::catalog::MODEL_AUTO)
+    }
+
+    pub fn is_auto(&self) -> bool {
+        self.is_roder() && self.provider == crate::catalog::PROVIDER_AUTO
+    }
+
+    pub fn parse_or_auto(s: &str) -> Result<Self, ModelRefError> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case(crate::catalog::PROVIDER_AUTO)
+            || trimmed.eq_ignore_ascii_case("auto/auto")
+            || trimmed.eq_ignore_ascii_case("roder/auto")
+        {
+            return Ok(Self::auto());
+        }
+        Self::parse(trimmed)
+    }
+
     pub fn parse(s: &str) -> Result<Self, ModelRefError> {
         let trimmed = s.trim();
         let mut parts = trimmed.splitn(3, '/');

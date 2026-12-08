@@ -33,11 +33,77 @@ apt_install_optional() {
   fi
 }
 
-apt-get update
-apt_install \
-  ca-certificates \
-  python3
-apt_install_optional ripgrep file
+install_claude_if_needed() {
+  local claude_binary=""
+  case "$(uname -m)" in
+    x86_64|amd64)
+      if [ -f /installed-agent/claude-linux-amd64 ]; then
+        claude_binary=/installed-agent/claude-linux-amd64
+      fi
+      ;;
+    aarch64|arm64)
+      if [ -f /installed-agent/claude-linux-arm64 ]; then
+        claude_binary=/installed-agent/claude-linux-arm64
+      fi
+      ;;
+  esac
+
+  if [ -n "$claude_binary" ]; then
+    echo "Selected staged Claude Code binary: $claude_binary"
+    install -m 0755 "$claude_binary" /usr/local/bin/claude
+  elif [ "${RODER_HARBOR_NEED_CLAUDE:-0}" = "1" ] && ! command -v claude >/dev/null 2>&1; then
+    echo "Downloading standalone Claude Code binary for $(uname -m) from downloads.claude.ai"
+    python3 - <<'PY'
+import os, pathlib, platform, urllib.request
+
+machine = platform.machine().lower()
+if machine in ("x86_64", "amd64"):
+    arch = "x64"
+elif machine in ("aarch64", "arm64"):
+    arch = "arm64"
+else:
+    raise SystemExit(f"Unsupported architecture: {machine}")
+
+is_musl = (
+    pathlib.Path(f"/lib/libc.musl-{machine}.so.1").exists()
+    or pathlib.Path("/lib/libc.musl-x86_64.so.1").exists()
+    or pathlib.Path("/lib/libc.musl-aarch64.so.1").exists()
+)
+plat = f"linux-{arch}-musl" if is_musl else f"linux-{arch}"
+base = "https://downloads.claude.ai/claude-code-releases"
+with urllib.request.urlopen(f"{base}/latest", timeout=30) as resp:
+    ver = resp.read().decode("utf-8").strip()
+target = pathlib.Path("/usr/local/bin/claude")
+tmp_target = pathlib.Path("/usr/local/bin/.claude.download")
+with urllib.request.urlopen(f"{base}/{ver}/{plat}/claude", timeout=180) as resp, tmp_target.open("wb") as out:
+    while chunk := resp.read(1024 * 1024):
+        out.write(chunk)
+os.chmod(tmp_target, 0o755)
+tmp_target.replace(target)
+print(f"Installed Claude Code {ver} ({plat}) -> {target}")
+PY
+  fi
+
+  if [ "${RODER_HARBOR_NEED_CLAUDE:-0}" = "1" ]; then
+    if ! claude --version >/logs/agent/claude-version.txt 2>>/logs/agent/roder-stderr.txt; then
+      echo "Claude Code CLI is missing or not executable in this container." >&2
+      exit 1
+    fi
+    cat /logs/agent/claude-version.txt
+  fi
+}
+
+if apt-get update; then
+  apt_install \
+    ca-certificates \
+    python3
+  apt_install_optional ripgrep file
+elif command -v python3 >/dev/null 2>&1 && [ -d /etc/ssl/certs ]; then
+  echo "apt-get update unavailable; using existing python3 and CA certificates" >&2
+else
+  echo "apt-get update failed and python3 or CA certificates are missing" >&2
+  exit 1
+fi
 
 roder_binary=""
 case "$(uname -m)" in
@@ -81,6 +147,7 @@ if [ -n "$roder_binary" ]; then
     exit 1
   fi
   echo "Prebuilt roder self-test passed."
+  install_claude_if_needed
   exit 0
 elif [ -f /installed-agent/roder-linux-amd64 ] || [ -f /installed-agent/roder-linux-arm64 ]; then
   echo "No prebuilt Roder binary matched task container architecture $(uname -m)." >&2
@@ -124,3 +191,4 @@ cargo build -p roder --bin roder
 install -m 0755 target/debug/roder /usr/local/bin/roder
 roder exec --help >/logs/agent/roder-exec-help.txt 2>>/logs/agent/roder-stderr.txt
 echo "Source-built roder self-test passed."
+install_claude_if_needed

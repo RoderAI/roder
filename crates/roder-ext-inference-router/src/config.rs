@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub struct LocalInferenceRouterConfig {
     #[serde(default)]
     pub enabled: bool,
+    #[serde(default)]
+    pub auto_frontier: bool,
     pub profile: Option<String>,
     pub baseline_provider: Option<String>,
     pub baseline_model: Option<String>,
@@ -24,6 +26,16 @@ pub struct LocalInferenceRouterConfig {
 }
 
 impl LocalInferenceRouterConfig {
+    pub fn auto_frontier(baseline_provider: String, baseline_model: String) -> Self {
+        Self {
+            enabled: true,
+            auto_frontier: true,
+            baseline_provider: Some(baseline_provider),
+            baseline_model: Some(baseline_model),
+            ..Self::default()
+        }
+    }
+
     pub fn from_router_parts(
         enabled: bool,
         profile: Option<String>,
@@ -39,6 +51,7 @@ impl LocalInferenceRouterConfig {
 
         Ok(Self {
             enabled,
+            auto_frontier: policy.auto_frontier,
             profile,
             baseline_provider,
             baseline_model,
@@ -57,6 +70,21 @@ impl LocalInferenceRouterConfig {
         let Some(baseline) = self.baseline_selection() else {
             return Vec::new();
         };
+        if self.auto_frontier && self.tiers.is_empty() {
+            let mut option = InferenceRoutingOptionDescriptor::selectable(
+                format!("{router_id}:auto"),
+                "Auto (Frontier)",
+                router_id,
+                baseline,
+            );
+            option.objective =
+                Some("Adaptive frontier selection with refusal fallback".to_string());
+            option.metadata = serde_json::json!({
+                "router": router_id,
+                "mode": "auto_frontier",
+            });
+            return vec![option];
+        }
         let profile = self.active_profile_name();
         let profile_config = profile.and_then(|name| self.profiles.get(name));
         let label = profile
@@ -114,6 +142,8 @@ fn title_case_label(value: &str) -> String {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 struct LocalInferenceRouterPolicyConfig {
+    #[serde(default)]
+    pub auto_frontier: bool,
     pub objective: Option<String>,
     #[serde(default)]
     pub tiers: HashMap<String, InferenceRouterTierConfig>,
