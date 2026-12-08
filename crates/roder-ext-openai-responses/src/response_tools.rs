@@ -317,6 +317,12 @@ pub(crate) fn extract_tool_calls_from_item(
     item: &Value,
     tool_name_map: &ToolNameMapper,
 ) -> Vec<ToolCallCompleted> {
+    if matches!(
+        item.get("status").and_then(Value::as_str),
+        Some("incomplete" | "in_progress")
+    ) {
+        return Vec::new();
+    }
     if let Some(call) = computer_call(item) {
         return vec![call];
     }

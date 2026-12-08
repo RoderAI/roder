@@ -27,7 +27,7 @@ use crate::model_cache::{
 use crate::native_compaction;
 use crate::openrouter_routing::OpenRouterRouting;
 use crate::request_mapping::{RequestMappingOptions, map_request_with_options};
-use crate::response_stream::stream_responses_sse_with_client_tool_search;
+use crate::response_stream::stream_responses_sse_with_options;
 use crate::response_transport::{
     codex_turn_state_key, is_codex_backend_url, send_responses_request_with_codex_state,
 };
@@ -333,18 +333,18 @@ impl InferenceEngine for OpenAiResponsesEngine {
                 thread_id: Some(ctx.thread_id),
             },
         );
+        let is_codex = self.provider_id == PROVIDER_CODEX || is_codex_backend_url(&self.base_url);
         if self
             .dialect
             .strips_context_management_on_stream(&self.provider_id)
         {
             body.as_object_mut().unwrap().remove("context_management");
         }
-        normalize_stream_turn_body(&self.base_url, &request, &mut body);
+        normalize_stream_turn_body(is_codex, &request, &mut body);
         self.apply_service_tier(&mut body);
         if let Some(routing) = &self.openrouter_routing {
             routing.apply(&mut body);
         }
-        let is_codex = self.provider_id == PROVIDER_CODEX || is_codex_backend_url(&self.base_url);
         let mut request_headers = self.headers.clone();
         if is_codex
             && !ctx.thread_id.is_empty()
@@ -394,7 +394,8 @@ impl InferenceEngine for OpenAiResponsesEngine {
         {
             return Ok(stream);
         }
-        let turn_state_key = is_codex.then(|| codex_turn_state_key(&self.base_url, ctx.thread_id));
+        let turn_state_key = (is_codex && !ctx.thread_id.is_empty())
+            .then(|| codex_turn_state_key(&self.base_url, &request_headers, api_key, ctx.thread_id));
         let response = send_responses_request_with_codex_state(
             &self.base_url,
             api_key,
@@ -402,15 +403,17 @@ impl InferenceEngine for OpenAiResponsesEngine {
             conv_header.as_ref().map(|(k, v)| (k.as_str(), v.as_str())),
             &body,
             request.runtime.reliability.as_ref(),
+            is_codex,
             turn_state_key.as_deref(),
         )
         .await
         .map_err(|err| self.dialect.contextualize_transport_error(err))?;
-        Ok(stream_responses_sse_with_client_tool_search(
+        Ok(stream_responses_sse_with_options(
             response.response,
             tool_name_map,
             response.retry_events,
             response.idle_timeout,
+            response.enforce_stream_idle_timeout,
             continuation,
         ))
     }
@@ -434,15 +437,14 @@ pub(crate) fn is_gpt6_2_or_newer(model: &str) -> bool {
 }
 
 pub(crate) fn normalize_stream_turn_body(
-    base_url: &str,
+    is_codex: bool,
     request: &AgentInferenceRequest,
     body: &mut Value,
 ) {
-    let is_codex_backend = is_codex_backend_url(base_url);
-    if is_codex_backend || is_gpt6_2_or_newer(&request.model.model) {
+    if is_codex || is_gpt6_2_or_newer(&request.model.model) {
         move_instructions_to_leading_developer(body);
     }
-    if is_codex_backend {
+    if is_codex {
         if let Some(obj) = body.as_object_mut() {
             obj.remove("max_output_tokens");
             obj.remove("temperature");

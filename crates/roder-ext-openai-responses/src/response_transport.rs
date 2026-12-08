@@ -1,6 +1,7 @@
 //! HTTP transport, retry handling, and failure classification for Responses.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -22,26 +23,57 @@ const RESPONSES_HEADER_TIMEOUT_ENV: &str = "RODER_RESPONSES_HEADER_TIMEOUT_MS";
 const CODEX_ZSTD_LEVEL: i32 = 3;
 const MAX_STICKY_TURN_STATES: usize = 256;
 
-static CODEX_HTTP_TURN_STATES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+#[derive(Default)]
+struct StickyTurnStateCache {
+    entries: HashMap<String, String>,
+    order: VecDeque<String>,
+}
 
-fn codex_turn_state_map() -> &'static Mutex<HashMap<String, String>> {
-    CODEX_HTTP_TURN_STATES.get_or_init(|| Mutex::new(HashMap::new()))
+static CODEX_HTTP_TURN_STATES: OnceLock<Mutex<StickyTurnStateCache>> = OnceLock::new();
+
+fn codex_turn_state_cache() -> &'static Mutex<StickyTurnStateCache> {
+    CODEX_HTTP_TURN_STATES.get_or_init(|| Mutex::new(StickyTurnStateCache::default()))
 }
 
 pub(crate) fn is_codex_backend_url(base_url: &str) -> bool {
     base_url.contains("chatgpt.com/backend-api")
 }
 
-pub(crate) fn codex_turn_state_key(base_url: &str, session_key: &str) -> String {
-    format!("{}::{session_key}", base_url.trim_end_matches('/'))
+fn account_fingerprint(headers: &[(String, String)], api_key: &str) -> String {
+    let source = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("chatgpt-account-id"))
+        .map(|(_, v)| v.trim())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| api_key.trim());
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+pub(crate) fn codex_turn_state_key(
+    base_url: &str,
+    headers: &[(String, String)],
+    api_key: &str,
+    session_key: &str,
+) -> String {
+    let fingerprint = account_fingerprint(headers, api_key);
+    format!(
+        "{}::{fingerprint}::{session_key}",
+        base_url.trim_end_matches('/')
+    )
 }
 
 pub(crate) fn get_codex_turn_state(key: &str) -> Option<String> {
-    codex_turn_state_map()
+    let mut cache = codex_turn_state_cache()
         .lock()
-        .unwrap_or_else(|err| err.into_inner())
-        .get(key)
-        .cloned()
+        .unwrap_or_else(|err| err.into_inner());
+    let value = cache.entries.get(key).cloned()?;
+    if let Some(pos) = cache.order.iter().position(|existing| existing == key) {
+        cache.order.remove(pos);
+    }
+    cache.order.push_back(key.to_string());
+    Some(value)
 }
 
 pub(crate) fn record_codex_turn_state(key: &str, state: &str) {
@@ -49,20 +81,37 @@ pub(crate) fn record_codex_turn_state(key: &str, state: &str) {
     if trimmed.is_empty() {
         return;
     }
-    let mut map = codex_turn_state_map()
+    let mut cache = codex_turn_state_cache()
         .lock()
         .unwrap_or_else(|err| err.into_inner());
-    if map.len() >= MAX_STICKY_TURN_STATES && !map.contains_key(key) {
-        map.clear();
+    if cache.entries.contains_key(key) {
+        if let Some(pos) = cache.order.iter().position(|existing| existing == key) {
+            cache.order.remove(pos);
+        }
+    } else if cache.entries.len() >= MAX_STICKY_TURN_STATES
+        && let Some(oldest) = cache.order.pop_front()
+    {
+        cache.entries.remove(&oldest);
     }
-    map.insert(key.to_string(), trimmed.to_string());
+    cache.order.push_back(key.to_string());
+    cache.entries.insert(key.to_string(), trimmed.to_string());
+}
+
+pub(crate) fn clear_codex_turn_state(key: &str) {
+    let mut cache = codex_turn_state_cache()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    cache.entries.remove(key);
+    if let Some(pos) = cache.order.iter().position(|existing| existing == key) {
+        cache.order.remove(pos);
+    }
 }
 
 pub(crate) fn encode_responses_request_body(
-    base_url: &str,
+    is_codex: bool,
     raw_bytes: bytes::Bytes,
 ) -> anyhow::Result<(bytes::Bytes, Option<&'static str>)> {
-    if is_codex_backend_url(base_url) {
+    if is_codex {
         let compressed = zstd::bulk::compress(&raw_bytes, CODEX_ZSTD_LEVEL)?;
         Ok((bytes::Bytes::from(compressed), Some("zstd")))
     } else {
@@ -74,6 +123,7 @@ pub(crate) struct RetriedResponse {
     pub(crate) response: reqwest::Response,
     pub(crate) retry_events: Vec<Value>,
     pub(crate) idle_timeout: Duration,
+    pub(crate) enforce_stream_idle_timeout: bool,
 }
 
 pub(crate) struct ResponseEndpoint {
@@ -154,6 +204,7 @@ pub(crate) async fn send_responses_request_with_timeouts(
     policy: Option<&ReliabilityRequestPolicy>,
     header_timeout: Duration,
     idle_timeout: Duration,
+    is_codex: bool,
     turn_state_key: Option<&str>,
 ) -> anyhow::Result<RetriedResponse> {
     send_responses_endpoint_inner(
@@ -168,11 +219,13 @@ pub(crate) async fn send_responses_request_with_timeouts(
             idle_timeout,
             path: "responses",
         },
+        is_codex,
         turn_state_key,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn send_responses_request_with_codex_state(
     base_url: &str,
     api_key: &str,
@@ -180,6 +233,7 @@ pub(crate) async fn send_responses_request_with_codex_state(
     extra_header: Option<(&str, &str)>,
     body: &Value,
     policy: Option<&ReliabilityRequestPolicy>,
+    is_codex: bool,
     turn_state_key: Option<&str>,
 ) -> anyhow::Result<RetriedResponse> {
     let idle_timeout = responses_stream_idle_timeout();
@@ -195,6 +249,7 @@ pub(crate) async fn send_responses_request_with_codex_state(
             idle_timeout,
             path: "responses",
         },
+        is_codex,
         turn_state_key,
     )
     .await
@@ -210,6 +265,7 @@ pub(crate) async fn send_responses_endpoint(
     endpoint: ResponseEndpoint,
 ) -> anyhow::Result<RetriedResponse> {
     let header_timeout = responses_header_timeout(endpoint.idle_timeout);
+    let is_codex = is_codex_backend_url(base_url);
     send_responses_endpoint_inner(
         base_url,
         api_key,
@@ -219,6 +275,7 @@ pub(crate) async fn send_responses_endpoint(
         policy,
         header_timeout,
         endpoint,
+        is_codex,
         None,
     )
     .await
@@ -234,6 +291,7 @@ async fn send_responses_endpoint_inner(
     policy: Option<&ReliabilityRequestPolicy>,
     header_timeout: Duration,
     endpoint: ResponseEndpoint,
+    is_codex: bool,
     turn_state_key: Option<&str>,
 ) -> anyhow::Result<RetriedResponse> {
     let ResponseEndpoint {
@@ -243,13 +301,15 @@ async fn send_responses_endpoint_inner(
     let policy = policy.cloned().unwrap_or_default();
     let attempts = policy.provider_retry_max_attempts.max(1);
     let payload = prepare_request_payload(body)?;
-    let (wire_bytes, content_encoding) = encode_responses_request_body(base_url, payload.bytes)?;
-    let sticky_turn_state = turn_state_key.and_then(get_codex_turn_state);
+    let (wire_bytes, content_encoding) = encode_responses_request_body(is_codex, payload.bytes)?;
+    let mut sticky_turn_state = turn_state_key.and_then(get_codex_turn_state);
     let has_sticky_header = headers
         .iter()
         .any(|(k, _)| k.eq_ignore_ascii_case("x-codex-turn-state"))
         || extra_header.is_some_and(|(k, _)| k.eq_ignore_ascii_case("x-codex-turn-state"));
-    let client = responses_stream_client(idle_timeout.max(header_timeout))?;
+    let client_read_timeout = header_timeout.max(idle_timeout);
+    let enforce_stream_idle_timeout = client_read_timeout > idle_timeout;
+    let client = responses_stream_client(client_read_timeout)?;
     let mut last_error = None;
     let mut retry_events = Vec::new();
     for attempt in 1..=attempts {
@@ -293,9 +353,16 @@ async fn send_responses_endpoint_inner(
                     response,
                     retry_events,
                     idle_timeout,
+                    enforce_stream_idle_timeout,
                 });
             }
             Ok(Ok(response)) => {
+                if let Some(key) = turn_state_key
+                    && sticky_turn_state.take().is_some()
+                    && !has_sticky_header
+                {
+                    clear_codex_turn_state(key);
+                }
                 let status = response.status();
                 let retry_after = response
                     .headers()

@@ -348,6 +348,11 @@ fn finalize_successful_response(
         events.extend(emit_hosted_tool_completed_events(call, state));
     }
     for call in extract_tool_calls(response, &state.tool_name_map) {
+        if stop_reason_override == Some("max_tokens")
+            && serde_json::from_str::<Value>(&call.arguments).is_err()
+        {
+            continue;
+        }
         if let Some(call) = emit_tool_call_once(call, state) {
             events.push(call);
         }

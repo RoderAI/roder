@@ -30,6 +30,14 @@ impl ResponseStreamDiagnostics {
         failure
     }
 
+    pub(crate) fn timeout_error(&self) -> anyhow::Error {
+        let provider_request_id = self.provider_request_id.as_deref().unwrap_or("unavailable");
+        anyhow::anyhow!(
+            "Responses stream read failed: kind=timeout; idle_timeout_ms={}; provider_request_id={provider_request_id}; cause=stream idle timeout elapsed",
+            self.idle_timeout.as_millis()
+        )
+    }
+
     pub(crate) fn read_error(&self, error: reqwest::Error) -> anyhow::Error {
         let kind = if error.is_timeout() {
             "timeout"

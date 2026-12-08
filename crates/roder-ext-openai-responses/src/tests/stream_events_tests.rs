@@ -593,4 +593,53 @@ fn handles_response_done_and_graceful_incomplete_with_reasoning_tokens() {
             message: "content blocked".to_string(),
         })]
     );
+
+    // An unfinished function_call inside response.incomplete (status="incomplete" or truncated JSON)
+    // must not be dispatched as a completed ToolCallCompleted event, while an already-completed one is kept.
+    let mut partial_call_state = ResponsesStreamState::default();
+    let incomplete_with_partial_tool = SseEvent {
+        event: Some("response.incomplete".to_string()),
+        data: json!({
+            "type": "response.incomplete",
+            "response": {
+                "id": "resp_inc_tool",
+                "status": "incomplete",
+                "incomplete_details": { "reason": "max_output_tokens" },
+                "output": [
+                    {
+                        "id": "fc_ok",
+                        "call_id": "call_ok",
+                        "type": "function_call",
+                        "status": "completed",
+                        "name": "echo",
+                        "arguments": "{\"text\":\"done\"}"
+                    },
+                    {
+                        "id": "fc_cut",
+                        "call_id": "call_cut",
+                        "type": "function_call",
+                        "status": "incomplete",
+                        "name": "echo",
+                        "arguments": "{\"text\":\"trun"
+                    },
+                    {
+                        "id": "fc_trunc_no_status",
+                        "call_id": "call_trunc_no_status",
+                        "type": "function_call",
+                        "name": "echo",
+                        "arguments": "{\"text\":\"unclosed"
+                    }
+                ]
+            }
+        }),
+    };
+    let events = events_from_sse_event(&incomplete_with_partial_tool, &mut partial_call_state);
+    let completed_calls: Vec<_> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            InferenceEvent::ToolCallCompleted(call) => Some(call.id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(completed_calls, vec!["call_ok"]);
 }

@@ -19,6 +19,8 @@ export interface TokenUsage {
   cached_prompt_tokens?: number;
   /** Subset of `prompt_tokens` written to the provider prompt cache. */
   cache_creation_prompt_tokens?: number;
+  /** Subset of `completion_tokens` spent on reasoning/thinking. */
+  reasoning_tokens?: number;
   cache_hit_rate?: number | null;
   /**
    * Context-window occupancy after the step's latest model request, set when the

@@ -109,9 +109,10 @@ mod tests {
                 next.prompt_tokens,
                 next.completion_tokens,
                 next.total_tokens,
-                next.cached_prompt_tokens
+                next.cached_prompt_tokens,
+                next.reasoning_tokens
             ),
-            (30, 15, 45, 7)
+            (30, 15, 45, 7, 4)
         );
         let BackendEvent::ProviderMetadata(metadata) = metadata else {
             panic!("reasoning metadata expected")

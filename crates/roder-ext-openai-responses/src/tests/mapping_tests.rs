@@ -513,7 +513,7 @@ fn normalize_stream_turn_body_moves_instructions_for_codex_and_gpt6_2_plus() {
     let mut req = super::request();
     req.runtime.prompt_cache_retention = Some("24h".to_string());
     let mut codex_body = OpenAiResponsesEngine::map_request(&req);
-    normalize_stream_turn_body("https://chatgpt.com/backend-api/codex", &req, &mut codex_body);
+    normalize_stream_turn_body(true, &req, &mut codex_body);
     assert!(codex_body.get("instructions").is_none());
     assert_eq!(codex_body["input"][0]["role"], "developer");
     assert_eq!(codex_body["input"][0]["content"][0]["text"], "be helpful");
@@ -525,7 +525,7 @@ fn normalize_stream_turn_body_moves_instructions_for_codex_and_gpt6_2_plus() {
 
     req.model.model = "gpt-6.2-sol".to_string();
     let mut gpt62_body = OpenAiResponsesEngine::map_request(&req);
-    normalize_stream_turn_body("https://api.openai.com/v1", &req, &mut gpt62_body);
+    normalize_stream_turn_body(false, &req, &mut gpt62_body);
     assert!(gpt62_body.get("instructions").is_none());
     assert_eq!(gpt62_body["input"][0]["role"], "developer");
     assert_eq!(gpt62_body["max_output_tokens"], 200);

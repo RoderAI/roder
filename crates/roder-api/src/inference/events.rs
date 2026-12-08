@@ -62,6 +62,12 @@ pub struct TokenUsage {
      */
     #[serde(default)]
     pub cache_creation_prompt_tokens: u32,
+    /**
+     * Reasoning tokens produced within `completion_tokens` this step. Like
+     * `cached_prompt_tokens` and `cache_creation_prompt_tokens` for prompts,
+     * this is a subset of `completion_tokens`, not an additional count; hosts
+     * must not sum it on top of `completion_tokens`.
+     */
     #[serde(default)]
     pub reasoning_tokens: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,7 +141,7 @@ impl TokenUsage {
     }
 
     pub fn with_reasoning_tokens(mut self, reasoning_tokens: u32) -> Self {
-        self.reasoning_tokens = reasoning_tokens;
+        self.reasoning_tokens = reasoning_tokens.min(self.completion_tokens);
         self
     }
 
