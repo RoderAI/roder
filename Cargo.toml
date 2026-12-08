@@ -179,7 +179,7 @@ roder-skills = { path = "crates/roder-skills", version = "0.3.1" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
 roder-tools = { path = "crates/roder-tools", version = "0.3.7" }
-roder-tui = { path = "crates/roder-tui", version = "0.4.22" }
+roder-tui = { path = "crates/roder-tui", version = "0.4.23" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 
 [profile.dev]

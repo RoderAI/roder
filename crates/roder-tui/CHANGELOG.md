@@ -1,3 +1,13 @@
+## 0.4.23 (2026-12-08)
+
+### Fixes
+
+#### Make fullscreen shell commands and arguments easier to read
+
+Wrap long commands, put simple command chains on separate lines, and show
+remaining tool arguments without repeating the command in JSON. Press `o`
+in the detail view to jump straight to output.
+
 ## 0.4.22 (2026-12-08)
 
 ### Fixes
