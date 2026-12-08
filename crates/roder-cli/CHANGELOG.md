@@ -1,3 +1,11 @@
+## 0.4.41 (2026-12-08)
+
+### Fixes
+
+#### Remind Roder to finish open todos before ending a turn
+
+Continue with pending or in-progress todos instead of stopping at a next-step summary. Reminders are bounded when the checklist makes no progress, and active goals retain their normal continuation and stopping rules.
+
 ## 0.4.40 (2026-12-08)
 
 ### Fixes
