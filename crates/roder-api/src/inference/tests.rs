@@ -83,6 +83,25 @@ fn service_tier_fields_default_when_absent_from_older_payloads() {
     }))
     .unwrap();
     assert_eq!(usage.service_tier, None);
+    assert_eq!(usage.reasoning_tokens, 0);
+    assert_eq!(hints.prompt_cache_retention, None);
+}
+
+#[test]
+fn token_usage_accumulates_reasoning_tokens_and_retention_roundtrips() {
+    let mut usage = TokenUsage::new(100, 25, 125).with_reasoning_tokens(12);
+    usage.add_assign(&TokenUsage::new(50, 15, 65).with_reasoning_tokens(80));
+    assert_eq!(usage.reasoning_tokens, 27);
+    assert!(!usage.is_empty());
+
+    let hints = RuntimeHints {
+        prompt_cache_retention: Some("24h".into()),
+        ..RuntimeHints::default()
+    };
+    let json = serde_json::to_value(&hints).unwrap();
+    assert_eq!(json["prompt_cache_retention"], "24h");
+    let decoded: RuntimeHints = serde_json::from_value(json).unwrap();
+    assert_eq!(decoded.prompt_cache_retention.as_deref(), Some("24h"));
 }
 
 #[test]

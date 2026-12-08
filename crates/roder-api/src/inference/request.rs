@@ -277,6 +277,11 @@ impl HostedWebSearchConfig {
 pub struct RuntimeHints {
     pub trace_id: Option<String>,
     pub prompt_cache_key: Option<String>,
+    /// Prompt cache retention policy hint forwarded to providers that support
+    /// configurable cache lifetimes (accepted OpenAI Responses values include
+    /// `"in_memory"` and `"24h"`; unsupported backends like Codex ignore/strip it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_retention: Option<String>,
     pub auto_compact_token_limit: Option<u32>,
     #[serde(default)]
     pub profile: RuntimeProfile,

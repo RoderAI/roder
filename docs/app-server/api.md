@@ -5983,7 +5983,8 @@ remain visible when a completed thread is read or resumed.
 `turn/completed` carries `threadId` and a terminal `turn` whose `status` is
 `completed`, `failed`, or `interrupted`. All three terminal statuses include
 `turn.usage` when provider usage was reported, including `cached_prompt_tokens`,
-`cache_creation_prompt_tokens` (both subsets of `prompt_tokens`), and
+`cache_creation_prompt_tokens` (both subsets of `prompt_tokens`),
+`reasoning_tokens` (a subset of `completion_tokens` on per-turn `TokenUsage`), and
 `cache_hit_rate`. Completed turns include `turn.finishReason`: the terminal
 inference step's stop reason normalized to `stop`, `length`, `toolUse`,
 `contentFilter`, or `refusal`; unknown provider stop reasons pass through

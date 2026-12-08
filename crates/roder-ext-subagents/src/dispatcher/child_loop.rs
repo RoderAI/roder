@@ -131,7 +131,7 @@ impl InProcessDispatcher {
                 output: OutputConfig::default(),
                 runtime: RuntimeHints {
                     trace_id: Some(format!("{parent_thread_id}:{parent_turn_id}")),
-                    prompt_cache_key: None,
+                    prompt_cache_key: Some(thread_id.clone()),
                     auto_compact_token_limit: None,
                     // Give subagents live (codex-native) web browsing so the swarm
                     // can actually research in parallel, not just reason.

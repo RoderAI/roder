@@ -58,8 +58,14 @@ pub struct EvalTokenUsage {
     pub cached_prompt_tokens: u32,
     #[serde(default)]
     pub cache_creation_prompt_tokens: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reasoning_tokens: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_hit_rate: Option<f64>,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -264,6 +270,7 @@ impl EvalTrajectoryEvent {
                         total_tokens: usage.total_tokens,
                         cached_prompt_tokens: usage.cached_prompt_tokens,
                         cache_creation_prompt_tokens: usage.cache_creation_prompt_tokens,
+                        reasoning_tokens: usage.reasoning_tokens,
                         cache_hit_rate: usage.cache_hit_rate,
                     });
                 }
@@ -440,6 +447,7 @@ mod tests {
                     total_tokens: 15,
                     cached_prompt_tokens: 9,
                     cache_creation_prompt_tokens: 1,
+                    reasoning_tokens: 3,
                     cache_hit_rate: Some(0.9),
                     service_tier: None,
                     context_tokens: None,
@@ -457,14 +465,9 @@ mod tests {
         );
         assert_eq!(trajectory.events[1].tool_id.as_deref(), Some("tool-1"));
         assert!(trajectory.events[2].is_error);
-        assert_eq!(
-            trajectory.events[3]
-                .token_usage
-                .as_ref()
-                .unwrap()
-                .total_tokens,
-            15
-        );
+        let usage = trajectory.events[3].token_usage.as_ref().unwrap();
+        assert_eq!(usage.total_tokens, 15);
+        assert_eq!(usage.reasoning_tokens, 3);
         let json = serde_json::to_value(&trajectory).unwrap();
         assert_eq!(json["events"][1]["toolName"], "exec_command");
     }

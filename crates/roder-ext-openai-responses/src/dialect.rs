@@ -65,6 +65,11 @@ pub trait ResponsesDialect: Send + Sync + Debug {
     /// the request body when `request.reasoning.enabled` is true.
     fn apply_reasoning(&self, request: &AgentInferenceRequest, body: &mut Value);
 
+    /// Apply provider-specific `include` fields unconditionally (e.g.
+    /// `reasoning.encrypted_content` on Responses turns even when explicit
+    /// reasoning config is disabled).
+    fn apply_response_includes(&self, _request: &AgentInferenceRequest, _body: &mut Value) {}
+
     /// Whether per-request `runtime.service_tier` is forwarded on the wire.
     fn supports_request_service_tier(&self) -> bool {
         false
@@ -172,6 +177,22 @@ impl ResponsesDialect for OpenAiDialect {
         body["include"] = json!(["reasoning.encrypted_content"]);
     }
 
+    fn apply_response_includes(&self, _request: &AgentInferenceRequest, body: &mut Value) {
+        match body.get_mut("include").and_then(Value::as_array_mut) {
+            Some(arr) => {
+                if !arr
+                    .iter()
+                    .any(|value| value.as_str() == Some("reasoning.encrypted_content"))
+                {
+                    arr.push(json!("reasoning.encrypted_content"));
+                }
+            }
+            None => {
+                body["include"] = json!(["reasoning.encrypted_content"]);
+            }
+        }
+    }
+
     fn supports_request_service_tier(&self) -> bool {
         true
     }
@@ -179,11 +200,27 @@ impl ResponsesDialect for OpenAiDialect {
     fn apply_prompt_cache(
         &self,
         request: &AgentInferenceRequest,
-        _thread_id: Option<&str>,
+        thread_id: Option<&str>,
         body: &mut Value,
     ) {
-        if let Some(key) = request.runtime.prompt_cache_key.as_deref() {
+        let key = request
+            .runtime
+            .prompt_cache_key
+            .as_deref()
+            .filter(|key| !key.is_empty())
+            .or(thread_id.filter(|key| !key.is_empty()));
+        if let Some(key) = key {
             body["prompt_cache_key"] = json!(key);
+        }
+        if request.model.provider != PROVIDER_CODEX
+            && let Some(retention) = request
+                .runtime
+                .prompt_cache_retention
+                .as_deref()
+                .map(str::trim)
+                .filter(|retention| !retention.is_empty())
+        {
+            body["prompt_cache_retention"] = json!(retention);
         }
     }
 

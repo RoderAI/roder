@@ -130,6 +130,8 @@ pub(crate) fn extract_usage(value: &Value) -> Option<TokenUsage> {
         .or_else(|| Some(prompt_tokens? + completion_tokens?));
     let cached_prompt_tokens =
         number_to_u32(usage.pointer("/input_tokens_details/cached_tokens")).unwrap_or_default();
+    let reasoning_tokens =
+        number_to_u32(usage.pointer("/output_tokens_details/reasoning_tokens")).unwrap_or_default();
     Some(
         TokenUsage::new(
             prompt_tokens.unwrap_or_default(),
@@ -137,6 +139,7 @@ pub(crate) fn extract_usage(value: &Value) -> Option<TokenUsage> {
             total_tokens.unwrap_or_default(),
         )
         .with_cached_prompt_tokens(cached_prompt_tokens)
+        .with_reasoning_tokens(reasoning_tokens)
         .with_service_tier(
             value
                 .get("service_tier")

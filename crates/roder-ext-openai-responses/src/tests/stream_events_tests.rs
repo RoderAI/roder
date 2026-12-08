@@ -495,3 +495,151 @@ fn emits_hosted_web_search_compaction_and_stream_failures() {
         })]
     );
 }
+
+#[test]
+fn handles_response_done_and_graceful_incomplete_with_reasoning_tokens() {
+    let mut state = ResponsesStreamState::default();
+    let done = SseEvent {
+        event: Some("response.done".to_string()),
+        data: json!({
+            "type": "response.done",
+            "response": {
+                "id": "resp_done",
+                "status": "completed",
+                "output_text": "done alias",
+                "usage": {
+                    "input_tokens": 20,
+                    "output_tokens": 12,
+                    "total_tokens": 32,
+                    "output_tokens_details": { "reasoning_tokens": 7 }
+                }
+            }
+        }),
+    };
+    let events = events_from_sse_event(&done, &mut state);
+    assert!(state.terminal);
+    assert!(state.successful);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        InferenceEvent::Usage(usage) if usage.reasoning_tokens == 7
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        InferenceEvent::Completed(CompletionMetadata {
+            provider_response_id: Some(id),
+            ..
+        }) if id == "resp_done"
+    )));
+
+    let mut incomplete_state = ResponsesStreamState::default();
+    let incomplete_max_tokens = SseEvent {
+        event: Some("response.incomplete".to_string()),
+        data: json!({
+            "type": "response.incomplete",
+            "response": {
+                "id": "resp_inc",
+                "status": "incomplete",
+                "incomplete_details": { "reason": "max_output_tokens" },
+                "output": [{
+                    "id": "msg_1",
+                    "type": "message",
+                    "role": "assistant",
+                    "phase": "final_answer",
+                    "content": [{ "type": "output_text", "text": "partial" }]
+                }],
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 50,
+                    "total_tokens": 60,
+                    "output_tokens_details": { "reasoning_tokens": 9 }
+                }
+            }
+        }),
+    };
+    let events = events_from_sse_event(&incomplete_max_tokens, &mut incomplete_state);
+    assert!(incomplete_state.terminal);
+    assert!(incomplete_state.successful);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        InferenceEvent::MessageDelta(MessageDelta { text, .. }) if text == "partial"
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        InferenceEvent::Completed(CompletionMetadata {
+            stop_reason: Some(reason),
+            provider_response_id: Some(id),
+        }) if reason == "max_tokens" && id == "resp_inc"
+    )));
+
+    let mut filtered_state = ResponsesStreamState::default();
+    let incomplete_filtered = SseEvent {
+        event: Some("response.incomplete".to_string()),
+        data: json!({
+            "type": "response.incomplete",
+            "response": {
+                "id": "resp_flt",
+                "status": "incomplete",
+                "incomplete_details": { "reason": "content_filter" },
+                "error": { "message": "content blocked" }
+            }
+        }),
+    };
+    let events = events_from_sse_event(&incomplete_filtered, &mut filtered_state);
+    assert!(filtered_state.terminal);
+    assert!(!filtered_state.successful);
+    assert_eq!(
+        events,
+        vec![InferenceEvent::Failed(InferenceFailure {
+            message: "content blocked".to_string(),
+        })]
+    );
+
+    // An unfinished function_call inside response.incomplete (status="incomplete" or truncated JSON)
+    // must not be dispatched as a completed ToolCallCompleted event, while an already-completed one is kept.
+    let mut partial_call_state = ResponsesStreamState::default();
+    let incomplete_with_partial_tool = SseEvent {
+        event: Some("response.incomplete".to_string()),
+        data: json!({
+            "type": "response.incomplete",
+            "response": {
+                "id": "resp_inc_tool",
+                "status": "incomplete",
+                "incomplete_details": { "reason": "max_output_tokens" },
+                "output": [
+                    {
+                        "id": "fc_ok",
+                        "call_id": "call_ok",
+                        "type": "function_call",
+                        "status": "completed",
+                        "name": "echo",
+                        "arguments": "{\"text\":\"done\"}"
+                    },
+                    {
+                        "id": "fc_cut",
+                        "call_id": "call_cut",
+                        "type": "function_call",
+                        "status": "incomplete",
+                        "name": "echo",
+                        "arguments": "{\"text\":\"trun"
+                    },
+                    {
+                        "id": "fc_trunc_no_status",
+                        "call_id": "call_trunc_no_status",
+                        "type": "function_call",
+                        "name": "echo",
+                        "arguments": "{\"text\":\"unclosed"
+                    }
+                ]
+            }
+        }),
+    };
+    let events = events_from_sse_event(&incomplete_with_partial_tool, &mut partial_call_state);
+    let completed_calls: Vec<_> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            InferenceEvent::ToolCallCompleted(call) => Some(call.id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(completed_calls, vec!["call_ok"]);
+}

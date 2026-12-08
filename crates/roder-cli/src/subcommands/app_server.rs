@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use roder_app_server::{AppServer, AppServerFeatureConfig};
 use roder_protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::mpsc;
 
 use crate::RODER_STACK_SIZE;
@@ -312,19 +312,43 @@ fn parse_remote_token_ttl(value: &str) -> anyhow::Result<time::Duration> {
     Ok(time::Duration::seconds(seconds))
 }
 
-async fn run_stdio_app_server(app_server: Arc<AppServer>) -> anyhow::Result<()> {
-    let (tx, mut rx) = mpsc::unbounded_channel::<serde_json::Value>();
-    let writer = tokio::spawn(async move {
-        let mut stdout = tokio::io::stdout();
-        while let Some(message) = rx.recv().await {
-            stdout
-                .write_all(serde_json::to_string(&message)?.as_bytes())
-                .await?;
-            stdout.write_all(b"\n").await?;
-            stdout.flush().await?;
+const STDOUT_BUF_CAPACITY: usize = 64 * 1024;
+const STDOUT_FLUSH_THRESHOLD_BYTES: usize = 32 * 1024;
+
+pub(crate) async fn pump_ndjson_stdout<W: AsyncWrite + Unpin>(
+    mut rx: mpsc::UnboundedReceiver<serde_json::Value>,
+    writer: W,
+) -> anyhow::Result<()> {
+    let mut out = BufWriter::with_capacity(STDOUT_BUF_CAPACITY, writer);
+    let mut pending_bytes = 0usize;
+    while let Some(first) = rx.recv().await {
+        let mut message = first;
+        loop {
+            let line = serde_json::to_string(&message)?;
+            out.write_all(line.as_bytes()).await?;
+            out.write_all(b"\n").await?;
+            pending_bytes += line.len() + 1;
+            if pending_bytes >= STDOUT_FLUSH_THRESHOLD_BYTES {
+                out.flush().await?;
+                pending_bytes = 0;
+            }
+            match rx.try_recv() {
+                Ok(next) => message = next,
+                Err(_) => break,
+            }
         }
-        anyhow::Ok(())
-    });
+        if pending_bytes > 0 {
+            out.flush().await?;
+            pending_bytes = 0;
+        }
+    }
+    out.flush().await?;
+    Ok(())
+}
+
+async fn run_stdio_app_server(app_server: Arc<AppServer>) -> anyhow::Result<()> {
+    let (tx, rx) = mpsc::unbounded_channel::<serde_json::Value>();
+    let writer = tokio::spawn(pump_ndjson_stdout(rx, tokio::io::stdout()));
 
     let mut notifications = app_server.subscribe_notifications();
     let notification_tx = tx.clone();
@@ -368,4 +392,74 @@ async fn run_stdio_app_server(app_server: Arc<AppServer>) -> anyhow::Result<()> 
     app_server.shutdown_terminal_backends().await?;
     writer.await??;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pump_ndjson_stdout;
+    use serde_json::json;
+    use std::io;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use tokio::io::AsyncWrite;
+    use tokio::sync::mpsc;
+
+    #[derive(Default)]
+    struct CountingWriter {
+        bytes: Vec<u8>,
+        flush_count: usize,
+    }
+
+    impl AsyncWrite for CountingWriter {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            self.bytes.extend_from_slice(buf);
+            Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            self.flush_count += 1;
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn pump_ndjson_stdout_coalesces_batches_and_flushes_at_32k_threshold() {
+        // 1) Coalescing: 8 small queued messages flush in 1 drain flush (+ 1 EOF flush = 2),
+        // rather than 8+ per-message flushes.
+        let (tx, rx) = mpsc::unbounded_channel();
+        for id in 1..=8 {
+            tx.send(json!({ "id": id, "method": "turn/delta", "text": "hello" }))
+                .unwrap();
+        }
+        drop(tx);
+
+        let mut writer = CountingWriter::default();
+        pump_ndjson_stdout(rx, &mut writer).await.unwrap();
+        let text = String::from_utf8(writer.bytes).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 8);
+        assert_eq!(writer.flush_count, 2);
+
+        // 2) Threshold: 20KB + 20KB crosses 32 KiB inside the batch (flush 1), followed by
+        // a 3rd small item flushed at batch end (flush 2) and EOF (flush 3).
+        let (tx2, rx2) = mpsc::unbounded_channel();
+        tx2.send(json!({ "id": 1, "data": "x".repeat(20_000) })).unwrap();
+        tx2.send(json!({ "id": 2, "data": "y".repeat(20_000) })).unwrap();
+        tx2.send(json!({ "id": 3, "data": "tail" })).unwrap();
+        drop(tx2);
+
+        let mut writer2 = CountingWriter::default();
+        pump_ndjson_stdout(rx2, &mut writer2).await.unwrap();
+        let text2 = String::from_utf8(writer2.bytes).unwrap();
+        assert_eq!(text2.lines().count(), 3);
+        assert_eq!(writer2.flush_count, 3);
+    }
 }

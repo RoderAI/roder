@@ -50,7 +50,8 @@ impl UsageCounts {
             self.output.min(u32::MAX as u64) as u32,
             self.total.min(u32::MAX as u64) as u32,
         )
-        .with_cached_prompt_tokens(self.cached.min(u32::MAX as u64) as u32);
+        .with_cached_prompt_tokens(self.cached.min(u32::MAX as u64) as u32)
+        .with_reasoning_tokens(self.reasoning.min(u32::MAX as u64) as u32);
         usage.cache_creation_prompt_tokens = self.cache_write.min(u32::MAX as u64) as u32;
         usage
     }
@@ -108,9 +109,10 @@ mod tests {
                 next.prompt_tokens,
                 next.completion_tokens,
                 next.total_tokens,
-                next.cached_prompt_tokens
+                next.cached_prompt_tokens,
+                next.reasoning_tokens
             ),
-            (30, 15, 45, 7)
+            (30, 15, 45, 7, 4)
         );
         let BackendEvent::ProviderMetadata(metadata) = metadata else {
             panic!("reasoning metadata expected")

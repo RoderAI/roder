@@ -23,7 +23,27 @@ pub(crate) fn stream_responses_sse_with_client_tool_search(
     response: reqwest::Response,
     tool_name_map: ToolNameMapper,
     retry_events: Vec<Value>,
+    idle_timeout: Duration,
+    continuation: Option<ClientToolSearchContext>,
+) -> InferenceEventStream {
+    let enforce_stream_idle_timeout =
+        crate::response_transport::responses_header_timeout(idle_timeout) > idle_timeout;
+    stream_responses_sse_with_options(
+        response,
+        tool_name_map,
+        retry_events,
+        idle_timeout,
+        enforce_stream_idle_timeout,
+        continuation,
+    )
+}
+
+pub(crate) fn stream_responses_sse_with_options(
+    response: reqwest::Response,
+    tool_name_map: ToolNameMapper,
+    retry_events: Vec<Value>,
     mut idle_timeout: Duration,
+    enforce_stream_idle_timeout: bool,
     mut continuation: Option<ClientToolSearchContext>,
 ) -> InferenceEventStream {
     Box::pin(async_stream::try_stream! {
@@ -50,7 +70,22 @@ pub(crate) fn stream_responses_sse_with_client_tool_search(
             state.current_message_phase.clear();
             state.response_output.clear();
 
-            while let Some(chunk) = chunks.next().await {
+            while let Some(chunk) = if enforce_stream_idle_timeout {
+                match tokio::time::timeout(idle_timeout, chunks.next()).await {
+                    Ok(next) => next,
+                    Err(_) => {
+                        let mut failure = diagnostics.attach(ProviderFailure::new(
+                            ProviderFailureKind::StreamInterrupted,
+                            diagnostics.timeout_error().to_string(),
+                        ));
+                        failure.response_id = state.response_id.clone();
+                        Err(failure)?;
+                        unreachable!()
+                    }
+                }
+            } else {
+                chunks.next().await
+            } {
                 let chunk = chunk.map_err(|error| {
                     let mut failure = diagnostics.attach(ProviderFailure::new(
                         ProviderFailureKind::StreamInterrupted,

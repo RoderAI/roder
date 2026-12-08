@@ -52,6 +52,7 @@ pub(crate) fn responses_tools(
                 "name": api_name,
                 "description": tool.description,
                 "parameters": tool.parameters,
+                "strict": false,
             })
         };
         if openai_provider_native_tool_search(request) {

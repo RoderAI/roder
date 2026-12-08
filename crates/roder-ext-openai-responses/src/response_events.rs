@@ -283,64 +283,26 @@ pub(crate) fn events_from_sse_event(
             }
             events
         }
-        "response.completed" => {
-            state.terminal = true;
-            state.successful = true;
+        "response.completed" | "response.done" => {
             let response = event.data.get("response").unwrap_or(&event.data);
-            let mut events = Vec::new();
-            events.extend(message_deltas_from_response(response, state));
-            if let Some(output) = response.get("output").and_then(Value::as_array) {
-                for item in output {
-                    if let Some(completed) = completed_output_item(item, state) {
-                        events.push(completed);
-                    }
-                    if is_client_executed_tool_search(item)
-                        && !state.pending_client_tool_searches.iter().any(|pending| {
-                            pending.get("call_id").or_else(|| pending.get("id"))
-                                == item.get("call_id").or_else(|| item.get("id"))
-                        })
-                    {
-                        state.pending_client_tool_searches.push(item.clone());
-                        if let Some(started) = hosted_tool_call_started_from_item(item)
-                            && let Some(event) = emit_hosted_tool_start_once(started, state)
-                        {
-                            events.push(event);
-                        }
-                    }
-                }
-                if !output.is_empty() {
-                    state.response_output = output.clone();
-                }
-            }
-            for call in extract_hosted_tool_calls(response) {
-                events.extend(emit_hosted_tool_completed_events(call, state));
-            }
-            for call in extract_tool_calls(response, &state.tool_name_map) {
-                if let Some(call) = emit_tool_call_once(call, state) {
-                    events.push(call);
-                }
-            }
-            if let Some(usage) = extract_usage(response) {
-                events.push(InferenceEvent::Usage(usage));
-            }
-            let mut metadata = response.clone();
-            if let Some(object) = metadata.as_object_mut() {
-                object.insert("output".into(), json!(state.response_output));
-            }
-            events.push(InferenceEvent::ProviderMetadata(metadata));
-            events.push(InferenceEvent::Completed(CompletionMetadata {
-                stop_reason: response
-                    .get("status")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string),
-                provider_response_id: response
-                    .get("id")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string),
-            }));
-            events
+            finalize_successful_response(response, state, None)
         }
-        "response.failed" | "response.incomplete" | "error" => {
+        "response.incomplete" => {
+            let response = event.data.get("response").unwrap_or(&event.data);
+            if response
+                .pointer("/incomplete_details/reason")
+                .and_then(Value::as_str)
+                == Some("max_output_tokens")
+            {
+                finalize_successful_response(response, state, Some("max_tokens"))
+            } else {
+                state.terminal = true;
+                vec![InferenceEvent::Failed(InferenceFailure {
+                    message: stream_error_message(&event.data, kind),
+                })]
+            }
+        }
+        "response.failed" | "error" => {
             state.terminal = true;
             vec![InferenceEvent::Failed(InferenceFailure {
                 message: stream_error_message(&event.data, kind),
@@ -348,6 +310,75 @@ pub(crate) fn events_from_sse_event(
         }
         _ => Vec::new(),
     }
+}
+
+fn finalize_successful_response(
+    response: &Value,
+    state: &mut ResponsesStreamState,
+    stop_reason_override: Option<&str>,
+) -> Vec<InferenceEvent> {
+    state.terminal = true;
+    state.successful = true;
+    let mut events = Vec::new();
+    events.extend(message_deltas_from_response(response, state));
+    if let Some(output) = response.get("output").and_then(Value::as_array) {
+        for item in output {
+            if let Some(completed) = completed_output_item(item, state) {
+                events.push(completed);
+            }
+            if is_client_executed_tool_search(item)
+                && !state.pending_client_tool_searches.iter().any(|pending| {
+                    pending.get("call_id").or_else(|| pending.get("id"))
+                        == item.get("call_id").or_else(|| item.get("id"))
+                })
+            {
+                state.pending_client_tool_searches.push(item.clone());
+                if let Some(started) = hosted_tool_call_started_from_item(item)
+                    && let Some(event) = emit_hosted_tool_start_once(started, state)
+                {
+                    events.push(event);
+                }
+            }
+        }
+        if !output.is_empty() {
+            state.response_output = output.clone();
+        }
+    }
+    for call in extract_hosted_tool_calls(response) {
+        events.extend(emit_hosted_tool_completed_events(call, state));
+    }
+    for call in extract_tool_calls(response, &state.tool_name_map) {
+        if stop_reason_override == Some("max_tokens")
+            && serde_json::from_str::<Value>(&call.arguments).is_err()
+        {
+            continue;
+        }
+        if let Some(call) = emit_tool_call_once(call, state) {
+            events.push(call);
+        }
+    }
+    if let Some(usage) = extract_usage(response) {
+        events.push(InferenceEvent::Usage(usage));
+    }
+    let mut metadata = response.clone();
+    if let Some(object) = metadata.as_object_mut() {
+        object.insert("output".into(), json!(state.response_output));
+    }
+    events.push(InferenceEvent::ProviderMetadata(metadata));
+    let stop_reason = stop_reason_override.map(str::to_string).or_else(|| {
+        response
+            .get("status")
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+    });
+    events.push(InferenceEvent::Completed(CompletionMetadata {
+        stop_reason,
+        provider_response_id: response
+            .get("id")
+            .and_then(|value| value.as_str())
+            .map(str::to_string),
+    }));
+    events
 }
 
 fn completed_output_item(item: &Value, state: &mut ResponsesStreamState) -> Option<InferenceEvent> {
