@@ -172,6 +172,7 @@ pub(in crate::app) fn test_provider_option(
         provider_auth_type: ProviderAuthType::ApiKey,
         provider_authenticated: true,
         model_id: model_id.to_string(),
+        model_name: String::new(),
         routing_option_id: None,
         label: format!("roder/{provider_id}/{model_id}"),
         context_window: None,

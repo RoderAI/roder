@@ -129,6 +129,7 @@ fn pi_resume_uses_the_resumed_models_context_limit() {
             provider_auth_type: ProviderAuthType::None,
             provider_authenticated: true,
             model_id: model.into(),
+            model_name: String::new(),
             routing_option_id: None,
             label: model.into(),
             context_window: Some(limit),

@@ -95,6 +95,28 @@ where
         }
         let active_agent_mode = self.active_agent_mode_label();
         let composer_hints = self.composer_info_hints();
+        let model_name = self
+            .model_options
+            .iter()
+            .find(|option| {
+                option.provider_id == self.provider
+                    && option.model_id == self.model
+                    && !option.model_name.trim().is_empty()
+                    && option.model_name != option.model_id
+            })
+            .map(|option| option.model_name.as_str())
+            .or_else(|| {
+                roder_api::lookup_provider_model(&self.provider, &self.model)
+                    .map(|model| model.display_name)
+            })
+            .unwrap_or(&self.model);
+        let mut model_label = model_name.to_owned();
+        let mut effort = self.reasoning_effort.trim().chars();
+        if let Some(first) = effort.next() {
+            model_label.push_str(" — ");
+            model_label.extend(first.to_uppercase());
+            model_label.push_str(effort.as_str());
+        }
         let mode = composer_mode(&self.composer);
         apply_composer_style(
             &mut self.composer,
@@ -103,7 +125,7 @@ where
                 mode,
                 policy_mode: self.policy_mode,
                 agent_mode: active_agent_mode,
-                model: &self.model,
+                model: &model_label,
             },
         );
         let event_height = event_log_height(self.show_event_log, self.events.len());
@@ -270,7 +292,7 @@ where
             mode: composer_mode(&self.composer),
             policy_mode: self.policy_mode,
             agent_mode: active_agent_mode,
-            model: &self.model,
+            model: &model_label,
         };
         render_composer(
             f,

@@ -307,7 +307,7 @@ class RoderCli(BaseInstalledAgent):
                 target_path="/installed-agent/roder-linux-arm64",
             )
             uploaded_prebuilt = True
-        if self._include_prebuilt_binary and self._prebuilt_binary.exists():
+        if not uploaded_prebuilt and self._include_prebuilt_binary and self._prebuilt_binary.exists():
             await environment.upload_file(
                 source_path=self._prebuilt_binary,
                 target_path="/installed-agent/roder",
