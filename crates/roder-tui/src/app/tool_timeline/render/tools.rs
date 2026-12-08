@@ -1,3 +1,4 @@
+use super::super::shell_summary;
 use super::*;
 
 impl ToolTimelineTool {
@@ -16,8 +17,20 @@ impl ToolTimelineTool {
         let (symbol, symbol_style) =
             tool_status_symbol_and_style(&self.entry.name, self.status, animation_frame, theme);
 
-        // 2. Format tool title
-        let t_title = tool_title(&self.entry.name);
+        let shell_like = is_shell_like_tool(&self.entry.name);
+        let command = shell_like.then(|| self.shell_command()).flatten();
+        let (t_title, formatted_args) = if shell_like {
+            let summary = command.as_deref().map(shell_summary::summarize);
+            match summary {
+                Some(summary) => (summary.action.into(), summary.detail),
+                None => ("Run".into(), String::new()),
+            }
+        } else {
+            (
+                tool_title(&self.entry.name),
+                format_tool_arguments(&self.entry.arguments),
+            )
+        };
         let tool_title_style = if self.status == ToolTimelineStatus::Failed {
             theme.error()
         } else if self.status == ToolTimelineStatus::Running {
@@ -28,22 +41,22 @@ impl ToolTimelineTool {
             Style::default().fg(theme.mode_plan)
         };
 
-        // 3. Format arguments
-        let formatted_args = format_tool_arguments(&self.entry.arguments);
-
-        // 4. Calculate timing
-        let time_str = format!(
-            "{:02}:{:02}:{:02}",
-            self.started_at.hour(),
-            self.started_at.minute(),
-            self.started_at.second()
-        );
-        let rel_str = format_tool_elapsed(self.elapsed(now));
-
-        // 5. Layout calculation
-        // Right-align the duration in a fixed column so timestamps line up across rows.
-        let rel_str = format!("{rel_str:>RELATIVE_TIME_COLUMN_WIDTH$}");
-        let right_width = 8 + 2 + rel_str.chars().count(); // HH:MM:SS  relative time
+        // Collapsed shell rows omit timestamps and completed durations. Keep
+        // elapsed time for a running command and the full timing on expansion.
+        let timing = if !shell_like || expanded {
+            let rel = format_tool_elapsed(self.elapsed(now));
+            format!(
+                "{:02}:{:02}:{:02}  {rel:>RELATIVE_TIME_COLUMN_WIDTH$}",
+                self.started_at.hour(),
+                self.started_at.minute(),
+                self.started_at.second()
+            )
+        } else if self.status == ToolTimelineStatus::Running {
+            format!("  {}", format_tool_elapsed(self.elapsed(now)))
+        } else {
+            String::new()
+        };
+        let mut right_width = timing.len();
 
         // Left width excluding args:
         // - Cursor (2)
@@ -51,23 +64,18 @@ impl ToolTimelineTool {
         // - Expand affordance + space (2)
         // - Tool title length
         // - Double space before args (2)
-        let left_width_excluding_args = 2 + 2 + 2 + t_title.chars().count() + 2;
-
-        let mut args_str = formatted_args;
-        if left_width_excluding_args + args_str.chars().count() + right_width >= width as usize {
-            let allowed_width = (width as usize)
-                .saturating_sub(left_width_excluding_args + right_width)
-                .saturating_sub(4); // room for "..." and a space
-            if allowed_width > 0 {
-                let truncated: String = args_str.chars().take(allowed_width).collect();
-                args_str = format!("{}...", truncated);
-            } else {
-                args_str = String::new();
-            }
+        let left_width_excluding_args = 2 + 2 + 2 + Span::raw(t_title.as_str()).width() + 2;
+        let width_cells = usize::from(width);
+        if shell_like && width_cells < left_width_excluding_args + right_width + 12 {
+            right_width = 0;
         }
-
-        let left_len = left_width_excluding_args + args_str.chars().count();
-        let pad_len = (width as usize).saturating_sub(left_len + right_width);
+        let gap = usize::from(right_width > 0);
+        let args_str = truncate_argument(
+            formatted_args,
+            width_cells.saturating_sub(left_width_excluding_args + right_width + gap),
+        );
+        let left_len = left_width_excluding_args + Span::raw(args_str.as_str()).width();
+        let pad_len = width_cells.saturating_sub(left_len + right_width);
 
         // 6. Assemble spans
         let mut spans = Vec::new();
@@ -96,10 +104,11 @@ impl ToolTimelineTool {
         ));
 
         // Expand affordance
-        let affordance = if self
-            .output
-            .as_ref()
-            .is_some_and(|output| !output.trim().is_empty())
+        let affordance = if command.is_some()
+            || self
+                .output
+                .as_deref()
+                .is_some_and(|out| !out.trim().is_empty())
         {
             if expanded { "▼" } else { "▶" }
         } else {
@@ -134,29 +143,25 @@ impl ToolTimelineTool {
         };
         spans.push(Span::styled(args_str, args_span_style));
 
-        // Padding
-        spans.push(Span::styled(" ".repeat(pad_len), bg_style));
-
-        // Timestamp
-        let ts_span_style = if selected {
-            bg_style.fg(theme.selection_fg)
-        } else {
-            theme.muted()
-        };
-        spans.push(Span::styled(time_str, ts_span_style));
-
-        // Spacing before rel
-        spans.push(Span::styled("  ", bg_style));
-
-        // Relative time
-        let rel_span_style = if selected {
-            bg_style.fg(theme.selection_fg)
-        } else {
-            theme.muted()
-        };
-        spans.push(Span::styled(rel_str, rel_span_style));
+        if right_width > 0 || selected {
+            spans.push(Span::styled(" ".repeat(pad_len), bg_style));
+        }
+        if right_width > 0 {
+            spans.push(Span::styled(timing, args_span_style));
+        }
 
         lines.push(Line::from(spans));
+        if expanded && let Some(command) = command {
+            for (index, row) in command.lines().enumerate() {
+                lines.push(Line::from(vec![
+                    Span::styled(if index == 0 { "  $ " } else { "    " }, theme.subtle()),
+                    Span::styled(
+                        row.replace('\t', "    ").replace(char::is_control, ""),
+                        theme.muted(),
+                    ),
+                ]));
+            }
+        }
 
         let diff_preview = tool_diff_preview(&self.entry);
         if let Some(preview) = diff_preview.as_ref() {
@@ -214,7 +219,6 @@ impl ToolTimelineTool {
             return;
         }
 
-        let shell_like = is_shell_like_tool(&self.entry.name);
         let live_tail = self.status == ToolTimelineStatus::Running && shell_like;
         if (expanded || live_tail)
             && let Some(output) = self.output.as_deref()
@@ -259,6 +263,28 @@ impl ToolTimelineTool {
             }
         }
     }
+}
+
+fn truncate_argument(mut value: String, width: usize) -> String {
+    if Span::raw(value.as_str()).width() <= width {
+        return value;
+    }
+    if width <= 3 {
+        return String::new();
+    }
+    let mut used = 0;
+    let mut utf8 = [0; 4];
+    let end = value
+        .char_indices()
+        .find_map(|(index, ch)| {
+            let text: &str = ch.encode_utf8(&mut utf8);
+            used += Span::raw(text).width();
+            (used > width - 3).then_some(index)
+        })
+        .unwrap_or(value.len());
+    value.truncate(end);
+    value.push_str("...");
+    value
 }
 
 pub(super) fn terminal_output_line(line: &str, base_style: Style) -> Line<'static> {

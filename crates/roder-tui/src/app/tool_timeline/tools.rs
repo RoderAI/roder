@@ -393,6 +393,27 @@ pub(in crate::app) fn is_shell_like_tool(name: &str) -> bool {
         || normalized.contains("exec_command")
 }
 
+impl ToolTimelineTool {
+    pub(super) fn can_expand(&self) -> bool {
+        self.output
+            .as_deref()
+            .is_some_and(|out| !out.trim().is_empty())
+            || (is_shell_like_tool(&self.entry.name) && self.shell_command().is_some())
+    }
+
+    pub(super) fn shell_command(&self) -> Option<String> {
+        let text = self.entry.arguments.trim();
+        if text.is_empty() {
+            return None;
+        }
+        match serde_json::from_str::<Value>(text) {
+            Ok(value) => command_from_json(&value),
+            Err(_) if !text.starts_with('{') => Some(text.to_string()),
+            Err(_) => None,
+        }
+    }
+}
+
 pub(super) fn command_and_arguments(arguments: &str) -> (Option<String>, String) {
     let trimmed = arguments.trim();
     if trimmed.is_empty() || trimmed == "{}" {

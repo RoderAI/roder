@@ -371,12 +371,8 @@ impl TimelineState {
         }
         match self.items.get(index) {
             Some(TimelineItem {
-                kind:
-                    TimelineItemKind::Tool(ToolTimelineTool {
-                        output: Some(output),
-                        ..
-                    }),
-            }) => !output.trim().is_empty(),
+                kind: TimelineItemKind::Tool(tool),
+            }) => tool.can_expand(),
             Some(TimelineItem {
                 kind: TimelineItemKind::SubagentTrace(trace),
             }) => trace.has_items(),
