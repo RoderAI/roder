@@ -69,7 +69,7 @@ roder auth login codex
 
 When testing a source build, use its absolute executable path for the login
 command too. Other providers use their own Roder authentication or API-key setup;
-see the [provider table](../README.md#provider-quickstart). Roder owns these credentials.
+see the [provider table](model-providers.md). Roder owns these credentials.
 Roder configuration supplies the initial model. Clients can then select a model
 through ACP's `model` config option using its advertised `provider/model` value.
 
