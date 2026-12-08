@@ -7,14 +7,16 @@ use ratatui::{
 };
 
 use super::scroll_accel::{ScrollAccelState, ScrollDirection, ScrollSettings};
-use super::tool_timeline::ToolDetail;
+use super::tool_timeline::{ToolDetail, command_display_lines};
 use super::{Theme, centered_rect};
 
 #[derive(Debug, Clone)]
 pub(super) struct ToolDetailModal {
     detail: ToolDetail,
     scroll: u16,
+    horizontal_scroll: u16,
     wrap: bool,
+    output_only: bool,
     scroll_accel: ScrollAccelState,
 }
 
@@ -23,7 +25,9 @@ impl ToolDetailModal {
         Self {
             detail,
             scroll: 0,
-            wrap: false,
+            horizontal_scroll: 0,
+            wrap: true,
+            output_only: false,
             scroll_accel: ScrollAccelState::new(scroll_settings),
         }
     }
@@ -56,15 +60,34 @@ impl ToolDetailModal {
                 ToolDetailAction::Handled
             }
             KeyCode::Home => {
-                self.scroll = 0;
+                self.show_output_only(false);
+                ToolDetailAction::Handled
+            }
+            KeyCode::Char('o' | 'O') => {
+                self.show_output_only(!self.output_only);
+                ToolDetailAction::Handled
+            }
+            KeyCode::Left if !self.wrap => {
+                self.horizontal_scroll = self.horizontal_scroll.saturating_sub(8);
+                ToolDetailAction::Handled
+            }
+            KeyCode::Right if !self.wrap => {
+                self.horizontal_scroll = self.horizontal_scroll.saturating_add(8);
                 ToolDetailAction::Handled
             }
             KeyCode::Char('w') | KeyCode::Char('W') => {
                 self.wrap = !self.wrap;
+                self.horizontal_scroll = 0;
                 ToolDetailAction::Handled
             }
             _ => ToolDetailAction::Handled,
         }
+    }
+
+    fn show_output_only(&mut self, output_only: bool) {
+        self.output_only = output_only;
+        self.scroll = 0;
+        self.horizontal_scroll = 0;
     }
 
     pub(super) fn handle_mouse(&mut self, mouse: MouseEvent) -> bool {
@@ -121,10 +144,12 @@ pub(super) fn render_tool_detail_modal(
     } else {
         Borders::NONE
     };
-    let title = if modal.detail.failed && modal.detail.command.is_none() {
-        " error details  [x] "
+    let status = if modal.detail.failed {
+        Span::styled("failed ", theme.error())
+    } else if modal.detail.running {
+        Span::styled("running ", theme.accent())
     } else {
-        " shell output  [x] "
+        Span::styled("completed ", theme.muted())
     };
     let block = Block::default()
         .borders(borders)
@@ -132,24 +157,21 @@ pub(super) fn render_tool_detail_modal(
         .border_style(theme.dialog())
         .style(theme.dialog_surface())
         .padding(Padding::horizontal(2))
-        .title(Span::styled(title, theme.accent()));
+        .title(Line::from(vec![
+            Span::styled(format!(" {} ", modal.detail.title), theme.accent()),
+            Span::styled("· ", theme.subtle()),
+            status,
+        ]));
     let inner = block.inner(modal_area);
     f.render_widget(block, modal_area);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(1),
-            Constraint::Length(1),
-        ])
+        .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(inner);
 
-    f.render_widget(command_line(&modal.detail, theme), chunks[0]);
-    f.render_widget(context_line(&modal.detail, theme), chunks[1]);
-    f.render_widget(output_text(modal, theme), chunks[2]);
-    f.render_widget(controls_line(theme), chunks[3]);
+    f.render_widget(body_text(modal, theme), chunks[0]);
+    f.render_widget(controls_line(modal, theme), chunks[1]);
 }
 
 fn tool_modal_area(area: Rect) -> Rect {
@@ -160,41 +182,10 @@ fn tool_modal_area(area: Rect) -> Rect {
     )
 }
 
-fn command_line(detail: &ToolDetail, theme: Theme) -> Paragraph<'static> {
-    let command = detail
-        .command
-        .as_deref()
-        .filter(|command| !command.trim().is_empty())
-        .unwrap_or(&detail.title);
-    Paragraph::new(Line::from(vec![
-        Span::styled("$ ", theme.subtle()),
-        Span::styled(command.to_string(), theme.shell()),
-    ]))
-    .style(theme.dialog_surface())
-}
-
-fn context_line(detail: &ToolDetail, theme: Theme) -> Paragraph<'static> {
-    let status = if detail.failed && detail.command.is_none() {
-        "error"
-    } else if detail.failed {
-        "failed"
-    } else if detail.running {
-        "running"
-    } else {
-        "completed"
-    };
-    Paragraph::new(Line::from(vec![
-        Span::styled(status.to_string(), theme.muted()),
-        Span::styled("  ", theme.dialog_surface()),
-        Span::styled(detail.title.clone(), theme.muted()),
-    ]))
-    .style(theme.dialog_surface())
-}
-
-fn output_text(modal: &ToolDetailModal, theme: Theme) -> Paragraph<'static> {
-    let paragraph = Paragraph::new(Text::from(detail_lines(&modal.detail, theme)))
+fn body_text(modal: &ToolDetailModal, theme: Theme) -> Paragraph<'static> {
+    let paragraph = Paragraph::new(Text::from(detail_lines(modal, theme)))
         .style(theme.dialog_surface())
-        .scroll((modal.scroll, 0));
+        .scroll((modal.scroll, modal.horizontal_scroll));
     if modal.wrap {
         paragraph.wrap(Wrap { trim: false })
     } else {
@@ -202,25 +193,35 @@ fn output_text(modal: &ToolDetailModal, theme: Theme) -> Paragraph<'static> {
     }
 }
 
-fn detail_lines(detail: &ToolDetail, theme: Theme) -> Vec<Line<'static>> {
+fn detail_lines(modal: &ToolDetailModal, theme: Theme) -> Vec<Line<'static>> {
+    let detail = &modal.detail;
     let mut lines = Vec::new();
-    if !detail.arguments.trim().is_empty() {
-        lines.push(Line::from(Span::styled("Arguments", theme.accent_soft())));
-        lines.extend(
-            detail
-                .arguments
-                .lines()
-                .map(|line| Line::from(Span::styled(line.to_string(), theme.muted()))),
-        );
-        lines.push(Line::raw(""));
+    if !modal.output_only {
+        if let Some(command) = detail.command.as_deref() {
+            lines.push(section("Command", theme));
+            lines.extend(command_display_lines(command).into_iter().enumerate().map(
+                |(index, line)| {
+                    Line::from(vec![
+                        Span::styled(if index == 0 { "$ " } else { "  " }, theme.subtle()),
+                        Span::styled(line.replace('\t', "    "), theme.text()),
+                    ])
+                },
+            ));
+            lines.push(Line::raw(""));
+        }
+        if !detail.arguments.trim().is_empty() {
+            lines.push(section("Arguments", theme));
+            arguments_lines(&detail.arguments, theme, &mut lines);
+            lines.push(Line::raw(""));
+        }
     }
 
-    let output_label = if detail.failed && detail.command.is_none() {
+    let output_label = if detail.failed && detail.tool_id.is_none() && detail.command.is_none() {
         "Response body"
     } else {
         "Output"
     };
-    lines.push(Line::from(Span::styled(output_label, theme.accent_soft())));
+    lines.push(section(output_label, theme));
     match detail
         .output
         .as_deref()
@@ -231,21 +232,64 @@ fn detail_lines(detail: &ToolDetail, theme: Theme) -> Vec<Line<'static>> {
                 .lines()
                 .map(|line| Line::from(Span::styled(line.to_string(), theme.text()))),
         ),
-        None => lines.push(Line::from(Span::styled("(no output yet)", theme.muted()))),
+        None => lines.push(Line::from(Span::styled(
+            if detail.running {
+                "Waiting for output…"
+            } else {
+                "No output"
+            },
+            theme.muted(),
+        ))),
     }
     lines
 }
 
-fn controls_line(theme: Theme) -> Paragraph<'static> {
+fn section(label: &'static str, theme: Theme) -> Line<'static> {
+    Line::from(Span::styled(label, theme.accent_soft()))
+}
+
+fn arguments_lines(arguments: &str, theme: Theme, lines: &mut Vec<Line<'static>>) {
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(arguments) {
+        for (key, value) in fields {
+            let value = serde_json::to_string(&value).unwrap_or_default();
+            lines.push(Line::from(vec![
+                Span::styled(format!("{key}: "), theme.muted()),
+                Span::styled(value, theme.text()),
+            ]));
+        }
+    } else {
+        lines.extend(
+            arguments
+                .lines()
+                .map(|line| Line::styled(line.to_string(), theme.text())),
+        );
+    }
+}
+
+fn controls_line(modal: &ToolDetailModal, theme: Theme) -> Paragraph<'static> {
     Paragraph::new(Line::from(vec![
         key_hint("Esc", theme),
-        Span::styled(":close   ", theme.muted()),
-        key_hint("j/k", theme),
-        Span::styled(":scroll   ", theme.muted()),
-        key_hint("PgUp/PgDn", theme),
-        Span::styled(":page   ", theme.muted()),
+        Span::styled(" close   ", theme.muted()),
+        key_hint("o", theme),
+        Span::styled(
+            if modal.output_only {
+                " details   "
+            } else {
+                " output   "
+            },
+            theme.muted(),
+        ),
+        key_hint("↑↓", theme),
+        Span::styled(" scroll   ", theme.muted()),
         key_hint("w", theme),
-        Span::styled(":wrap", theme.muted()),
+        Span::styled(
+            if modal.wrap {
+                " unwrap"
+            } else {
+                " wrap   ←→ pan"
+            },
+            theme.muted(),
+        ),
     ]))
     .style(theme.dialog_surface())
 }
@@ -256,7 +300,7 @@ fn key_hint(label: &'static str, theme: Theme) -> Span<'static> {
 
 #[cfg(test)]
 pub(super) fn detail_lines_for_test(modal: &ToolDetailModal, theme: Theme) -> Vec<String> {
-    detail_lines(&modal.detail, theme)
+    detail_lines(modal, theme)
         .into_iter()
         .map(|line| {
             line.spans
@@ -270,32 +314,75 @@ pub(super) fn detail_lines_for_test(modal: &ToolDetailModal, theme: Theme) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crossterm::event::KeyModifiers;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn modal(command: &str, arguments: &str) -> ToolDetailModal {
+        ToolDetailModal::new(
+            ToolDetail {
+                tool_id: Some("call_1".to_string()),
+                title: "Exec Command".to_string(),
+                command: Some(command.to_string()),
+                arguments: arguments.to_string(),
+                output: Some("Exit code: 0\nOutput:\nhi".to_string()),
+                failed: false,
+                running: false,
+            },
+            ScrollSettings::default(),
+        )
+    }
 
     #[test]
-    fn detail_lines_include_arguments_and_aggregated_output() {
-        let detail = ToolDetail {
-            tool_id: Some("call_1".to_string()),
-            title: "Shell command: echo hi".to_string(),
-            command: Some("echo hi".to_string()),
-            arguments: "{\"command\":\"echo hi\"}".to_string(),
-            output: Some("Exit code: 0\nOutput:\nhi".to_string()),
-            failed: false,
-            running: false,
-        };
-
-        let lines = detail_lines(&detail, Theme::for_dark_background(true))
-            .into_iter()
-            .map(|line| {
-                line.spans
-                    .into_iter()
-                    .map(|span| span.content.to_string())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>();
-
-        assert!(lines.iter().any(|line| line == "Arguments"));
-        assert!(lines.iter().any(|line| line.contains("echo hi")));
-        assert!(lines.iter().any(|line| line == "Output"));
+    fn detail_shows_command_chain_and_remaining_arguments_as_fields() {
+        let modal = modal(
+            "printf '%s; %s' a b; git status && cargo test | head",
+            r#"{"tty":false,"workdir":"/project"}"#,
+        );
+        let lines = detail_lines_for_test(&modal, Theme::for_dark_background(true));
+        assert_eq!(
+            &lines[..5],
+            [
+                "Command",
+                "$ printf '%s; %s' a b;",
+                "  git status &&",
+                "  cargo test |",
+                "  head"
+            ]
+        );
+        assert!(lines.iter().any(|line| line == r#"workdir: "/project""#));
+        assert!(lines.iter().any(|line| line == "tty: false"));
         assert!(lines.iter().any(|line| line == "hi"));
+    }
+
+    #[test]
+    fn narrow_modal_wraps_command_and_can_jump_to_output() {
+        let mut modal = modal(
+            "echo alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo",
+            "",
+        );
+        let theme = Theme::for_dark_background(true);
+        let mut terminal = Terminal::new(TestBackend::new(44, 23)).unwrap();
+        let mut draw = |modal: &ToolDetailModal| {
+            terminal
+                .draw(|f| render_tool_detail_modal(f, f.area(), modal, theme))
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+        let screen = draw(&modal);
+        assert!(screen.contains("Exec Command"));
+        assert!(screen.contains("juliet kilo"));
+        assert!(!screen.contains("Arguments"));
+        modal.handle_key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE));
+        let screen = draw(&modal);
+        assert!(screen.contains("Exit code: 0"));
+        assert!(!screen.contains("juliet kilo"));
+        modal.handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+        assert!(draw(&modal).contains("juliet kilo"));
     }
 }

@@ -8,7 +8,7 @@ pub(super) struct ShellSummary {
 }
 
 pub(super) fn summarize(command: &str) -> ShellSummary {
-    let Some(commands) = simple_commands(command.trim()) else {
+    let Some(commands) = simple_commands(command.trim(), |_| {}) else {
         return summary("Run", "shell command");
     };
     let mut reads = Vec::new();
@@ -287,7 +287,10 @@ fn find_args(args: &[String]) -> Option<SearchArgs<'_>> {
 
 // Lex only simple words and straight-line commands. Quoted metacharacters
 // are part of a word; substitutions, redirections and grouping are opaque.
-fn simple_commands(command: &str) -> Option<Vec<(bool, Vec<String>)>> {
+fn simple_commands(
+    command: &str,
+    mut command_end: impl FnMut(usize),
+) -> Option<Vec<(bool, Vec<String>)>> {
     if command.len() > 8192 {
         return None;
     }
@@ -298,15 +301,16 @@ fn simple_commands(command: &str) -> Option<Vec<(bool, Vec<String>)>> {
     let mut quote = None;
     let mut piped = false;
     let mut awaiting_command = false;
-    let mut chars = command.chars().peekable();
-    while let Some(ch) = chars.next() {
+    let mut chars = command.char_indices().peekable();
+    while let Some((index, ch)) = chars.next() {
         let mut separator = None;
+        let mut operator_end = index + ch.len_utf8();
         match (quote, ch) {
             (Some(q), ch) if q == ch => quote = None,
             (Some('\''), _) => word.push(ch),
             (_, '$' | '`') => return None,
             (Some('"'), '\\') => {
-                let next = chars.next()?;
+                let (_, next) = chars.next()?;
                 match next {
                     '\n' => {}
                     '"' | '\\' | '$' | '`' => word.push(next),
@@ -322,7 +326,7 @@ fn simple_commands(command: &str) -> Option<Vec<(bool, Vec<String>)>> {
                 in_word = true;
             }
             (None, '\\') => {
-                let next = chars.next()?;
+                let (_, next) = chars.next()?;
                 if next != '\n' {
                     word.push(next);
                     in_word = true;
@@ -331,7 +335,9 @@ fn simple_commands(command: &str) -> Option<Vec<(bool, Vec<String>)>> {
             (None, '<' | '>' | '(' | ')') => return None,
             (None, '#' | '{' | '}' | '!') if !in_word => return None,
             (None, '|' | '&' | ';' | '\n') => {
-                let doubled = matches!(ch, '|' | '&') && chars.next_if_eq(&ch).is_some();
+                let doubled =
+                    matches!(ch, '|' | '&') && chars.next_if(|(_, next)| *next == ch).is_some();
+                operator_end += usize::from(doubled);
                 if ch == '&' && !doubled {
                     return None;
                 }
@@ -354,6 +360,7 @@ fn simple_commands(command: &str) -> Option<Vec<(bool, Vec<String>)>> {
         if let Some(next_pipe) = separator {
             if !words.is_empty() {
                 commands.push((piped, std::mem::take(&mut words)));
+                command_end(operator_end);
             } else if ch != '\n' {
                 return None;
             } else {
@@ -372,6 +379,25 @@ fn simple_commands(command: &str) -> Option<Vec<(bool, Vec<String>)>> {
         commands.push((piped, words));
     }
     (!commands.is_empty()).then_some(commands)
+}
+
+/// Split simple command chains without rewriting their syntax. Fall back to
+/// the script's original lines for constructs the display lexer doesn't parse.
+pub(in crate::app) fn command_display_lines(command: &str) -> Vec<&str> {
+    let mut ends = Vec::new();
+    // A script with its own line breaks already supplies its own layout.
+    if command.contains('\n') || simple_commands(command, |end| ends.push(end)).is_none() {
+        return command.lines().collect();
+    }
+    let mut start = 0;
+    ends.push(command.len());
+    ends.into_iter()
+        .filter_map(|end| {
+            let line = command[start..end].trim();
+            start = end;
+            (!line.is_empty()).then_some(line)
+        })
+        .collect()
 }
 
 #[cfg(test)]

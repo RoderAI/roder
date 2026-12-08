@@ -5,7 +5,10 @@ fn open_shell_detail_updates_when_tool_output_arrives() {
     let mut app = test_app();
     app.record_tool_requested_with_id(
         "call_exec".to_string(),
-        ToolTimelineEntry::new("exec_command", r#"{"cmd":"npm test"}"#),
+        ToolTimelineEntry::new(
+            "exec_command",
+            r#"{"cmd":"npm test","workdir":"/project","tty":false}"#,
+        ),
     );
     app.record_tool_completed(
         "call_exec",
@@ -38,6 +41,14 @@ fn open_shell_detail_updates_when_tool_output_arrives() {
 
     let modal = app.tool_detail_modal.as_ref().expect("modal remains open");
     let lines = tool_detail::detail_lines_for_test(modal, app.theme);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.contains("npm test"))
+            .count(),
+        1
+    );
+    assert!(lines.iter().any(|line| line == r#"workdir: "/project""#));
     assert!(lines.iter().any(|line| line.contains("start")));
     assert!(lines.iter().any(|line| line.contains("live chunk")));
 }
