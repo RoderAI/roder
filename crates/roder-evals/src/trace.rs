@@ -440,6 +440,7 @@ mod tests {
                     total_tokens: 15,
                     cached_prompt_tokens: 9,
                     cache_creation_prompt_tokens: 1,
+                    reasoning_tokens: 0,
                     cache_hit_rate: Some(0.9),
                     service_tier: None,
                     context_tokens: None,

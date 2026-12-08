@@ -415,3 +415,136 @@ async fn openrouter_stream_turn_sends_model_provider_routing() {
     assert_eq!(body["provider"], routing);
     assert_eq!(body["service_tier"], "flex");
 }
+
+#[tokio::test]
+async fn codex_http_zstd_turn_state_and_separated_timeouts() {
+    use crate::response_transport::{
+        codex_turn_state_key, encode_responses_request_body,
+        send_responses_request_with_codex_state, send_responses_request_with_timeouts,
+    };
+
+    let raw = bytes::Bytes::from_static(br#"{"model":"gpt-6-luna","input":[{"role":"user"}]}"#);
+    let (compressed, encoding) =
+        encode_responses_request_body("https://chatgpt.com/backend-api/codex", raw.clone())
+            .unwrap();
+    assert_eq!(encoding, Some("zstd"));
+    assert_eq!(zstd::bulk::decompress(&compressed, 1024).unwrap(), raw);
+
+    let (plain, plain_encoding) =
+        encode_responses_request_body("https://api.openai.com/v1", raw.clone()).unwrap();
+    assert_eq!(plain_encoding, None);
+    assert_eq!(plain, raw);
+
+    // Sticky x-codex-turn-state captured from first HTTP response and replayed on next turn.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen_headers = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let recorded = Arc::clone(&seen_headers);
+    let server = tokio::spawn(async move {
+        for turn in 0..2 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            let headers = loop {
+                let mut buf = [0_u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                bytes.extend_from_slice(&buf[..n]);
+                if let Some(end) = bytes.windows(4).position(|chunk| chunk == b"\r\n\r\n") {
+                    break String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
+                }
+            };
+            recorded.lock().unwrap().push(headers);
+            let sse = "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_sticky\"}}\n\n";
+            let extra = if turn == 0 {
+                "x-codex-turn-state: sticky-route-xyz\r\n"
+            } else {
+                ""
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{}",
+                sse.len(),
+                extra,
+                sse
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        }
+    });
+    let base_url = format!("http://{addr}");
+    let key = codex_turn_state_key(&base_url, "thread-sticky-1");
+    for _ in 0..2 {
+        send_responses_request_with_codex_state(
+            &base_url,
+            "secret",
+            &[("session_id".into(), "thread-sticky-1".into())],
+            None,
+            &json!({ "model": "gpt-6-luna" }),
+            None,
+            Some(&key),
+        )
+        .await
+        .unwrap();
+    }
+    server.await.unwrap();
+    {
+        let captured = seen_headers.lock().unwrap();
+        assert!(!captured[0].contains("x-codex-turn-state: sticky-route-xyz"));
+        assert!(captured[1].contains("session_id: thread-sticky-1"));
+        assert!(captured[1].contains("x-codex-turn-state: sticky-route-xyz"));
+    }
+
+    // Separated header_timeout vs idle_timeout: header timeout (1s) waits cleanly while
+    // slow headers arrive at 120ms even though idle_timeout is 40ms, then stream finishes.
+    let slow_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow_addr = slow_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut socket, _) = slow_listener.accept().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let sse = "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_slow_hdr\"}}\n\n";
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            sse.len(),
+            sse
+        );
+        let _ = socket.write_all(reply.as_bytes()).await;
+    });
+    let slow_resp = send_responses_request_with_timeouts(
+        &format!("http://{slow_addr}"),
+        "secret",
+        &[],
+        None,
+        &json!({ "model": "gpt-5.5" }),
+        None,
+        Duration::from_secs(1),
+        Duration::from_millis(40),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(slow_resp.response.status().is_success());
+
+    // Conversely, a tighter header_timeout (40ms) fails fast even when idle_timeout is 2s.
+    let silent_base = super::spawn_silent_headers_server().await;
+    let fast_hdr_err = send_responses_request_with_timeouts(
+        &silent_base,
+        "secret",
+        &[],
+        None,
+        &json!({ "model": "gpt-5.5" }),
+        Some(&ReliabilityRequestPolicy {
+            provider_retry_max_attempts: 1,
+            ..ReliabilityRequestPolicy::default()
+        }),
+        Duration::from_millis(40),
+        Duration::from_secs(2),
+        None,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(
+        fast_hdr_err
+            .to_string()
+            .contains("waiting for response headers after 40ms"),
+        "expected header timeout error, got {fast_hdr_err:#}"
+    );
+}

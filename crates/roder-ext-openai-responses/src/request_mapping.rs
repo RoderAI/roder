@@ -71,6 +71,7 @@ pub(crate) fn map_request_with_options(
     if request.reasoning.enabled {
         dialect.apply_reasoning(request, &mut body);
     }
+    dialect.apply_response_includes(request, &mut body);
     if dialect.supports_request_service_tier()
         && let Some(service_tier) = request
             .runtime
@@ -97,9 +98,8 @@ pub(crate) fn map_request_with_options(
                     json!({ "type": "function", "name": name })
                 }
             }
-            roder_api::tools::ToolChoice::Auto | roder_api::tools::ToolChoice::Any => {
-                json!("auto")
-            }
+            roder_api::tools::ToolChoice::Auto => json!("auto"),
+            roder_api::tools::ToolChoice::Any => json!("required"),
         };
         if !request.tools.is_empty() {
             body["parallel_tool_calls"] = json!(

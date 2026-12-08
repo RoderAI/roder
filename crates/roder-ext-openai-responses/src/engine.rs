@@ -28,7 +28,9 @@ use crate::native_compaction;
 use crate::openrouter_routing::OpenRouterRouting;
 use crate::request_mapping::{RequestMappingOptions, map_request_with_options};
 use crate::response_stream::stream_responses_sse_with_client_tool_search;
-use crate::response_transport::send_responses_request;
+use crate::response_transport::{
+    codex_turn_state_key, is_codex_backend_url, send_responses_request_with_codex_state,
+};
 use crate::response_websocket::{try_websocket_stream, websocket_requested};
 use crate::tool_definitions::openai_provider_native_tool_search;
 
@@ -337,9 +339,20 @@ impl InferenceEngine for OpenAiResponsesEngine {
         {
             body.as_object_mut().unwrap().remove("context_management");
         }
+        normalize_stream_turn_body(&self.base_url, &request, &mut body);
         self.apply_service_tier(&mut body);
         if let Some(routing) = &self.openrouter_routing {
             routing.apply(&mut body);
+        }
+        let is_codex = self.provider_id == PROVIDER_CODEX || is_codex_backend_url(&self.base_url);
+        let mut request_headers = self.headers.clone();
+        if is_codex
+            && !ctx.thread_id.is_empty()
+            && !request_headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("session_id"))
+        {
+            request_headers.push(("session_id".to_string(), ctx.thread_id.to_string()));
         }
         let conv_header = self
             .dialect
@@ -349,7 +362,7 @@ impl InferenceEngine for OpenAiResponsesEngine {
             openai_provider_native_tool_search(&request).then(|| ClientToolSearchContext {
                 base_url: self.base_url.clone(),
                 api_key: api_key.clone(),
-                headers: self.headers.clone(),
+                headers: request_headers.clone(),
                 extra_header: conv_header.clone(),
                 body: body.clone(),
                 policy: request.runtime.reliability.clone(),
@@ -371,7 +384,7 @@ impl InferenceEngine for OpenAiResponsesEngine {
             && let Some(stream) = try_websocket_stream(
                 &self.base_url,
                 api_key,
-                &self.headers,
+                &request_headers,
                 ctx.thread_id,
                 &body,
                 tool_name_map.clone(),
@@ -381,13 +394,15 @@ impl InferenceEngine for OpenAiResponsesEngine {
         {
             return Ok(stream);
         }
-        let response = send_responses_request(
+        let turn_state_key = is_codex.then(|| codex_turn_state_key(&self.base_url, ctx.thread_id));
+        let response = send_responses_request_with_codex_state(
             &self.base_url,
             api_key,
-            &self.headers,
+            &request_headers,
             conv_header.as_ref().map(|(k, v)| (k.as_str(), v.as_str())),
             &body,
             request.runtime.reliability.as_ref(),
+            turn_state_key.as_deref(),
         )
         .await
         .map_err(|err| self.dialect.contextualize_transport_error(err))?;
@@ -398,5 +413,74 @@ impl InferenceEngine for OpenAiResponsesEngine {
             response.idle_timeout,
             continuation,
         ))
+    }
+}
+
+pub(crate) fn is_gpt6_2_or_newer(model: &str) -> bool {
+    let model = model.strip_prefix("openai/").unwrap_or(model);
+    if let Some(rest) = model.strip_prefix("gpt-6.") {
+        let minor_digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        return minor_digits
+            .parse::<u32>()
+            .is_ok_and(|minor| minor >= 2);
+    }
+    model
+        .strip_prefix("gpt-")
+        .and_then(|rest| {
+            let major_digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            major_digits.parse::<u32>().ok()
+        })
+        .is_some_and(|major| major >= 7)
+}
+
+pub(crate) fn normalize_stream_turn_body(
+    base_url: &str,
+    request: &AgentInferenceRequest,
+    body: &mut Value,
+) {
+    let is_codex_backend = is_codex_backend_url(base_url);
+    if is_codex_backend || is_gpt6_2_or_newer(&request.model.model) {
+        move_instructions_to_leading_developer(body);
+    }
+    if is_codex_backend {
+        if let Some(obj) = body.as_object_mut() {
+            obj.remove("max_output_tokens");
+            obj.remove("temperature");
+            obj.remove("top_p");
+            obj.remove("prompt_cache_retention");
+        }
+        match body.get_mut("text").and_then(Value::as_object_mut) {
+            Some(text) => {
+                text.entry("verbosity".to_string())
+                    .or_insert_with(|| json!("low"));
+            }
+            None => {
+                body["text"] = json!({ "verbosity": "low" });
+            }
+        }
+    }
+}
+
+fn move_instructions_to_leading_developer(body: &mut Value) {
+    let Some(obj) = body.as_object_mut() else {
+        return;
+    };
+    let Some(instructions) = obj
+        .remove("instructions")
+        .and_then(|value| value.as_str().map(str::to_string))
+        .filter(|text| !text.trim().is_empty())
+    else {
+        return;
+    };
+    let dev_item = json!({
+        "type": "message",
+        "role": "developer",
+        "content": [{ "type": "input_text", "text": instructions }]
+    });
+    match obj.get_mut("input").and_then(Value::as_array_mut) {
+        Some(input) => input.insert(0, dev_item),
+        None => {
+            obj.insert("input".into(), Value::Array(vec![dev_item]));
+        }
     }
 }

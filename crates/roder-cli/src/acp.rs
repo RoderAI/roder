@@ -11,7 +11,7 @@ use roder_app_server::acp::{
 use roder_app_server::{AppServer, LocalAppClient};
 use roder_protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
 use std::sync::Mutex as StdMutex;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 use crate::{build_runtime_with_config, parse_cli_options};
@@ -89,18 +89,11 @@ impl AcpAuthentication for CodexAuthentication {
 }
 
 async fn run_stdio_acp(adapter: AcpAdapter<LocalAppClient>) -> anyhow::Result<()> {
-    let (tx, mut rx) = mpsc::unbounded_channel::<serde_json::Value>();
-    let writer = tokio::spawn(async move {
-        let mut stdout = tokio::io::stdout();
-        while let Some(message) = rx.recv().await {
-            stdout
-                .write_all(serde_json::to_string(&message)?.as_bytes())
-                .await?;
-            stdout.write_all(b"\n").await?;
-            stdout.flush().await?;
-        }
-        anyhow::Ok(())
-    });
+    let (tx, rx) = mpsc::unbounded_channel::<serde_json::Value>();
+    let writer = tokio::spawn(crate::subcommands::app_server::pump_ndjson_stdout(
+        rx,
+        tokio::io::stdout(),
+    ));
 
     let peer = StdioAcpPeer::new(tx.clone());
     let mut request_tasks = tokio::task::JoinSet::new();

@@ -50,7 +50,18 @@ pub(crate) fn stream_responses_sse_with_client_tool_search(
             state.current_message_phase.clear();
             state.response_output.clear();
 
-            while let Some(chunk) = chunks.next().await {
+            while let Some(chunk) = match tokio::time::timeout(idle_timeout, chunks.next()).await {
+                Ok(next) => next,
+                Err(_) => {
+                    let mut failure = diagnostics.attach(ProviderFailure::new(
+                        ProviderFailureKind::StreamInterrupted,
+                        format!("Responses stream timed out after {}ms of inactivity", idle_timeout.as_millis()),
+                    ));
+                    failure.response_id = state.response_id.clone();
+                    Err(failure)?;
+                    unreachable!()
+                }
+            } {
                 let chunk = chunk.map_err(|error| {
                     let mut failure = diagnostics.attach(ProviderFailure::new(
                         ProviderFailureKind::StreamInterrupted,

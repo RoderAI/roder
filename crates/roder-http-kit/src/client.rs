@@ -12,7 +12,8 @@ pub fn shared_http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .pool_max_idle_per_host(16)
+            .pool_max_idle_per_host(32)
+            .tcp_nodelay(true)
             .tcp_keepalive(Duration::from_secs(30))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
@@ -33,7 +34,8 @@ pub fn shared_http_client_with_read_timeout(
         return Ok(client.clone());
     }
     let client = reqwest::Client::builder()
-        .pool_max_idle_per_host(16)
+        .pool_max_idle_per_host(32)
+        .tcp_nodelay(true)
         .tcp_keepalive(Duration::from_secs(30))
         .read_timeout(read_timeout)
         .build()?;

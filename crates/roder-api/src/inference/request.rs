@@ -277,6 +277,8 @@ impl HostedWebSearchConfig {
 pub struct RuntimeHints {
     pub trace_id: Option<String>,
     pub prompt_cache_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_retention: Option<String>,
     pub auto_compact_token_limit: Option<u32>,
     #[serde(default)]
     pub profile: RuntimeProfile,

@@ -62,6 +62,8 @@ pub struct TokenUsage {
      */
     #[serde(default)]
     pub cache_creation_prompt_tokens: u32,
+    #[serde(default)]
+    pub reasoning_tokens: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_hit_rate: Option<f64>,
     /**
@@ -94,6 +96,7 @@ impl TokenUsage {
             total_tokens,
             cached_prompt_tokens: 0,
             cache_creation_prompt_tokens: 0,
+            reasoning_tokens: 0,
             cache_hit_rate: cache_hit_rate(prompt_tokens, 0),
             service_tier: None,
             context_tokens: None,
@@ -131,6 +134,11 @@ impl TokenUsage {
         self
     }
 
+    pub fn with_reasoning_tokens(mut self, reasoning_tokens: u32) -> Self {
+        self.reasoning_tokens = reasoning_tokens;
+        self
+    }
+
     pub fn add_assign(&mut self, usage: &TokenUsage) {
         self.prompt_tokens = self.prompt_tokens.saturating_add(usage.prompt_tokens);
         self.completion_tokens = self
@@ -143,6 +151,7 @@ impl TokenUsage {
         self.cache_creation_prompt_tokens = self
             .cache_creation_prompt_tokens
             .saturating_add(usage.cache_creation_prompt_tokens);
+        self.reasoning_tokens = self.reasoning_tokens.saturating_add(usage.reasoning_tokens);
         self.cache_hit_rate = cache_hit_rate(self.prompt_tokens, self.cached_prompt_tokens);
         if usage.service_tier.is_some() {
             self.service_tier.clone_from(&usage.service_tier);
@@ -158,6 +167,7 @@ impl TokenUsage {
             && self.total_tokens == 0
             && self.cached_prompt_tokens == 0
             && self.cache_creation_prompt_tokens == 0
+            && self.reasoning_tokens == 0
     }
 }
 

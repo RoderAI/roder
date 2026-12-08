@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use roder_app_server::{AppServer, AppServerFeatureConfig};
 use roder_protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::mpsc;
 
 use crate::RODER_STACK_SIZE;
@@ -312,19 +312,43 @@ fn parse_remote_token_ttl(value: &str) -> anyhow::Result<time::Duration> {
     Ok(time::Duration::seconds(seconds))
 }
 
-async fn run_stdio_app_server(app_server: Arc<AppServer>) -> anyhow::Result<()> {
-    let (tx, mut rx) = mpsc::unbounded_channel::<serde_json::Value>();
-    let writer = tokio::spawn(async move {
-        let mut stdout = tokio::io::stdout();
-        while let Some(message) = rx.recv().await {
-            stdout
-                .write_all(serde_json::to_string(&message)?.as_bytes())
-                .await?;
-            stdout.write_all(b"\n").await?;
-            stdout.flush().await?;
+const STDOUT_BUF_CAPACITY: usize = 64 * 1024;
+const STDOUT_FLUSH_THRESHOLD_BYTES: usize = 32 * 1024;
+
+pub(crate) async fn pump_ndjson_stdout<W: AsyncWrite + Unpin>(
+    mut rx: mpsc::UnboundedReceiver<serde_json::Value>,
+    writer: W,
+) -> anyhow::Result<()> {
+    let mut out = BufWriter::with_capacity(STDOUT_BUF_CAPACITY, writer);
+    let mut pending_bytes = 0usize;
+    while let Some(first) = rx.recv().await {
+        let mut message = first;
+        loop {
+            let line = serde_json::to_string(&message)?;
+            out.write_all(line.as_bytes()).await?;
+            out.write_all(b"\n").await?;
+            pending_bytes += line.len() + 1;
+            if pending_bytes >= STDOUT_FLUSH_THRESHOLD_BYTES {
+                out.flush().await?;
+                pending_bytes = 0;
+            }
+            match rx.try_recv() {
+                Ok(next) => message = next,
+                Err(_) => break,
+            }
         }
-        anyhow::Ok(())
-    });
+        if pending_bytes > 0 {
+            out.flush().await?;
+            pending_bytes = 0;
+        }
+    }
+    out.flush().await?;
+    Ok(())
+}
+
+async fn run_stdio_app_server(app_server: Arc<AppServer>) -> anyhow::Result<()> {
+    let (tx, rx) = mpsc::unbounded_channel::<serde_json::Value>();
+    let writer = tokio::spawn(pump_ndjson_stdout(rx, tokio::io::stdout()));
 
     let mut notifications = app_server.subscribe_notifications();
     let notification_tx = tx.clone();
@@ -368,4 +392,31 @@ async fn run_stdio_app_server(app_server: Arc<AppServer>) -> anyhow::Result<()> 
     app_server.shutdown_terminal_backends().await?;
     writer.await??;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pump_ndjson_stdout;
+    use serde_json::json;
+    use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn pump_ndjson_stdout_coalesces_queued_messages_into_valid_ndjson() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        tx.send(json!({ "id": 1, "method": "turn/started" }))
+            .unwrap();
+        tx.send(json!({ "id": 2, "method": "turn/delta", "text": "hello" }))
+            .unwrap();
+        tx.send(json!({ "id": 3, "method": "turn/completed" }))
+            .unwrap();
+        drop(tx);
+
+        let mut buf = Vec::new();
+        pump_ndjson_stdout(rx, &mut buf).await.unwrap();
+        let text = String::from_utf8(buf).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(lines[0]).unwrap()["id"], 1);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(lines[2]).unwrap()["id"], 3);
+    }
 }

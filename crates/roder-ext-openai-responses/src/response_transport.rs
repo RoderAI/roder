@@ -1,5 +1,7 @@
 //! HTTP transport, retry handling, and failure classification for Responses.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use roder_api::provider_error::{ProviderFailure, ProviderFailureKind};
@@ -16,6 +18,57 @@ use crate::stream_diagnostics::provider_request_id;
 
 const DEFAULT_RESPONSES_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const RESPONSES_STREAM_IDLE_TIMEOUT_ENV: &str = "RODER_RESPONSES_STREAM_IDLE_TIMEOUT_MS";
+const RESPONSES_HEADER_TIMEOUT_ENV: &str = "RODER_RESPONSES_HEADER_TIMEOUT_MS";
+const CODEX_ZSTD_LEVEL: i32 = 3;
+const MAX_STICKY_TURN_STATES: usize = 256;
+
+static CODEX_HTTP_TURN_STATES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+fn codex_turn_state_map() -> &'static Mutex<HashMap<String, String>> {
+    CODEX_HTTP_TURN_STATES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn is_codex_backend_url(base_url: &str) -> bool {
+    base_url.contains("chatgpt.com/backend-api")
+}
+
+pub(crate) fn codex_turn_state_key(base_url: &str, session_key: &str) -> String {
+    format!("{}::{session_key}", base_url.trim_end_matches('/'))
+}
+
+pub(crate) fn get_codex_turn_state(key: &str) -> Option<String> {
+    codex_turn_state_map()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .get(key)
+        .cloned()
+}
+
+pub(crate) fn record_codex_turn_state(key: &str, state: &str) {
+    let trimmed = state.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let mut map = codex_turn_state_map()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    if map.len() >= MAX_STICKY_TURN_STATES && !map.contains_key(key) {
+        map.clear();
+    }
+    map.insert(key.to_string(), trimmed.to_string());
+}
+
+pub(crate) fn encode_responses_request_body(
+    base_url: &str,
+    raw_bytes: bytes::Bytes,
+) -> anyhow::Result<(bytes::Bytes, Option<&'static str>)> {
+    if is_codex_backend_url(base_url) {
+        let compressed = zstd::bulk::compress(&raw_bytes, CODEX_ZSTD_LEVEL)?;
+        Ok((bytes::Bytes::from(compressed), Some("zstd")))
+    } else {
+        Ok((raw_bytes, None))
+    }
+}
 
 pub(crate) struct RetriedResponse {
     pub(crate) response: reqwest::Response,
@@ -35,6 +88,15 @@ pub(crate) fn responses_stream_idle_timeout() -> Duration {
         .filter(|millis| *millis > 0)
         .map(Duration::from_millis)
         .unwrap_or(DEFAULT_RESPONSES_STREAM_IDLE_TIMEOUT)
+}
+
+pub(crate) fn responses_header_timeout(idle_timeout: Duration) -> Duration {
+    std::env::var(RESPONSES_HEADER_TIMEOUT_ENV)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|millis| *millis > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(idle_timeout)
 }
 
 pub(crate) async fn send_responses_request(
@@ -81,6 +143,63 @@ pub(crate) async fn send_responses_request_with_idle_timeout(
     .await
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn send_responses_request_with_timeouts(
+    base_url: &str,
+    api_key: &str,
+    headers: &[(String, String)],
+    extra_header: Option<(&str, &str)>,
+    body: &Value,
+    policy: Option<&ReliabilityRequestPolicy>,
+    header_timeout: Duration,
+    idle_timeout: Duration,
+    turn_state_key: Option<&str>,
+) -> anyhow::Result<RetriedResponse> {
+    send_responses_endpoint_inner(
+        base_url,
+        api_key,
+        headers,
+        extra_header,
+        body,
+        policy,
+        header_timeout,
+        ResponseEndpoint {
+            idle_timeout,
+            path: "responses",
+        },
+        turn_state_key,
+    )
+    .await
+}
+
+pub(crate) async fn send_responses_request_with_codex_state(
+    base_url: &str,
+    api_key: &str,
+    headers: &[(String, String)],
+    extra_header: Option<(&str, &str)>,
+    body: &Value,
+    policy: Option<&ReliabilityRequestPolicy>,
+    turn_state_key: Option<&str>,
+) -> anyhow::Result<RetriedResponse> {
+    let idle_timeout = responses_stream_idle_timeout();
+    send_responses_endpoint_inner(
+        base_url,
+        api_key,
+        headers,
+        extra_header,
+        body,
+        policy,
+        responses_header_timeout(idle_timeout),
+        ResponseEndpoint {
+            idle_timeout,
+            path: "responses",
+        },
+        turn_state_key,
+    )
+    .await
+}
+
 pub(crate) async fn send_responses_endpoint(
     base_url: &str,
     api_key: &str,
@@ -90,6 +209,33 @@ pub(crate) async fn send_responses_endpoint(
     policy: Option<&ReliabilityRequestPolicy>,
     endpoint: ResponseEndpoint,
 ) -> anyhow::Result<RetriedResponse> {
+    let header_timeout = responses_header_timeout(endpoint.idle_timeout);
+    send_responses_endpoint_inner(
+        base_url,
+        api_key,
+        headers,
+        extra_header,
+        body,
+        policy,
+        header_timeout,
+        endpoint,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_responses_endpoint_inner(
+    base_url: &str,
+    api_key: &str,
+    headers: &[(String, String)],
+    extra_header: Option<(&str, &str)>,
+    body: &Value,
+    policy: Option<&ReliabilityRequestPolicy>,
+    header_timeout: Duration,
+    endpoint: ResponseEndpoint,
+    turn_state_key: Option<&str>,
+) -> anyhow::Result<RetriedResponse> {
     let ResponseEndpoint {
         idle_timeout,
         path: endpoint,
@@ -97,7 +243,13 @@ pub(crate) async fn send_responses_endpoint(
     let policy = policy.cloned().unwrap_or_default();
     let attempts = policy.provider_retry_max_attempts.max(1);
     let payload = prepare_request_payload(body)?;
-    let client = responses_stream_client(idle_timeout)?;
+    let (wire_bytes, content_encoding) = encode_responses_request_body(base_url, payload.bytes)?;
+    let sticky_turn_state = turn_state_key.and_then(get_codex_turn_state);
+    let has_sticky_header = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("x-codex-turn-state"))
+        || extra_header.is_some_and(|(k, _)| k.eq_ignore_ascii_case("x-codex-turn-state"));
+    let client = responses_stream_client(idle_timeout.max(header_timeout))?;
     let mut last_error = None;
     let mut retry_events = Vec::new();
     for attempt in 1..=attempts {
@@ -112,16 +264,30 @@ pub(crate) async fn send_responses_endpoint(
         {
             request = request.header(key, value);
         }
+        if !has_sticky_header && let Some(ref state) = sticky_turn_state {
+            request = request.header("x-codex-turn-state", state);
+        }
+        if let Some(encoding) = content_encoding {
+            request = request.header(reqwest::header::CONTENT_ENCODING, encoding);
+        }
         let response = tokio::time::timeout(
-            idle_timeout,
+            header_timeout,
             request
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(payload.bytes.clone())
+                .body(wire_bytes.clone())
                 .send(),
         )
         .await;
         match response {
             Ok(Ok(response)) if response.status().is_success() => {
+                if let Some(key) = turn_state_key
+                    && let Some(state) = response
+                        .headers()
+                        .get("x-codex-turn-state")
+                        .and_then(|value| value.to_str().ok())
+                {
+                    record_codex_turn_state(key, state);
+                }
                 retry_events.push(payload.metadata.clone());
                 return Ok(RetriedResponse {
                     response,
@@ -173,7 +339,7 @@ pub(crate) async fn send_responses_endpoint(
                     if timed_out {
                         format!(
                             "OpenAI Responses request timed out after {}ms: {err}",
-                            idle_timeout.as_millis()
+                            header_timeout.as_millis()
                         )
                     } else {
                         err.to_string()
@@ -195,7 +361,7 @@ pub(crate) async fn send_responses_endpoint(
                     ProviderFailureKind::Transport,
                     format!(
                         "OpenAI Responses request timed out waiting for response headers after {}ms",
-                        idle_timeout.as_millis()
+                        header_timeout.as_millis()
                     ),
                 ));
                 if attempt < attempts {

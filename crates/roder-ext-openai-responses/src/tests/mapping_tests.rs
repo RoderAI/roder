@@ -442,3 +442,91 @@ fn provider_error_messages_explain_common_boundaries() {
             .contains("rate limit or capacity")
     );
 }
+
+#[test]
+fn function_tools_default_to_non_strict_and_tool_choice_any_maps_to_required() {
+    let mut request = super::request();
+    request.tool_choice = roder_api::tools::ToolChoice::Any;
+    request.tools.push(roder_api::tools::ToolSpec {
+        name: "apply_patch".to_string(),
+        description: "patch".to_string(),
+        parameters: json!({
+            "type": "object",
+            "properties": { "patch": { "type": "string" } },
+            "required": ["patch"],
+            "additionalProperties": false
+        }),
+    });
+    request.runtime.hosted_web_search = HostedWebSearchConfig::cached();
+
+    let body = OpenAiResponsesEngine::map_request(&request);
+    assert_eq!(body["tool_choice"], "required");
+    let tools = body["tools"].as_array().unwrap();
+    for tool in tools {
+        if tool["type"] == "function" {
+            assert_eq!(tool["strict"], false);
+        } else {
+            assert!(tool.get("strict").is_none());
+        }
+    }
+}
+
+#[test]
+fn openai_dialect_always_includes_encrypted_reasoning_and_forwards_cache_retention() {
+    let mut request = super::request();
+    request.reasoning.enabled = false;
+    request.runtime.prompt_cache_key = None;
+    request.runtime.prompt_cache_retention = Some("24h".to_string());
+
+    let (body, _) = map_request_with_options(
+        &request,
+        RequestMappingOptions {
+            dialect: &OpenAiDialect,
+            thread_id: Some("thread-fallback"),
+        },
+    );
+    assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+    assert_eq!(body["prompt_cache_key"], "thread-fallback");
+    assert_eq!(body["prompt_cache_retention"], "24h");
+
+    request.model.provider = roder_api::catalog::PROVIDER_CODEX.to_string();
+    let (codex_body, _) = map_request_with_options(
+        &request,
+        RequestMappingOptions {
+            dialect: &OpenAiDialect,
+            thread_id: Some("thread-codex"),
+        },
+    );
+    assert!(codex_body.get("prompt_cache_retention").is_none());
+}
+
+#[test]
+fn normalize_stream_turn_body_moves_instructions_for_codex_and_gpt6_2_plus() {
+    use crate::engine::{is_gpt6_2_or_newer, normalize_stream_turn_body};
+
+    assert!(is_gpt6_2_or_newer("gpt-6.2-sol"));
+    assert!(is_gpt6_2_or_newer("openai/gpt-6.3"));
+    assert!(is_gpt6_2_or_newer("gpt-7-preview"));
+    assert!(!is_gpt6_2_or_newer("gpt-6-luna"));
+    assert!(!is_gpt6_2_or_newer("gpt-6.1-sol"));
+
+    let mut req = super::request();
+    req.runtime.prompt_cache_retention = Some("24h".to_string());
+    let mut codex_body = OpenAiResponsesEngine::map_request(&req);
+    normalize_stream_turn_body("https://chatgpt.com/backend-api/codex", &req, &mut codex_body);
+    assert!(codex_body.get("instructions").is_none());
+    assert_eq!(codex_body["input"][0]["role"], "developer");
+    assert_eq!(codex_body["input"][0]["content"][0]["text"], "be helpful");
+    assert_eq!(codex_body["text"]["verbosity"], "low");
+    assert!(codex_body.get("max_output_tokens").is_none());
+    assert!(codex_body.get("temperature").is_none());
+    assert!(codex_body.get("top_p").is_none());
+    assert!(codex_body.get("prompt_cache_retention").is_none());
+
+    req.model.model = "gpt-6.2-sol".to_string();
+    let mut gpt62_body = OpenAiResponsesEngine::map_request(&req);
+    normalize_stream_turn_body("https://api.openai.com/v1", &req, &mut gpt62_body);
+    assert!(gpt62_body.get("instructions").is_none());
+    assert_eq!(gpt62_body["input"][0]["role"], "developer");
+    assert_eq!(gpt62_body["max_output_tokens"], 200);
+}
