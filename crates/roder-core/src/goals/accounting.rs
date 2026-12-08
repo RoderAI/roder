@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct GoalTurnProgress {
     thread_id: ThreadId,
     goal_created_at: Option<OffsetDateTime>,
+    had_active_goal: bool,
     started: Instant,
     seconds_accounted: i64,
     automatic: bool,
@@ -39,6 +40,7 @@ impl RuntimeGoalController {
             GoalTurnProgress {
                 thread_id: thread_id.clone(),
                 goal_created_at,
+                had_active_goal: goal_created_at.is_some(),
                 started: Instant::now(),
                 seconds_accounted: 0,
                 automatic,
@@ -52,6 +54,18 @@ impl RuntimeGoalController {
         if let Some(progress) = self.cache.lock().await.turns.get_mut(turn_id) {
             progress.activity = true;
         }
+    }
+
+    pub(crate) async fn goal_owns_turn_continuation(&self, turn_id: &str) -> bool {
+        let _guard = self.mutation.lock().await;
+        // Goal turns use the goal's follow-up and stop rules, even after the
+        // goal is detached from usage accounting partway through this turn.
+        self.cache
+            .lock()
+            .await
+            .turns
+            .get(turn_id)
+            .is_some_and(|progress| progress.had_active_goal)
     }
 
     pub(crate) async fn record_turn_usage(
@@ -178,6 +192,7 @@ impl RuntimeGoalController {
                     progress.seconds_accounted = 0;
                 }
                 progress.goal_created_at = Some(goal.created_at);
+                progress.had_active_goal = true;
             } else if goal.status != ThreadGoalStatus::BudgetLimited {
                 progress.goal_created_at = None;
             }

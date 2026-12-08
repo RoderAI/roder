@@ -355,6 +355,7 @@ pub(super) struct TurnState {
     pub(super) deadline_scoreable_completion_requested: bool,
     pub(super) task_ledger_completion_reminders: u8,
     pub(super) task_ledger_scoreable_checkpoints: u8,
+    pub(super) todo_continuation: super::todo_continuation::TodoContinuation,
     pub(super) empty_tool_call_nudges_used: u32,
     pub(super) provider_stream_retry_attempts: u32,
     pub(super) context_limit_recovery_attempts: u32,

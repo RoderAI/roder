@@ -74,6 +74,7 @@ impl Runtime {
         );
         for result in results {
             state.verification_gate.record_tool_result(&result);
+            state.todo_continuation.record_tool_result(&result);
             let item = TranscriptItem::ToolResult(result);
             if !output.stream_compaction_committed || !state.transcript.contains(&item) {
                 state.transcript.push(item);

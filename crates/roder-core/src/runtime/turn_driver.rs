@@ -303,6 +303,7 @@ impl Runtime {
             deadline_scoreable_completion_requested: false,
             task_ledger_completion_reminders: 0,
             task_ledger_scoreable_checkpoints: 0,
+            todo_continuation: Default::default(),
             empty_tool_call_nudges_used: 0,
             provider_stream_retry_attempts: 0,
             context_limit_recovery_attempts: 0,
@@ -369,6 +370,22 @@ impl Runtime {
                 timestamp: OffsetDateTime::now_utc(),
             }))
             .await;
+            let item = TranscriptItem::UserMessage(UserMessage::text(prompt));
+            self.persist_turn_item(&state.req.thread_id, &state.turn_id, &item)
+                .await?;
+            state.transcript.push(item);
+            return Ok(NoToolCallsAction::ContinueRound);
+        }
+        if !state.deadline_finalization_requested
+            && state.runtime_profile != RuntimeProfile::Eval
+            && let Some(prompt) = state.todo_continuation.prompt()
+            && !self.goals.goal_owns_turn_continuation(&state.turn_id).await
+        {
+            if let Some(metadata) = output.provider_metadata {
+                self.persist_provider_metadata_and_trim(state, metadata)
+                    .await?;
+            }
+            state.todo_continuation.record_reminder();
             let item = TranscriptItem::UserMessage(UserMessage::text(prompt));
             self.persist_turn_item(&state.req.thread_id, &state.turn_id, &item)
                 .await?;

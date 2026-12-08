@@ -27,6 +27,7 @@ mod thread_history;
 mod thread_policy;
 mod thread_unload;
 mod threads;
+mod todo_continuation;
 mod tool_advertisement;
 mod tool_approvals;
 mod tool_round;
