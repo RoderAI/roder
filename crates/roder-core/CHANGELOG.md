@@ -1,3 +1,23 @@
+## 0.6.4 (2026-12-08)
+
+### Features
+
+#### Add zero-config Auto model mode with refusal fallback, Claude Code mid-turn vision, external MCP forwarding, and workspace index/event-stream fixes
+
+- Add zero-config `auto` model mode (`--model auto`, `provider = "auto"`, `ModelSelectionMode::Auto` with `auto_frontier` routing) that ranks authenticated frontier models across providers and honors accurate read-only Codex/Claude auth detection.
+- Add automatic mid-turn cross-provider fallback in `roder-core` on upstream safety interruptions, early policy refusals, and unrecoverable provider errors (pruning refused output tails and clamping reasoning effort cleanly to the fallback model).
+- Enable `tool_result_image_input` on `ClaudeCodeEngine`, return `MCPContent::Image` blocks from the Roder SDK MCP server for image tool results, and allow `read_file` to return image attachments for PNG/JPEG/GIF/WebP files instead of failing UTF-8 decoding.
+- Forward external MCP servers from `$RODER_CONFIG_DIR/mcp.json` and `<workspace>/.mcp.json` into `ClaudeCodeEngine` (Stdio, SSE, HTTP) and `roder-cli` (`roder-ext-mcp` streamable HTTP).
+- Guard `roder-code-index` and `roder-search` against scanning `/` and virtual mounts (`/proc`, `/sys`, `/dev`, `/run`), and deduplicate `ToolExecution` `ItemStarted` / `ItemCompleted` notifications in `roder-app-server`.
+
+### Fixes
+
+#### Remove 1,024 tool-round ceiling, guard eval verification gate, and make `roder exec --json` streaming O(N)
+
+- Allow turns in `roder-core` to continue without an upper round limit while tool calls succeed unless `reliability.max_model_calls_per_turn` or a turn deadline is explicitly configured.
+- Skip `VerificationGateState` completion blocking when `verification_review` is absent from the active tool catalog so narrow `[tools].allowlist` configurations cannot deadlock eval turns.
+- Emit incremental `delta` (omitting cumulative `text`) on `item.updated` events in `roder exec --json` and evict per-item buffers on `item/started` and `item/completed`, fixing O(N^2) JSONL log bloat and cross-round message concatenation on reused item IDs.
+
 ## 0.6.3 (2026-12-08)
 
 ### Fixes
