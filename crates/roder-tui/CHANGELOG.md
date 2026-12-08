@@ -1,3 +1,11 @@
+## 0.4.21 (2026-12-08)
+
+### Fixes
+
+#### Show readable shell activity in the timeline
+
+Collapsed command rows summarize common reads, searches, and listings instead of displaying shell syntax and timestamps. Expand a row to inspect the original command and its output.
+
 ## 0.4.20 (2026-11-30)
 
 ### Fixes
