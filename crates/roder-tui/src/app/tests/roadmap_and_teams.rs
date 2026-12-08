@@ -207,6 +207,9 @@ fn composer_info_and_working_footer_use_two_rows_without_duplicate_hints() {
     use time::OffsetDateTime;
 
     let mut app = test_app();
+    app.provider = "openai".into();
+    app.model = "gpt-6.2-astra".into();
+    app.reasoning_effort = "medium".into();
     app.active_turn_id = Some("parent-turn".to_string());
     app.push_event("diagnostic event".to_string());
     assert!(
@@ -230,7 +233,7 @@ fn composer_info_and_working_footer_use_two_rows_without_duplicate_hints() {
         })
         .collect();
     let info = &rows[rows.len() - 2];
-    assert!(info.contains(&app.model), "{info}");
+    assert!(info.contains("GPT-6.2 Astra — Medium"), "{info}");
     assert!(
         info.contains("left: 1 agent  tab queue  ? shortcuts"),
         "{info}"

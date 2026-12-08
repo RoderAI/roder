@@ -19,6 +19,7 @@ pub(in crate::app) fn provider_options_from_list(
                 .unwrap_or(ProviderAuthType::None),
             provider_authenticated: provider.is_none_or(|provider| provider.authenticated),
             model_id: routing_option.baseline.model.clone(),
+            model_name: String::new(),
             routing_option_id: Some(routing_option.id.clone()),
             label: routing_option.label.clone(),
             context_window: context_window_for_provider_model(
@@ -40,6 +41,7 @@ pub(in crate::app) fn provider_options_from_list(
                 provider_auth_type: provider.auth_type.clone(),
                 provider_authenticated: provider.authenticated,
                 model_id: list.active_model.clone(),
+                model_name: String::new(),
                 routing_option_id: None,
                 label: model_ref_label(&list.active_backend, &provider.id, &list.active_model),
                 context_window: context_window_for_provider_model(&provider.id, &list.active_model),
@@ -60,6 +62,7 @@ pub(in crate::app) fn provider_options_from_list(
                 provider_auth_type: provider.auth_type.clone(),
                 provider_authenticated: provider.authenticated,
                 model_id: model.id.clone(),
+                model_name: model.name.clone(),
                 routing_option_id: None,
                 label: model_ref_label(&list.active_backend, &provider.id, &model_name),
                 context_window: model

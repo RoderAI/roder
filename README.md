@@ -61,6 +61,10 @@ make install
 
 For development, run `mise install` to set up the toolchain and `mise run rust:test` to run the Rust tests. [Release and contribution workflow](docs/releases.md)
 
+To build the CLI with Mr. Boxington instead of sccache, run
+`mise exec -- env -u RUSTC_WRAPPER mbx build -p roder --bin roder`.
+This is opt-in: normal Cargo and Make builds keep their existing cache setup.
+
 ## License
 
 [MIT](LICENCE)

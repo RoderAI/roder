@@ -7,6 +7,7 @@ pub(in crate::app) struct ProviderOption {
     pub(in crate::app) provider_auth_type: ProviderAuthType,
     pub(in crate::app) provider_authenticated: bool,
     pub(in crate::app) model_id: String,
+    pub(in crate::app) model_name: String,
     pub(in crate::app) routing_option_id: Option<String>,
     pub(in crate::app) label: String,
     pub(in crate::app) context_window: Option<u32>,
