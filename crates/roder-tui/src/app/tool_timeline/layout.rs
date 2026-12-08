@@ -44,13 +44,13 @@ impl TimelineState {
             max_scroll,
         );
         self.hit_rows = visible_hit_rows(area, scroll, area.height, &cached_render.row_items);
-        self.scroll_offset = usize::from(scroll);
+        self.scroll_offset = scroll;
         let window = render_window_lines(
             &cached_render.lines,
-            usize::from(scroll),
+            &cached_render.line_ends,
+            scroll,
             usize::from(area.height),
             TIMELINE_OVERSCAN_ROWS,
-            area.width,
         );
         (
             TimelineRender {
@@ -64,23 +64,66 @@ impl TimelineState {
 
     pub(super) fn prepare_render_cache(&mut self, theme: Theme, width: u16, animation_frame: u64) {
         let key = self.render_cache_key(theme, width);
-        if !self.has_dynamic_render()
-            && let Some(cache) = &self.render_cache
+        let dirty = self.render_dirty_from.take();
+        if let Some(mut cache) = self.render_cache.take()
             && cache.key == key
+            && cache.items.len() == self.items.len()
         {
-            return;
+            // A reasoning item's visibility can affect separators before it
+            // and hide an older reasoning item. Rebuild if that changes.
+            let visibility_changed = dirty.is_some_and(|from| {
+                !theme.hide_thinking
+                    && self.items[from..].iter().enumerate().any(|(offset, item)| {
+                        let TimelineItemKind::Reasoning(message) = &item.kind else {
+                            return false;
+                        };
+                        let index = Some(from + offset);
+                        if index < cache.latest_reasoning {
+                            return false;
+                        }
+                        let visible_before = index == cache.latest_reasoning;
+                        let visible_now = !reasoning_visible_body(&message.text).trim().is_empty();
+                        visible_before != visible_now
+                    })
+            });
+            if !visibility_changed {
+                let running = cache
+                    .first_running_tool
+                    .filter(|_| animation_frame != cache.animation_frame);
+                if let Some(start) = dirty.into_iter().chain(running).min() {
+                    cache.animation_frame = animation_frame;
+                    let mut link_targets = std::mem::take(&mut cache.link_targets);
+                    let link_targets_mut = Arc::make_mut(&mut link_targets);
+                    cache.truncate_at(start, link_targets_mut);
+                    self.build_lines(start, &mut cache, link_targets_mut);
+                    cache.link_targets = link_targets;
+                }
+                self.render_cache = Some(cache);
+                return;
+            }
         }
 
         let mut link_targets = LinkTargets::default();
-        let (lines, row_items, visual_height) =
-            self.build_lines(theme, width, animation_frame, &mut link_targets);
-        self.render_cache = Some(TimelineRenderCache {
+        let mut cache = TimelineRenderCache {
             key,
-            lines,
-            row_items,
-            visual_height,
-            link_targets: Arc::new(link_targets),
-        });
+            lines: Vec::new(),
+            line_ends: Vec::new(),
+            row_items: Vec::new(),
+            items: Vec::with_capacity(self.items.len()),
+            visual_height: 0,
+            tool_visibility: self.tool_visibility(),
+            latest_reasoning: (!theme.hide_thinking)
+                .then(|| self.latest_reasoning_index())
+                .flatten(),
+            first_running_tool: None,
+            animation_frame,
+            link_targets: Arc::default(),
+            #[cfg(test)]
+            rebuilt_from: 0,
+        };
+        self.build_lines(0, &mut cache, &mut link_targets);
+        cache.link_targets = Arc::new(link_targets);
+        self.render_cache = Some(cache);
     }
 
     pub(super) fn render_cache_key(&self, theme: Theme, width: u16) -> TimelineRenderCacheKey {
@@ -92,7 +135,6 @@ impl TimelineState {
                 .flatten(),
             show_all_tools: self.show_all_tools,
             message_folding: self.settings.message_folding,
-            fold_state_hash: fold_state_hash(&self.fold_state),
         }
     }
 
@@ -101,7 +143,7 @@ impl TimelineState {
         height: u16,
         row_items: &[(usize, usize)],
         max_scroll: usize,
-    ) -> u16 {
+    ) -> usize {
         scroll_for_state(
             self.focus,
             self.selected,
@@ -113,54 +155,63 @@ impl TimelineState {
         )
     }
 
-    pub(super) fn build_lines(
+    fn build_lines(
         &self,
-        theme: Theme,
-        width: u16,
-        animation_frame: u64,
+        start: usize,
+        cache: &mut TimelineRenderCache,
         link_targets: &mut LinkTargets,
-    ) -> (Vec<Line<'static>>, Vec<(usize, usize)>, usize) {
-        let mut lines = Vec::new();
-        let mut row_items = Vec::new();
-        let mut visual_row = 0;
-        let tool_visibility = self.tool_visibility();
-        let visible_tools = &tool_visibility.visible;
-        let mut overflow_insertions = tool_visibility.overflow_insertions.iter().peekable();
-        let latest_reasoning_index = self.latest_reasoning_index();
+    ) {
+        #[cfg(test)]
+        {
+            cache.rebuilt_from = start;
+        }
+        let TimelineRenderCacheKey { theme, width, .. } = cache.key;
+        let mut overflow_index = cache
+            .tool_visibility
+            .overflow_insertions
+            .partition_point(|(index, _)| *index < start);
         let now = local_now();
-        for (index, item) in self.items.iter().enumerate() {
-            while let Some(overflow) = overflow_insertions.next_if(|overflow| overflow.0 == index) {
-                let line_start = lines.len();
+        for (index, item) in self.items.iter().enumerate().skip(start) {
+            cache.items.push(CachedTimelineItem {
+                line_start: cache.lines.len(),
+                link_start: link_targets.len(),
+                last_row: None,
+            });
+            while let Some(&(at, count)) = cache
+                .tool_visibility
+                .overflow_insertions
+                .get(overflow_index)
+                && at == index
+            {
+                overflow_index += 1;
                 render::push_tool_overflow_line(
-                    overflow.1,
+                    count,
                     self.focus == TimelineFocus::Timeline
                         && self.selected == Some(TOOL_OVERFLOW_INDEX),
                     theme,
                     width,
-                    &mut lines,
+                    &mut cache.lines,
                 );
-                visual_row = map_rendered_lines(
-                    &lines,
-                    line_start,
-                    visual_row,
-                    width,
-                    TOOL_OVERFLOW_INDEX,
-                    &mut row_items,
-                );
+                cache.index_new_lines(Some(TOOL_OVERFLOW_INDEX));
             }
             if matches!(item.kind, TimelineItemKind::Tool(_))
                 && !self.show_all_tools
-                && !visible_tools.contains(&index)
+                && cache.tool_visibility.visible.binary_search(&index).is_err()
             {
                 continue;
             }
             // Honor `display: none` for `.timeline-thinking`. This is the
             // headline RFC demo — themes like minimal.css hide the model's
             // chain-of-thought.
-            if !item_is_visible(item, index, latest_reasoning_index, theme.hide_thinking) {
+            if !item_is_visible(item, index, cache.latest_reasoning, theme.hide_thinking) {
                 continue;
             }
-            let line_start = lines.len();
+            if cache.first_running_tool.is_none()
+                && matches!(&item.kind, TimelineItemKind::Tool(tool)
+                    if tool.status == ToolTimelineStatus::Running)
+            {
+                cache.first_running_tool = Some(index);
+            }
             let selected = self.focus == TimelineFocus::Timeline
                 && self.selected == Some(index)
                 && self.item_is_selectable(item);
@@ -172,31 +223,33 @@ impl TimelineState {
                 expanded,
                 theme,
                 width,
-                animation_frame,
+                cache.animation_frame,
                 self.settings.message_folding,
                 now,
-                &mut lines,
+                &mut cache.lines,
                 link_targets,
             );
             self.image_previews
-                .append_rows(index, theme, width, &mut lines);
-            visual_row =
-                map_rendered_lines(&lines, line_start, visual_row, width, index, &mut row_items);
+                .append_rows(index, theme, width, &mut cache.lines);
+            let row_start = cache.visual_height;
+            cache.index_new_lines(Some(index));
+            if cache.visual_height > row_start {
+                cache.items[index].last_row = Some(cache.visual_height - 1);
+            }
             if self.should_separate_visible_item(
                 index,
-                visible_tools,
-                latest_reasoning_index,
+                &cache.tool_visibility.visible,
+                cache.latest_reasoning,
                 theme.hide_thinking,
             ) {
-                lines.push(Line::raw(""));
-                visual_row += 1;
+                cache.lines.push(Line::raw(""));
+                cache.index_new_lines(None);
             }
         }
         for _ in 0..BOTTOM_PADDING_ROWS {
-            lines.push(Line::raw(""));
-            visual_row += 1;
+            cache.lines.push(Line::raw(""));
         }
-        (lines, row_items, visual_row)
+        cache.index_new_lines(None);
     }
 
     pub(super) fn tool_visibility(&self) -> ToolVisibility {
@@ -280,7 +333,7 @@ impl TimelineState {
             .find_map(|(candidate, item)| {
                 if matches!(item.kind, TimelineItemKind::Tool(_))
                     && !self.show_all_tools
-                    && !visible_tools.contains(&candidate)
+                    && visible_tools.binary_search(&candidate).is_err()
                 {
                     return None;
                 }
@@ -300,21 +353,21 @@ pub(super) fn scroll_for_state(
     height: u16,
     row_items: &[(usize, usize)],
     max_scroll: usize,
-) -> u16 {
+) -> usize {
     if row_items.is_empty() || height == 0 {
         return 0;
     }
     if auto_follow {
-        return max_scroll as u16;
+        return max_scroll;
     }
     if focus == TimelineFocus::Timeline
         && let Some(selected) = selected
         && let Some((row, _)) = row_items.iter().find(|(_, index)| *index == selected)
     {
         let half = usize::from(height) / 2;
-        return row.saturating_sub(half).min(max_scroll) as u16;
+        return row.saturating_sub(half).min(max_scroll);
     }
-    scroll_offset.min(max_scroll) as u16
+    scroll_offset.min(max_scroll)
 }
 
 #[derive(Debug, Default, Clone, Eq, PartialEq)]
@@ -338,33 +391,41 @@ pub(super) fn push_collapsed_tool_group(visibility: &mut ToolVisibility, group: 
         .extend_from_slice(&group[visible_start..]);
 }
 
-pub(super) fn fold_state_hash(fold_state: &TranscriptFoldState) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    fold_state.schema_version.hash(&mut hasher);
-    for (key, expanded) in &fold_state.expanded {
-        key.hash(&mut hasher);
-        expanded.hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-pub(super) fn map_rendered_lines(
-    lines: &[Line<'_>],
-    line_start: usize,
-    visual_row: usize,
-    width: u16,
-    index: usize,
-    row_items: &mut Vec<(usize, usize)>,
-) -> usize {
-    let mut visual_row = visual_row;
-    for line in &lines[line_start..] {
-        let height = line_visual_height(line, width);
-        for row in visual_row..visual_row + height {
-            row_items.push((row, index));
+impl TimelineRenderCache {
+    fn truncate_at(&mut self, item: usize, links: &mut LinkTargets) {
+        let CachedTimelineItem {
+            line_start: line,
+            link_start: link,
+            ..
+        } = self.items[item];
+        self.lines.truncate(line);
+        self.line_ends.truncate(line);
+        self.visual_height = self.line_ends.last().copied().unwrap_or(0);
+        self.row_items.truncate(
+            self.row_items
+                .partition_point(|(row, _)| *row < self.visual_height),
+        );
+        self.items.truncate(item);
+        links.truncate(link);
+        if self
+            .first_running_tool
+            .is_some_and(|running| running >= item)
+        {
+            self.first_running_tool = None;
         }
-        visual_row += height;
     }
-    visual_row
+
+    fn index_new_lines(&mut self, item: Option<usize>) {
+        for line in &self.lines[self.line_ends.len()..] {
+            let end = self.visual_height + line_visual_height(line, self.key.width);
+            if let Some(item) = item {
+                self.row_items
+                    .extend((self.visual_height..end).map(|row| (row, item)));
+            }
+            self.line_ends.push(end);
+            self.visual_height = end;
+        }
+    }
 }
 
 pub(super) struct RenderWindowLines {
@@ -374,10 +435,10 @@ pub(super) struct RenderWindowLines {
 
 pub(super) fn render_window_lines(
     lines: &[Line<'static>],
+    line_ends: &[usize],
     scroll: usize,
     height: usize,
     overscan_rows: usize,
-    width: u16,
 ) -> RenderWindowLines {
     if height == 0 || lines.is_empty() {
         return RenderWindowLines {
@@ -388,27 +449,13 @@ pub(super) fn render_window_lines(
 
     let render_top = scroll.saturating_sub(overscan_rows);
     let render_bottom = scroll.saturating_add(height).saturating_add(overscan_rows);
-    let mut visual_row = 0usize;
-    let mut first_line_start = 0usize;
-    let mut window = Vec::new();
-    for line in lines {
-        let line_start = visual_row;
-        let line_height = line_visual_height(line, width);
-        let line_end = line_start.saturating_add(line_height);
-        visual_row = line_end;
-        if line_end <= render_top {
-            first_line_start = line_end;
-            continue;
-        }
-        if line_start >= render_bottom {
-            break;
-        }
-        window.push(line.clone());
-    }
+    let first = line_ends.partition_point(|end| *end <= render_top);
+    let end = (line_ends.partition_point(|end| *end < render_bottom) + 1).min(lines.len());
+    let first_line_start = first.checked_sub(1).map_or(0, |index| line_ends[index]);
 
     RenderWindowLines {
-        lines: window,
-        text_scroll: scroll.saturating_sub(first_line_start) as u16,
+        lines: lines[first..end].to_vec(),
+        text_scroll: scroll.saturating_sub(first_line_start).min(u16::MAX.into()) as u16,
     }
 }
 

@@ -85,18 +85,18 @@ mod tests {
             previews.attach(0, [path.clone()]);
             previews.entries.get_mut(&0).unwrap()[0].image =
                 Some(image::load(&path, 20, terminal_images).unwrap());
-            let rows = (0..9).map(|row| (row, 0)).collect::<Vec<_>>();
+            let last_row = |item| (item == 0).then_some(8);
             let area = Rect::new(0, 0, 20, 5);
             let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
             terminal
-                .draw(|frame| previews.render(frame, area, 3, &rows))
+                .draw(|frame| previews.render(frame, area, 3, last_row))
                 .unwrap();
             assert!(previews.set_visible(false));
             assert!(!previews.set_visible(false));
             assert!(previews.last_sixel_areas.borrow().is_empty());
             terminal
                 .draw(|frame| {
-                    previews.render(frame, area, 3, &rows);
+                    previews.render(frame, area, 3, last_row);
                     frame.render_widget(Paragraph::new("permission dialog"), area);
                 })
                 .unwrap();

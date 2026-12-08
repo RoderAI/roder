@@ -292,18 +292,14 @@ impl ImagePreviews {
         frame: &mut Frame<'_>,
         area: Rect,
         scroll: usize,
-        row_items: &[(usize, usize)],
+        last_row_for_item: impl Fn(usize) -> Option<usize>,
     ) {
         self.last_sixel_areas.borrow_mut().clear();
         if !self.visible {
             return;
         }
         for (item, entries) in &self.entries {
-            let Some(last_row) = row_items
-                .iter()
-                .rev()
-                .find_map(|(row, index)| (index == item).then_some(*row))
-            else {
+            let Some(last_row) = last_row_for_item(*item) else {
                 continue;
             };
             let reserved_rows = entries.iter().map(Entry::rows).sum::<usize>();
@@ -459,12 +455,13 @@ mod tests {
             assert!(lines.iter().all(|line| !line.to_string().contains('\x1b')));
             assert!(lines.iter().skip(1).all(|line| line.to_string().is_empty()));
 
-            let row_items = (0..9).map(|row| (row, 0)).collect::<Vec<_>>();
             let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
             terminal
                 .draw(|frame| {
                     frame.render_widget(Paragraph::new("composer"), Rect::new(0, 5, 20, 1));
-                    previews.render(frame, Rect::new(0, 0, 20, 5), 3, &row_items);
+                    previews.render(frame, Rect::new(0, 0, 20, 5), 3, |item| {
+                        (item == 0).then_some(8)
+                    });
                 })
                 .unwrap();
             let buffer = terminal.backend().buffer();

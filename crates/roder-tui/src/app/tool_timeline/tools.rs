@@ -1,6 +1,14 @@
 use super::*;
 
 impl TimelineState {
+    #[cfg(test)]
+    pub(super) fn set_tool_expanded(&mut self, tool_id: &str, expanded: bool) {
+        self.fold_state.set_expanded(tool_id, expanded);
+        if let Some(index) = self.tool_indices.get(tool_id).copied() {
+            self.mutate_item(index);
+        }
+    }
+
     pub fn record_tool_requested(&mut self, tool_id: String, entry: ToolTimelineEntry) {
         self.flush_streaming_animation();
         if let Some(index) = self.tool_indices.get(&tool_id).copied() {
@@ -81,6 +89,9 @@ impl TimelineState {
             return false;
         };
         self.items.remove(index);
+        self.streaming_item = self
+            .streaming_item
+            .map(|stream| stream - usize::from(stream > index));
         self.image_previews.remove(index);
         self.invalidate_render_cache();
         shift_indices_after_removal(&mut self.tool_indices, index);
@@ -193,7 +204,11 @@ impl TimelineState {
                     &tool.entry.arguments,
                     tool.output.as_deref(),
                 );
-                self.image_previews.attach(index, paths);
+                if !paths.is_empty() {
+                    self.image_previews.attach(index, paths);
+                    // Attaching previews can evict an older item's previews.
+                    self.invalidate_render_cache();
+                }
             }
             self.mutate_item(index);
             self.follow_live_updates_from_composer();
@@ -338,7 +353,7 @@ impl TimelineState {
             let TimelineItemKind::Tool(tool) = &item.kind else {
                 continue;
             };
-            if is_shell_like_tool(&tool.entry.name) {
+            if is_shell_like_tool(&tool.entry.name) && self.fold_state.is_expanded(&tool.tool_id) {
                 self.fold_state.set_expanded(tool.tool_id.clone(), false);
                 changed = true;
             }

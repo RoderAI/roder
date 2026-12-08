@@ -415,20 +415,17 @@ fn item_style(style: Style, selected: bool, theme: Theme) -> Style {
 
 pub(super) fn visible_hit_rows(
     area: Rect,
-    scroll: u16,
+    scroll: usize,
     height: u16,
     row_items: &[(usize, usize)],
 ) -> Vec<(u16, usize)> {
-    let top = usize::from(scroll);
+    let top = scroll;
     let bottom = top + usize::from(height);
-    row_items
+    let start = row_items.partition_point(|(row, _)| *row < top);
+    row_items[start..]
         .iter()
-        .filter_map(|(row, index)| {
-            if *row < top || *row >= bottom {
-                return None;
-            }
-            Some((area.y + (*row - top) as u16, *index))
-        })
+        .take_while(|(row, _)| *row < bottom)
+        .map(|(row, index)| (area.y + (*row - top) as u16, *index))
         .collect()
 }
 

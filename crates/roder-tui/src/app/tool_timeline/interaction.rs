@@ -138,6 +138,7 @@ impl TimelineState {
         thread_id: impl Into<ThreadId>,
     ) -> anyhow::Result<()> {
         self.fold_state = TranscriptFoldStateCodec::thread(thread_id).decode(record)?;
+        self.invalidate_render_cache();
         Ok(())
     }
 
