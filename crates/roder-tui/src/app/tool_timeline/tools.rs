@@ -387,7 +387,7 @@ impl ToolTimelineTool {
         let (command, arguments) = command_and_arguments(&self.entry.arguments);
         Some(ToolDetail {
             tool_id: Some(self.tool_id.clone()),
-            title: self.entry.label(),
+            title: super::preview::tool_title(&self.entry.name),
             command,
             arguments,
             output: self.output.clone().filter(|text| !text.trim().is_empty()),
@@ -435,17 +435,33 @@ pub(super) fn command_and_arguments(arguments: &str) -> (Option<String>, String)
         return (None, String::new());
     }
 
-    let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-        return (Some(trimmed.to_string()), String::new());
+    let Ok(mut value) = serde_json::from_str::<Value>(trimmed) else {
+        return if trimmed.starts_with('{') {
+            (None, trimmed.to_string())
+        } else {
+            (Some(trimmed.to_string()), String::new())
+        };
     };
 
-    let command = command_from_json(&value);
-    let pretty_arguments =
-        serde_json::to_string_pretty(&value).unwrap_or_else(|_| trimmed.to_string());
-    (command, pretty_arguments)
+    let command = command_field(&value).map(|(key, command)| (key, command.to_string()));
+    if let Some((key, _)) = &command
+        && let Some(object) = value.as_object_mut()
+    {
+        object.remove(*key);
+    }
+    let arguments = if value.as_object().is_some_and(|object| object.is_empty()) {
+        String::new()
+    } else {
+        value.to_string()
+    };
+    (command.map(|(_, command)| command), arguments)
 }
 
 pub(super) fn command_from_json(value: &Value) -> Option<String> {
+    command_field(value).map(|(_, command)| command.to_string())
+}
+
+fn command_field(value: &Value) -> Option<(&'static str, &str)> {
     let object = value.as_object()?;
     for key in [
         "command",
@@ -458,7 +474,7 @@ pub(super) fn command_from_json(value: &Value) -> Option<String> {
         if let Some(command) = object.get(key).and_then(Value::as_str)
             && !command.trim().is_empty()
         {
-            return Some(command.to_string());
+            return Some((key, command));
         }
     }
     None

@@ -9,6 +9,7 @@ mod patch_preview;
 mod preview;
 mod render;
 mod shell_summary;
+pub(super) use shell_summary::command_display_lines;
 mod source_copy;
 #[cfg(test)]
 mod tests;
