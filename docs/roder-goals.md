@@ -34,6 +34,12 @@ stop automatic continuation. User interruption pauses the goal. A terminal
 provider error blocks the goal, or marks it usage-limited for a typed usage/quota
 failure. Three automatic turns without visible activity also block continuation.
 
+Before ending a goal turn, Roder is prompted to check its latest todos and act
+on remaining authorized work. In interactive and non-interactive turns that
+aren't doing goal work, a successful plan or ledger update with open items
+prompts another inference round before the turn ends. These reminders are
+bounded without checklist progress and don't override goal stop rules.
+
 Automatic continuation retains the admitted turn's instructions, developer
 context, workspace, provider, model, reasoning, and service tier. It does not
 replay user input or attachments, and a new explicit turn supplies its own
