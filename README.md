@@ -31,22 +31,17 @@ Press **Ctrl+P** to change models, select a runner, or resume a thread. **Ctrl+K
 
 ![Roder’s terminal menu with Models selected and options for plan mode, runners, and saved threads](docs/images/roder-terminal.png)
 
-## What you can do
+## Capabilities
 
-| Task | How it works |
-| --- | --- |
-| Work on code in a sandbox | Run commands and edit files locally, or select a remote runner for the thread. [Remote runners](docs/roder-remote-runners.md) |
-| Delegate part of a task | Configure a subagent for a job such as code review, then inspect its tool calls from the parent thread. [Subagents](docs/roder-subagents.md) · [Trace viewer](docs/roder-subagent-traces.md) |
-| Check a web app | Pair the Chrome extension to interact with a page in your signed-in browser and inspect console or network activity. [Chrome setup](docs/roder-chrome-browser-extension.md) |
-| Generate an image | Ask for an image in the terminal, preview the result, and attach it to a later message. [Terminal media guide](docs/roder-terminal-media-generation.md) |
-
-### A desktop task in action
-
-In the macOS Calculator example, Roder clicks **6 × 7 =**. The test saves the Calculator window after each step and checks that the final display reads **42**.
-
-<img src="examples/cua-macos/evidence/2026-10-08/native-model/final.png" alt="Calculator showing 42 at the end of Roder’s recorded run" width="240">
-
-[Run the example](examples/cua-macos/README.md) · [Inspect the screenshots and run report](examples/cua-macos/evidence/2026-10-08/native-model)
+| Capability | What you can do | Guide |
+| --- | --- | --- |
+| Models and providers | Switch models mid-conversation or set a default for new sessions. | [Model providers](docs/model-providers.md) |
+| Coding and tests | Edit files and run your test suite locally or on a remote runner. | [Runner setup](docs/roder-remote-runners.md) |
+| Plan review | Comment on a proposed step before approving the plan. Inspect the resulting diffs in the timeline. | [Plan review](docs/roder-plan-review-hunk-tracker.md) |
+| Subagents | Delegate a code review and follow the subagent’s tool calls from the parent thread. | [Subagent setup](docs/roder-subagents.md) · [Traces](docs/roder-subagent-traces.md) |
+| Project knowledge | Save decisions and runbooks as Markdown that you and Roder can search and edit. | [Knowledge base](docs/roder-knowledge.md) |
+| Browser and desktop tools | Inspect a web app’s console in paired Chrome, or operate a macOS app through its windows and controls. | [Chrome](docs/roder-chrome-browser-extension.md) · [Desktop setup](docs/cua-computer-use.md) |
+| Image generation | Generate an image in the terminal, preview it, and attach it to a later message. | [Terminal media](docs/roder-terminal-media-generation.md) |
 
 ## Build with Roder
 
