@@ -218,6 +218,13 @@ async fn exercise(interrupt: bool) {
     if !interrupt {
         expected.add_assign(&normal_usage(false));
     }
+    // Context follows the latest request: the compaction summary when the turn stopped there,
+    // otherwise the final model request (prompt plus output).
+    expected.context_tokens = Some(if interrupt {
+        compaction_usage().completion_tokens
+    } else {
+        normal_usage(false).context_window_tokens()
+    });
     assert_eq!(terminal, Some(expected.clone()));
     let metadata = runtime
         .load_thread(&thread)

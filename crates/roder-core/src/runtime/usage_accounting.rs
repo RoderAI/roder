@@ -13,7 +13,7 @@ pub(super) struct TurnUsageAccounting {
 impl TurnUsageAccounting {
     fn begin_inference(&mut self) {
         if let Some(usage) = self.current.take() {
-            self.completed.add_assign(&usage);
+            self.completed.add_assign(&with_request_context(&usage));
         }
     }
 
@@ -23,10 +23,22 @@ impl TurnUsageAccounting {
         }
         let mut total = self.completed.clone();
         if let Some(current) = &self.current {
-            total.add_assign(current);
+            total.add_assign(&with_request_context(current));
         }
         Some(total)
     }
+}
+
+/// One model request's usage with its own context size stamped on. The turn total sums every
+/// request, so without this its `context_tokens` would be missing and clients sizing the context
+/// window would fall back to the summed counts. `add_assign` keeps the latest stamped value.
+fn with_request_context(usage: &TokenUsage) -> TokenUsage {
+    let mut usage = usage.clone();
+    let context = usage.context_window_tokens();
+    if context > 0 {
+        usage.context_tokens = Some(context);
+    }
+    usage
 }
 
 impl Runtime {
@@ -49,7 +61,10 @@ impl Runtime {
         };
         {
             let mut accounting = accounting.lock().await;
-            accounting.current = Some(usage.clone());
+            // The compaction prompt is the history being replaced; afterwards the context holds
+            // its summary, so size the context from the output rather than prompt plus output.
+            let context = usage.context_tokens.unwrap_or(usage.completion_tokens);
+            accounting.current = Some(usage.clone().with_context_tokens(Some(context)));
             accounting.observed = true;
         }
         self.sync_turn_goal_usage(thread_id, turn_id).await?;
@@ -248,5 +263,41 @@ impl Runtime {
         metadata.updated_at = OffsetDateTime::now_utc();
         store.update_thread_metadata(metadata).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_context_tokens_follow_latest_request_not_summed_total() {
+        let mut accounting = TurnUsageAccounting {
+            current: Some(TokenUsage::new(100_000, 2_000, 102_000)),
+            observed: true,
+            ..TurnUsageAccounting::default()
+        };
+        accounting.begin_inference();
+        accounting.current = Some(TokenUsage::new(150_000, 3_000, 153_000));
+
+        let snapshot = accounting.snapshot().unwrap();
+        assert_eq!(snapshot.total_tokens, 255_000);
+        assert_eq!(snapshot.context_window_tokens(), 153_000);
+
+        // A request that has started but not reported keeps the last known context.
+        accounting.begin_inference();
+        let snapshot = accounting.snapshot().unwrap();
+        assert_eq!(snapshot.total_tokens, 255_000);
+        assert_eq!(snapshot.context_tokens, Some(153_000));
+    }
+
+    #[test]
+    fn provider_reported_context_tokens_still_win() {
+        let accounting = TurnUsageAccounting {
+            current: Some(TokenUsage::new(900, 50, 950).with_context_tokens(Some(480))),
+            observed: true,
+            ..TurnUsageAccounting::default()
+        };
+        assert_eq!(accounting.snapshot().unwrap().context_tokens, Some(480));
     }
 }
