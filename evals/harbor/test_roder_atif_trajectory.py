@@ -153,16 +153,24 @@ class RoderAtifTrajectoryTests(unittest.TestCase):
     def test_reasoning_effort_kwarg_and_version_fallback(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
         settings = parse_agent_settings(
-            {"reasoning_effort": "xhigh"}, source_dir_default=repo_root
+            {
+                "reasoning_effort": "xhigh",
+                "auth_file": "evals/harbor/artifacts/codex-access-only.json",
+            },
+            source_dir_default=repo_root,
         )
         self.assertEqual(settings.reasoning, "xhigh")
+        self.assertEqual(
+            settings.auth_file,
+            (repo_root / "evals/harbor/artifacts/codex-access-only.json").resolve(),
+        )
         self.assertRegex(resolve_roder_version(None, repo_root), r"^\d+\.\d+\.\d+")
 
-    def test_official_leaderboard_config_has_no_forbidden_overrides(self) -> None:
+    def test_official_leaderboard_config_matches_static_analysis_rules(self) -> None:
         cfg_path = Path(__file__).resolve().parent / "tbench-41-official-leaderboard-auto-xhigh.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        self.assertEqual(cfg["n_samples"], 5)
-        self.assertEqual(cfg["timeout_multiplier"], 1.0)
+        self.assertGreaterEqual(cfg["n_samples"], 5)
+        self.assertIn(cfg.get("timeout_multiplier"), (None, 1.0))
         for forbidden in (
             "agent_timeout_multiplier",
             "verifier_timeout_multiplier",
@@ -170,9 +178,29 @@ class RoderAtifTrajectoryTests(unittest.TestCase):
             "environment_build_timeout_multiplier",
         ):
             self.assertNotIn(forbidden, cfg)
-        self.assertEqual(cfg["agents"][0]["kwargs"]["reasoning_effort"], "xhigh")
+        agent = cfg["agents"][0]
+        self.assertEqual(agent["name"], "roder-cli")
+        self.assertEqual(agent["import_path"], "roder_harbor_agent:RoderCli")
+        self.assertEqual(agent["model_name"], "auto")
+        self.assertEqual(agent["kwargs"]["reasoning_effort"], "xhigh")
+        for forbidden_agent in ("override_timeout_sec", "override_setup_timeout_sec", "max_timeout_sec"):
+            self.assertNotIn(forbidden_agent, agent)
+        for forbidden_env in ("override_cpus", "override_gpus", "override_memory_mb", "override_storage_mb"):
+            self.assertNotIn(forbidden_env, cfg["environment"])
+        self.assertIn("api.anthropic.com", cfg["environment"]["extra_allowed_hosts"])
+        self.assertIn("api.openai.com", agent["extra_allowed_hosts"])
         self.assertEqual(cfg["datasets"][0]["name"], "terminal-bench/terminal-bench")
         self.assertEqual(cfg["datasets"][0]["ref"], "4.1.0")
+
+        try:
+            from harbor.agents.factory import AgentFactory
+            from harbor.models.trial.config import AgentConfig
+        except ImportError:
+            return
+        agent_cfg = AgentConfig(**agent)
+        self.assertEqual(agent_cfg.model_dump()["name"], "roder-cli")
+        resolved_cls = AgentFactory.get_agent_class_from_config(agent_cfg)
+        self.assertEqual(resolved_cls.name(), "roder-cli")
 
 
 if __name__ == "__main__":

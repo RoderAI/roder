@@ -14,6 +14,16 @@
     "type": "modal",
     "force_build": false,
     "delete": true,
+    "extra_allowed_hosts": [
+      "api.anthropic.com",
+      "claude.ai",
+      "downloads.claude.ai",
+      "platform.claude.com",
+      "code.claude.com",
+      "chatgpt.com",
+      "api.openai.com",
+      "auth.openai.com"
+    ],
     "kwargs": {}
   },
   "verifier": {
@@ -21,10 +31,22 @@
   },
   "agents": [
     {
+      "name": "roder-cli",
       "import_path": "roder_harbor_agent:RoderCli",
       "model_name": "auto",
       "skip_model_parsing": true,
+      "extra_allowed_hosts": [
+        "api.anthropic.com",
+        "claude.ai",
+        "downloads.claude.ai",
+        "platform.claude.com",
+        "code.claude.com",
+        "chatgpt.com",
+        "api.openai.com",
+        "auth.openai.com"
+      ],
       "kwargs": {
+        "auth_file": "evals/harbor/artifacts/codex-access-only.json",
         "reasoning_effort": "xhigh",
         "runtime_profile": "non_interactive",
         "benchmark_guidance_enabled": false,
@@ -34,6 +56,7 @@
         "policy_mode": "bypass",
         "include_prebuilt_binary": "true",
         "include_local_source": "false",
+        "policy_block_max_retries": 2,
         "reliability_max_consecutive_tool_failures": 64,
         "reliability_max_tool_failures_per_turn": 4294967295
       }

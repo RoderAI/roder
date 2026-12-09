@@ -86,18 +86,20 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
     claude_binary_raw = kwargs.get("claude_binary") or os.environ.get(
         "RODER_HARBOR_CLAUDE_BINARY"
     )
+    resolved_source_dir = _path_setting(
+        kwargs.get("source_dir") or os.environ.get("RODER_HARBOR_SOURCE_DIR"),
+        default=source_dir_default,
+    )
     return RoderAgentSettings(
         provider=kwargs.get("provider"),
         reasoning=reasoning,
         runtime_profile=runtime_profile,
         policy_mode=policy_mode,
-        source_dir=_path_setting(
-            kwargs.get("source_dir") or os.environ.get("RODER_HARBOR_SOURCE_DIR"),
-            default=source_dir_default,
-        ),
+        source_dir=resolved_source_dir,
         auth_file=_path_setting(
             kwargs.get("auth_file") or os.environ.get("RODER_HARBOR_AUTH_FILE"),
             default=Path("~/.roder/auth/codex.json"),
+            base_dir=resolved_source_dir,
         ),
         claude_binary=(
             Path(str(claude_binary_raw)).expanduser() if claude_binary_raw else None
@@ -106,11 +108,13 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
             kwargs.get("claude_credentials_file")
             or os.environ.get("RODER_HARBOR_CLAUDE_CREDENTIALS_FILE"),
             default=Path("~/.claude/.credentials.json"),
+            base_dir=resolved_source_dir,
         ),
         claude_config_file=_path_setting(
             kwargs.get("claude_config_file")
             or os.environ.get("RODER_HARBOR_CLAUDE_CONFIG_FILE"),
             default=Path("~/.claude.json"),
+            base_dir=resolved_source_dir,
         ),
         include_local_source=_flag_not_disabled(kwargs.get("include_local_source", "true")),
         include_prebuilt_binary=_flag_not_disabled(
@@ -119,17 +123,20 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
         prebuilt_binary=_path_setting(
             kwargs.get("prebuilt_binary")
             or os.environ.get("RODER_HARBOR_PREBUILT_BINARY"),
-            default=source_dir_default / "evals/harbor/artifacts/roder-linux-amd64",
+            default=resolved_source_dir / "evals/harbor/artifacts/roder-linux-amd64",
+            base_dir=resolved_source_dir,
         ),
         prebuilt_binary_amd64=_path_setting(
             kwargs.get("prebuilt_binary_amd64")
             or os.environ.get("RODER_HARBOR_PREBUILT_BINARY_AMD64"),
-            default=source_dir_default / "evals/harbor/artifacts/roder-linux-amd64",
+            default=resolved_source_dir / "evals/harbor/artifacts/roder-linux-amd64",
+            base_dir=resolved_source_dir,
         ),
         prebuilt_binary_arm64=_path_setting(
             kwargs.get("prebuilt_binary_arm64")
             or os.environ.get("RODER_HARBOR_PREBUILT_BINARY_ARM64"),
-            default=source_dir_default / "evals/harbor/artifacts/roder-linux-arm64",
+            default=resolved_source_dir / "evals/harbor/artifacts/roder-linux-arm64",
+            base_dir=resolved_source_dir,
         ),
         benchmark_guidance_enabled=True if guidance is None else guidance,
         task_ledger_required=False if task_ledger is None else task_ledger,
@@ -211,8 +218,12 @@ def _kwarg_or_env(kwargs: dict[str, Any], key: str) -> Any:
     return os.environ.get(f"RODER_HARBOR_{key.upper()}")
 
 
-def _path_setting(value: Any, *, default: Path) -> Path:
-    return Path(value).expanduser() if value else Path(default).expanduser()
+def _path_setting(value: Any, *, default: Path, base_dir: Path | None = None) -> Path:
+    if not value:
+        return Path(default).expanduser()
+    if base_dir is not None and isinstance(value, str) and value.startswith("evals/"):
+        return (base_dir / value).resolve()
+    return Path(value).expanduser()
 
 
 def _flag_not_disabled(value: Any) -> bool:

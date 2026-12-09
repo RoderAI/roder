@@ -1,0 +1,90 @@
+{
+  "schema_version": 2,
+  "job_name": "roder-tbench-41-cpu-docker-auto-xhigh",
+  "jobs_dir": "evals/harbor/jobs",
+  "n_samples": 1,
+  "timeout_multiplier": 1.0,
+  "agent_setup_timeout_multiplier": 3.0,
+  "environment_build_timeout_multiplier": 3.0,
+  "debug": false,
+  "n_concurrent_trials": 1,
+  "quiet": false,
+  "retry": {
+    "max_retries": 0
+  },
+  "environment": {
+    "type": "docker",
+    "force_build": false,
+    "delete": true,
+    "extra_allowed_hosts": [
+      "api.anthropic.com",
+      "claude.ai",
+      "downloads.claude.ai",
+      "platform.claude.com",
+      "code.claude.com",
+      "chatgpt.com",
+      "api.openai.com",
+      "auth.openai.com"
+    ],
+    "kwargs": {}
+  },
+  "verifier": {
+    "disable": false
+  },
+  "agents": [
+    {
+      "name": "roder-cli",
+      "import_path": "roder_harbor_agent:RoderCli",
+      "model_name": "auto",
+      "skip_model_parsing": true,
+      "extra_allowed_hosts": [
+        "api.anthropic.com",
+        "claude.ai",
+        "downloads.claude.ai",
+        "platform.claude.com",
+        "code.claude.com",
+        "chatgpt.com",
+        "api.openai.com",
+        "auth.openai.com"
+      ],
+      "kwargs": {
+        "auth_file": "evals/harbor/artifacts/codex-access-only.json",
+        "reasoning_effort": "xhigh",
+        "runtime_profile": "non_interactive",
+        "benchmark_guidance_enabled": false,
+        "task_ledger_required": false,
+        "plan_first_enabled": false,
+        "speed_policy_enabled": false,
+        "policy_mode": "bypass",
+        "include_prebuilt_binary": "true",
+        "include_local_source": "false",
+        "agent_timeout_multiplier_hint": 1.0,
+        "policy_block_max_retries": 2,
+        "reliability_max_consecutive_tool_failures": 64,
+        "reliability_max_tool_failures_per_turn": 4294967295
+      }
+    }
+  ],
+  "datasets": [
+    {
+      "name": "terminal-bench/terminal-bench-cpu-only",
+      "ref": "4.1.0",
+      "task_names": [
+        "terminal-bench/ctr-optimization",
+        "terminal-bench/cumulative-layout-shift",
+        "terminal-bench/formal-crypto",
+        "terminal-bench/freight-dispatch-shift",
+        "terminal-bench/heat-pump-warranty",
+        "terminal-bench/intrastat-meldung",
+        "terminal-bench/kv-live-surgery",
+        "terminal-bench/legacy-utility-triage",
+        "terminal-bench/live-database-cutover",
+        "terminal-bench/medical-claims-processing",
+        "terminal-bench/nextjs-performance",
+        "terminal-bench/payments-pipeline-fix",
+        "terminal-bench/takens-embedding-lean"
+      ]
+    }
+  ],
+  "artifacts": []
+}
