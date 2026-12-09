@@ -1,3 +1,9 @@
+## 0.4.24 (2026-12-09)
+
+### Fixes
+
+- Show the model display name and reasoning effort in the composer.
+
 ## 0.4.23 (2026-12-08)
 
 ### Fixes
