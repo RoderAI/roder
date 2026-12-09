@@ -168,6 +168,9 @@ impl Runtime {
 
     /// Select and enqueue under the same map guard. An idle thread has
     /// accepted nothing, so turn/start can safely take its new-turn path.
+    /// A finishing turn is skipped: input it never consumes would be replayed
+    /// with its settings rather than the ones the caller asked for, so
+    /// `start_turn` waits for its teardown and starts a real turn instead.
     pub async fn steer_active_turn_if_present(
         &self,
         thread_id: &ThreadId,
@@ -175,10 +178,10 @@ impl Runtime {
         images: &[InputImage],
     ) -> anyhow::Result<Option<TurnId>> {
         let turns = self.active_turns.read().await;
-        let Some(id) = turns
-            .iter()
-            .find_map(|(id, handle)| (&handle.thread_id == thread_id).then(|| id.clone()))
-        else {
+        let Some(id) = turns.iter().find_map(|(id, handle)| {
+            (&handle.thread_id == thread_id && !handle.drain.finishing.load(Ordering::Acquire))
+                .then(|| id.clone())
+        }) else {
             return Ok(None);
         };
         self.enqueue_turn_steer_locked(
@@ -191,6 +194,27 @@ impl Runtime {
         )
         .await?;
         Ok(Some(id))
+    }
+
+    pub(super) async fn mark_turn_finishing(&self, turn_id: &TurnId) {
+        if let Some(handle) = self.active_turns.read().await.get(turn_id) {
+            handle.drain.finishing.store(true, Ordering::Release);
+        }
+    }
+
+    /// Wait until no turn on the thread is between its terminal event and
+    /// teardown. Callers hold thread admission, which teardown never takes.
+    pub(super) async fn wait_for_finishing_turns(&self, thread_id: &ThreadId) {
+        loop {
+            let changed = self.active_turns_changed.notified();
+            let finishing = self.active_turns.read().await.values().any(|handle| {
+                &handle.thread_id == thread_id && handle.drain.finishing.load(Ordering::Acquire)
+            });
+            if !finishing {
+                return;
+            }
+            changed.await;
+        }
     }
 
     pub(crate) async fn has_pending_turn_steers(&self, turn_id: &TurnId) -> bool {

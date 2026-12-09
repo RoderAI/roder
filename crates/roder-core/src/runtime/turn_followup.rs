@@ -44,16 +44,7 @@ impl Runtime {
             .into_iter()
             .flat_map(|steer| steer.images)
             .collect::<Vec<_>>();
-        let thread_id = options.thread_id.clone();
-        // A newer turn may already be running; join it rather than racing it.
-        if let Some(turn_id) = self.active_turn_for_thread(&thread_id).await
-            && self
-                .steer_turn(thread_id, turn_id, message.clone(), images.clone())
-                .await
-                .is_ok()
-        {
-            return Ok(true);
-        }
+        // start_turn joins a turn that is already running on the thread.
         options.message = message;
         options.images = images;
         self.start_turn(options).await?;

@@ -470,6 +470,8 @@ impl Runtime {
             ownership,
         )
         .await;
+        // Hosts start their next turn on TurnCompleted; that must not join this one.
+        self.mark_turn_finishing(&state.turn_id).await;
         self.emit(RoderEvent::TurnCompleted(TurnCompleted {
             thread_id: state.req.thread_id.clone(),
             turn_id: state.turn_id.clone(),
