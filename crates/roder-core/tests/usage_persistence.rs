@@ -287,7 +287,11 @@ async fn interrupt_after_metadata_commit(fail_after_commit: bool) {
     interrupt.await.unwrap().unwrap();
     runtime.drain_active_turns(Duration::from_secs(5)).await;
 
-    assert_eq!(terminal.usage, Some(observed_usage()));
+    // One model request, so the turn context is that request (prompt plus output).
+    assert_eq!(
+        terminal.usage,
+        Some(observed_usage().with_context_tokens(Some(24)))
+    );
     let persisted = delegate.load_thread(&thread_id).await.unwrap().unwrap();
     let usage = persisted.metadata.unwrap().usage.unwrap();
     assert_eq!(usage.prompt_tokens, 20);

@@ -37,6 +37,11 @@ fn usage(prompt: u32, output: u32) -> TokenUsage {
     usage
 }
 
+/// A turn with one model request: its context is that request (prompt plus output).
+fn single_request(prompt: u32, output: u32) -> TokenUsage {
+    usage(prompt, output).with_context_tokens(Some(prompt + output))
+}
+
 #[async_trait::async_trait]
 impl InferenceEngine for UsageEngine {
     fn id(&self) -> String {
@@ -188,7 +193,7 @@ async fn run(ending: Ending) -> (Option<TokenUsage>, roder_api::thread::ThreadUs
 #[tokio::test]
 async fn cumulative_stream_snapshots_are_counted_once() {
     let (observed, metadata) = run(Ending::Completed).await;
-    assert_eq!(observed, Some(usage(20, 4)));
+    assert_eq!(observed, Some(single_request(20, 4)));
     assert_eq!(metadata.total_tokens, 24);
     assert_eq!(metadata.cached_prompt_tokens, 2);
     assert_eq!(metadata.cache_creation_prompt_tokens, 1);
@@ -199,6 +204,8 @@ async fn inference_rounds_add_their_final_usage_snapshots() {
     let (observed, metadata) = run(Ending::Continue).await;
     let mut expected = usage(20, 4);
     expected.add_assign(&usage(5, 1));
+    // The turn sums both rounds, but its context is the last round alone.
+    expected.context_tokens = Some(6);
     assert_eq!(observed, Some(expected));
     assert_eq!(metadata.total_tokens, 30);
     assert_eq!(metadata.cached_prompt_tokens, 4);
@@ -208,20 +215,20 @@ async fn inference_rounds_add_their_final_usage_snapshots() {
 #[tokio::test]
 async fn provider_failure_keeps_usage_in_terminal_event_and_metadata() {
     let (observed, metadata) = run(Ending::ProviderFailure).await;
-    assert_eq!(observed, Some(usage(20, 4)));
+    assert_eq!(observed, Some(single_request(20, 4)));
     assert_eq!(metadata.total_tokens, 24);
 }
 
 #[tokio::test]
 async fn transport_failure_keeps_usage_in_terminal_event_and_metadata() {
     let (observed, metadata) = run(Ending::StreamError).await;
-    assert_eq!(observed, Some(usage(20, 4)));
+    assert_eq!(observed, Some(single_request(20, 4)));
     assert_eq!(metadata.total_tokens, 24);
 }
 
 #[tokio::test]
 async fn cancellation_keeps_usage_in_terminal_event_and_metadata() {
     let (observed, metadata) = run(Ending::Interrupted).await;
-    assert_eq!(observed, Some(usage(20, 4)));
+    assert_eq!(observed, Some(single_request(20, 4)));
     assert_eq!(metadata.total_tokens, 24);
 }
