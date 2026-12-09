@@ -207,13 +207,7 @@ async fn register_test_active_turn(runtime: &Arc<Runtime>, thread_id: &ThreadId,
             abort,
             steers: Arc::new(Mutex::new(Vec::new())),
             steer_changed: tokio::sync::watch::channel(0).0,
-            drain: Arc::new(TurnDrainHandle {
-                thread_id: thread_id.clone(),
-                interrupt_requested: AtomicBool::new(false),
-                interrupt_reason: Mutex::new(None),
-                completed: AtomicBool::new(false),
-                completed_notify: Notify::new(),
-            }),
+            drain: Arc::new(TurnDrainHandle::new(thread_id.clone())),
         },
     );
 }

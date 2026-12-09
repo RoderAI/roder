@@ -229,6 +229,22 @@ pub(super) struct TurnDrainHandle {
     pub(super) interrupt_reason: Mutex<Option<TurnLifecycleReason>>,
     pub(super) completed: AtomicBool,
     pub(super) completed_notify: Notify,
+    /// Set once the turn has emitted its terminal event; only teardown remains.
+    /// New turn starts wait for teardown instead of steering into it.
+    pub(super) finishing: AtomicBool,
+}
+
+impl TurnDrainHandle {
+    pub(super) fn new(thread_id: ThreadId) -> Self {
+        Self {
+            thread_id,
+            interrupt_requested: AtomicBool::new(false),
+            interrupt_reason: Mutex::new(None),
+            completed: AtomicBool::new(false),
+            completed_notify: Notify::new(),
+            finishing: AtomicBool::new(false),
+        }
+    }
 }
 
 /// Result of a bounded runtime drain. `Clean` proves the runtime's own turn

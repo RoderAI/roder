@@ -38,8 +38,22 @@ impl Runtime {
     ) -> BoxFuture<'_, anyhow::Result<Option<TurnId>>> {
         Box::pin(async move {
             let _thread_admission = self.thread_admission(&req.thread_id).await;
-            let turn_admission = self.turn_admission.lock().await;
             let event_only = event_subscription.is_some();
+            // One turn per thread. A host's idle check can race a turn that
+            // registered while this request waited for admission (for example a
+            // replayed late steer), so re-check under admission: let a finishing
+            // turn tear down, then join a turn that is still running. This runs
+            // before the global turn admission, which teardown may need.
+            if !goal_only && !event_only {
+                self.wait_for_finishing_turns(&req.thread_id).await;
+                if let Some(turn_id) = self
+                    .steer_active_turn_if_present(&req.thread_id, &req.message, &req.images)
+                    .await?
+                {
+                    return Ok(Some(turn_id));
+                }
+            }
+            let turn_admission = self.turn_admission.lock().await;
             if let Some(id) = &event_subscription {
                 if self
                     .thread_activity(&req.thread_id)
@@ -197,13 +211,7 @@ impl Runtime {
                 self.emit(status).await;
             }
             let (abort_handle, abort_registration) = AbortHandle::new_pair();
-            let drain = Arc::new(TurnDrainHandle {
-                thread_id: req.thread_id.clone(),
-                interrupt_requested: AtomicBool::new(false),
-                interrupt_reason: Mutex::new(None),
-                completed: AtomicBool::new(false),
-                completed_notify: Notify::new(),
-            });
+            let drain = Arc::new(TurnDrainHandle::new(req.thread_id.clone()));
             let (steer_changed, steering) = tokio::sync::watch::channel(0);
             let active = ActiveTurnHandle {
                 thread_id: req.thread_id.clone(),
@@ -263,6 +271,7 @@ impl Runtime {
                     abort_registration,
                 )
                 .await;
+                runtime.mark_turn_finishing(&turn_id_for_task).await;
                 /*
                  * A failed sibling in a parallel tool batch drops in-flight external tool
                  * futures (`try_join_all` in `route_tool_calls`), stranding their
