@@ -467,6 +467,30 @@ fn fill_common_reasoning_detail_fields(target: &mut Map<String, Value>, src: &Ma
     }
 }
 
+fn same_reasoning_detail_slot(last: &Map<String, Value>, src: &Map<String, Value>) -> bool {
+    let last_idx = last.get("index").filter(|v| !v.is_null());
+    let src_idx = src.get("index").filter(|v| !v.is_null());
+    if let (Some(a), Some(b)) = (last_idx, src_idx)
+        && a != b
+    {
+        return false;
+    }
+    let last_id = last
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let src_id = src
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    if let (Some(a), Some(b)) = (last_id, src_id)
+        && a != b
+    {
+        return false;
+    }
+    true
+}
+
 /// Coalesces OpenRouter `reasoning_details` deltas into logical entries matching
 /// OpenRouter / `pi-ai` replay expectations (`reasoning.text` and `reasoning.summary`
 /// concatenate sequentially while `reasoning.encrypted` stays discrete).
@@ -481,6 +505,7 @@ pub(crate) fn append_openai_reasoning_detail(details: &mut Vec<Value>, detail: &
     if kind == Some("reasoning.text")
         && let Some(last) = details.last_mut().and_then(Value::as_object_mut)
         && last.get("type").and_then(Value::as_str) == Some("reasoning.text")
+        && same_reasoning_detail_slot(last, src)
     {
         let existing = last.get("text").and_then(Value::as_str).unwrap_or("");
         let delta = src.get("text").and_then(Value::as_str).unwrap_or("");
@@ -503,6 +528,7 @@ pub(crate) fn append_openai_reasoning_detail(details: &mut Vec<Value>, detail: &
     if kind == Some("reasoning.summary")
         && let Some(last) = details.last_mut().and_then(Value::as_object_mut)
         && last.get("type").and_then(Value::as_str) == Some("reasoning.summary")
+        && same_reasoning_detail_slot(last, src)
     {
         let existing = last.get("summary").and_then(Value::as_str).unwrap_or("");
         let delta = src.get("summary").and_then(Value::as_str).unwrap_or("");
@@ -588,5 +614,30 @@ mod tests {
             .unwrap();
         assert_eq!(meta["reasoning_field"], "reasoning_text");
         assert_eq!(meta["reasoning"], "alt field");
+    }
+
+    #[test]
+    fn does_not_merge_reasoning_details_with_distinct_index_or_id() {
+        let mut details = Vec::new();
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r0", "index": 0, "text": "first " }),
+        );
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r0", "index": 0, "text": "cont" }),
+        );
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r0", "index": 1, "text": "second index" }),
+        );
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r1", "index": 1, "text": "distinct id" }),
+        );
+        assert_eq!(details.len(), 3);
+        assert_eq!(details[0]["text"], "first cont");
+        assert_eq!(details[1]["text"], "second index");
+        assert_eq!(details[2]["text"], "distinct id");
     }
 }

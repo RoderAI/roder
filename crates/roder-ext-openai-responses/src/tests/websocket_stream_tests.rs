@@ -413,3 +413,90 @@ async fn invalid_previous_response_message_and_socket_close_reconnects_and_recov
     );
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn repaired_request_disconnect_after_response_created_does_not_replay() {
+    use roder_api::provider_error::{ProviderFailure, ProviderFailureKind};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+        socket.next().await.unwrap().unwrap();
+        socket
+            .send(Message::Text(
+                json!({"type":"response.completed","response":{"id":"gone-3","output":[]}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let delta: Value =
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(delta["previous_response_id"], "gone-3");
+        socket
+            .send(Message::Text(
+                json!({"type":"error","error":{"message":"Invalid previous_response_id."}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let repaired: Value =
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        assert!(repaired.get("previous_response_id").is_none());
+        socket
+            .send(Message::Text(
+                json!({"type":"response.created","response":{"id":"resp-accepted"}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let _ = socket.close(None).await;
+    });
+    let body =
+        json!({"model":"gpt-6-sol","input":[{"type":"message","role":"user","content":"first"}]});
+    collect(
+        try_websocket_stream(
+            &base,
+            "fixture-key",
+            &[],
+            "repair-created-close",
+            &body,
+            ToolNameMapper::new(),
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap(),
+    )
+    .await;
+    let mut next = body;
+    next["input"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"message","role":"user","content":"second"}));
+    let stream = try_websocket_stream(
+        &base,
+        "fixture-key",
+        &[],
+        "repair-created-close",
+        &next,
+        ToolNameMapper::new(),
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let results: Vec<_> = stream.collect().await;
+    let err = results
+        .into_iter()
+        .find_map(Result::err)
+        .expect("expected StreamInterrupted error when closed after response.created");
+    let failure = err.downcast_ref::<ProviderFailure>().unwrap();
+    assert_eq!(failure.kind, ProviderFailureKind::StreamInterrupted);
+    assert_eq!(failure.response_id.as_deref(), Some("resp-accepted"));
+    server.await.unwrap();
+}

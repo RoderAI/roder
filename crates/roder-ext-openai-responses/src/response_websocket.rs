@@ -308,7 +308,7 @@ fn websocket_stream(
                 yield InferenceEvent::ProviderMetadata(json!({
                     "type": "responses_transport",
                     "transport": "websocket",
-                    "connection_reused": connection_reused || round > 0,
+                    "connection_reused": connection_reused,
                     "incremental": request.get("previous_response_id").is_some()
                 }));
                 connection_reused = true;
@@ -323,7 +323,11 @@ fn websocket_stream(
                     let data = match websocket_event(&mut socket, &mut lease).await {
                         Ok(data) => data,
                         Err(mut error) => {
-                            if repaired_previous && !reconnected_after_repair && !emitted_output {
+                            if repaired_previous
+                                && !reconnected_after_repair
+                                && !emitted_output
+                                && state.response_id.is_none()
+                            {
                                 reconnected_after_repair = true;
                                 lease.http_until = None;
                                 if let Some(fresh_socket) =

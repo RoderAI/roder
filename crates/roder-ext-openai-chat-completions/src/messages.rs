@@ -138,11 +138,18 @@ fn apply_reasoning_to_assistant(
         for field in REASONING_WIRE_FIELDS {
             assistant.remove(field);
         }
-        assistant.remove("reasoning_opaque");
         assistant.insert(
             "reasoning_details".to_string(),
             Value::Array(meta.details.clone()),
         );
+        if let Some(opaque) = meta.opaque.as_deref()
+            && !opaque.is_empty()
+        {
+            assistant.insert(
+                "reasoning_opaque".to_string(),
+                Value::String(opaque.to_string()),
+            );
+        }
         return;
     }
     let field = metadata
@@ -162,6 +169,9 @@ fn apply_reasoning_to_assistant(
         );
     }
     if let Some(text) = text {
+        for wire_field in REASONING_WIRE_FIELDS {
+            assistant.remove(wire_field);
+        }
         assistant.insert(field.to_string(), Value::String(text.to_string()));
     }
 }
@@ -691,5 +701,49 @@ mod tests {
             ignored[0],
             json!({ "role": "assistant", "content": "plain" })
         );
+    }
+
+    #[test]
+    fn preserves_reasoning_opaque_with_details_and_avoids_duplicate_plain_fields() {
+        let details = json!([{ "type": "reasoning.text", "text": "trace", "index": 0 }]);
+        let with_both = chat_messages(
+            &req(vec![
+                TranscriptItem::AssistantMessage(AssistantMessage {
+                    text: "ok".into(),
+                    phase: None,
+                }),
+                TranscriptItem::ProviderMetadata(json!({
+                    "reasoning_details": details,
+                    "reasoning_opaque": "op_keep",
+                    "reasoning_field": "reasoning",
+                    "reasoning": "trace",
+                })),
+            ]),
+            &ToolNameMapper::default(),
+        );
+        assert_eq!(with_both[0]["reasoning_details"], details);
+        assert_eq!(with_both[0]["reasoning_opaque"], "op_keep");
+        assert!(with_both[0].get("reasoning").is_none());
+        assert!(with_both[0].get("reasoning_content").is_none());
+
+        let summary_then_custom = chat_messages(
+            &req(vec![
+                TranscriptItem::ReasoningSummary(ReasoningSummary {
+                    text: "plan".into(),
+                }),
+                TranscriptItem::AssistantMessage(AssistantMessage {
+                    text: "ans".into(),
+                    phase: None,
+                }),
+                TranscriptItem::ProviderMetadata(json!({
+                    "reasoning_field": "reasoning",
+                    "reasoning": "plan",
+                })),
+                TranscriptItem::UserMessage(UserMessage::text("next")),
+            ]),
+            &ToolNameMapper::default(),
+        );
+        assert_eq!(summary_then_custom[0]["reasoning"], "plan");
+        assert!(summary_then_custom[0].get("reasoning_content").is_none());
     }
 }

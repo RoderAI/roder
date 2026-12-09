@@ -334,11 +334,16 @@ fn openrouter_session_id(key: &str) -> &str {
 }
 
 fn is_openrouter_endpoint(config: &ChatCompletionsRequestConfig) -> bool {
-    config.provider_name.eq_ignore_ascii_case("openrouter")
-        || config
-            .base_url
-            .to_ascii_lowercase()
-            .contains("openrouter.ai")
+    if config.provider_name.eq_ignore_ascii_case("openrouter") {
+        return true;
+    }
+    reqwest::Url::parse(&config.base_url)
+        .ok()
+        .and_then(|url| {
+            url.host_str()
+                .map(|host| host.eq_ignore_ascii_case("openrouter.ai"))
+        })
+        .unwrap_or(false)
 }
 
 fn resolved_request_headers(
@@ -376,4 +381,48 @@ fn resolved_request_headers(
         }
     }
     headers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use roder_api::inference::{InstructionBundle, ModelSelection};
+    use roder_api::tools::ToolChoice;
+
+    #[test]
+    fn openrouter_endpoint_detection_requires_exact_host_or_provider_name() {
+        let mut req = AgentInferenceRequest {
+            model: ModelSelection::roder("custom", "deepseek/deepseek-v4.1-flash"),
+            instructions: InstructionBundle::default(),
+            transcript: Vec::new(),
+            tools: Vec::new(),
+            tool_choice: ToolChoice::Auto,
+            reasoning: Default::default(),
+            output: Default::default(),
+            runtime: Default::default(),
+            metadata: json!({}),
+        };
+        req.runtime.trace_id = Some("sess-1".into());
+
+        let exact =
+            ChatCompletionsRequestConfig::bearer("Custom", "https://openrouter.ai/api/v1", "k");
+        assert!(
+            resolved_request_headers(&exact, &req)
+                .iter()
+                .any(|(k, v)| k == "x-session-id" && v == "sess-1")
+        );
+
+        for spoofed in [
+            "https://proxy.example.test/openrouter.ai/v1",
+            "https://openrouter.ai.example.test/v1",
+        ] {
+            let cfg = ChatCompletionsRequestConfig::bearer("Custom", spoofed, "k");
+            assert!(
+                !resolved_request_headers(&cfg, &req)
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("x-session-id")),
+                "must not send x-session-id to {spoofed}"
+            );
+        }
+    }
 }
