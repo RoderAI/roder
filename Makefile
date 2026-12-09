@@ -21,9 +21,11 @@ export SCCACHE_SERVER_PORT ?= 4228
 # PATH still points at a different wrapper.
 ifeq ($(shell command -v mise >/dev/null 2>&1 && echo yes),yes)
   CARGO = mise -C "$(CURDIR)" exec -- cargo
+  MBX = mise -C "$(CURDIR)" exec -- env -u RUSTC_WRAPPER mbx
   ENSURE_SCCACHE = mise -C "$(CURDIR)" exec -- sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 else
   CARGO = cargo
+  MBX = env -u RUSTC_WRAPPER mbx
   ENSURE_SCCACHE = sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 endif
 
@@ -95,8 +97,8 @@ build: ensure-sccache prune-incremental
 		codesign -f -s - "$(BINARY)" 2>/dev/null || true; \
 	fi
 
-install: ensure-sccache
-	$(CARGO) build --release -p roder --bin roder
+install:
+	$(MBX) build --release --target-dir "$(CARGO_TARGET_DIR)" -p roder --bin roder
 	$(INSTALL) -d "$(BINDIR)"
 	$(INSTALL) -m 0755 "$(CARGO_RELEASE_BIN)" "$(BINDIR)/$(INSTALL_BIN)"
 	@if [ "$(LEGACY_INSTALL_BIN)" != "$(INSTALL_BIN)" ] && [ -e "$(BINDIR)/$(LEGACY_INSTALL_BIN)" ]; then \
