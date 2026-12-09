@@ -1,6 +1,6 @@
 [package]
 name = "roder-core"
-version = "0.6.5"
+version = "0.6.6"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
