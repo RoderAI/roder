@@ -46,6 +46,9 @@ pub struct ChatCompletionsRequestConfig {
     pub include_stream_usage: bool,
     /// When false, omit `parallel_tool_calls` even when tools are present.
     pub include_parallel_tool_calls: bool,
+    /// Optional conversation-affinity HTTP header attached to requests when
+    /// `prompt_cache_key` or `trace_id` is populated (e.g. `"x-session-id"` on OpenRouter).
+    pub session_id_header: Option<&'static str>,
     pub stream_options: ChatStreamOptions,
 }
 
@@ -64,6 +67,7 @@ impl ChatCompletionsRequestConfig {
             thinking_mode: ChatThinkingMode::Standard,
             include_stream_usage: true,
             include_parallel_tool_calls: true,
+            session_id_header: None,
             stream_options: ChatStreamOptions::default(),
         }
     }
@@ -82,8 +86,27 @@ impl ChatCompletionsRequestConfig {
             thinking_mode: ChatThinkingMode::AlwaysDisabled,
             include_stream_usage: true,
             include_parallel_tool_calls: true,
+            session_id_header: None,
             stream_options: ChatStreamOptions::default(),
         }
+    }
+
+    /// Preset for OpenRouter's Chat Completions API: uses `max_completion_tokens`
+    /// and attaches `x-session-id` for sticky backend KV-cache routing.
+    pub fn openrouter(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
+        Self::bearer("OpenRouter", base_url, api_key)
+            .with_max_tokens_field(MaxTokensField::MaxCompletionTokens)
+            .with_session_id_header("x-session-id")
+    }
+
+    pub fn with_max_tokens_field(mut self, field: MaxTokensField) -> Self {
+        self.max_tokens_field = field;
+        self
+    }
+
+    pub fn with_session_id_header(mut self, header: &'static str) -> Self {
+        self.session_id_header = Some(header);
+        self
     }
 }
 

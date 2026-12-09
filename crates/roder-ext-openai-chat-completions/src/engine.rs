@@ -293,9 +293,10 @@ async fn stream_chat_completions_with_customizer(
     customize(&request, &mut body);
 
     let url = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
+    let headers = resolved_request_headers(&config, &request);
     let options = HttpRequestOptions::new(&config.provider_name, "Chat Completions")
         .with_auth(&config.auth)
-        .with_headers(&config.headers)
+        .with_headers(&headers)
         .with_policy(request.runtime.reliability.as_ref());
     let sse = post_sse(shared_http_client(), &url, &body, &options).await?;
 
@@ -323,4 +324,56 @@ async fn stream_chat_completions_with_customizer(
     };
 
     Ok(Box::pin(stream))
+}
+
+fn openrouter_session_id(key: &str) -> &str {
+    match key.char_indices().nth(256) {
+        Some((end, _)) => &key[..end],
+        None => key,
+    }
+}
+
+fn is_openrouter_endpoint(config: &ChatCompletionsRequestConfig) -> bool {
+    config.provider_name.eq_ignore_ascii_case("openrouter")
+        || config
+            .base_url
+            .to_ascii_lowercase()
+            .contains("openrouter.ai")
+}
+
+fn resolved_request_headers(
+    config: &ChatCompletionsRequestConfig,
+    request: &AgentInferenceRequest,
+) -> Vec<(String, String)> {
+    let mut headers = config.headers.clone();
+    let header_name = config
+        .session_id_header
+        .or_else(|| is_openrouter_endpoint(config).then_some("x-session-id"));
+    if let Some(name) = header_name
+        && !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(name))
+    {
+        let raw_key = request
+            .runtime
+            .prompt_cache_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                request
+                    .runtime
+                    .trace_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            });
+        if let Some(key) = raw_key {
+            let value = if name.eq_ignore_ascii_case("x-session-id") {
+                openrouter_session_id(key)
+            } else {
+                key
+            };
+            headers.push((name.to_string(), value.to_string()));
+        }
+    }
+    headers
 }

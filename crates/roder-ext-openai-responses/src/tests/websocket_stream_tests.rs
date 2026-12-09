@@ -324,3 +324,92 @@ async fn missing_previous_response_repairs_once_with_full_request() {
     .await;
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn invalid_previous_response_message_and_socket_close_reconnects_and_recovers() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+        socket.next().await.unwrap().unwrap();
+        socket
+            .send(Message::Text(
+                json!({"type":"response.completed","response":{"id":"gone-2","output":[]}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let delta: Value =
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(delta["previous_response_id"], "gone-2");
+        socket
+            .send(Message::Text(
+                json!({"type":"error","error":{"code":"invalid_request_error","message":"Invalid previous_response_id."}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let _ = socket.close(None).await;
+
+        let (fresh, _) = listener.accept().await.unwrap();
+        let mut fresh = tokio_tungstenite::accept_async(fresh).await.unwrap();
+        let repaired: Value =
+            serde_json::from_str(fresh.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        assert!(repaired.get("previous_response_id").is_none());
+        assert_eq!(repaired["input"].as_array().unwrap().len(), 2);
+        fresh
+            .send(Message::Text(
+                json!({"type":"response.completed","response":{"id":"repaired-2","output":[]}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+    });
+    let body =
+        json!({"model":"gpt-6-sol","input":[{"type":"message","role":"user","content":"first"}]});
+    collect(
+        try_websocket_stream(
+            &base,
+            "fixture-key",
+            &[],
+            "repair-close-thread",
+            &body,
+            ToolNameMapper::new(),
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap(),
+    )
+    .await;
+    let mut next = body;
+    next["input"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"message","role":"user","content":"second"}));
+    let events = collect(
+        try_websocket_stream(
+            &base,
+            "fixture-key",
+            &[],
+            "repair-close-thread",
+            &next,
+            ToolNameMapper::new(),
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap(),
+    )
+    .await;
+    assert!(
+        events
+            .iter()
+            .any(|ev| matches!(ev, InferenceEvent::Completed(_)))
+    );
+    server.await.unwrap();
+}

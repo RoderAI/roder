@@ -81,6 +81,88 @@ pub(crate) fn session(key: SessionKey) -> anyhow::Result<Arc<Mutex<Session>>> {
     Ok(session)
 }
 
+#[derive(Clone)]
+struct WsTarget {
+    base_url: String,
+    token: String,
+    headers: Vec<(String, String)>,
+    thread_id: String,
+}
+
+async fn connect_websocket(
+    target: &WsTarget,
+    lease: &mut Session,
+) -> anyhow::Result<Option<Socket>> {
+    let mut url = reqwest::Url::parse(&format!(
+        "{}/responses",
+        target.base_url.trim_end_matches('/')
+    ))?;
+    url.set_scheme(if url.scheme() == "https" { "wss" } else { "ws" })
+        .map_err(|_| anyhow::anyhow!("invalid Responses WebSocket scheme"))?;
+    let mut request = url.as_str().into_client_request()?;
+    let h = request.headers_mut();
+    h.insert("authorization", format!("Bearer {}", target.token).parse()?);
+    h.insert("openai-beta", "responses_websockets=2026-02-06".parse()?);
+    h.insert("session_id", target.thread_id.parse()?);
+    for (name, value) in &target.headers {
+        h.insert(
+            name.parse::<tokio_tungstenite::tungstenite::http::HeaderName>()?,
+            value.parse()?,
+        );
+    }
+    if let Some(hint) = &lease.routing_hint {
+        h.insert("x-codex-turn-state", hint.parse()?);
+    }
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(16 * 1024 * 1024))
+        .max_frame_size(Some(16 * 1024 * 1024));
+    match tokio::time::timeout(
+        responses_stream_idle_timeout(),
+        tokio_tungstenite::connect_async_with_config(request, Some(config), true),
+    )
+    .await
+    {
+        Ok(Ok((socket, response))) => {
+            lease.request_id = provider_request_id(response.headers());
+            lease.routing_hint = response
+                .headers()
+                .get("x-codex-turn-state")
+                .and_then(|value| value.to_str().ok())
+                .map(String::from);
+            Ok(Some(socket))
+        }
+        Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
+            let status = reqwest::StatusCode::from_u16(response.status().as_u16())?;
+            let retry_after = response
+                .headers()
+                .get("retry-after")
+                .and_then(|value| value.to_str().ok())
+                .and_then(retry_after_deadline);
+            if matches!(status.as_u16(), 404 | 405 | 426 | 501) {
+                lease.last = None;
+                lease.http_until = Some(tokio::time::Instant::now() + Duration::from_secs(300));
+                if let Some(deadline) = retry_after {
+                    tokio::time::sleep_until(deadline).await;
+                }
+                return Ok(None);
+            }
+            let body = response
+                .body()
+                .as_deref()
+                .map(String::from_utf8_lossy)
+                .unwrap_or_default();
+            let mut failure = http_failure(status, &body, retry_after);
+            failure.request_id = provider_request_id(response.headers());
+            Err(failure.into())
+        }
+        Ok(Err(_)) | Err(_) => {
+            lease.last = None;
+            lease.http_until = Some(tokio::time::Instant::now() + Duration::from_secs(300));
+            Ok(None)
+        }
+    }
+}
+
 pub(crate) async fn try_websocket_stream(
     base_url: &str,
     token: &str,
@@ -90,11 +172,17 @@ pub(crate) async fn try_websocket_stream(
     tool_name_map: ToolNameMapper,
     continuation: Option<ClientToolSearchContext>,
 ) -> anyhow::Result<Option<InferenceEventStream>> {
-    let session = session(SessionKey {
+    let target = WsTarget {
         base_url: base_url.into(),
-        thread_id: thread_id.into(),
         token: token.into(),
         headers: headers.to_vec(),
+        thread_id: thread_id.into(),
+    };
+    let session = session(SessionKey {
+        base_url: target.base_url.clone(),
+        thread_id: target.thread_id.clone(),
+        token: target.token.clone(),
+        headers: target.headers.clone(),
     })?;
     let mut lease = session.lock_owned().await;
     if lease
@@ -107,78 +195,18 @@ pub(crate) async fn try_websocket_stream(
     let socket = if let Some(socket) = lease.socket.take() {
         socket
     } else {
-        let mut url =
-            reqwest::Url::parse(&format!("{}/responses", base_url.trim_end_matches('/')))?;
-        url.set_scheme(if url.scheme() == "https" { "wss" } else { "ws" })
-            .map_err(|_| anyhow::anyhow!("invalid Responses WebSocket scheme"))?;
-        let mut request = url.as_str().into_client_request()?;
-        let h = request.headers_mut();
-        h.insert("authorization", format!("Bearer {token}").parse()?);
-        h.insert("openai-beta", "responses_websockets=2026-02-06".parse()?);
-        h.insert("session_id", thread_id.parse()?);
-        for (name, value) in headers {
-            h.insert(
-                name.parse::<tokio_tungstenite::tungstenite::http::HeaderName>()?,
-                value.parse()?,
-            );
-        }
-        if let Some(hint) = &lease.routing_hint {
-            h.insert("x-codex-turn-state", hint.parse()?);
-        }
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(16 * 1024 * 1024))
-            .max_frame_size(Some(16 * 1024 * 1024));
-        match tokio::time::timeout(
-            responses_stream_idle_timeout(),
-            tokio_tungstenite::connect_async_with_config(request, Some(config), true),
-        )
-        .await
-        {
-            Ok(Ok((socket, response))) => {
-                lease.request_id = provider_request_id(response.headers());
-                lease.routing_hint = response
-                    .headers()
-                    .get("x-codex-turn-state")
-                    .and_then(|value| value.to_str().ok())
-                    .map(String::from);
-                socket
-            }
-            Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
-                let status = reqwest::StatusCode::from_u16(response.status().as_u16())?;
-                let retry_after = response
-                    .headers()
-                    .get("retry-after")
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(retry_after_deadline);
-                if matches!(status.as_u16(), 404 | 405 | 426 | 501) {
-                    lease.last = None;
-                    lease.http_until = Some(tokio::time::Instant::now() + Duration::from_secs(300));
-                    if let Some(deadline) = retry_after {
-                        tokio::time::sleep_until(deadline).await;
-                    }
-                    return Ok(None);
-                }
-                let body = response
-                    .body()
-                    .as_deref()
-                    .map(String::from_utf8_lossy)
-                    .unwrap_or_default();
-                let mut failure = http_failure(status, &body, retry_after);
-                failure.request_id = provider_request_id(response.headers());
-                return Err(failure.into());
-            }
-            Ok(Err(_)) | Err(_) => {
-                lease.last = None;
-                lease.http_until = Some(tokio::time::Instant::now() + Duration::from_secs(300));
-                return Ok(None);
-            }
-        }
+        lease.last = None;
+        let Some(socket) = connect_websocket(&target, &mut lease).await? else {
+            return Ok(None);
+        };
+        socket
     };
     let body = body.clone();
     let last = lease.last.take();
     Ok(Some(websocket_stream(
         socket,
         lease,
+        target,
         body,
         last,
         tool_name_map,
@@ -216,9 +244,29 @@ pub(crate) fn incremental_request(body: &Value, last: Option<&LastResponse>) -> 
     request
 }
 
+pub(crate) fn is_stale_previous_response_error(data: &Value) -> bool {
+    let code = data
+        .pointer("/error/code")
+        .or_else(|| data.pointer("/response/error/code"))
+        .and_then(Value::as_str);
+    if code == Some("previous_response_not_found") {
+        return true;
+    }
+    let message = data
+        .pointer("/error/message")
+        .or_else(|| data.pointer("/response/error/message"))
+        .and_then(Value::as_str);
+    message.is_some_and(|msg| {
+        let lower = msg.to_ascii_lowercase();
+        lower.contains("previous_response_id") || lower.contains("previous response not found")
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
 fn websocket_stream(
     mut socket: Socket,
     mut lease: OwnedMutexGuard<Session>,
+    target: WsTarget,
     mut body: Value,
     mut last: Option<LastResponse>,
     tool_name_map: ToolNameMapper,
@@ -231,24 +279,39 @@ fn websocket_stream(
             tool_name_map,
             ..Default::default()
         };
+        let mut connection_reused = reused;
         'requests: for round in 0..=MAX_CLIENT_TOOL_SEARCH_ROUNDS {
             let mut request = incremental_request(&body, last.as_ref());
             let mut repaired_previous = false;
+            let mut reconnected_after_repair = false;
             loop {
                 let payload = prepare_request_payload(&request)?;
-                socket
+                if let Err(error) = socket
                     .send(Message::Text(
                         std::str::from_utf8(&payload.bytes)?.to_string().into(),
                     ))
                     .await
-                    .map_err(|error| socket_failure(&mut lease, error.to_string()))?;
+                {
+                    if repaired_previous && !reconnected_after_repair {
+                        reconnected_after_repair = true;
+                        let Some(fresh_socket) = connect_websocket(&target, &mut lease).await? else {
+                            Err(socket_failure(&mut lease, error.to_string()))?;
+                            unreachable!();
+                        };
+                        socket = fresh_socket;
+                        connection_reused = false;
+                        continue;
+                    }
+                    Err(socket_failure(&mut lease, error.to_string()))?;
+                }
                 yield InferenceEvent::ProviderMetadata(payload.metadata);
                 yield InferenceEvent::ProviderMetadata(json!({
                     "type": "responses_transport",
                     "transport": "websocket",
-                    "connection_reused": reused || round > 0,
+                    "connection_reused": connection_reused || round > 0,
                     "incremental": request.get("previous_response_id").is_some()
                 }));
+                connection_reused = true;
                 state.terminal = false;
                 state.response_id = None;
                 state.successful = false;
@@ -257,17 +320,28 @@ fn websocket_stream(
                 state.response_output.clear();
                 let mut emitted_output = false;
                 loop {
-                    let data = websocket_event(&mut socket, &mut lease).await.map_err(|mut error| {
-                        if let Some(failure) = error.downcast_mut::<ProviderFailure>() {
-                            failure.response_id = state.response_id.clone();
+                    let data = match websocket_event(&mut socket, &mut lease).await {
+                        Ok(data) => data,
+                        Err(mut error) => {
+                            if repaired_previous && !reconnected_after_repair && !emitted_output {
+                                reconnected_after_repair = true;
+                                lease.http_until = None;
+                                if let Some(fresh_socket) =
+                                    connect_websocket(&target, &mut lease).await?
+                                {
+                                    socket = fresh_socket;
+                                    connection_reused = false;
+                                    break;
+                                }
+                            }
+                            if let Some(failure) = error.downcast_mut::<ProviderFailure>() {
+                                failure.response_id = state.response_id.clone();
+                            }
+                            Err(error)?;
+                            unreachable!();
                         }
-                        error
-                    })?;
-                    let code = data
-                        .pointer("/error/code")
-                        .or_else(|| data.pointer("/response/error/code"))
-                        .and_then(Value::as_str);
-                    if code == Some("previous_response_not_found")
+                    };
+                    if is_stale_previous_response_error(&data)
                         && request.get("previous_response_id").is_some()
                         && !repaired_previous
                         && !emitted_output

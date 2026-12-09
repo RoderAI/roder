@@ -416,6 +416,19 @@ async fn openrouter_stream_turn_sends_model_provider_routing() {
     assert_eq!(body["service_tier"], "flex");
 }
 
+#[test]
+fn openrouter_dialect_sets_clamped_x_session_id_header() {
+    use crate::dialect::{OpenRouterDialect, ResponsesDialect};
+    assert_eq!(
+        OpenRouterDialect.conversation_id_header("thread-123"),
+        Some(("x-session-id", "thread-123"))
+    );
+    let long = "a".repeat(300);
+    let (_, value) = OpenRouterDialect.conversation_id_header(&long).unwrap();
+    assert_eq!(value.len(), 256);
+    assert!(OpenRouterDialect.conversation_id_header("").is_none());
+}
+
 #[tokio::test]
 async fn codex_http_zstd_turn_state_and_separated_timeouts() {
     use crate::response_stream::stream_responses_sse_with_options;
