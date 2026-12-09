@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'boxduty' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -27,12 +27,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install the subprocess reaper on GitHub-hosted runners
+        if: runner.environment == 'github-hosted'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends tini libatomic1
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - name: Test standalone plugin without installing a host
         working-directory: packages/openclaw
-        run: npm test
+        run: tini -s -- npm test
       - name: Validate distributable package
         working-directory: packages/openclaw
         run: npm pack --dry-run
