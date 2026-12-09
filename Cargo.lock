@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.4.47"
+version = "0.4.48"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",

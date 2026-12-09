@@ -1,3 +1,9 @@
+## 0.4.48 (2026-12-09)
+
+### Fixes
+
+- Expose the `Auto (Frontier)` (`local:auto`) routing option by default in `roder app-server` and the TUI `/model` picker without requiring `--model auto` at startup, while keeping default thread selection manual unless `Auto` is selected.
+
 ## 0.4.47 (2026-12-09)
 
 ### Features
