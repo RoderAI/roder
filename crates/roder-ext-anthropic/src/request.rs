@@ -259,7 +259,7 @@ fn anthropic_tool_choice(choice: &ToolChoice, model: &str) -> Value {
  * every earlier Claude model in the catalog still accepts them.
  */
 fn anthropic_model_supports_forced_tool_choice(model: &str) -> bool {
-    !model.starts_with("claude-fable-5-1") && !model.starts_with("claude-opus-5-5")
+    !model.starts_with("claude-fable-5-") && !model.starts_with("claude-opus-5-5")
 }
 
 /// Anthropic rejects tool names outside ^[a-zA-Z0-9_-]{1,128}$, but roder tool

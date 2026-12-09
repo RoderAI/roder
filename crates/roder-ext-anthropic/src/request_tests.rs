@@ -401,6 +401,18 @@ fn fable_5_1_downgrades_forced_tool_choice_to_auto() {
     let body = AnthropicEngine::map_request(&request);
     assert_eq!(body["tool_choice"]["type"], "auto");
 
+    // Fable 5.2 also downgrades forced tool choice, forwards xhigh effort, omits sampling params, and supports tool search.
+    request.model.model = "claude-fable-5-2".to_string();
+    request.reasoning = ReasoningConfig {
+        enabled: true,
+        level: Some("xhigh".to_string()),
+    };
+    let body = AnthropicEngine::map_request(&request);
+    assert_eq!(body["tool_choice"]["type"], "auto");
+    assert_eq!(body["output_config"]["effort"], "xhigh");
+    assert!(body.get("temperature").is_none());
+    assert!(anthropic_model_supports_tool_search("claude-fable-5-2"));
+
     // Fable 5 keeps the forced form.
     request.model.model = "claude-fable-5".to_string();
     let body = AnthropicEngine::map_request(&request);

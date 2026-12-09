@@ -182,20 +182,20 @@ pub(crate) fn select_initial_auto_baseline(
     if claude_code_locally_authenticated(keys) {
         return (
             PROVIDER_CLAUDE_CODE.to_string(),
-            "claude-opus-5-5".to_string(),
+            "claude-fable-5-2".to_string(),
         );
     }
     if roder_codex_auth::Store::new().has_tokens() {
-        return (PROVIDER_CODEX.to_string(), "gpt-6.2-sol".to_string());
+        return (PROVIDER_CODEX.to_string(), "gpt-6.2-astra".to_string());
     }
     if keys.anthropic.is_some() {
         return (
             PROVIDER_ANTHROPIC.to_string(),
-            "claude-opus-5-5".to_string(),
+            "claude-fable-5-2".to_string(),
         );
     }
     if keys.openai.is_some() {
-        return (PROVIDER_OPENAI.to_string(), "gpt-6.2-sol".to_string());
+        return (PROVIDER_OPENAI.to_string(), "gpt-6.2-astra".to_string());
     }
     if keys.gemini.is_some() {
         return (
@@ -206,7 +206,7 @@ pub(crate) fn select_initial_auto_baseline(
     if keys.openrouter.is_some() {
         return (
             PROVIDER_OPENROUTER.to_string(),
-            "anthropic/claude-opus-4.6".to_string(),
+            "anthropic/claude-fable-5.2".to_string(),
         );
     }
     if let Some(custom) = custom_providers

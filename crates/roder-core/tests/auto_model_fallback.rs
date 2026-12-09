@@ -24,6 +24,7 @@ use serde_json::json;
 #[derive(Clone)]
 enum ScriptedResponse {
     SafetyInterruptedAfterTool,
+    RedactedSessionStopAfterTool,
     HardPolicyBlock(&'static str),
     Complete(String),
     EditThenSummarize(String),
@@ -59,9 +60,35 @@ impl ScriptedEngine {
 
 fn completed_meta() -> CompletionMetadata {
     CompletionMetadata {
-        stop_reason: Some("end_turn".to_string()),
+        stop_reason: Some("end_turn".into()),
         provider_response_id: None,
     }
+}
+
+fn tool_round_stream(id: &str, name: &str) -> InferenceEventStream {
+    Box::pin(stream::iter(vec![
+        Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
+            id: id.into(),
+            name: name.into(),
+            arguments: "{}".into(),
+        })),
+        Ok(InferenceEvent::Completed(completed_meta())),
+    ]))
+}
+
+fn text_round_stream(reasoning: Option<&str>, text: &str) -> InferenceEventStream {
+    let mut events = Vec::new();
+    if let Some(r) = reasoning {
+        events.push(Ok(InferenceEvent::ReasoningDelta(ReasoningDelta {
+            text: r.into(),
+        })));
+    }
+    events.push(Ok(InferenceEvent::MessageDelta(MessageDelta {
+        text: text.into(),
+        phase: None,
+    })));
+    events.push(Ok(InferenceEvent::Completed(completed_meta())));
+    Box::pin(stream::iter(events))
 }
 
 #[async_trait::async_trait]
@@ -84,19 +111,27 @@ impl InferenceEngine for ScriptedEngine {
         &self,
         _ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        Ok(vec![ModelDescriptor {
-            id: self.model_id.to_string(),
-            name: self.model_id.to_string(),
-            context_window: Some(500_000),
-            default_reasoning: Some("high".to_string()),
-            supported_reasoning: ["high", "xhigh"]
-                .into_iter()
-                .map(|effort| ReasoningEffortDescriptor {
-                    effort: effort.to_string(),
-                    description: effort.to_string(),
-                })
-                .collect(),
-        }])
+        let ids: Vec<&str> = if self.id == "codex" && self.model_id == "gpt-6.2-astra" {
+            vec!["gpt-6.2-sol", "gpt-6.2-astra"]
+        } else {
+            vec![self.model_id]
+        };
+        Ok(ids
+            .into_iter()
+            .map(|id| ModelDescriptor {
+                id: id.to_string(),
+                name: id.to_string(),
+                context_window: Some(500_000),
+                default_reasoning: Some("high".to_string()),
+                supported_reasoning: ["high", "xhigh"]
+                    .into_iter()
+                    .map(|effort| ReasoningEffortDescriptor {
+                        effort: effort.to_string(),
+                        description: effort.to_string(),
+                    })
+                    .collect(),
+            })
+            .collect())
     }
 
     async fn stream_turn(
@@ -111,74 +146,30 @@ impl InferenceEngine for ScriptedEngine {
             .push(request.transcript.clone());
 
         match &self.script {
-            ScriptedResponse::SafetyInterruptedAfterTool => {
-                if n == 0 {
-                    let events = vec![
-                        Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                            id: "call_inspect".to_string(),
-                            name: "inspect".to_string(),
-                            arguments: "{}".to_string(),
-                        })),
-                        Ok(InferenceEvent::Completed(completed_meta())),
-                    ];
-                    Ok(Box::pin(stream::iter(events)))
-                } else {
-                    let events = vec![
-                        Ok(InferenceEvent::ReasoningDelta(ReasoningDelta {
-                            text: "This part of the response was interrupted before it finished."
-                                .to_string(),
-                        })),
-                        Ok(InferenceEvent::MessageDelta(MessageDelta {
-                            text: "A safety check stopped my response while I was going through that source."
-                                .to_string(),
-                            phase: None,
-                        })),
-                        Ok(InferenceEvent::Completed(completed_meta())),
-                    ];
-                    Ok(Box::pin(stream::iter(events)))
-                }
+            ScriptedResponse::SafetyInterruptedAfterTool if n == 0 => {
+                Ok(tool_round_stream("call_inspect", "inspect"))
             }
-            ScriptedResponse::HardPolicyBlock(msg) => {
-                let msg = (*msg).to_string();
-                let events = vec![Ok(InferenceEvent::Failed(InferenceFailure {
-                    message: msg,
-                }))];
-                Ok(Box::pin(stream::iter(events)))
+            ScriptedResponse::SafetyInterruptedAfterTool => Ok(text_round_stream(
+                Some("This part of the response was interrupted before it finished."),
+                "A safety check stopped my response while I was going through that source.",
+            )),
+            ScriptedResponse::RedactedSessionStopAfterTool if n == 0 => {
+                Ok(tool_round_stream("call_inspect", "inspect"))
             }
-            ScriptedResponse::Complete(text) => {
-                let text = text.clone();
-                let events = vec![
-                    Ok(InferenceEvent::MessageDelta(MessageDelta {
-                        text,
-                        phase: None,
-                    })),
-                    Ok(InferenceEvent::Completed(completed_meta())),
-                ];
-                Ok(Box::pin(stream::iter(events)))
+            ScriptedResponse::RedactedSessionStopAfterTool => Ok(text_round_stream(
+                Some(""),
+                "I didn't finish this task. I stopped while still reading the source and can't continue with it in this session.",
+            )),
+            ScriptedResponse::HardPolicyBlock(msg) => Ok(Box::pin(stream::iter(vec![Ok(
+                InferenceEvent::Failed(InferenceFailure {
+                    message: (*msg).into(),
+                }),
+            )]))),
+            ScriptedResponse::Complete(text) => Ok(text_round_stream(None, text)),
+            ScriptedResponse::EditThenSummarize(_) if n == 0 => {
+                Ok(tool_round_stream("call_edit", "edit"))
             }
-            ScriptedResponse::EditThenSummarize(summary) => {
-                if n == 0 {
-                    let events = vec![
-                        Ok(InferenceEvent::ToolCallCompleted(ToolCallCompleted {
-                            id: "call_edit".to_string(),
-                            name: "edit".to_string(),
-                            arguments: "{}".to_string(),
-                        })),
-                        Ok(InferenceEvent::Completed(completed_meta())),
-                    ];
-                    Ok(Box::pin(stream::iter(events)))
-                } else {
-                    let summary = summary.clone();
-                    let events = vec![
-                        Ok(InferenceEvent::MessageDelta(MessageDelta {
-                            text: summary,
-                            phase: None,
-                        })),
-                        Ok(InferenceEvent::Completed(completed_meta())),
-                    ];
-                    Ok(Box::pin(stream::iter(events)))
-                }
-            }
+            ScriptedResponse::EditThenSummarize(summary) => Ok(text_round_stream(None, summary)),
         }
     }
 }
@@ -313,67 +304,31 @@ async fn build_auto_runtime(
 async fn safety_interruption_falls_back_cross_family_and_prunes_refusal() {
     let claude = ScriptedEngine::new(
         "claude-code",
-        "claude-opus-5-5",
+        "claude-fable-5-2",
         ScriptedResponse::SafetyInterruptedAfterTool,
     );
     let codex = ScriptedEngine::new(
         "codex",
-        "gpt-6.2-sol",
+        "gpt-6.2-astra",
         ScriptedResponse::Complete("Solved on fallback model.".to_string()),
     );
-    let runtime = build_auto_runtime(
+    let fb = run_auto_turn(
         Arc::clone(&claude),
         Arc::clone(&codex),
         "claude-code",
-        "claude-opus-5-5",
+        "claude-fable-5-2",
+        "Analyze this cipher and solve it.",
     )
-    .await;
-
-    let mut events = runtime.subscribe_events();
-    let thread = runtime
-        .create_thread_with(auto_thread_request("claude-code", "claude-opus-5-5"))
-        .await
-        .unwrap();
-
-    runtime
-        .start_turn(start_turn_request(
-            &thread.thread_id,
-            "Analyze this cipher and solve it.",
-        ))
-        .await
-        .unwrap();
-
-    let mut saw_fallback_event = false;
-    let mut completed = false;
-    while let Ok(env) = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv()).await
-    {
-        let env = env.unwrap();
-        match env.event {
-            RoderEvent::InferenceRoutingDecision(ev)
-                if ev.decision.outcome == InferenceRoutingOutcome::Fallback =>
-            {
-                saw_fallback_event = true;
-                assert_eq!(ev.selected_selection.provider, "codex");
-                assert_eq!(ev.selected_selection.model, "gpt-6.2-sol");
-            }
-            RoderEvent::TurnCompleted(_) => {
-                completed = true;
-                break;
-            }
-            RoderEvent::TurnFailed(failed) => {
-                panic!(
-                    "expected fallback completion, got TurnFailed: {}",
-                    failed.error
-                );
-            }
-            _ => {}
-        }
-    }
-
-    assert!(completed, "turn should complete via fallback");
-    assert!(
-        saw_fallback_event,
-        "fallback routing decision event expected"
+    .await
+    .expect("fallback routing decision event expected");
+    assert_eq!(fb.selected_selection.provider, "codex");
+    assert_eq!(fb.selected_selection.model, "gpt-6.2-astra");
+    assert_eq!(
+        fb.decision
+            .reasoning
+            .as_ref()
+            .and_then(|r| r.level.as_deref()),
+        Some("xhigh")
     );
     assert_eq!(claude.call_count(), 2);
     assert_eq!(codex.call_count(), 1);
@@ -390,11 +345,84 @@ async fn safety_interruption_falls_back_cross_family_and_prunes_refusal() {
     )));
 }
 
+async fn run_auto_turn(
+    primary: Arc<ScriptedEngine>,
+    fallback: Arc<ScriptedEngine>,
+    provider: &str,
+    model: &str,
+    prompt: &str,
+) -> Option<roder_api::events::InferenceRoutingDecisionEvent> {
+    let runtime = build_auto_runtime(primary, fallback, provider, model).await;
+    let mut events = runtime.subscribe_events();
+    let thread = runtime
+        .create_thread_with(auto_thread_request(provider, model))
+        .await
+        .unwrap();
+    runtime
+        .start_turn(start_turn_request(&thread.thread_id, prompt))
+        .await
+        .unwrap();
+    let mut fallback_ev = None;
+    while let Ok(env) = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv()).await
+    {
+        match env.unwrap().event {
+            RoderEvent::InferenceRoutingDecision(ev)
+                if ev.decision.outcome == InferenceRoutingOutcome::Fallback =>
+            {
+                fallback_ev = Some(ev);
+            }
+            RoderEvent::TurnCompleted(_) => return fallback_ev,
+            RoderEvent::TurnFailed(failed) => panic!("unexpected TurnFailed: {}", failed.error),
+            _ => {}
+        }
+    }
+    panic!("timed out waiting for TurnCompleted");
+}
+
+#[tokio::test]
+async fn redacted_thinking_session_stop_falls_back_to_astra() {
+    let claude = ScriptedEngine::new(
+        "claude-code",
+        "claude-fable-5-2",
+        ScriptedResponse::RedactedSessionStopAfterTool,
+    );
+    let codex = ScriptedEngine::new(
+        "codex",
+        "gpt-6.2-astra",
+        ScriptedResponse::Complete("Solved on Astra fallback.".into()),
+    );
+    let fb = run_auto_turn(
+        Arc::clone(&claude),
+        Arc::clone(&codex),
+        "claude-code",
+        "claude-fable-5-2",
+        "Analyze and solve the task.",
+    )
+    .await
+    .expect("expected fallback decision");
+    assert_eq!(fb.selected_selection.provider, "codex");
+    assert_eq!(fb.selected_selection.model, "gpt-6.2-astra");
+    assert_eq!(
+        fb.decision
+            .reasoning
+            .as_ref()
+            .and_then(|r| r.level.as_deref()),
+        Some("xhigh")
+    );
+    assert_eq!(codex.call_count(), 1);
+    let codex_transcript = &codex.transcripts()[0];
+    assert!(
+        codex_transcript
+            .iter()
+            .any(|item| matches!(item, TranscriptItem::UserMessage(m) if m.text.contains("Model fallback activated")))
+    );
+}
+
 #[tokio::test]
 async fn hard_policy_block_falls_back_from_codex_to_anthropic() {
     let codex = ScriptedEngine::new(
         "codex",
-        "gpt-6.2-sol",
+        "gpt-6.2-astra",
         ScriptedResponse::HardPolicyBlock(
             "Your request was flagged for possible cybersecurity risk.",
         ),
@@ -402,48 +430,16 @@ async fn hard_policy_block_falls_back_from_codex_to_anthropic() {
     let anthropic = ScriptedEngine::new(
         "anthropic",
         "claude-opus-5-5",
-        ScriptedResponse::Complete("Completed on anthropic fallback.".to_string()),
+        ScriptedResponse::Complete("Completed on anthropic fallback.".into()),
     );
-    let runtime = build_auto_runtime(
+    run_auto_turn(
         Arc::clone(&codex),
         Arc::clone(&anthropic),
         "codex",
-        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "Inspect firmware boot sequence.",
     )
     .await;
-
-    let mut events = runtime.subscribe_events();
-    let thread = runtime
-        .create_thread_with(auto_thread_request("codex", "gpt-6.2-sol"))
-        .await
-        .unwrap();
-
-    runtime
-        .start_turn(start_turn_request(
-            &thread.thread_id,
-            "Inspect firmware boot sequence.",
-        ))
-        .await
-        .unwrap();
-
-    let mut completed = false;
-    while let Ok(env) = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv()).await
-    {
-        match env.unwrap().event {
-            RoderEvent::TurnCompleted(_) => {
-                completed = true;
-                break;
-            }
-            RoderEvent::TurnFailed(failed) => {
-                panic!(
-                    "expected fallback completion, got TurnFailed: {}",
-                    failed.error
-                );
-            }
-            _ => {}
-        }
-    }
-    assert!(completed);
     assert_eq!(codex.call_count(), 1);
     assert_eq!(anthropic.call_count(), 1);
 }
@@ -452,48 +448,24 @@ async fn hard_policy_block_falls_back_from_codex_to_anthropic() {
 async fn normal_summary_after_file_edit_does_not_false_trigger_refusal_fallback() {
     let claude = ScriptedEngine::new(
         "claude-code",
-        "claude-opus-5-5",
+        "claude-fable-5-2",
         ScriptedResponse::EditThenSummarize(
-            "I'm sorry, I can't reproduce the earlier crash now because the edit fixed the error message \"I cannot assist with\".".to_string(),
+            "I'm sorry, I can't reproduce the earlier crash now because the edit fixed the error message \"I cannot assist with\".".into(),
         ),
     );
     let codex = ScriptedEngine::new(
         "codex",
-        "gpt-6.2-sol",
-        ScriptedResponse::Complete("Should not be called".to_string()),
+        "gpt-6.2-astra",
+        ScriptedResponse::Complete("Should not be called".into()),
     );
-    let runtime = build_auto_runtime(
+    run_auto_turn(
         Arc::clone(&claude),
         Arc::clone(&codex),
         "claude-code",
-        "claude-opus-5-5",
+        "claude-fable-5-2",
+        "Fix the bug in error handling.",
     )
     .await;
-
-    let mut events = runtime.subscribe_events();
-    let thread = runtime
-        .create_thread_with(auto_thread_request("claude-code", "claude-opus-5-5"))
-        .await
-        .unwrap();
-
-    runtime
-        .start_turn(start_turn_request(
-            &thread.thread_id,
-            "Fix the bug in error handling.",
-        ))
-        .await
-        .unwrap();
-
-    let mut completed = false;
-    while let Ok(env) = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv()).await
-    {
-        if matches!(env.unwrap().event, RoderEvent::TurnCompleted(_)) {
-            completed = true;
-            break;
-        }
-    }
-
-    assert!(completed);
     assert_eq!(claude.call_count(), 2);
     assert_eq!(codex.call_count(), 0);
 }

@@ -5,6 +5,7 @@ mod policy;
 mod profiler;
 mod scoring;
 mod signals;
+pub mod task_affinity;
 
 pub use config::LocalInferenceRouterConfig;
 pub use extension::{

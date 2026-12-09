@@ -1,5 +1,16 @@
 use super::*;
 
+pub(super) const FABLE_52: ModelCatalogEntry = anthropic_model(
+    "claude-fable-5-2",
+    "Claude Fable 5.2",
+    "Anthropic's flagship Fable 5.2 model for frontier reasoning, scientific computing, and long-horizon agentic coding.",
+    1_000_000,
+    900_000,
+    REASONING_HIGH,
+    OPUS_REASONING,
+    true,
+);
+
 pub(super) const OPUS_55: ModelCatalogEntry = anthropic_model(
     "claude-opus-5-5",
     "Claude Opus 5.5",
@@ -20,6 +31,16 @@ pub(super) const SONNET_5: ModelCatalogEntry = anthropic_model(
     REASONING_HIGH,
     OPUS_REASONING,
     true,
+);
+
+pub(super) const CLAUDE_CODE_FABLE_52: ModelCatalogEntry = claude_code_model(
+    "claude-fable-5-2",
+    "Claude Code Fable 5.2",
+    "Claude Fable 5.2 through the local Claude Code harness.",
+    1_000_000,
+    900_000,
+    REASONING_HIGH,
+    OPUS_REASONING,
 );
 
 pub(super) const CLAUDE_CODE_OPUS_55: ModelCatalogEntry = claude_code_model(

@@ -322,6 +322,7 @@ impl Runtime {
             routing_escalations: 0,
             model_switch_summary_selection: None,
             excluded_models: Vec::new(),
+            excluded_providers: Vec::new(),
             excluded_provider_families: Vec::new(),
             forced_round_selection: None,
             model_fallback_attempts: 0,

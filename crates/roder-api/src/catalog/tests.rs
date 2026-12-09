@@ -71,8 +71,8 @@ fn gemini_38_flash_is_offered_on_both_google_providers() {
 fn provider_model_lists_match_roder_catalog() {
     assert_eq!(models_for_provider(PROVIDER_OPENAI, false).len(), 6);
     assert_eq!(models_for_codex(false).len(), 6);
-    assert_eq!(models_for_provider(PROVIDER_ANTHROPIC, false).len(), 10);
-    assert_eq!(models_for_provider(PROVIDER_CLAUDE_CODE, false).len(), 12);
+    assert_eq!(models_for_provider(PROVIDER_ANTHROPIC, false).len(), 11);
+    assert_eq!(models_for_provider(PROVIDER_CLAUDE_CODE, false).len(), 13);
     assert_eq!(models_for_provider(PROVIDER_GEMINI, false).len(), 7);
     assert_eq!(models_for_provider(PROVIDER_VERTEX, false).len(), 6);
     assert_eq!(models_for_provider(PROVIDER_BEDROCK, false).len(), 6);
@@ -80,7 +80,7 @@ fn provider_model_lists_match_roder_catalog() {
     assert_eq!(models_for_provider(PROVIDER_SUPERGROK, false).len(), 3);
     assert_eq!(models_for_provider(PROVIDER_OPENCODE, false).len(), 7);
     assert_eq!(models_for_provider(PROVIDER_OPENCODE_GO, false).len(), 5);
-    assert_eq!(models_for_provider(PROVIDER_OPENROUTER, false).len(), 26);
+    assert_eq!(models_for_provider(PROVIDER_OPENROUTER, false).len(), 27);
     assert_eq!(models_for_provider(PROVIDER_FIREWORKS, false).len(), 1);
     assert_eq!(models_for_provider(PROVIDER_RODER_CLOUD, false).len(), 3);
     assert_eq!(models_for_provider(PROVIDER_CURSOR, false).len(), 9);
@@ -298,6 +298,28 @@ fn claude_fable_5_1_is_offered_directly_and_through_the_claude_code_harness() {
     assert_eq!(harness.provider, PROVIDER_CLAUDE_CODE);
     assert_eq!(harness.context_window, 1_000_000);
     assert!(!harness.supports_compaction);
+
+    let direct_52 = lookup_provider_model(PROVIDER_ANTHROPIC, "claude-fable-5-2").unwrap();
+    assert_eq!(direct_52.display_name, "Claude Fable 5.2");
+    assert_eq!(direct_52.context_window, 1_000_000);
+    assert!(direct_52.supports_compaction);
+    assert!(
+        direct_52
+            .supported_reasoning
+            .iter()
+            .any(|opt| opt.effort == REASONING_XHIGH)
+    );
+    assert!(
+        direct_52
+            .supported_reasoning
+            .iter()
+            .any(|opt| opt.effort == REASONING_MAX)
+    );
+
+    let harness_52 = lookup_provider_model(PROVIDER_CLAUDE_CODE, "claude-fable-5-2").unwrap();
+    assert_eq!(harness_52.context_window, 1_000_000);
+    assert!(harness_52.supports_images);
+    assert!(!harness_52.supports_compaction);
 }
 
 #[test]

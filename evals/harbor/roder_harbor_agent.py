@@ -30,6 +30,10 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from harbor.models.trial.paths import EnvironmentPaths
 
+from roder_atif_trajectory import (
+    populate_post_run_trajectory,
+    resolve_roder_version,
+)
 from roder_benchmark_guidance import TERMINAL_BENCH_GUIDANCE
 from roder_claude_code_staging import stage_claude_code_into_environment
 from roder_config_shell import rewrite_reasoning_shell_fragment
@@ -210,14 +214,7 @@ class RoderCli(BaseInstalledAgent):
         return task_name_from_logs_dir(getattr(self, "logs_dir", None))
 
     def _resolved_deadlines(self) -> tuple[int | None, int | None]:
-        """Return (soft_timeout_sec, eval_deadline_seconds) for this trial.
-
-        When ``per_task_deadlines`` is on and the task's declared Terminal-Bench
-        window is resolvable, the soft timeout and roder turn deadline are
-        derived from that window so the agent uses the benchmark's own time
-        budget instead of a single shortened global deadline. Otherwise the
-        statically configured values are used unchanged.
-        """
+        """Return (soft_timeout_sec, eval_deadline_seconds) for this trial."""
         if not self._per_task_deadlines:
             return self._soft_timeout_sec, self._speed_policy_eval_deadline_seconds
         task_name = self._resolved_task_name()
@@ -396,14 +393,7 @@ class RoderCli(BaseInstalledAgent):
         run_command: ExecInput,
         run_started: float,
     ) -> None:
-        """Re-run on a fresh thread when the provider policy-blocked with no tool use.
-
-        Only a block that occurred before any tool call is retried: the agent
-        did no task work, the block is stochastic (the same prompt usually
-        passes on a new thread), and the retry stays inside the unmodified task
-        window. Retries are bounded and skipped when insufficient soft-timeout
-        budget remains.
-        """
+        """Re-run on a fresh thread when the provider policy-blocked with no tool use."""
         if self._policy_block_max_retries <= 0:
             return
         soft_timeout_sec, _ = self._resolved_deadlines()
@@ -492,9 +482,19 @@ class RoderCli(BaseInstalledAgent):
             label=label,
         )
 
+    def version(self) -> str | None:
+        return resolve_roder_version(getattr(self, "logs_dir", None), self._source_dir)
+
     def populate_context_post_run(self, context: AgentContext) -> None:
         output_path = self.logs_dir / "roder-cli.txt"
         if output_path.exists():
             metadata = dict(context.metadata or {})
             metadata["roder_output_path"] = str(output_path)
             context.metadata = metadata
+        populate_post_run_trajectory(
+            self.logs_dir,
+            context,
+            source_dir=self._source_dir,
+            model_name=self.model_name,
+            reasoning_effort=self._reasoning,
+        )

@@ -117,6 +117,10 @@ fn builds_options_without_running_claude() {
         Some("system\n\ndeveloper")
     );
     assert_eq!(options.effort.map(|effort| effort.as_cli()), Some("medium"));
+    assert_eq!(
+        options.max_buffer_size,
+        Some(CLAUDE_CODE_STDOUT_MAX_BUFFER_BYTES)
+    );
     assert!(options.can_use_tool.is_some());
 }
 

@@ -17,6 +17,11 @@ mod tools;
 use external_mcp::discover_external_mcp_servers;
 use tools::{allowed_claude_tool_names, roder_sdk_mcp_server};
 
+/// Maximum JSON message buffer size (64 MiB) for the Claude Code CLI stdout
+/// decoder. The upstream SDK defaults to 1 MiB, which fails mid-turn when a
+/// tool call produces large diffs or structured command output.
+pub(crate) const CLAUDE_CODE_STDOUT_MAX_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+
 pub fn build_options(
     config: &ClaudeCodeConfig,
     request: &AgentInferenceRequest,
@@ -46,6 +51,7 @@ pub(crate) fn build_options_with_config_dir(
     let mut builder = ClaudeAgentOptions::builder()
         .model(request.model.model.clone())
         .include_partial_messages(true)
+        .max_buffer_size(CLAUDE_CODE_STDOUT_MAX_BUFFER_BYTES)
         // Only load the MCP servers Roder passes in. Without this the CLI also
         // loads the user's own MCP servers and claude.ai connectors. Roder's
         // `can_use_tool` callback denies those tools, but their schemas still

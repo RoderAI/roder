@@ -364,6 +364,7 @@ pub(super) struct TurnState {
     pub(super) routing_escalations: u32,
     pub(super) model_switch_summary_selection: Option<ModelSelection>,
     pub(super) excluded_models: Vec<ModelSelection>,
+    pub(super) excluded_providers: Vec<String>,
     pub(super) excluded_provider_families: Vec<String>,
     pub(super) forced_round_selection: Option<(ModelSelection, Option<ReasoningConfig>)>,
     pub(super) model_fallback_attempts: u32,

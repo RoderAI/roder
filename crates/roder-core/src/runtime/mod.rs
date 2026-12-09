@@ -11,6 +11,7 @@ mod events_cache;
 mod execution_receipts;
 mod instructions;
 mod model_fallback;
+mod model_fallback_rules;
 mod model_policy;
 mod owner_handoff;
 mod patch_progress;

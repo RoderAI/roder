@@ -61,7 +61,7 @@ def parse_agent_settings(kwargs: dict[str, Any], *, source_dir_default: Path) ->
     task_ledger = optional_bool(_kwarg_or_env(kwargs, "task_ledger_required"))
     plan_first = optional_bool(_kwarg_or_env(kwargs, "plan_first_enabled"))
     policy_mode = str(kwargs.get("policy_mode", "bypass"))
-    reasoning = str(kwargs.get("reasoning", "medium"))
+    reasoning = str(kwargs.get("reasoning_effort") or kwargs.get("reasoning") or "medium")
     runtime_profile = str(_kwarg_or_env(kwargs, "runtime_profile") or "non_interactive")
     plan_first_enabled = False if plan_first is None else plan_first
     plan_first_soft_timeout_sec = optional_int(
