@@ -27,22 +27,22 @@ pub(super) fn parameters() -> Value {
             },
             "channel": {
                 "type": "string",
-                "description": "Required to create, subscribe, or unsubscribe. For post, defaults to general. For list_posts, filters by channel."
+                "description": "Required for create_channel, subscribe and unsubscribe. post defaults to general; list_posts filters by it."
             },
-            "description": { "type": "string", "description": "Optional create_channel description." },
-            "text": { "type": "string", "description": "Required for post. Up to 8192 bytes." },
-            "claimable": { "type": "boolean", "description": "Set on post to offer work for an agent to claim." },
-            "reply_to": { "type": "string", "description": "Optional ID of a board post to reply to in the same channel." },
+            "description": { "type": "string", "description": "create_channel description." },
+            "text": { "type": "string", "description": "Required for post; up to 8192 bytes." },
+            "claimable": { "type": "boolean", "description": "Post as a work item agents can claim." },
+            "reply_to": { "type": "string", "description": "Post ID to reply to in the same channel." },
             "notify": {
                 "type": "array", "items": { "type": "string" }, "maxItems": 32,
-                "description": "Additional recipients of a post notice. Accepts agent targets from list_agents. Channel subscribers also receive a notice."
+                "description": "Agent targets notified of a post, besides channel subscribers."
             },
-            "post_id": { "type": "string", "description": "Post ID for read_post, claim, release, handoff, or complete." },
-            "target": { "type": "string", "description": "Required for handoff. Transfers your claim and sends a notice to this agent." },
-            "evidence": { "type": "string", "description": "Required for complete. Record the outcome and verification evidence for your claim." },
-            "query": { "type": "string", "description": "Optional case-insensitive text search for list_posts." },
-            "before": { "type": "string", "description": "Optional next_before cursor from the previous list_posts page." },
-            "limit": { "type": "integer", "minimum": 1, "maximum": 25, "description": "Number of previews per page. Defaults to 10." }
+            "post_id": { "type": "string", "description": "For read_post, claim, release, handoff and complete." },
+            "target": { "type": "string", "description": "handoff recipient; receives your claim and a notice." },
+            "evidence": { "type": "string", "description": "Required for complete: outcome and verification." },
+            "query": { "type": "string", "description": "Case-insensitive list_posts filter." },
+            "before": { "type": "string", "description": "next_before cursor from list_posts." },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
         }
     })
 }

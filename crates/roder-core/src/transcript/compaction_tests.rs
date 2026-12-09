@@ -71,6 +71,7 @@ async fn claude_code_models_compact_locally_on_the_fly() {
             model_context_window: None,
             model_auto_compact_token_limits: Default::default(),
             custom_chat_providers: std::collections::HashMap::new(),
+            custom_provider_context_windows: std::collections::HashMap::new(),
             file_backed_dynamic_context: true,
             ..RuntimeConfig::default()
         },
@@ -82,18 +83,12 @@ async fn claude_code_models_compact_locally_on_the_fly() {
         .unwrap()
         .thread_id;
     let transcript = vec![
-        TranscriptItem::UserMessage(UserMessage {
-            text: "very large old context".repeat(20),
-            images: Vec::new(),
-        }),
+        TranscriptItem::UserMessage(UserMessage::text("very large old context".repeat(20))),
         TranscriptItem::AssistantMessage(AssistantMessage {
             text: "old answer".to_string(),
             phase: None,
         }),
-        TranscriptItem::UserMessage(UserMessage {
-            text: "current prompt".to_string(),
-            images: Vec::new(),
-        }),
+        TranscriptItem::UserMessage(UserMessage::text("current prompt".to_string())),
     ];
 
     let compacted = runtime
@@ -148,18 +143,12 @@ async fn context_window_failure_forces_local_compaction_on_server_side_models() 
         .unwrap()
         .thread_id;
     let transcript = vec![
-        TranscriptItem::UserMessage(UserMessage {
-            text: "work already done ".repeat(20),
-            images: Vec::new(),
-        }),
+        TranscriptItem::UserMessage(UserMessage::text("work already done ".repeat(20))),
         TranscriptItem::Error(ErrorRecord {
             message: "Your input exceeds the context window of this model. Please adjust your input and try again."
                 .to_string(),
         }),
-        TranscriptItem::UserMessage(UserMessage {
-            text: "continue".to_string(),
-            images: Vec::new(),
-        }),
+        TranscriptItem::UserMessage(UserMessage::text("continue".to_string())),
     ];
 
     let compacted = runtime
@@ -331,7 +320,9 @@ async fn compaction_without_file_backed_context_keeps_legacy_summary_only() {
             reasoning: None,
             auto_compact_token_limit: Some(1),
             custom_chat_providers: std::collections::HashMap::new(),
+            custom_provider_context_windows: std::collections::HashMap::new(),
             file_backed_dynamic_context: false,
+            turn_meter: false,
             model_context_window: None,
             model_auto_compact_token_limits: Default::default(),
             hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
@@ -375,18 +366,12 @@ async fn compaction_without_file_backed_context_keeps_legacy_summary_only() {
             PROVIDER_MOCK,
             "mock",
             vec![
-                TranscriptItem::UserMessage(UserMessage {
-                    text: "very large old context".repeat(20),
-                    images: Vec::new(),
-                }),
+                TranscriptItem::UserMessage(UserMessage::text("very large old context".repeat(20))),
                 TranscriptItem::AssistantMessage(AssistantMessage {
                     text: "old answer".to_string(),
                     phase: None,
                 }),
-                TranscriptItem::UserMessage(UserMessage {
-                    text: "current prompt".to_string(),
-                    images: Vec::new(),
-                }),
+                TranscriptItem::UserMessage(UserMessage::text("current prompt".to_string())),
             ],
             CompactionOptions::default(),
         )

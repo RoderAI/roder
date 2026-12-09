@@ -38,6 +38,7 @@ pub mod teams;
 mod thread_events;
 mod thread_item_cache;
 mod tool_execution;
+mod tool_guidance;
 mod tool_output;
 mod tool_preview;
 mod tool_result_images;
@@ -53,7 +54,7 @@ mod workspace_tools;
 
 pub use bus::*;
 pub use compaction_runtime::ForceCompactOutcome;
-pub use context_window::model_context_budgets;
+pub use context_window::{effective_context_window, model_context_budgets};
 pub use conversation_forks::{ForkThreadOutcome, ForkThreadRequest};
 pub use dynamic_workflows::*;
 pub use goals::*;
@@ -61,5 +62,6 @@ pub use instructions::*;
 pub use reliability::RuntimeReliabilityConfig;
 pub use runtime::*;
 pub use teams::*;
+pub use tool_guidance::apply_tool_guidance;
 
 pub use execution_lease::RuntimeExecutionLease;

@@ -1,0 +1,2 @@
+csvlite==0.3.1
+tablefmt==1.2.0

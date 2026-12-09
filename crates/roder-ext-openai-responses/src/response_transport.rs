@@ -301,6 +301,7 @@ async fn send_responses_endpoint_inner(
     let policy = policy.cloned().unwrap_or_default();
     let attempts = policy.provider_retry_max_attempts.max(1);
     let payload = prepare_request_payload(body)?;
+    crate::wire_log::log_sent("http", extra_header.map(|(_, value)| value), body);
     let (wire_bytes, content_encoding) = encode_responses_request_body(is_codex, payload.bytes)?;
     let mut sticky_turn_state = turn_state_key.and_then(get_codex_turn_state);
     let has_sticky_header = headers

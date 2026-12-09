@@ -128,6 +128,8 @@ fn thread_items_from_transcript_items(turn_id: &str, items: &[TranscriptItem]) -
     items
         .iter()
         .enumerate()
+        // Context blocks are model input the runtime injected, not conversation.
+        .filter(|(_, item)| !item.is_context_block())
         .map(|(index, item)| thread_item_from_transcript_item(turn_id, index, item))
         .collect()
 }

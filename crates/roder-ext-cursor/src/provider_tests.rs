@@ -143,3 +143,29 @@ fn token_estimator_produces_nonzero_prompt_and_ceil_output_counts() {
     assert_eq!(estimate_text_tokens("abcd"), 1);
     assert_eq!(estimate_text_tokens("abcde"), 2);
 }
+
+#[test]
+fn local_summary_keeps_the_stable_context_head_before_it() {
+    // The runtime trims history at the summary and leaves the stable context
+    // head in front of it; the head must reach the model.
+    let mut request = request();
+    request.transcript = vec![
+        TranscriptItem::UserMessage(UserMessage::text("workspace instructions")),
+        TranscriptItem::ContextCompaction(roder_api::transcript::ContextCompactionRecord::new(
+            "durable state snapshot",
+        )),
+        TranscriptItem::UserMessage(UserMessage::text("continue after compact")),
+    ];
+
+    let (prompt, history, _images) = cursor_request_parts(&request);
+
+    assert!(prompt.contains("continue after compact"));
+    assert!(matches!(
+        history.as_slice(),
+        [
+            CursorHistoryMessage::User { text: head, .. },
+            CursorHistoryMessage::User { text: summary, .. },
+        ] if head == "workspace instructions"
+            && summary == "Context summary:\ndurable state snapshot"
+    ));
+}

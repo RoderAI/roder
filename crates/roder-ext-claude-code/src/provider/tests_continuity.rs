@@ -230,9 +230,9 @@ async fn compacted_transcript_falls_back_to_a_fresh_send() {
     drain(
         &engine,
         request_with_transcript(vec![
-            TranscriptItem::ContextCompaction(ContextCompactionRecord {
-                summary: "summary of earlier turns".to_string(),
-            }),
+            TranscriptItem::ContextCompaction(ContextCompactionRecord::new(
+                "summary of earlier turns",
+            )),
             TranscriptItem::UserMessage(UserMessage::text("next question")),
         ]),
     )

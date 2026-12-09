@@ -227,7 +227,9 @@ fn transcript_summary(transcript: &[TranscriptItem]) -> InferenceRoutingTranscri
         item_count: transcript.len() as u32,
         user_message_count: transcript
             .iter()
-            .filter(|item| matches!(item, TranscriptItem::UserMessage(_)))
+            .filter(|item| {
+                matches!(item, TranscriptItem::UserMessage(_)) && !item.is_context_block()
+            })
             .count() as u32,
         assistant_message_count: transcript
             .iter()

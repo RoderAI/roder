@@ -245,11 +245,14 @@ fn validate_sse_frame_size(bytes: usize) -> anyhow::Result<()> {
 
 fn decode_frame(frame: SseFrame) -> anyhow::Result<Option<SseEvent>> {
     validate_sse_frame_size(frame.data.len())?;
-    sse_event_from_frame(frame).map_err(|error| {
-        ProviderFailure::new(
+    let event = sse_event_from_frame(frame).map_err(|error| {
+        anyhow::Error::from(ProviderFailure::new(
             ProviderFailureKind::Protocol,
             format!("invalid Responses SSE data: {error}"),
-        )
-        .into()
-    })
+        ))
+    })?;
+    if let Some(event) = &event {
+        crate::wire_log::log_received("http", None, &event.data);
+    }
+    Ok(event)
 }

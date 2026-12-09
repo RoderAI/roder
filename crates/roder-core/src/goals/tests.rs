@@ -397,3 +397,4 @@ async fn goal_prompts_escape_objectives_and_include_audits() {
 }
 
 mod accounting;
+mod prompts;

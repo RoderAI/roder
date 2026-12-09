@@ -426,8 +426,8 @@ impl Runtime {
             &cfg.default_model,
             &cfg.default_provider,
             model_profile.as_ref(),
-            &[],
-            &[],
+            cfg.policy_mode,
+            &ThreadTurnOverrides::default(),
         )
     }
 

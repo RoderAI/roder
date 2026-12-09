@@ -184,11 +184,18 @@ async fn shell_tool_clamps_timeout_to_deadline_remaining() {
     assert_eq!(result.data["status"], "timed_out");
     assert_eq!(result.data["timed_out"], true);
     assert_eq!(result.data["effective_timeout_seconds"], 1);
+    assert!(
+        result
+            .text
+            .contains("Timeout: killed after 1 s (default 120 s; limited by turn deadline)"),
+        "{}",
+        result.text
+    );
 
     let _ = std::fs::remove_dir_all(root);
 }
 
-fn call(arguments: serde_json::Value) -> ToolCall {
+pub(super) fn call(arguments: serde_json::Value) -> ToolCall {
     ToolCall {
         id: "call-shell".to_string(),
         name: "shell".to_string(),
@@ -199,7 +206,7 @@ fn call(arguments: serde_json::Value) -> ToolCall {
     }
 }
 
-fn context(workspace: &std::path::Path) -> ToolExecutionContext {
+pub(super) fn context(workspace: &std::path::Path) -> ToolExecutionContext {
     ToolExecutionContext::new(
         ThreadId::from("thread-shell"),
         TurnId::from("turn-shell"),
@@ -305,7 +312,7 @@ async fn dropping_remote_shell_requests_cancellation() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-fn temp_workspace(prefix: &str) -> std::path::PathBuf {
+pub(super) fn temp_workspace(prefix: &str) -> std::path::PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

@@ -201,13 +201,16 @@ pub(crate) fn install_inference_providers(
         let name = provider.name.clone().unwrap_or_else(|| provider.id.clone());
         match provider.protocol {
             roder_config::CustomProviderProtocol::Responses => {
-                builder.inference_engine(Arc::new(OpenAiResponsesEngine::new_custom_provider(
-                    provider.api_key.clone(),
-                    provider.id.clone(),
-                    name,
-                    provider.base_url.clone(),
-                    provider.capabilities,
-                )));
+                builder.inference_engine(Arc::new(
+                    OpenAiResponsesEngine::new_custom_provider(
+                        provider.api_key.clone(),
+                        provider.id.clone(),
+                        name,
+                        provider.base_url.clone(),
+                        provider.capabilities,
+                    )
+                    .with_context_window(provider.context_window),
+                ));
             }
             roder_config::CustomProviderProtocol::ChatCompletions => {
                 builder.inference_engine(Arc::new(custom_chat_provider::CustomChatProvider {

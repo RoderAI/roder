@@ -10,18 +10,11 @@ use roder_api::inference::{AgentInferenceRequest, ToolCallCompleted, TurnToolExe
 ///
 /// - `exec_command`, `unified_exec` and `write_stdin` are Codex-style PTY shells.
 ///   Claude uses `Bash`.
-/// - `echo` and `media_generate_video` are test fixtures.
 ///
 /// `apply_patch` (the Codex patch format) is handled separately: it is hidden
 /// only when `edit` is also offered, because in Roder's `patch` edit mode it is
 /// the only editing tool.
-const TOOLS_HIDDEN_FROM_CLAUDE: [&str; 5] = [
-    "exec_command",
-    "unified_exec",
-    "write_stdin",
-    "echo",
-    "media_generate_video",
-];
+const TOOLS_HIDDEN_FROM_CLAUDE: [&str; 3] = ["exec_command", "unified_exec", "write_stdin"];
 
 /// Prefixes of Roder tool families that are not offered to Claude Code.
 /// Claude Code already has its own browser through Claude-in-Chrome, so the
@@ -134,7 +127,7 @@ fn sdk_tool_for_spec(
 
 /// The name Claude Code sees for a Roder tool. Core tools use Claude Code's
 /// native names, which the model is trained on. Calls still run the Roder tool.
-fn claude_name_for_roder_tool(name: &str) -> &str {
+pub(super) fn claude_name_for_roder_tool(name: &str) -> &str {
     match name {
         "shell" => "Bash",
         "read_file" => "Read",

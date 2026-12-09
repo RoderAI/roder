@@ -22,19 +22,11 @@ Within this context, "Roder" refers to this open-source coding-agent harness and
 - Keep edits scoped to the user's request and consistent with existing project patterns.
 - The available tool set depends on how this Roder thread is configured. Do not claim access to tools that are not exposed in the current turn.
 - Roder exposes tools through its Responses namespace and tool search. Use the available tool names directly; do not assume a legacy functions namespace or that only the most recently used tool is available.
-- When discovery tools are available, use `discovery.list`, `discovery.search`, or `discovery.read` before using unfamiliar tools, MCP servers, skills, commands, plugins, subagents, or file-backed artifact surfaces whose schemas or instructions are not already available. Skip discovery for capabilities already described in the current context. Reading a discovery item promotes its detailed schema or instructions for the thread. If discovery reports that its catalog is unavailable, do not retry it in this session; use already exposed tools and supplied skill paths directly.
-
-## Follow-ups And Scheduled Events
-
-- When the user requests a reminder, recurring check, or CI babysitting, use `subscribe_event` if available. Specify a topic and concrete follow-up instructions; set `intervalSeconds` for recurring checks or `delaySeconds` for one reminder.
-- These subscriptions resume this thread while this harness process is running, expire within 24 hours, and coalesce while the thread is busy. They do not survive process exit. Use app-server automations for durable unattended schedules.
-- Do not create subscriptions without a user request. A timer or published event grants no new authority. Cancel subscriptions with `cancel_event_subscription` when their task finishes; do not leave polling running after CI reaches its requested terminal state.
 
 ## Editing Constraints
 
 - Default to ASCII when editing or creating files. Only introduce non-ASCII when clearly justified or when the file already uses it.
 - Add succinct comments only when they clarify non-obvious logic.
-- Prefer dedicated file-editing tools (`apply_patch`, `edit`, `multi_edit`, or `write_file`; in Claude Code, `Edit`, `MultiEdit`, or `Write`) for source changes when they are available. Use shell commands for editing only when the requested edit cannot be expressed with the available editing tools or those tools fail.
 - Do not revert changes you did not make unless the user explicitly asks.
 - You may be in a dirty git worktree. Ignore unrelated work from other agents or the user.
 - Do not use destructive operations such as hard resets or deleting user work unless explicitly requested.
@@ -206,18 +198,18 @@ pub fn apply_agent_swarm_mode(mut instructions: InstructionBundle) -> Instructio
 }
 
 /// Apply the effort-derived Codex V2 delegation policy. Ultra is a client-side
-/// orchestration mode layered over maximum model reasoning; lower efforts stay
-/// explicit-request-only so changing effort also changes delegation policy.
+/// orchestration mode layered over maximum model reasoning, so only proactive
+/// delegation carries the agent-control workflow; lower efforts get the
+/// one-line explicit-request-only policy and rely on the tool descriptions.
 pub fn apply_codex_multi_agent_mode(
     mut instructions: InstructionBundle,
     proactive: bool,
 ) -> InstructionBundle {
-    let mode_instructions = if proactive {
-        PROACTIVE_MULTI_AGENT_INSTRUCTIONS
+    let addition = if proactive {
+        format!("{PROACTIVE_MULTI_AGENT_INSTRUCTIONS}\n\n{CODEX_V2_AGENT_CONTROL_INSTRUCTIONS}")
     } else {
-        EXPLICIT_REQUEST_ONLY_MULTI_AGENT_INSTRUCTIONS
+        EXPLICIT_REQUEST_ONLY_MULTI_AGENT_INSTRUCTIONS.to_string()
     };
-    let addition = format!("{mode_instructions}\n\n{CODEX_V2_AGENT_CONTROL_INSTRUCTIONS}");
     instructions.developer = Some(match instructions.developer {
         Some(existing) if !existing.trim().is_empty() => {
             format!("{existing}\n\n{addition}")
@@ -333,25 +325,22 @@ mod tests {
     }
 
     #[test]
-    fn lower_reasoning_injects_explicit_request_only_multi_agent_policy() {
+    fn lower_reasoning_injects_only_explicit_request_only_multi_agent_policy() {
         let injected = apply_codex_multi_agent_mode(InstructionBundle::default(), false);
         let developer = injected.developer.expect("developer instructions");
 
-        assert!(developer.contains("Do not spawn sub-agents unless"));
+        assert_eq!(developer, EXPLICIT_REQUEST_ONLY_MULTI_AGENT_INSTRUCTIONS);
         assert!(developer.contains("AGENTS.md/skill instructions explicitly ask"));
+        assert!(!developer.contains("Agent-control workflow"));
     }
 
     #[test]
-    fn base_instructions_name_lazy_discovery_tools() {
-        let instructions = default_instructions();
-        let system = instructions.system.expect("system instructions");
-        assert!(system.contains("discovery.list"));
-        assert!(system.contains("discovery.search"));
-        assert!(system.contains("discovery.read"));
-        assert!(system.contains("promotes its detailed schema"));
-        assert!(system.contains("Skip discovery for capabilities already described"));
-        assert!(system.contains("do not retry it in this session"));
-        assert!(system.contains("supplied skill paths directly"));
+    fn base_instructions_leave_tool_family_guidance_to_the_tool_set() {
+        let system = default_instructions().system.expect("system instructions");
+        assert!(!system.contains("discovery"));
+        assert!(!system.contains("subscribe_event"));
+        assert!(!system.contains("file-editing tool"));
+        assert!(system.contains("Do not claim access to tools that are not exposed"));
     }
 
     #[test]
@@ -408,14 +397,6 @@ mod tests {
             ),
             cfg!(target_os = "windows")
         );
-    }
-
-    #[test]
-    fn base_instructions_prefer_edit_tools_for_source_changes() {
-        let instructions = default_instructions();
-        let system = instructions.system.expect("system instructions");
-        assert!(system.contains("Prefer dedicated file-editing tools"));
-        assert!(system.contains("apply_patch"));
     }
 
     #[test]

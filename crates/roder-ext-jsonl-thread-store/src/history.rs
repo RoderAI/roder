@@ -197,9 +197,10 @@ fn index_event(tx: &Transaction<'_>, envelope: &EventEnvelope, offset: u64) -> a
     };
     ensure_turn(tx, id, timestamp)?;
     if let RoderEvent::TranscriptItemAppended(e) = &envelope.event {
-        if let Some(item) = &e.item {
-            let item =
-                transcript::convert(id, e.item_index.map(|i| i as u64).unwrap_or(offset), item);
+        if let Some(item) = &e.item
+            && let Some(item) =
+                transcript::convert(id, e.item_index.map(|i| i as u64).unwrap_or(offset), item)
+        {
             let event = ThreadItemEvent {
                 seq: offset,
                 event_id: format!("transcript-{offset}"),

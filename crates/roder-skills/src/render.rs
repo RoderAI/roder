@@ -19,7 +19,9 @@ pub fn render_global_skill_index(skills: &[Skill]) -> Option<ContextBlock> {
     if visible.is_empty() {
         return None;
     }
-    let mut text = String::from("<skills>\n");
+    // The invocation syntax is stated once on the opening tag; each entry keeps
+    // its path so the model can read SKILL.md on demand.
+    let mut text = String::from("<skills invoke=\"$name or ${name}\">\n");
     for skill in visible {
         let short = skill
             .descriptor
@@ -27,12 +29,10 @@ pub fn render_global_skill_index(skills: &[Skill]) -> Option<ContextBlock> {
             .as_deref()
             .unwrap_or(&skill.descriptor.description);
         text.push_str(&format!(
-            "<skill name=\"{}\" path=\"{}\">\n<description>{}</description>\n<usage>Invoke with ${} or ${{{}}}.</usage>\n</skill>\n",
+            "<skill name=\"{}\" path=\"{}\">{}</skill>\n",
             escape_attr(&skill.descriptor.name),
             escape_attr(&skill.descriptor.canonical_path),
             escape_text(short),
-            skill.descriptor.name,
-            skill.descriptor.name
         ));
     }
     text.push_str("</skills>");
@@ -109,6 +109,49 @@ mod tests {
         assert!(index.text.contains("review"));
         assert!(!index.text.contains("commit"));
         assert!(!index.text.contains("bad"));
+    }
+
+    #[test]
+    fn render_global_index_states_invocation_once_without_wrappers() {
+        let index = render_global_skill_index(&[
+            skill(
+                "review",
+                SkillExposure::Global,
+                SkillActivationState::Enabled,
+            ),
+            skill("lint", SkillExposure::Global, SkillActivationState::Enabled),
+        ])
+        .unwrap();
+
+        assert_eq!(
+            index.text,
+            "<skills invoke=\"$name or ${name}\">\n\
+             <skill name=\"lint\" path=\"test://lint/SKILL.md\">lint description</skill>\n\
+             <skill name=\"review\" path=\"test://review/SKILL.md\">review description</skill>\n\
+             </skills>"
+        );
+        assert!(!index.text.contains("<description>"));
+        assert!(!index.text.contains("<usage>"));
+        assert_eq!(
+            index.token_estimate,
+            Some(estimate_text_tokens(&index.text))
+        );
+    }
+
+    #[test]
+    fn render_global_index_escapes_description_text() {
+        let mut entry = skill(
+            "review",
+            SkillExposure::Global,
+            SkillActivationState::Enabled,
+        );
+        entry.descriptor.short_description = Some("Check <diff> & report".to_string());
+        let index = render_global_skill_index(&[entry]).unwrap();
+        assert!(
+            index
+                .text
+                .contains(">Check &lt;diff&gt; &amp; report</skill>")
+        );
     }
 
     #[test]

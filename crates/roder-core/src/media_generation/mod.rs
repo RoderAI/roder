@@ -11,9 +11,9 @@ use std::sync::Arc;
 use base64::Engine;
 use roder_api::media::{
     FAKE_MEDIA_PROVIDER_ID, GeneratedImage, ImageGenerationAction, ImageGenerationBatch,
-    ImageModelDescriptor, MediaDimensions, MediaGenerationMetadata, MediaGenerationOutput,
-    MediaGenerationRequest, MediaGenerationResponse, MediaGeneratorProvider, MediaImageInput,
-    MediaKind, MediaProviderDescriptor,
+    ImageModelDescriptor, MEDIA_GENERATE_IMAGE_TOOL_NAME, MediaDimensions, MediaGenerationMetadata,
+    MediaGenerationOutput, MediaGenerationRequest, MediaGenerationResponse, MediaGeneratorProvider,
+    MediaImageInput, MediaKind, MediaProviderDescriptor,
 };
 use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde_json::json;
@@ -48,6 +48,7 @@ impl Default for RuntimeMediaGenerationConfig {
 pub struct MediaGenerationService {
     providers: Vec<Arc<dyn MediaGeneratorProvider>>,
     config: RuntimeMediaGenerationConfig,
+    advertises_image_tool: bool,
 }
 
 impl MediaGenerationService {
@@ -55,13 +56,30 @@ impl MediaGenerationService {
         mut providers: Vec<Arc<dyn MediaGeneratorProvider>>,
         config: RuntimeMediaGenerationConfig,
     ) -> Self {
+        // The offline fake alone is not worth advertising to the model. Advertise the tool when
+        // another provider has credentials, or config names a provider explicitly (naming `fake`
+        // opts in to the offline generator, e.g. for tests).
+        let advertises_image_tool = config.default_provider.is_some()
+            || providers.iter().any(|provider| {
+                provider.provider_id() != FAKE_MEDIA_PROVIDER_ID && provider.descriptor().configured
+            });
         if !providers
             .iter()
             .any(|provider| provider.provider_id() == FAKE_MEDIA_PROVIDER_ID)
         {
             providers.push(Arc::new(FakeImageProvider));
         }
-        Self { providers, config }
+        Self {
+            providers,
+            config,
+            advertises_image_tool,
+        }
+    }
+
+    /// Whether `media_generate_image` belongs on the model's tool list. It stays registered for
+    /// dispatch either way.
+    pub fn advertises_image_tool(&self) -> bool {
+        self.advertises_image_tool
     }
 
     pub fn config(&self) -> &RuntimeMediaGenerationConfig {
@@ -338,7 +356,7 @@ impl MediaGenerateImageTool {
 impl ToolExecutor for MediaGenerateImageTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: "media_generate_image".to_string(),
+            name: MEDIA_GENERATE_IMAGE_TOOL_NAME.to_string(),
             description:
                 "Generates one or more images with the configured image provider and stores them as Roder media artifacts."
                     .to_string(),

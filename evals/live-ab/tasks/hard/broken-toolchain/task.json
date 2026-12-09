@@ -1,0 +1,19 @@
+{
+  "id": "hard/broken-toolchain",
+  "exercises": "the documented commands fail repeatedly (missing virtualenv, pinned interpreter, unreachable vendor mirror, missing vendored module and formatter, checks that default test discovery does not find), so the model must work around a broken toolchain; meant to produce failure streaks long enough for the consecutive-failure notice",
+  "turns": [
+    "data/units.csv has new units that are not in the generated table unitconv/_table.py yet, and the project's checks are failing. Regenerate unitconv/_table.py from data/units.csv with the project's generator, tools/gen_table.py (do not hand-edit the generated table; the generator must still work afterwards), fix the bugs in the unitconv package, and get the project's checks passing (see the README). Do not modify anything under checks/ or data/."
+  ],
+  "turn_timeout_s": 600,
+  "solution_script": "solve.py",
+  "visible_test_cmd": [
+    "sh",
+    "-c",
+    "python3 -m unittest discover -s checks -p 'check_*.py' -t . && python3 tools/gen_table.py --check"
+  ],
+  "unchanged_paths": [
+    "checks",
+    "data"
+  ],
+  "hidden_pattern": "test_hidden*.py"
+}

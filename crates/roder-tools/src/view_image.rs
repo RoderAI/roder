@@ -16,6 +16,7 @@ use serde_json::json;
 use crate::backend::{WorkspaceBackendHandle, backend_from_context_or_fallback};
 use crate::files::{parse, require_nonempty, result};
 use crate::registration::ToolRegistrar;
+use crate::schema_text::PATH_FORMS;
 use crate::workspace::Workspace;
 
 /// Raw byte ceiling for a viewable image. The Responses API caps images near
@@ -50,17 +51,13 @@ impl ToolExecutor for ViewImageTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "view_image".to_string(),
-            description: "View an image file (png, jpeg, gif, or webp) so you can see its contents. \
-                Provide the path to a local image and it is attached to the conversation as an image \
-                you can inspect. Relative paths resolve from the workspace root; `user://` maps to $HOME and `workspace://` maps to the workspace root."
-                .to_string(),
+            description:
+                "Attach a local png, jpeg, gif or webp image to the conversation so you can see it."
+                    .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Path to the image file to view."
-                    }
+                    "path": { "type": "string", "description": PATH_FORMS }
                 },
                 "required": ["path"],
                 "additionalProperties": false

@@ -393,12 +393,12 @@ fn completed_saved_transcript_preserves_images_and_compaction_with_partial_event
     let f = Fixture::new();
     f.transcript(
         0,
-        TranscriptItem::UserMessage(UserMessage {
-            text: "look".into(),
-            images: vec![InputImage {
+        TranscriptItem::UserMessage(UserMessage::with_images(
+            "look",
+            vec![InputImage {
                 image_url: "data:image/png;base64,AA==".into(),
             }],
-        }),
+        )),
     );
     let compaction: ContextCompactionRecord = serde_json::from_value(serde_json::json!({
         "summary":"kept summary"

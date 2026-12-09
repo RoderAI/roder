@@ -4,7 +4,9 @@ use std::time::Duration;
 use roder_api::artifacts::{ContextArtifactKind, CreateArtifactRequest, format_artifact_reference};
 use roder_api::events::*;
 use roder_api::remote_runner::{RunnerWorkspaceExecutionLeaseRequest, ThreadRunnerBinding};
-use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult};
+use roder_api::tools::{
+    TOOL_RESULT_FULL_TEXT_KEY, ToolCall, ToolExecutionContext, ToolExecutor, ToolResult,
+};
 use roder_api::transcript::{ToolResultRecord, tool_display_payload};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -207,9 +209,12 @@ impl Runtime {
         drop(runner_tool_execution_guard);
         drop(scheduling_guard);
 
-        let result = self
+        let mut result = self
             .resolve_user_input_request(thread_id, turn_id, result)
             .await?;
+        // Taken out first so the whole output never rides through events,
+        // hooks or the provider copy; only a spilled artifact keeps it.
+        let full_text = take_full_text(&mut result.data);
         crate::hooks::run_post_tool_use(
             self,
             thread_id,
@@ -250,6 +255,7 @@ impl Runtime {
                 &result.id,
                 &result.name,
                 result.text,
+                full_text,
                 file_backed_dynamic_context,
             )
             .await?;
@@ -281,6 +287,11 @@ impl Runtime {
         Ok(item)
     }
 
+    /// `full_text` is the whole result when the tool cut `raw_text` down for
+    /// the model. The spill decision and the artifact use it, and so does the
+    /// inline excerpt unless `raw_text` already fits the excerpt budget;
+    /// without a spill the model sees `raw_text`, line-capped.
+    #[allow(clippy::too_many_arguments)] // reason: private helper taking the call's ids plus both result texts
     async fn format_tool_output_for_transcript(
         &self,
         thread_id: &ThreadId,
@@ -288,11 +299,13 @@ impl Runtime {
         tool_id: &str,
         tool_name: &str,
         raw_text: String,
+        full_text: Option<String>,
         file_backed_dynamic_context: bool,
     ) -> anyhow::Result<String> {
-        let original_line_count = raw_text.lines().count() as u64;
-        let original_char_count = raw_text.chars().count() as u64;
-        let artifact_backed = file_backed_dynamic_context && should_spill_tool_output(&raw_text);
+        let spill_text = full_text.as_deref().unwrap_or(&raw_text);
+        let original_line_count = spill_text.lines().count() as u64;
+        let original_char_count = spill_text.chars().count() as u64;
+        let artifact_backed = file_backed_dynamic_context && should_spill_tool_output(spill_text);
         let item_result = if artifact_backed {
             let artifact = self.context_artifacts().create(CreateArtifactRequest {
                 kind: ContextArtifactKind::ToolOutput,
@@ -300,10 +313,10 @@ impl Runtime {
                 turn_id,
                 source_tool_id: Some(tool_id),
                 label: Some(tool_name),
-                bytes: raw_text.as_bytes(),
+                bytes: spill_text.as_bytes(),
             })?;
             let reference = format_artifact_reference(&artifact, tool_name);
-            let inline = artifact_backed_tool_output(&raw_text, &reference, tool_name);
+            let inline = artifact_backed_tool_output(spill_text, &raw_text, &reference, tool_name);
             self.emit(RoderEvent::ContextArtifactCreated(ContextArtifactCreated {
                 thread_id: thread_id.clone(),
                 turn_id: turn_id.clone(),
@@ -316,7 +329,7 @@ impl Runtime {
                 turn_id: turn_id.clone(),
                 artifact_id: artifact.id,
                 inline_byte_count: inline.len() as u64,
-                original_byte_count: raw_text.len() as u64,
+                original_byte_count: spill_text.len() as u64,
                 timestamp: OffsetDateTime::now_utc(),
             }))
             .await;
@@ -340,6 +353,15 @@ impl Runtime {
             .await;
         }
         Ok(item_result)
+    }
+}
+
+/// Removes the tool's untruncated text ([`TOOL_RESULT_FULL_TEXT_KEY`]) from
+/// `data`, if it set one.
+fn take_full_text(data: &mut Value) -> Option<String> {
+    match data.as_object_mut()?.remove(TOOL_RESULT_FULL_TEXT_KEY)? {
+        Value::String(text) => Some(text),
+        _ => None,
     }
 }
 

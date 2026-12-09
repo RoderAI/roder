@@ -28,14 +28,8 @@ impl Runtime {
         }
         let overrides = self.thread_turn_overrides(thread_id).await?;
         let profile = model_profile_for_provider_model(&cfg, provider, model);
-        let tools = self.filtered_tool_specs(
-            &cfg,
-            model,
-            provider,
-            profile.as_ref(),
-            &overrides.tool_allowlist,
-            &overrides.external_tools,
-        );
+        let tools =
+            self.filtered_tool_specs(&cfg, model, provider, profile.as_ref(), mode, &overrides);
         let context = self.active_turn_contexts.read().await.get(turn_id).cloned();
         let mut instructions = context
             .as_ref()

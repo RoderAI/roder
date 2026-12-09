@@ -42,6 +42,14 @@ impl Runtime {
             })),
         };
 
+        // The request carries this transcript; the prompt tokens its
+        // completed response reports calibrate the compaction estimate.
+        let request_estimate = crate::compaction::estimate_prompt_tokens(
+            &state.transcript,
+            self.tool_images(&state.provider, &state.model),
+        );
+        let mut request_usage = crate::compaction::RequestUsage::default();
+
         let stream_future = preemptible(engine.stream_turn(ctx, request), steering);
         let stream_result = if let Some((deadline, timeout_action)) = state.inference_timeout() {
             match tokio::time::timeout_at(deadline_instant(deadline), stream_future).await {
@@ -275,11 +283,21 @@ impl Runtime {
                     .await?;
                     return Ok(RoundSampleOutcome::StopTurn);
                 }
-                InferenceEvent::Usage(_) => {
+                InferenceEvent::Usage(usage) => {
+                    request_usage.observe(&usage);
                     self.sync_turn_goal_usage(&state.req.thread_id, &state.turn_id)
                         .await?;
                 }
                 InferenceEvent::Completed(metadata) => {
+                    if let Some(usage) = std::mem::take(&mut request_usage).single_request() {
+                        self.observe_prompt_usage(
+                            &state.req.thread_id,
+                            &state.provider,
+                            &state.model,
+                            request_estimate,
+                            &usage,
+                        );
+                    }
                     sampling_output
                         .finish(
                             self,

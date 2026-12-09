@@ -1,0 +1,11 @@
+[
+ {"id": "fetch", "duration": 3},
+ {"id": "codegen", "duration": 5, "deps": ["fetch"]},
+ {"id": "compile", "duration": 12, "priority": 1, "deps": ["codegen"]},
+ {"id": "docs", "duration": 4, "deps": ["fetch"]},
+ {"id": "lint", "duration": 2, "priority": 2, "deps": ["fetch"]},
+ {"id": "unit", "duration": 9, "deps": ["compile"]},
+ {"id": "package", "duration": 6, "deps": ["compile", "docs"]},
+ {"id": "e2e", "duration": 15, "deps": ["package"]},
+ {"id": "publish", "duration": 2, "priority": 5, "deps": ["unit", "e2e", "lint"]}
+]

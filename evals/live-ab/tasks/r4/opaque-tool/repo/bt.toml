@@ -1,0 +1,6 @@
+# bt workspace
+schema = 1
+
+[table]
+source = "data/units.csv"
+target = "unitconv/_table.py"

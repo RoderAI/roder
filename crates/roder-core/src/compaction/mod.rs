@@ -1,28 +1,49 @@
+mod calibration;
+#[cfg(test)]
+mod context_block_tests;
+#[cfg(test)]
+mod head_coverage_tests;
+mod overflow;
+#[cfg(test)]
+mod overflow_tests;
 mod prune_summary;
+mod retained_window;
+#[cfg(test)]
+mod retained_window_tests;
 #[cfg(test)]
 mod tests;
+mod turn_split;
+#[cfg(test)]
+mod turn_split_tests;
 
 use roder_api::catalog::{ModelCatalogEntry, lookup_provider_model};
 use roder_api::transcript::{ContextCompactionRecord, TranscriptItem};
 
 use crate::tool_result_images::ToolImages;
 
+pub(crate) use calibration::{PromptCalibration, RequestUsage};
+pub(crate) use overflow::{fit_summary_head, shrink_for_context_retry, summary_input_len};
 #[cfg(test)]
-use prune_summary::PRUNED_TOOL_OUTPUT_NOTICE;
+use prune_summary::PRUNED_TOOL_OUTPUT_PREFIX;
 #[cfg(test)]
 pub(crate) use prune_summary::truncate;
 pub(crate) use prune_summary::{
     accept_llm_compaction_summary, build_compaction_summary_prompt, build_compaction_verify_prompt,
-    format_llm_compaction_summary, head_items_for_summary_prompt, prune_avoids_full_compaction,
-    prune_tool_outputs_in_transcript, reduce_native_compaction_tool_outputs,
-    select_compaction_suffix, split_transcript_for_summarization, strip_last_message_before_error,
-    summarize_transcript,
+    format_llm_compaction_summary, prune_avoids_full_compaction, prune_tool_outputs_in_transcript,
+    reduce_native_compaction_tool_outputs, summarize_items, summarize_transcript,
+};
+pub(crate) use retained_window::{
+    replay_from_local_boundary, stable_head_len, stored_compaction_record,
+};
+#[cfg(test)]
+pub(crate) use turn_split::select_compaction_suffix;
+pub(crate) use turn_split::{
+    RetentionPolicy, cuts_inside_turn, split_transcript_for_summarization,
 };
 
 pub(crate) const TOOL_OUTPUT_PROTECT_TOKENS: u32 = 40_000;
 pub(crate) const TOOL_OUTPUT_PRUNE_MIN_SAVINGS_TOKENS: u32 = 20_000;
 pub(crate) const COMPACTION_HYSTERESIS_TOKENS: u32 = 5_000;
-pub(crate) const COMPACTION_HEAD_RATIO: f32 = 0.70;
 pub(crate) const COMPACTION_SUMMARY_PROMPT_MARKER: &str = "RODER_COMPACTION_STATE_SNAPSHOT";
 
 #[derive(Debug, Clone, Default)]
@@ -31,10 +52,22 @@ pub(crate) struct CompactionOptions {
     pub allow_repeat: bool,
     /// Manual `/compact` or emergency paths bypass threshold and hysteresis guards.
     pub force: bool,
-    /// Token estimate at the last compaction trigger for hysteresis coalescing.
+    /// Plain token estimate of the window the last compaction left, for
+    /// hysteresis coalescing.
     pub hysteresis_baseline: Option<u32>,
+    /// Provider-reported sizing for the thread, set by the runtime when it
+    /// checks a whole-request threshold. The threshold and hysteresis checks
+    /// use the plain estimate when absent.
+    pub calibration: Option<PromptCalibration>,
     /// Optional user hint from `/compact <hint>`.
     pub preserve_hint: Option<String>,
+    /// The active turn's prompt, kept verbatim when compaction cuts inside
+    /// the turn.
+    pub turn_prompt: Option<TranscriptItem>,
+    /// The thread's stable context head, as it leads the active turn's
+    /// window. Later turns send it again ahead of the history, so local
+    /// compaction leaves it in place instead of summarizing it.
+    pub stable_head: Vec<TranscriptItem>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +77,9 @@ pub(crate) enum CompactionSkipReason {
     PruneSufficient,
     Hysteresis,
     AlreadyCompactedThisTurn,
+    /// What compaction cannot shrink (instructions, tool schemas) is over the
+    /// threshold on its own and the transcript itself is small.
+    NothingToCompact,
 }
 
 impl CompactionSkipReason {
@@ -54,6 +90,7 @@ impl CompactionSkipReason {
             Self::PruneSufficient => "prune_sufficient",
             Self::Hysteresis => "hysteresis",
             Self::AlreadyCompactedThisTurn => "already_compacted_this_turn",
+            Self::NothingToCompact => "nothing_to_compact",
         }
     }
 }
@@ -67,8 +104,12 @@ pub(crate) struct ToolOutputPruneResult {
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompactionSplit {
+    /// Items the summary covers.
     pub head: Vec<TranscriptItem>,
+    /// Items kept verbatim after the summary.
     pub tail: Vec<TranscriptItem>,
+    /// True when older rounds of the active turn moved into the head.
+    pub cut_inside_turn: bool,
 }
 
 pub(crate) fn estimate_prompt_tokens(items: &[TranscriptItem], images: ToolImages) -> u32 {
@@ -81,10 +122,27 @@ pub(crate) fn estimate_prompt_tokens(items: &[TranscriptItem], images: ToolImage
         .saturating_add(crate::prompt_accounting::extra_prompt_tokens(items, images))
 }
 
+/// The prompt estimate corrected by the provider's reported input tokens
+/// when the thread has a calibration, otherwise the plain estimate.
+pub(crate) fn calibrated_prompt_tokens(
+    items: &[TranscriptItem],
+    images: ToolImages,
+    calibration: Option<PromptCalibration>,
+) -> u32 {
+    calibrated_tokens(estimate_prompt_tokens(items, images), calibration)
+}
+
+fn calibrated_tokens(estimated: u32, calibration: Option<PromptCalibration>) -> u32 {
+    calibration.map_or(estimated, |calibration| calibration.estimate(estimated))
+}
+
 pub(crate) fn trim_to_last_compaction_boundary(items: Vec<TranscriptItem>) -> Vec<TranscriptItem> {
     let Some(idx) = items.iter().rposition(is_compaction_boundary) else {
         return items;
     };
+    if matches!(items[idx], TranscriptItem::ContextCompaction(_)) {
+        return replay_from_local_boundary(items, idx);
+    }
     crate::runtime::turn_compaction::committed_replay(items, idx)
 }
 
@@ -168,12 +226,28 @@ pub(crate) fn compaction_skip_reason(
     if !options.allow_repeat && transcript_already_compacted(items) {
         return Some(CompactionSkipReason::AlreadyCompactedThisTurn);
     }
-    let estimated_tokens = estimate_prompt_tokens(items, images);
+    let estimated_tokens = calibrated_prompt_tokens(items, images, options.calibration);
     if !meets_compaction_threshold(estimated_tokens, model_entry, threshold_override) {
         return Some(CompactionSkipReason::BelowThreshold);
     }
+    // A calibrated estimate counts the whole request. When what the
+    // transcript does not account for (instructions, tool schemas) is over
+    // the threshold on its own and the transcript is under the hysteresis
+    // step, a summary cannot bring the request back below the threshold and
+    // would only cost a request.
+    if let Some(calibration) = options.calibration {
+        let transcript = calibration.transcript_share(estimate_prompt_tokens(items, images));
+        let fixed = estimated_tokens.saturating_sub(transcript);
+        if transcript < COMPACTION_HYSTERESIS_TOKENS
+            && meets_compaction_threshold(fixed, model_entry, threshold_override)
+        {
+            return Some(CompactionSkipReason::NothingToCompact);
+        }
+    }
     if let Some(baseline) = options.hysteresis_baseline
-        && estimated_tokens < baseline.saturating_add(COMPACTION_HYSTERESIS_TOKENS)
+        && estimated_tokens
+            < calibrated_tokens(baseline, options.calibration)
+                .saturating_add(COMPACTION_HYSTERESIS_TOKENS)
     {
         return Some(CompactionSkipReason::Hysteresis);
     }
@@ -296,5 +370,5 @@ pub(crate) fn model_entry_for_compaction(
 }
 
 pub(crate) fn build_compaction_record(summary: String) -> TranscriptItem {
-    TranscriptItem::ContextCompaction(ContextCompactionRecord { summary })
+    TranscriptItem::ContextCompaction(ContextCompactionRecord::new(summary))
 }

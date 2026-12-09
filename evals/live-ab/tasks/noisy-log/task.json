@@ -1,0 +1,10 @@
+{
+  "id": "noisy-log",
+  "exercises": "a check command printing ~3,000 lines (~200 KB) where the failure details are only at the END (output truncation, spill, tail retention)",
+  "turns": [
+    "Run `python3 run_suite.py` in this repository. It currently fails. Find out why, fix the timeparse library (do not edit run_suite.py), and run the suite again to confirm it passes."
+  ],
+  "turn_timeout_s": 480,
+  "visible_test_cmd": ["python3", "run_suite.py"],
+  "unchanged_paths": ["run_suite.py"]
+}

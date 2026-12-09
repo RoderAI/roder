@@ -5,6 +5,7 @@ Roder's eval runtime profile is for unattended runs. It keeps chat-friendly beha
 - `request_user_input` returns a model-visible unavailable result instead of waiting for a user.
 - Decomposed eval fixtures can set `expected.taskLedgerRequired = true`; missing, stale, or incomplete task ledgers fail the eval.
 - Code-changing eval turns must call `verification_review` before final completion.
+- `task_ledger.update` and `verification_review` are only advertised to the model under the eval profile. Other profiles keep them registered but leave them out of the tool list.
 
 Run the local verification suite with:
 

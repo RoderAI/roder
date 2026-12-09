@@ -45,7 +45,8 @@ pub(super) fn seed_events_for_child(
 
 fn forkable_agent_transcript_item(item: &roder_api::transcript::TranscriptItem) -> bool {
     match item {
-        roder_api::transcript::TranscriptItem::UserMessage(_) => true,
+        // Per-turn context blocks were derived for the parent's prompts.
+        roder_api::transcript::TranscriptItem::UserMessage(message) => !message.is_context_block(),
         roder_api::transcript::TranscriptItem::AssistantMessage(message) => message
             .phase
             .as_deref()
@@ -142,9 +143,9 @@ mod tests {
                 turn_id: "turn-1".to_string(),
                 item_type: "context_compaction".to_string(),
                 item_index: None,
-                item: Some(TranscriptItem::ContextCompaction(ContextCompactionRecord {
-                    summary: "private parent compaction".to_string(),
-                })),
+                item: Some(TranscriptItem::ContextCompaction(
+                    ContextCompactionRecord::new("private parent compaction"),
+                )),
                 timestamp: OffsetDateTime::UNIX_EPOCH,
             }),
         ));

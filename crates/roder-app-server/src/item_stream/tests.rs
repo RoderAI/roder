@@ -7,7 +7,7 @@ use roder_api::extension::ExtensionRegistryBuilder;
 use roder_api::inference::{ModelSelection, ReasoningDelta};
 use roder_api::inference_routing::InferenceRoutingDecision;
 use roder_api::thread::ThreadItemDelta;
-use roder_api::transcript::{ContextCompactionRecord, TranscriptItem};
+use roder_api::transcript::{ContextCompactionRecord, TranscriptItem, UserMessage};
 use roder_core::{RuntimeConfig, fake_provider::FakeInferenceEngine};
 use std::sync::Arc;
 
@@ -119,8 +119,13 @@ fn context_compaction_transcript_item_completes_same_item() {
         turn_id: "turn-1".to_string(),
         item_type: "context_compaction".to_string(),
         item_index: Some(7),
+        // A stored record carries the window it kept. Those items already
+        // have their own thread items, so the projection is the summary alone.
         item: Some(TranscriptItem::ContextCompaction(ContextCompactionRecord {
             summary: "Previous transcript was compacted.".to_string(),
+            retained_window: vec![TranscriptItem::UserMessage(UserMessage::text(
+                "the turn's prompt",
+            ))],
         })),
         timestamp: OffsetDateTime::UNIX_EPOCH,
     };
@@ -291,5 +296,47 @@ async fn duplicate_tool_call_and_result_events_emit_once() {
     assert!(
         completed2.is_empty(),
         "duplicate ToolCallCompleted notification must be suppressed"
+    );
+}
+
+#[tokio::test]
+async fn context_block_transcript_items_are_not_streamed_as_user_messages() {
+    let mut builder = ExtensionRegistryBuilder::new();
+    builder.inference_engine(Arc::new(FakeInferenceEngine));
+    let runtime = Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap();
+    let appended = |item: TranscriptItem| EventEnvelope {
+        event_id: "event-1".to_string(),
+        seq: 1,
+        timestamp: OffsetDateTime::UNIX_EPOCH,
+        source: EventSource::Core,
+        kind: "transcript.item_appended".to_string(),
+        thread_id: Some("thread-1".to_string()),
+        turn_id: Some("turn-1".to_string()),
+        event: RoderEvent::TranscriptItemAppended(TranscriptItemAppended {
+            thread_id: "thread-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            item_type: "context_block".to_string(),
+            item_index: Some(1),
+            item: Some(item),
+            timestamp: OffsetDateTime::UNIX_EPOCH,
+        }),
+    };
+    let block = TranscriptItem::UserMessage(UserMessage::context_block(
+        "Likely entry points: src/lib.rs",
+        "entrypoints",
+        roder_api::context::ContextBlockKind::EntrypointHint,
+    ));
+    assert!(
+        item_event_kinds_for_event(&runtime, &appended(block))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let prompt = TranscriptItem::UserMessage(UserMessage::text("task"));
+    assert!(
+        item_event_kinds_for_event(&runtime, &appended(prompt))
+            .await
+            .unwrap()
+            .is_some()
     );
 }

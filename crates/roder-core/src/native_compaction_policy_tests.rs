@@ -368,7 +368,8 @@ async fn context_assembly_defers_compaction_until_provider_selection() {
     let transcript = runtime
         .transcript_for_turn(&request, &"turn".into())
         .await
-        .unwrap();
+        .unwrap()
+        .items;
     assert!(engine.requests.lock().unwrap().is_empty());
     let transcript = runtime
         .compact_transcript_if_needed(

@@ -10,6 +10,7 @@ use crate::paging::{
 };
 use crate::registration::ToolRegistrar;
 use crate::response_format::ResponseFormat;
+use crate::schema_text::{PAGE_OFFSET, PATH_FORMS};
 use crate::workspace::Workspace;
 
 pub(crate) fn register(
@@ -39,22 +40,18 @@ impl ToolExecutor for ReadFileTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "read_file".to_string(),
-            description: "Read a UTF-8 text file, optionally by line range. Relative paths resolve from the workspace root; `user://` maps to $HOME and `workspace://` maps to the workspace root."
-                .to_string(),
+            description: "Read a UTF-8 text file, optionally by line range.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "File path. Relative paths resolve from the workspace root; absolute paths, `~/...`, `user://...` ($HOME), and `workspace://...` are also accepted."
-                    },
+                    "path": { "type": "string", "description": PATH_FORMS },
                     "start_line": { "type": "integer", "minimum": 1 },
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": MAX_PAGE_LINES,
                         "default": DEFAULT_PAGE_LINES,
-                        "description": "Maximum number of lines to return. Use start_line from the response to continue reading."
+                        "description": "Maximum lines."
                     },
                     "response_format": ResponseFormat::schema_property()
                 },
@@ -149,28 +146,23 @@ impl ToolExecutor for ListFilesTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "list_files".to_string(),
-            description: "List direct children of a directory with paginated output. Relative paths resolve from the workspace root; `user://` maps to $HOME and `workspace://` maps to the workspace root."
-                .to_string(),
+            description: "List the direct children of a directory. Paginated.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "path": {
-                        "type": "string",
-                        "default": ".",
-                        "description": "Directory path. Relative paths resolve from the workspace root; absolute paths, `~/...`, `user://...` ($HOME), and `workspace://...` are also accepted."
-                    },
+                    "path": { "type": "string", "default": ".", "description": PATH_FORMS },
                     "offset": {
                         "type": "integer",
                         "minimum": 0,
                         "default": 0,
-                        "description": "Zero-based line offset for pagination."
+                        "description": PAGE_OFFSET
                     },
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": MAX_PAGE_LINES,
                         "default": DEFAULT_PAGE_LINES,
-                        "description": "Maximum number of entries to return."
+                        "description": "Maximum entries."
                     },
                     "response_format": ResponseFormat::schema_property()
                 },

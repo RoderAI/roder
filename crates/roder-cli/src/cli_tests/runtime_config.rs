@@ -365,7 +365,7 @@ fn ps_cli_row_contains_process_state_origin_and_command() {
 #[test]
 fn eval_profile_enables_loop_persistence_by_default() {
     let reliability = resolve_reliability_config(None, RuntimeProfile::Eval);
-    assert!(reliability.continue_on_failure_limit);
+    assert_eq!(reliability.continue_on_failure_limit, Some(true));
     assert_eq!(reliability.empty_tool_call_nudges, 1);
 }
 
@@ -373,9 +373,29 @@ fn eval_profile_enables_loop_persistence_by_default() {
 fn non_eval_profiles_keep_loop_persistence_disabled_by_default() {
     for profile in [RuntimeProfile::Interactive, RuntimeProfile::NonInteractive] {
         let reliability = resolve_reliability_config(None, profile);
-        assert!(!reliability.continue_on_failure_limit);
+        assert_eq!(reliability.continue_on_failure_limit, None);
         assert_eq!(reliability.empty_tool_call_nudges, 0);
     }
+}
+
+#[test]
+fn continue_on_failure_limit_false_stops_interactive_turns() {
+    let interactive = resolve_reliability_config(None, RuntimeProfile::Interactive);
+    assert!(interactive.continues_on_failure_limit(true));
+    let cfg = roder_config::ReliabilityConfig {
+        max_consecutive_tool_failures: None,
+        max_tool_failures_per_turn: None,
+        max_model_calls_per_turn: None,
+        continue_on_failure_limit: Some(false),
+        empty_tool_call_nudges: None,
+        provider_retry_max_attempts: None,
+        provider_retry_initial_backoff_ms: None,
+        provider_retry_backoff_factor: None,
+        provider_retry_status_codes: Vec::new(),
+        retry_empty_provider_body: None,
+    };
+    let interactive = resolve_reliability_config(Some(&cfg), RuntimeProfile::Interactive);
+    assert!(!interactive.continues_on_failure_limit(true));
 }
 
 #[test]
@@ -393,6 +413,6 @@ fn explicit_reliability_config_overrides_eval_profile_defaults() {
         retry_empty_provider_body: None,
     };
     let reliability = resolve_reliability_config(Some(&cfg), RuntimeProfile::Eval);
-    assert!(!reliability.continue_on_failure_limit);
+    assert_eq!(reliability.continue_on_failure_limit, Some(false));
     assert_eq!(reliability.empty_tool_call_nudges, 0);
 }

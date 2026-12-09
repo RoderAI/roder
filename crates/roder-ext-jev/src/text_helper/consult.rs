@@ -216,7 +216,8 @@ mod tests {
         // Over the Responses API the reply is held to the consult's schema.
         let body =
             responses::request_body_with(CONSULT, consult_format(), &request, "gpt", Effort::Low);
-        assert_eq!(body["instructions"], json!(CONSULT));
+        assert_eq!(body["input"][0]["role"], json!("developer"));
+        assert_eq!(body["input"][0]["content"][0]["text"], json!(CONSULT));
         assert_eq!(body["text"]["format"]["name"], json!("consult"));
     }
 }

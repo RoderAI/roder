@@ -398,7 +398,16 @@ async fn thread_developer_instructions_layer_under_harness_prompt() {
 
     let plain =
         captured_thread_override_request(&runtime, &requests, Vec::new(), None, Vec::new()).await;
-    assert_eq!(plain.instructions.developer, None);
+    // Without thread instructions the developer slot holds only harness
+    // tool guidance, never the host text from the other thread.
+    assert!(
+        !plain
+            .instructions
+            .developer
+            .as_deref()
+            .unwrap_or_default()
+            .contains("You are embedded in a host app.")
+    );
 
     let _ = std::fs::remove_dir_all(thread_root);
 }

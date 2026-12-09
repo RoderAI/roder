@@ -24,6 +24,7 @@ use crate::response_transport::{
     http_failure, responses_stream_idle_timeout, retry_after_deadline, sse_failure,
 };
 use crate::stream_diagnostics::provider_request_id;
+use crate::turn_state::{TURN_STATE_KEY, TurnRouting, turn_state_from_event};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -42,8 +43,17 @@ pub(crate) struct Session {
     socket: Option<Socket>,
     last: Option<LastResponse>,
     http_until: Option<tokio::time::Instant>,
-    routing_hint: Option<String>,
+    routing: TurnRouting,
     request_id: Option<String>,
+}
+
+/// Where a Responses WebSocket request goes, and for which thread and turn.
+pub(crate) struct WebsocketTarget<'a> {
+    pub(crate) base_url: &'a str,
+    pub(crate) token: &'a str,
+    pub(crate) headers: &'a [(String, String)],
+    pub(crate) thread_id: &'a str,
+    pub(crate) turn_id: &'a str,
 }
 
 pub(crate) struct LastResponse {
@@ -82,14 +92,18 @@ pub(crate) fn session(key: SessionKey) -> anyhow::Result<Arc<Mutex<Session>>> {
 }
 
 pub(crate) async fn try_websocket_stream(
-    base_url: &str,
-    token: &str,
-    headers: &[(String, String)],
-    thread_id: &str,
+    target: WebsocketTarget<'_>,
     body: &Value,
     tool_name_map: ToolNameMapper,
     continuation: Option<ClientToolSearchContext>,
 ) -> anyhow::Result<Option<InferenceEventStream>> {
+    let WebsocketTarget {
+        base_url,
+        token,
+        headers,
+        thread_id,
+        turn_id,
+    } = target;
     let session = session(SessionKey {
         base_url: base_url.into(),
         thread_id: thread_id.into(),
@@ -97,6 +111,7 @@ pub(crate) async fn try_websocket_stream(
         headers: headers.to_vec(),
     })?;
     let mut lease = session.lock_owned().await;
+    lease.routing.enter_turn(turn_id);
     if lease
         .http_until
         .is_some_and(|until| until > tokio::time::Instant::now())
@@ -122,8 +137,9 @@ pub(crate) async fn try_websocket_stream(
                 value.parse()?,
             );
         }
-        if let Some(hint) = &lease.routing_hint {
-            h.insert("x-codex-turn-state", hint.parse()?);
+        // A reconnect inside a turn keeps the turn's sticky route.
+        if let Some(state) = lease.routing.state() {
+            h.insert(TURN_STATE_KEY, state.parse()?);
         }
         let config = WebSocketConfig::default()
             .max_message_size(Some(16 * 1024 * 1024))
@@ -135,12 +151,22 @@ pub(crate) async fn try_websocket_stream(
         .await
         {
             Ok(Ok((socket, response))) => {
+                crate::wire_log::log_received(
+                    "websocket",
+                    Some(thread_id),
+                    &json!({"type": "websocket.handshake", "header_names": response
+                        .headers()
+                        .keys()
+                        .map(|name| name.as_str())
+                        .collect::<Vec<_>>()}),
+                );
                 lease.request_id = provider_request_id(response.headers());
-                lease.routing_hint = response
+                let turn_state = response
                     .headers()
-                    .get("x-codex-turn-state")
+                    .get(TURN_STATE_KEY)
                     .and_then(|value| value.to_str().ok())
                     .map(String::from);
+                lease.routing.observe(turn_state);
                 socket
             }
             Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
@@ -174,16 +200,14 @@ pub(crate) async fn try_websocket_stream(
             }
         }
     };
-    let body = body.clone();
-    let last = lease.last.take();
     Ok(Some(websocket_stream(
         socket,
         lease,
-        body,
-        last,
+        body.clone(),
         tool_name_map,
         reused,
         continuation,
+        thread_id.to_string(),
     )))
 }
 
@@ -220,12 +244,13 @@ fn websocket_stream(
     mut socket: Socket,
     mut lease: OwnedMutexGuard<Session>,
     mut body: Value,
-    mut last: Option<LastResponse>,
     tool_name_map: ToolNameMapper,
     reused: bool,
     mut continuation: Option<ClientToolSearchContext>,
+    thread_id: String,
 ) -> InferenceEventStream {
     Box::pin(async_stream::try_stream! {
+        let mut last = lease.last.take();
         let mut search_history = Vec::new();
         let mut state = ResponsesStreamState {
             tool_name_map,
@@ -235,7 +260,9 @@ fn websocket_stream(
             let mut request = incremental_request(&body, last.as_ref());
             let mut repaired_previous = false;
             loop {
+                lease.routing.apply(&mut request);
                 let payload = prepare_request_payload(&request)?;
+                crate::wire_log::log_sent("websocket", Some(&thread_id), &request);
                 socket
                     .send(Message::Text(
                         std::str::from_utf8(&payload.bytes)?.to_string().into(),
@@ -263,6 +290,8 @@ fn websocket_stream(
                         }
                         error
                     })?;
+                    crate::wire_log::log_received("websocket", Some(&thread_id), &data);
+                    lease.routing.observe(turn_state_from_event(&data));
                     let code = data
                         .pointer("/error/code")
                         .or_else(|| data.pointer("/response/error/code"))

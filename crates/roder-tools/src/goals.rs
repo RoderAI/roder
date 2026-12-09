@@ -30,9 +30,7 @@ impl ToolExecutor for GetGoalTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "get_goal".to_string(),
-            description:
-                "Get the current goal for this thread, including status, usage, and remaining budget."
-                    .to_string(),
+            description: "Get this thread's goal: status, usage and remaining budget.".to_string(),
             parameters: empty_params(),
         }
     }
@@ -58,20 +56,16 @@ impl ToolExecutor for CreateGoalTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "create_goal".to_string(),
-            description:
-                "Create a goal only when explicitly requested by the user or system/developer instructions; do not infer goals from ordinary tasks. Set token_budget only when an explicit token budget is requested. Fails if an unfinished goal exists; use update_goal only for status."
-                    .to_string(),
+            description: "Start a thread goal, only when the user or developer instructions ask for one. Fails while an unfinished goal exists; a complete goal is replaced."
+                .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "objective": {
-                        "type": "string",
-                        "description": "The concrete objective to start pursuing. Starts a new active goal when no goal exists or replaces the current goal when it is complete."
-                    },
+                    "objective": { "type": "string" },
                     "token_budget": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Positive token budget for the new goal. Omit unless explicitly requested."
+                        "description": "Only when a budget is requested."
                     }
                 },
                 "required": ["objective"],
@@ -115,9 +109,8 @@ impl ToolExecutor for UpdateGoalTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "update_goal".to_string(),
-            description:
-                "Update the existing goal. Set paused only at the user's explicit request, report the returned status, and stop goal work; a later resume revokes that request. Budget limits take precedence over pausing. Set complete only when the full objective has actually been achieved and no required work remains. Set blocked only when the same blocking condition has repeated for at least three consecutive goal turns and meaningful progress is impossible without user input or an external state change. Resuming a blocked goal starts a fresh blocked audit. Once that threshold is satisfied, set blocked instead of leaving the goal active. Do not use blocked merely because the work is hard, slow, uncertain, incomplete, or would benefit from clarification. Do not mark complete merely because the budget is nearly exhausted or because you are stopping work. Resume and limit changes are controlled by the user or system. When marking a budgeted goal complete, report final token usage from this tool result."
-                    .to_string(),
+            description: "Set the goal's status. complete: the full objective is achieved. paused: the user asked to pause; goal work stops. blocked: the same blocker has repeated for three consecutive goal turns and progress needs user input or an external change. Resume and budget changes belong to the user."
+                .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {

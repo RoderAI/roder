@@ -1,9 +1,14 @@
 use roder_api::thread::{ThreadItem, ThreadItemStatus};
 use roder_api::transcript::TranscriptItem;
 
-pub(super) fn convert(turn: &str, offset: u64, item: &TranscriptItem) -> ThreadItem {
+/// History view of a transcript item. Runtime-injected context blocks are
+/// model input, not conversation, so they have no history item.
+pub(super) fn convert(turn: &str, offset: u64, item: &TranscriptItem) -> Option<ThreadItem> {
+    if item.is_context_block() {
+        return None;
+    }
     let completed = Some(ThreadItemStatus::Completed);
-    match item {
+    Some(match item {
         TranscriptItem::UserMessage(message) => ThreadItem::UserMessage {
             id: format!("{turn}-user-{offset}"),
             text: message.text.clone(),
@@ -62,5 +67,5 @@ pub(super) fn convert(turn: &str, offset: u64, item: &TranscriptItem) -> ThreadI
             payload: serde_json::to_value(other).unwrap_or_default(),
             status: completed,
         },
-    }
+    })
 }

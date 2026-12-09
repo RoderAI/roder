@@ -17,7 +17,14 @@ pub struct RuntimeConfig {
     pub model_auto_compact_token_limits: HashMap<ModelRef, u32>,
     /// Provider-scoped limits for custom Chat Completions engines.
     pub custom_chat_providers: HashMap<String, CustomChatProviderBudget>,
+    /// Configured `context_window` of each custom provider, whatever its wire
+    /// protocol. Compaction budgets and the turn meter read it through
+    /// [`crate::effective_context_window`].
+    pub custom_provider_context_windows: HashMap<String, u32>,
     pub file_backed_dynamic_context: bool,
+    /// `[context] meter`: append a descriptive per-round usage line to the
+    /// last tool result of each tool round, in the turn's in-memory transcript only.
+    pub turn_meter: bool,
     pub hosted_web_search: HostedWebSearchConfig,
     pub tool_search: ToolSearchConfig,
     pub provider_tool_search: HashMap<String, ToolSearchConfigOverlay>,
@@ -71,7 +78,9 @@ impl Default for RuntimeConfig {
             model_context_window: None,
             model_auto_compact_token_limits: HashMap::new(),
             custom_chat_providers: HashMap::new(),
+            custom_provider_context_windows: HashMap::new(),
             file_backed_dynamic_context: true,
+            turn_meter: false,
             hosted_web_search: HostedWebSearchConfig::cached(),
             tool_search: ToolSearchConfig::default(),
             provider_tool_search: HashMap::new(),
@@ -340,6 +349,12 @@ pub(super) struct TurnState {
     pub(super) model: String,
     pub(super) model_profile: Option<ModelHarnessProfile>,
     pub(super) transcript: Vec<TranscriptItem>,
+    /// This turn's prompt as it entered the transcript; compaction keeps it
+    /// verbatim.
+    pub(super) turn_prompt: Option<TranscriptItem>,
+    /// The stable context head this turn's window starts with; local
+    /// compaction keeps it in place.
+    pub(super) stable_head: Vec<TranscriptItem>,
     pub(super) compacted_this_turn: bool,
     pub(super) agent_swarm_mode_active: bool,
     pub(super) ultra_mode_active: bool,
@@ -368,6 +383,8 @@ pub(super) struct TurnState {
     pub(super) excluded_provider_families: Vec<String>,
     pub(super) forced_round_selection: Option<(ModelSelection, Option<ReasoningConfig>)>,
     pub(super) model_fallback_attempts: u32,
+    /// Present only when `RuntimeConfig::turn_meter` is enabled.
+    pub(super) meter: Option<super::turn_meter::TurnMeterState>,
 }
 
 impl TurnState {

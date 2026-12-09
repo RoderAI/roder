@@ -299,6 +299,7 @@ pub(super) fn turn_item_event(
         thread_id: thread_id.clone(),
         turn_id: turn_id.clone(),
         item_type: match item {
+            TranscriptItem::UserMessage(message) if message.is_context_block() => "context_block",
             TranscriptItem::UserMessage(_) => "user_message",
             TranscriptItem::AssistantMessage(_) => "assistant_message",
             TranscriptItem::ReasoningSummary(_) => "reasoning_summary",

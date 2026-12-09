@@ -458,42 +458,31 @@ fn omits_compaction_when_runtime_has_no_limit() {
 }
 
 #[test]
-fn maps_local_context_compaction_and_drops_pre_boundary_history() {
+fn maps_local_context_compaction_after_the_stable_context_head() {
+    // The runtime trims history at the summary and leaves the stable context
+    // head in front of it; the head must reach the model.
     let mut request = request();
     request.transcript = vec![
-        TranscriptItem::UserMessage(UserMessage::text("old history that must be dropped")),
-        TranscriptItem::AssistantMessage(AssistantMessage {
-            text: "old answer".to_string(),
-            phase: None,
-        }),
-        TranscriptItem::ContextCompaction(ContextCompactionRecord {
-            summary: "durable state snapshot".to_string(),
-        }),
+        TranscriptItem::UserMessage(UserMessage::text("workspace instructions")),
+        TranscriptItem::ContextCompaction(ContextCompactionRecord::new("durable state snapshot")),
         TranscriptItem::UserMessage(UserMessage::text("continue after compact")),
     ];
 
     let body = AnthropicEngine::map_request(&request);
     let messages = body["messages"].as_array().unwrap();
-    assert_eq!(messages.len(), 2, "{messages:?}");
-    assert_eq!(messages[0]["role"], "user");
-    assert!(
-        messages[0]["content"][0]["text"]
-            .as_str()
-            .is_some_and(|text| text.contains("durable state snapshot")),
+    let texts: Vec<&str> = messages
+        .iter()
+        .flat_map(|message| message["content"].as_array().unwrap())
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "workspace instructions",
+            "Context summary:\ndurable state snapshot",
+            "continue after compact"
+        ],
         "{messages:?}"
     );
-    assert_eq!(messages[1]["role"], "user");
-    assert_eq!(messages[1]["content"][0]["text"], "continue after compact");
-    assert!(
-        !messages.iter().any(|message| {
-            message["content"].as_array().is_some_and(|content| {
-                content.iter().any(|part| {
-                    part.get("text")
-                        .and_then(Value::as_str)
-                        .is_some_and(|text| text.contains("old history"))
-                })
-            })
-        }),
-        "pre-compaction history must not be replayed: {messages:?}"
-    );
+    assert!(messages.iter().all(|message| message["role"] == "user"));
 }

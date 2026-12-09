@@ -8,15 +8,15 @@ pub struct RuntimeReliabilityConfig {
     pub max_consecutive_tool_failures: u32,
     pub max_tool_failures_per_turn: u32,
     pub max_model_calls_per_turn: Option<u32>,
-    /// When true, hitting `max_consecutive_tool_failures` requests a turn
-    /// continuation (the runtime resets the consecutive counter and nudges the
-    /// model to keep going) instead of stopping the turn. Loop persistence for
-    /// eval-style runs where a couple of failed tool calls should not end an
-    /// otherwise-productive turn. Progress stays bounded by
-    /// `max_tool_failures_per_turn` and any explicitly configured model-call
-    /// limit. Defaults to `false` so interactive/non-interactive UX is
-    /// unchanged; the eval profile enables it.
-    pub continue_on_failure_limit: bool,
+    /// Whether hitting `max_consecutive_tool_failures` continues the turn
+    /// instead of stopping it. A continued streak gets one factual notice (the
+    /// streak length and the per-turn failure budget); later failures in the
+    /// same streak add nothing until a tool call succeeds. Progress stays
+    /// bounded by `max_tool_failures_per_turn` and any configured model-call
+    /// limit. `None` follows the profile: interactive turns continue, other
+    /// turns stop. The eval profile sets `Some(true)`; `Some(false)` makes
+    /// interactive turns stop too.
+    pub continue_on_failure_limit: Option<bool>,
     /// Number of times a non-interactive/eval turn may be nudged to keep working
     /// when the model returns a final message with no tool calls. `0` disables
     /// the nudge (default) so interactive completions end promptly.
@@ -34,7 +34,7 @@ impl Default for RuntimeReliabilityConfig {
             max_consecutive_tool_failures: 5,
             max_tool_failures_per_turn: 128,
             max_model_calls_per_turn: None,
-            continue_on_failure_limit: false,
+            continue_on_failure_limit: None,
             empty_tool_call_nudges: 0,
             provider_retry_max_attempts: 3,
             provider_retry_initial_backoff_ms: 1_000,
@@ -42,6 +42,13 @@ impl Default for RuntimeReliabilityConfig {
             provider_retry_status_codes: vec![429, 500, 502, 503, 504],
             retry_empty_provider_body: true,
         }
+    }
+}
+
+impl RuntimeReliabilityConfig {
+    /// Whether a consecutive-failure limit hit continues the turn.
+    pub fn continues_on_failure_limit(&self, interactive: bool) -> bool {
+        self.continue_on_failure_limit.unwrap_or(interactive)
     }
 }
 
@@ -62,6 +69,8 @@ pub(crate) struct TurnReliabilityState {
     model_calls: u32,
     consecutive_tool_failures: u32,
     tool_failures: u32,
+    /// The current failure streak already produced a continuation notice.
+    streak_notified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,19 +134,18 @@ impl TurnReliabilityState {
                 self.consecutive_tool_failures = self.consecutive_tool_failures.saturating_add(1);
             } else {
                 self.consecutive_tool_failures = 0;
+                self.streak_notified = false;
             }
         }
-        if self.consecutive_tool_failures >= cfg.max_consecutive_tool_failures {
-            // Interactive turns already recover from this limit; `continue_on_failure_limit`
-            // extends that recovery to non-interactive/eval turns so a short burst of
-            // failed tool calls does not end an otherwise-productive turn.
-            let decision = continuation_decision(interactive || cfg.continue_on_failure_limit);
+        let streak_limit_hit = self.consecutive_tool_failures >= cfg.max_consecutive_tool_failures;
+        let continues = cfg.continues_on_failure_limit(interactive);
+        if streak_limit_hit && !continues {
             return Some(limit_hit(
                 ReliabilityErrorClass::InvalidArguments,
                 ReliabilityLimitKind::ConsecutiveToolFailures,
                 self.consecutive_tool_failures,
                 cfg.max_consecutive_tool_failures,
-                decision,
+                ReliabilityLimitDecision::StopTurn,
                 "consecutive tool failure limit reached",
             ));
         }
@@ -153,14 +161,29 @@ impl TurnReliabilityState {
                 "tool failure limit reached",
             ));
         }
+        if streak_limit_hit && !self.streak_notified {
+            // One continuation per streak: later failures in the same streak
+            // carry on silently until a success starts a new streak.
+            return Some(limit_hit(
+                ReliabilityErrorClass::InvalidArguments,
+                ReliabilityLimitKind::ConsecutiveToolFailures,
+                self.consecutive_tool_failures,
+                cfg.max_consecutive_tool_failures,
+                ReliabilityLimitDecision::RequestContinuation,
+                "consecutive tool failure limit reached",
+            ));
+        }
         None
     }
 
-    /// Clears the consecutive-failure counter after a continuation so the very
-    /// next tool round does not immediately re-trip the limit. The per-turn total
-    /// (`tool_failures`) is intentionally preserved so the hard ceiling still applies.
-    pub(crate) fn reset_consecutive_failures(&mut self) {
-        self.consecutive_tool_failures = 0;
+    /// Records that the current failure streak got its continuation notice and
+    /// returns that notice: facts about the streak and the per-turn budget.
+    pub(crate) fn notify_failure_streak(&mut self, cfg: &RuntimeReliabilityConfig) -> String {
+        self.streak_notified = true;
+        format!(
+            "[tool failures] The last {} tool calls failed. {} of {} allowed tool failures used this turn.",
+            self.consecutive_tool_failures, self.tool_failures, cfg.max_tool_failures_per_turn
+        )
     }
 
     pub(crate) fn tool_failure_count(&self) -> u32 {
@@ -261,10 +284,10 @@ mod tests {
     }
 
     #[test]
-    fn consecutive_failure_limit_requests_continuation_when_knob_enabled() {
+    fn consecutive_failure_limit_continues_once_per_streak() {
         let cfg = RuntimeReliabilityConfig {
             max_consecutive_tool_failures: 2,
-            continue_on_failure_limit: true,
+            continue_on_failure_limit: Some(true),
             ..RuntimeReliabilityConfig::default()
         };
         let mut state = TurnReliabilityState::default();
@@ -276,15 +299,77 @@ mod tests {
             limit.decision,
             ReliabilityLimitDecision::RequestContinuation
         );
+        state.notify_failure_streak(&cfg);
 
-        // Resetting the consecutive counter after a continuation prevents an
-        // immediate re-trip while preserving the per-turn total.
-        state.reset_consecutive_failures();
-        assert!(
-            state
-                .record_tool_results(&cfg, &[result("third", true)], false)
-                .is_none()
+        // Further failures in the same streak continue without another notice.
+        for id in ["third", "fourth", "fifth"] {
+            assert!(
+                state
+                    .record_tool_results(&cfg, &[result(id, true)], false)
+                    .is_none()
+            );
+        }
+
+        // A success ends the streak; the next streak gets its own notice.
+        state.record_tool_results(&cfg, &[result("ok", false)], false);
+        state.record_tool_results(&cfg, &[result("sixth", true)], false);
+        let limit = state
+            .record_tool_results(&cfg, &[result("seventh", true)], false)
+            .unwrap();
+        assert_eq!(
+            limit.decision,
+            ReliabilityLimitDecision::RequestContinuation
         );
+    }
+
+    #[test]
+    fn interactive_turns_continue_by_default_and_can_opt_out() {
+        let mut state = TurnReliabilityState::default();
+        let cfg = RuntimeReliabilityConfig {
+            max_consecutive_tool_failures: 1,
+            ..RuntimeReliabilityConfig::default()
+        };
+        let hit = state
+            .record_tool_results(&cfg, &[result("first", true)], true)
+            .unwrap();
+        assert_eq!(hit.decision, ReliabilityLimitDecision::RequestContinuation);
+
+        let mut state = TurnReliabilityState::default();
+        let cfg = RuntimeReliabilityConfig {
+            continue_on_failure_limit: Some(false),
+            ..cfg
+        };
+        let hit = state
+            .record_tool_results(&cfg, &[result("first", true)], true)
+            .unwrap();
+        assert_eq!(hit.decision, ReliabilityLimitDecision::StopTurn);
+    }
+
+    #[test]
+    fn hundred_failure_interactive_turn_gets_one_factual_notice() {
+        let cfg = RuntimeReliabilityConfig::default();
+        let mut state = TurnReliabilityState::default();
+        let mut notices = Vec::new();
+        for index in 0..100 {
+            let id = format!("call-{index}");
+            match state.record_tool_results(&cfg, &[result(&id, true)], true) {
+                Some(hit) if hit.decision == ReliabilityLimitDecision::RequestContinuation => {
+                    notices.push(state.notify_failure_streak(&cfg));
+                }
+                Some(hit) => panic!("turn stopped early: {hit:?}"),
+                None => {}
+            }
+        }
+        assert_eq!(
+            notices,
+            vec![
+                "[tool failures] The last 5 tool calls failed. 5 of 128 allowed tool failures used this turn."
+                    .to_string()
+            ]
+        );
+        // About 25 tokens once, against 20 copies of the 54-token prescriptive
+        // prompt (1,080 tokens) before streaks were tracked.
+        assert!(notices.iter().map(String::len).sum::<usize>() < 120);
     }
 
     #[test]
@@ -292,7 +377,7 @@ mod tests {
         let cfg = RuntimeReliabilityConfig {
             max_consecutive_tool_failures: 100,
             max_tool_failures_per_turn: 2,
-            continue_on_failure_limit: true,
+            continue_on_failure_limit: Some(true),
             ..RuntimeReliabilityConfig::default()
         };
         let mut state = TurnReliabilityState::default();
@@ -302,6 +387,29 @@ mod tests {
             .unwrap();
         assert_eq!(limit.limit_kind, ReliabilityLimitKind::ToolFailuresPerTurn);
         assert_eq!(limit.decision, ReliabilityLimitDecision::StopTurn);
+    }
+
+    #[test]
+    fn interactive_streak_still_stops_at_the_per_turn_failure_ceiling() {
+        let cfg = RuntimeReliabilityConfig::default();
+        let mut state = TurnReliabilityState::default();
+        let mut stop = None;
+        for index in 0..200 {
+            let id = format!("call-{index}");
+            match state.record_tool_results(&cfg, &[result(&id, true)], true) {
+                Some(hit) if hit.decision == ReliabilityLimitDecision::StopTurn => {
+                    stop = Some((index + 1, hit));
+                    break;
+                }
+                Some(_) => {
+                    state.notify_failure_streak(&cfg);
+                }
+                None => {}
+            }
+        }
+        let (failures, hit) = stop.expect("per-turn ceiling stops the turn");
+        assert_eq!(failures, 128);
+        assert_eq!(hit.limit_kind, ReliabilityLimitKind::ToolFailuresPerTurn);
     }
 
     #[test]

@@ -45,6 +45,7 @@ impl JsonlThreadStore {
         };
         metadata.updated_at = OffsetDateTime::now_utc();
         if count_current_item
+            && !item.is_context_block()
             && matches!(
                 item,
                 TranscriptItem::UserMessage(_) | TranscriptItem::AssistantMessage(_)
@@ -57,6 +58,7 @@ impl JsonlThreadStore {
             .as_ref()
             .is_none_or(|title| title.trim().is_empty())
             && let TranscriptItem::UserMessage(message) = item
+            && !message.is_context_block()
         {
             metadata.title = title_from_user_text(&message.text);
         }
@@ -180,6 +182,7 @@ impl JsonlThreadStore {
         for turn in turns {
             for item in turn.items {
                 if let TranscriptItem::UserMessage(message) = item
+                    && !message.is_context_block()
                     && let Some(title) = title_from_user_text(&message.text)
                 {
                     metadata.title = Some(title);
@@ -196,6 +199,9 @@ fn accumulate_item_stats(
     message_count: &mut u32,
     title: &mut Option<String>,
 ) {
+    if item.is_context_block() {
+        return;
+    }
     if matches!(
         item,
         TranscriptItem::UserMessage(_) | TranscriptItem::AssistantMessage(_)

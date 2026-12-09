@@ -17,6 +17,17 @@ use serde_json::{Value, json};
 
 use crate::provider_errors::{fireworks_error_message, openrouter_error_message};
 
+/// Where a request carries the stable `system`/`developer` instructions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstructionsPlacement {
+    /// The top-level `instructions` field.
+    TopLevel,
+    /// One leading `developer` input message holding the same text.
+    DeveloperMessage,
+    /// Leading `system` input messages, for endpoints without `instructions`.
+    SystemMessages,
+}
+
 /// Wire-level behavior overrides for an OpenAI Responses-compatible provider.
 pub trait ResponsesDialect: Send + Sync + Debug {
     /// Canonical dialect name (for diagnostics and debugging).
@@ -45,11 +56,16 @@ pub trait ResponsesDialect: Send + Sync + Debug {
         }
     }
 
-    /// Whether the endpoint accepts top-level `instructions`. Dialects returning
-    /// `false` fold `system`/`developer`/`developer_context` into leading input
-    /// messages instead.
-    fn uses_top_level_instructions(&self) -> bool {
-        true
+    /// Where the stable `system`/`developer` instructions go in the request.
+    fn instructions_placement(&self, provider_id: &str) -> InstructionsPlacement {
+        // The Codex backend never serves the top-level `instructions` field
+        // from its prompt cache, so every call would pay for it again. The
+        // Codex CLI sends its base instructions as the first input message.
+        if provider_id == PROVIDER_CODEX {
+            InstructionsPlacement::DeveloperMessage
+        } else {
+            InstructionsPlacement::TopLevel
+        }
     }
 
     /// Role used for per-turn `developer_context` input messages.
@@ -341,8 +357,8 @@ impl ResponsesDialect for OpenRouterDialect {
         }
     }
 
-    fn uses_top_level_instructions(&self) -> bool {
-        false
+    fn instructions_placement(&self, _provider_id: &str) -> InstructionsPlacement {
+        InstructionsPlacement::SystemMessages
     }
 
     fn apply_reasoning(&self, request: &AgentInferenceRequest, body: &mut Value) {
@@ -419,8 +435,8 @@ impl ResponsesDialect for FireworksDialect {
         }
     }
 
-    fn uses_top_level_instructions(&self) -> bool {
-        false
+    fn instructions_placement(&self, _provider_id: &str) -> InstructionsPlacement {
+        InstructionsPlacement::SystemMessages
     }
 
     fn apply_reasoning(&self, _request: &AgentInferenceRequest, _body: &mut Value) {}

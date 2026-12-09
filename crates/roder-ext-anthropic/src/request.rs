@@ -180,18 +180,12 @@ fn last_message_is_user(messages: &[Value]) -> bool {
 }
 
 fn anthropic_messages(request: &AgentInferenceRequest) -> Vec<Value> {
-    // Prefer the latest local/provider compaction boundary so emergency
-    // client-side summaries and prior state snapshots are not buried under a
-    // full pre-compact replay. Server-side `compact_20260112` still receives
-    // the post-boundary window with context_management configured.
-    let transcript = {
-        let items = &request.transcript;
-        match items.iter().rposition(is_anthropic_compaction_boundary) {
-            Some(idx) => &items[idx..],
-            None => items.as_slice(),
-        }
-    };
-    transcript
+    // The runtime owns the window: it trims history at the latest compaction
+    // boundary and leaves the thread's stable context head (skill index,
+    // workspace instructions) in front of a local summary. Everything in the
+    // request is sent.
+    request
+        .transcript
         .iter()
         .filter_map(|item| match item {
             TranscriptItem::UserMessage(message) => Some(json!({
@@ -232,10 +226,6 @@ fn anthropic_messages(request: &AgentInferenceRequest) -> Vec<Value> {
         .collect()
 }
 
-fn is_anthropic_compaction_boundary(item: &TranscriptItem) -> bool {
-    matches!(item, TranscriptItem::ContextCompaction(_))
-}
-
 fn anthropic_tool_choice(choice: &ToolChoice, model: &str) -> Value {
     let forced_ok = anthropic_model_supports_forced_tool_choice(model);
     match choice {
@@ -265,7 +255,7 @@ fn anthropic_model_supports_forced_tool_choice(model: &str) -> bool {
 /// Anthropic rejects tool names outside ^[a-zA-Z0-9_-]{1,128}$, but roder tool
 /// names may contain dots (discovery.read, webwright.run_script). Dots become
 /// "__" on the wire; canonical_tool_name reverses the mapping on response parse.
-fn anthropic_tool_name(name: &str) -> String {
+pub(crate) fn anthropic_tool_name(name: &str) -> String {
     name.replace('.', "__")
 }
 

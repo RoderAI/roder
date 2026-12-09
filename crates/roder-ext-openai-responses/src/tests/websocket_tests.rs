@@ -1,3 +1,4 @@
+use crate::tests::ws_target;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,6 +58,43 @@ fn incremental_requests_require_identical_properties_and_exact_history_prefix() 
             .get("previous_response_id")
             .is_none()
     );
+}
+
+/// With the instructions in `input`, later Codex rounds stay incremental and
+/// never repeat the instruction message; changed instructions restart the chain.
+#[test]
+fn codex_instruction_message_is_sent_once_per_response_chain() {
+    use roder_api::transcript::{TranscriptItem, UserMessage};
+    let mut request = super::request();
+    request.model.provider = roder_api::catalog::PROVIDER_CODEX.to_string();
+    let first = crate::engine::OpenAiResponsesEngine::map_request(&request);
+    assert_eq!(first["input"][0]["role"], "developer");
+    request.transcript.extend([
+        TranscriptItem::AssistantMessage(roder_api::transcript::AssistantMessage {
+            text: "Sure".into(),
+            phase: None,
+        }),
+        TranscriptItem::UserMessage(UserMessage::text("next")),
+    ]);
+    let second = crate::engine::OpenAiResponsesEngine::map_request(&request);
+    let sent = first["input"].as_array().unwrap().len();
+    let last = LastResponse {
+        request: first.clone(),
+        output: vec![second["input"][sent].clone()],
+        id: "response1".into(),
+    };
+    let delta = incremental_request(&second, Some(&last));
+    assert_eq!(delta["previous_response_id"], "response1");
+    assert!(delta.get("instructions").is_none());
+    let input = delta["input"].as_array().unwrap();
+    assert_eq!(input.len(), 1);
+    assert_eq!(input[0]["role"], "user");
+
+    request.instructions.system = Some("changed".into());
+    let changed = crate::engine::OpenAiResponsesEngine::map_request(&request);
+    let full = incremental_request(&changed, Some(&last));
+    assert!(full.get("previous_response_id").is_none());
+    assert_eq!(full["input"][0]["content"][0]["text"], "changed");
 }
 
 #[test]
@@ -125,10 +163,7 @@ async fn completed_stream_does_not_block_same_thread_compaction() {
     });
     let mut body = json!({"model":"fixture","input":[]});
     let mut parent = try_websocket_stream(
-        &base,
-        "key",
-        &[],
-        "compact",
+        ws_target(&base, "key", "compact"),
         &body,
         ToolNameMapper::new(),
         None,
@@ -148,10 +183,7 @@ async fn completed_stream_does_not_block_same_thread_compaction() {
     let events = tokio::time::timeout(Duration::from_secs(2), async {
         collect(
             try_websocket_stream(
-                &base,
-                "key",
-                &[],
-                "compact",
+                ws_target(&base, "key", "compact"),
                 &body,
                 ToolNameMapper::new(),
                 None,
@@ -199,10 +231,7 @@ async fn expired_websocket_is_retryable_and_next_attempt_sends_full_history() {
     let body = json!({"model":"fixture","input":["first","second"]});
     for expired in [true, false] {
         let stream = try_websocket_stream(
-            &base,
-            "key",
-            &[],
-            "expiry",
+            ws_target(&base, "key", "expiry"),
             &body,
             ToolNameMapper::new(),
             None,
@@ -261,10 +290,7 @@ async fn unsupported_websocket_endpoint_falls_back_to_http_without_sampling_twic
     let body = json!({"model":"gpt-6-sol","input":[]});
     assert!(
         try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "fallback-thread",
+            ws_target(&base, "fixture-key", "fallback-thread"),
             &body,
             ToolNameMapper::new(),
             None
@@ -277,4 +303,81 @@ async fn unsupported_websocket_endpoint_falls_back_to_http_without_sampling_twic
         .await
         .unwrap();
     server.await.unwrap();
+}
+
+/// Replays three turns laid out the way the runtime builds them: a stable
+/// head, then per turn `[context block][prompt]` and the persisted reply
+/// (`ProviderMetadata` with the raw output, then the assistant message).
+/// Because each turn's context block is persisted and replayed in place, the
+/// first request of every later turn extends the previous turn's request plus
+/// its output, so it can go out as an incremental `previous_response_id` call.
+#[test]
+fn turn_first_requests_are_incremental_when_context_blocks_replay_in_place() {
+    use roder_api::context::ContextBlockKind;
+    use roder_api::transcript::{AssistantMessage, TranscriptItem, UserMessage};
+
+    let block = |turn: usize| {
+        TranscriptItem::UserMessage(UserMessage::context_block(
+            format!("Likely entry points for task {turn}"),
+            "entrypoints",
+            ContextBlockKind::EntrypointHint,
+        ))
+    };
+    let body_for = |transcript: &[TranscriptItem]| {
+        let mut request = crate::tests::request();
+        request.transcript = transcript.to_vec();
+        crate::OpenAiResponsesEngine::map_request(&request)
+    };
+    let mut transcript = vec![TranscriptItem::UserMessage(UserMessage::text(
+        "<skills>stable index</skills>",
+    ))];
+    let mut last: Option<LastResponse> = None;
+    for turn in 1..=3 {
+        transcript.push(block(turn));
+        transcript.push(TranscriptItem::UserMessage(UserMessage::text(format!(
+            "task {turn}"
+        ))));
+        let body = body_for(&transcript);
+        if let Some(last) = &last {
+            let delta = incremental_request(&body, Some(last));
+            assert_eq!(
+                delta["previous_response_id"],
+                format!("resp_{}", turn - 1),
+                "turn {turn}"
+            );
+            let input = body["input"].as_array().unwrap();
+            assert_eq!(
+                delta["input"],
+                json!(input[input.len() - 2..]),
+                "turn {turn}"
+            );
+
+            // Without the previous turn's block in history (the layout before
+            // blocks were persisted) the same request has to resend everything.
+            let without_previous_block: Vec<_> = transcript
+                .iter()
+                .filter(|item| *item != &block(turn - 1))
+                .cloned()
+                .collect();
+            let full = incremental_request(&body_for(&without_previous_block), Some(last));
+            assert!(full.get("previous_response_id").is_none(), "turn {turn}");
+        }
+        let output = json!({
+            "id": format!("msg_{turn}"), "type": "message", "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": format!("done {turn}"), "annotations": []}]
+        });
+        last = Some(LastResponse {
+            request: body,
+            output: vec![output.clone()],
+            id: format!("resp_{turn}"),
+        });
+        transcript.push(TranscriptItem::ProviderMetadata(
+            json!({"id": format!("resp_{turn}"), "output": [output]}),
+        ));
+        transcript.push(TranscriptItem::AssistantMessage(AssistantMessage {
+            text: format!("done {turn}"),
+            phase: Some("final_answer".to_string()),
+        }));
+    }
 }

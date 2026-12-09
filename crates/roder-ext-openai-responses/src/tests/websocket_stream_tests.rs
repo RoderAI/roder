@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::tests::ws_target;
 use futures::{SinkExt, StreamExt};
 use roder_api::inference::InferenceEvent;
 use roder_api::tool_schema::ToolNameMapper;
@@ -65,10 +66,7 @@ async fn websocket_reuses_connection_and_sends_verified_delta() {
     let body = json!({"model":"gpt-6-sol","stream":true,"input":[],"tools":[]});
     let events = collect(
         try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "ws-thread",
+            ws_target(&base, "fixture-key", "ws-thread"),
             &body,
             ToolNameMapper::new(),
             None,
@@ -92,10 +90,7 @@ async fn websocket_reuses_connection_and_sends_verified_delta() {
     ]);
     let events = collect(
         try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "ws-thread",
+            ws_target(&base, "fixture-key", "ws-thread"),
             &next,
             ToolNameMapper::new(),
             None,
@@ -147,10 +142,7 @@ async fn dropping_unfinished_websocket_invalidates_connection_and_continuation()
     });
     let body = json!({"model":"gpt-6-sol","input":[]});
     let mut stream = try_websocket_stream(
-        &base,
-        "fixture-key",
-        &[],
-        "drop-thread",
+        ws_target(&base, "fixture-key", "drop-thread"),
         &body,
         ToolNameMapper::new(),
         None,
@@ -165,10 +157,7 @@ async fn dropping_unfinished_websocket_invalidates_connection_and_continuation()
     drop(stream);
     collect(
         try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "drop-thread",
+            ws_target(&base, "fixture-key", "drop-thread"),
             &body,
             ToolNameMapper::new(),
             None,
@@ -225,10 +214,7 @@ async fn websocket_client_search_returns_loadable_schema_then_completes_once() {
     };
     let events = collect(
         try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "search-thread",
+            ws_target(&base, "fixture-key", "search-thread"),
             &body,
             map,
             Some(ctx),
@@ -289,10 +275,7 @@ async fn missing_previous_response_repairs_once_with_full_request() {
         json!({"model":"gpt-6-sol","input":[{"type":"message","role":"user","content":"first"}]});
     collect(
         try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "repair-thread",
+            ws_target(&base, "fixture-key", "repair-thread"),
             &body,
             ToolNameMapper::new(),
             None,
@@ -309,10 +292,7 @@ async fn missing_previous_response_repairs_once_with_full_request() {
         .push(json!({"type":"message","role":"user","content":"second"}));
     collect(
         try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "repair-thread",
+            ws_target(&base, "fixture-key", "repair-thread"),
             &next,
             ToolNameMapper::new(),
             None,

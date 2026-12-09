@@ -18,6 +18,7 @@ mod remote_cancel;
 #[cfg(test)]
 mod remote_test_support;
 mod response_format;
+mod schema_text;
 mod search;
 mod shell;
 mod view_image;

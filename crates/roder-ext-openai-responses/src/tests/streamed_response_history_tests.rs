@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::tests::ws_target;
 use futures::{SinkExt, StreamExt};
 use roder_api::inference::InferenceEvent;
 use roder_api::tool_schema::ToolNameMapper;
@@ -144,10 +145,7 @@ async fn websocket_continuation_does_not_resend_streamed_reasoning_or_calls() {
         next
     }] {
         let stream = try_websocket_stream(
-            &base,
-            "fixture-key",
-            &[],
-            "streamed-history",
+            ws_target(&base, "fixture-key", "streamed-history"),
             &request,
             ToolNameMapper::new(),
             None,

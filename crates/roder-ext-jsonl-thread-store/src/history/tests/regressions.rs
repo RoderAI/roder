@@ -289,3 +289,29 @@ fn latest_empty_turn_is_included_on_initial_page_only() {
     assert!(page.turns[1].items.is_empty());
     assert_eq!(page.turns[1].status, ThreadHistoryTurnStatus::InProgress);
 }
+
+#[test]
+fn context_blocks_are_not_history_items() {
+    let f = Fixture::new();
+    f.transcript(0, TranscriptItem::UserMessage(UserMessage::text("task")));
+    f.transcript(
+        1,
+        TranscriptItem::UserMessage(UserMessage::context_block(
+            "Likely entry points: src/lib.rs",
+            "entrypoints",
+            roder_api::context::ContextBlockKind::EntrypointHint,
+        )),
+    );
+    f.transcript(
+        2,
+        TranscriptItem::AssistantMessage(AssistantMessage {
+            text: "done".into(),
+            phase: None,
+        }),
+    );
+    let page = f.page(None, 200, 10000).unwrap();
+    assert_eq!(
+        ids(&page),
+        ["turn-0000-user-0", "turn-0000-agent-final_answer-2"]
+    );
+}

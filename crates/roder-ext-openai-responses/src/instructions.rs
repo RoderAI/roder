@@ -4,7 +4,7 @@ use roder_api::inference::AgentInferenceRequest;
 use roder_api::tool_schema::ToolNameMapper;
 use serde_json::{Value, json};
 
-use crate::dialect::ResponsesDialect;
+use crate::dialect::{InstructionsPlacement, ResponsesDialect};
 use crate::replay::response_input_items;
 
 pub(crate) fn response_input_items_with_options(
@@ -13,65 +13,61 @@ pub(crate) fn response_input_items_with_options(
     dialect: &dyn ResponsesDialect,
     supports_images: bool,
 ) -> Vec<Value> {
-    let mut items = response_input_items(request, tool_name_map, dialect, supports_images);
-    if !dialect.uses_top_level_instructions() {
-        // Dialects without top-level `instructions` fold the full
-        // InstructionBundle into leading system-role input messages.
-        let mut instruction_items = Vec::new();
-        if let Some(system) = request
-            .instructions
-            .system
-            .as_deref()
-            .filter(|value| !value.is_empty())
-        {
-            instruction_items.push(system_input_message(system));
+    let mut items = instruction_input_items(request, dialect);
+    items.extend(response_input_items(
+        request,
+        tool_name_map,
+        dialect,
+        supports_images,
+    ));
+    items
+}
+
+/// Leading input messages derived from the instruction bundle: the stable
+/// instructions when the dialect does not send them top-level, then the
+/// per-turn `developer_context`. Per-turn context stays out of the stable
+/// text so the prompt-cache prefix survives a change of context.
+pub(crate) fn instruction_input_items(
+    request: &AgentInferenceRequest,
+    dialect: &dyn ResponsesDialect,
+) -> Vec<Value> {
+    let provider = &request.model.provider;
+    let mut items = Vec::new();
+    match dialect.instructions_placement(provider) {
+        InstructionsPlacement::TopLevel => {}
+        InstructionsPlacement::DeveloperMessage => {
+            if let Some(instructions) = stable_responses_instructions(request) {
+                items.push(input_message("developer", &instructions));
+            }
         }
-        if let Some(developer) = request
-            .instructions
-            .developer
-            .as_deref()
-            .filter(|value| !value.is_empty())
-        {
-            instruction_items.push(system_input_message(&format!(
-                "Developer instructions:\n{developer}"
-            )));
+        InstructionsPlacement::SystemMessages => {
+            if let Some(system) = non_empty(&request.instructions.system) {
+                items.push(input_message("system", system));
+            }
+            if let Some(developer) = non_empty(&request.instructions.developer) {
+                items.push(input_message(
+                    "system",
+                    &format!("Developer instructions:\n{developer}"),
+                ));
+            }
         }
-        if let Some(context) = request
-            .instructions
-            .developer_context
-            .as_deref()
-            .filter(|value| !value.is_empty())
-        {
-            instruction_items.push(developer_context_input_message(
-                context,
-                dialect.developer_context_role(&request.model.provider),
-            ));
-        }
-        if !instruction_items.is_empty() {
-            instruction_items.extend(items);
-            items = instruction_items;
-        }
-    } else if let Some(context) = request
-        .instructions
-        .developer_context
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    {
-        // Keep per-turn developer_context out of the stable top-level
-        // `instructions` prefix so prompt-cache breakpoints survive. Render it
-        // as a leading input message after instructions/system+developer.
-        let mut with_context = vec![developer_context_input_message(
+    }
+    if let Some(context) = non_empty(&request.instructions.developer_context) {
+        items.push(developer_context_input_message(
             context,
-            dialect.developer_context_role(&request.model.provider),
-        )];
-        with_context.extend(items);
-        items = with_context;
+            dialect.developer_context_role(provider),
+        ));
     }
     items
 }
 
-/// Stable system + developer text for the Responses top-level `instructions`
-/// field (OpenAI, Codex, xAI, SuperGrok). Omits per-turn `developer_context`.
+fn non_empty(text: &Option<String>) -> Option<&str> {
+    text.as_deref().filter(|value| !value.is_empty())
+}
+
+/// Stable system + developer text: the top-level `instructions` field
+/// (OpenAI, xAI, SuperGrok) or the leading developer message (Codex). Omits
+/// per-turn `developer_context`.
 pub(crate) fn stable_responses_instructions(request: &AgentInferenceRequest) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(system) = request
@@ -104,10 +100,10 @@ pub(crate) fn stable_responses_instructions(request: &AgentInferenceRequest) -> 
     }
 }
 
-pub(crate) fn system_input_message(text: &str) -> Value {
+fn input_message(role: &str, text: &str) -> Value {
     json!({
         "type": "message",
-        "role": "system",
+        "role": role,
         "content": [{ "type": "input_text", "text": text }]
     })
 }
@@ -177,14 +173,19 @@ mod context_role_tests {
                 thread_id: Some("scheduled-thread"),
             },
         );
+        assert!(body.get("instructions").is_none());
         assert_eq!(body["input"][0]["role"], "developer");
+        assert_eq!(
+            body["input"][0]["content"][0]["text"],
+            "stable instructions"
+        );
+        assert_eq!(body["input"][1]["role"], "developer");
         assert!(
-            body["input"][0]["content"][0]["text"]
+            body["input"][1]["content"][0]["text"]
                 .as_str()
                 .unwrap()
                 .contains("scheduled follow-up provenance")
         );
-        assert_eq!(body["instructions"], "stable instructions");
         assert!(
             !body["input"]
                 .as_array()

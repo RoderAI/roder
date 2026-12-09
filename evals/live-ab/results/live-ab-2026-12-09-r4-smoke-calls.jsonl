@@ -1,0 +1,11 @@
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 1, "main_thread": true, "turn": 1, "prompt_tokens": 9278, "cached_prompt_tokens": 3968, "completion_tokens": 159}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 2, "main_thread": true, "turn": 1, "prompt_tokens": 9880, "cached_prompt_tokens": 7808, "completion_tokens": 117}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 3, "main_thread": true, "turn": 1, "prompt_tokens": 10991, "cached_prompt_tokens": 3968, "completion_tokens": 196}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 4, "main_thread": true, "turn": 1, "prompt_tokens": 12107, "cached_prompt_tokens": 9856, "completion_tokens": 115}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 5, "main_thread": true, "turn": 1, "prompt_tokens": 13070, "cached_prompt_tokens": 7808, "completion_tokens": 136}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 6, "main_thread": true, "turn": 1, "prompt_tokens": 14616, "cached_prompt_tokens": 12160, "completion_tokens": 548}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 7, "main_thread": true, "turn": 1, "prompt_tokens": 15967, "cached_prompt_tokens": 13696, "completion_tokens": 269}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 8, "main_thread": true, "turn": 1, "prompt_tokens": 17357, "cached_prompt_tokens": 14976, "completion_tokens": 1627}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 9, "main_thread": true, "turn": 1, "prompt_tokens": 19035, "cached_prompt_tokens": 16256, "completion_tokens": 648}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 10, "main_thread": true, "turn": 1, "prompt_tokens": 19711, "cached_prompt_tokens": 18048, "completion_tokens": 668}
+{"arm": "smoke-r3", "task": "r4/tight-migration", "rep": 1, "call": 11, "main_thread": true, "turn": 1, "prompt_tokens": 21633, "cached_prompt_tokens": 18560, "completion_tokens": 129}

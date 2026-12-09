@@ -11,31 +11,94 @@ use roder_api::transcript::{TranscriptItem, UserMessage};
 use std::sync::Mutex;
 
 use crate::compaction::{
-    CompactionOptions, accept_llm_compaction_summary, build_compaction_summary_prompt,
-    build_compaction_verify_prompt, estimate_prompt_tokens,
+    CompactionOptions, PromptCalibration, accept_llm_compaction_summary,
+    build_compaction_summary_prompt, build_compaction_verify_prompt, estimate_prompt_tokens,
 };
 use crate::runtime::Runtime;
 
 #[derive(Default)]
 pub(crate) struct CompactionState {
-    tokens: u32,
+    /// Plain estimate of the window the last compaction left; `None` until
+    /// the thread compacts.
+    tokens: Option<u32>,
     generation: u64,
+    calibration: Option<ModelCalibration>,
+}
+
+/// A calibration and the model whose reported tokens it was measured from.
+/// Another model has its own tokenizer, instructions and tool schemas.
+struct ModelCalibration {
+    provider: String,
+    model: String,
+    calibration: PromptCalibration,
+}
+
+impl ModelCalibration {
+    fn for_model(&self, provider: &str, model: &str) -> Option<PromptCalibration> {
+        (self.provider == provider && self.model == model).then_some(self.calibration)
+    }
 }
 
 impl Runtime {
     pub(crate) fn record_compaction_hysteresis(&self, thread_id: &ThreadId, trigger_tokens: u32) {
         if let Ok(mut state) = self.compaction_hysteresis.lock() {
             let state = state.entry(thread_id.clone()).or_default();
-            state.tokens = trigger_tokens;
+            state.tokens = Some(trigger_tokens);
             state.generation = state.generation.wrapping_add(1);
+            if let Some(calibrated) = &mut state.calibration {
+                calibrated.calibration.mark_compacted();
+            }
         }
+    }
+
+    /// Anchors the thread's prompt estimate on the usage a completed sampling
+    /// request to `provider`/`model` reported for a transcript the plain
+    /// estimate put at `estimated`.
+    pub(crate) fn observe_prompt_usage(
+        &self,
+        thread_id: &ThreadId,
+        provider: &str,
+        model: &str,
+        estimated: u32,
+        usage: &roder_api::inference::TokenUsage,
+    ) {
+        if let Ok(mut state) = self.compaction_hysteresis.lock() {
+            let state = state.entry(thread_id.clone()).or_default();
+            let previous = state
+                .calibration
+                .as_ref()
+                .and_then(|calibrated| calibrated.for_model(provider, model));
+            if let Some(calibration) = PromptCalibration::observe(previous, estimated, usage) {
+                state.calibration = Some(ModelCalibration {
+                    provider: provider.to_string(),
+                    model: model.to_string(),
+                    calibration,
+                });
+            }
+        }
+    }
+
+    /// The thread's calibration when it was measured from `provider`/`model`.
+    pub(crate) fn prompt_calibration(
+        &self,
+        thread_id: &ThreadId,
+        provider: &str,
+        model: &str,
+    ) -> Option<PromptCalibration> {
+        self.compaction_hysteresis.lock().ok().and_then(|state| {
+            state
+                .get(thread_id)?
+                .calibration
+                .as_ref()?
+                .for_model(provider, model)
+        })
     }
 
     pub(crate) fn compaction_hysteresis_baseline(&self, thread_id: &ThreadId) -> Option<u32> {
         self.compaction_hysteresis
             .lock()
             .ok()
-            .and_then(|state| state.get(thread_id).map(|state| state.tokens))
+            .and_then(|state| state.get(thread_id).and_then(|state| state.tokens))
     }
 
     pub(crate) fn compaction_generation(&self, thread_id: &ThreadId) -> u64 {
@@ -55,7 +118,10 @@ impl Runtime {
             allow_repeat,
             force: false,
             hysteresis_baseline: self.compaction_hysteresis_baseline(thread_id),
+            calibration: None,
             preserve_hint: None,
+            turn_prompt: None,
+            stable_head: Vec::new(),
         }
     }
 
@@ -78,7 +144,8 @@ impl Runtime {
             .as_ref()
             .map(|selection| selection.model.clone())
             .unwrap_or(cfg.default_model.clone());
-        let transcript = self.transcript_for_force_compact(thread_id).await?;
+        let (transcript, last_turn) = self.transcript_for_force_compact(thread_id).await?;
+        let turn_id = last_turn.as_ref().unwrap_or(turn_id);
         if transcript.is_empty() {
             return Ok(ForceCompactOutcome {
                 compacted: false,
@@ -112,7 +179,10 @@ impl Runtime {
                     allow_repeat: true,
                     force: true,
                     hysteresis_baseline: None,
+                    calibration: None,
                     preserve_hint: preserve_hint.filter(|text| !text.trim().is_empty()),
+                    turn_prompt: None,
+                    stable_head: Vec::new(),
                 },
             )
             .await?;
@@ -128,21 +198,33 @@ impl Runtime {
         })
     }
 
+    /// Stored history as the next turn replays it, and the turn it ends in.
+    ///
+    /// The summary is stored at the end of that turn, whatever turn the
+    /// caller named: replay reads turns in the order they started, so a record
+    /// stored under an earlier turn id (clients reuse one for `/compact`)
+    /// would be followed by turns it already covers, and one stored under a
+    /// new id would come after the result that closes a call the last turn
+    /// left unanswered.
     async fn transcript_for_force_compact(
         &self,
         thread_id: &ThreadId,
-    ) -> anyhow::Result<Vec<TranscriptItem>> {
+    ) -> anyhow::Result<(Vec<TranscriptItem>, Option<TurnId>)> {
         let Some(store) = &self.thread_store else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         };
         let Some(snapshot) = store.load_thread(thread_id).await? else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         };
+        let last_turn = snapshot.turns.last().map(|turn| turn.turn_id.clone());
         let mut out = Vec::new();
         for turn in snapshot.turns {
-            out.extend(turn.items);
+            out.extend(crate::transcript::context_blocks_first(turn.items));
         }
-        Ok(crate::compaction::trim_to_last_compaction_boundary(out))
+        Ok((
+            crate::compaction::trim_to_last_compaction_boundary(out),
+            last_turn,
+        ))
     }
 
     pub(crate) async fn summarize_compaction_head(
@@ -157,12 +239,18 @@ impl Runtime {
         if head.is_empty() {
             return Ok(None);
         }
-        // Prefer a full-head LLM snapshot; if the summary request itself hits the
-        // provider prompt limit, shrink the head and retry once, then fall back
-        // to deterministic summarization.
+        // Prefer a full-head LLM snapshot. If the summary request itself hits
+        // the provider prompt limit, halve the input from the middle (user
+        // messages and the newest items stay) and retry, then fall back to a
+        // deterministic summary.
+        const MAX_SUMMARY_FIT_ATTEMPTS: u32 = 3;
         let mut summary_head = head.to_vec();
+        let mut omitted: Option<String> = None;
+        let mut target_chars = crate::compaction::summary_input_len(head);
+        let mut fit_attempts = 0;
         let draft = loop {
-            let prompt = build_compaction_summary_prompt(&summary_head, preserve_hint);
+            let prompt =
+                build_compaction_summary_prompt(&summary_head, preserve_hint, omitted.as_deref());
             if let Some(window) = self
                 .status()
                 .await
@@ -192,16 +280,21 @@ impl Runtime {
                         .custom_chat_providers
                         .contains_key(provider)
                     {
-                        // Retrying a suffix-only summary would discard the old
-                        // task. Deterministic fallback summarizes the full head.
+                        // Deterministic fallback summarizes the full head.
                         return Ok(None);
                     }
-                    if summary_head.len() <= 1 {
+                    fit_attempts += 1;
+                    target_chars /= 2;
+                    // Always fit from the original head so the counts of what
+                    // was left out stay exact across attempts.
+                    let Some(fitted) = (fit_attempts <= MAX_SUMMARY_FIT_ATTEMPTS)
+                        .then(|| crate::compaction::fit_summary_head(head, target_chars))
+                        .flatten()
+                    else {
                         return Ok(None);
-                    }
-                    // Drop the oldest half so the summary prompt fits.
-                    let keep_from = summary_head.len() / 2;
-                    summary_head = summary_head.split_off(keep_from);
+                    };
+                    summary_head = fitted.items;
+                    omitted = Some(fitted.omitted);
                     continue;
                 }
                 Err(_) => {

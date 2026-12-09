@@ -18,6 +18,14 @@ discovers models from `/models`. Set `context_window` to the deployed backend's
 actual token limit, which may be smaller than the model's advertised maximum.
 Roder uses this limit for model metadata and prompt budgeting.
 
+`context_window` works the same way for Responses providers. It replaces the
+window reported by `/models` and becomes the runtime's effective window.
+Local compaction triggers at 90% of it unless `auto_compact_token_limit` is
+set, and an explicit limit is capped at the window. The `[context] meter`
+line reports context fill against it (`ctx 184K/500K`). Chat Completions
+providers also reserve output tokens and fail a turn whose instructions,
+tools and latest input do not fit.
+
 `tool_allowlist` is optional and limits the tool schemas sent to this provider.
 It is useful for models with a small context window. It is not an execution
 permission boundary; normal tool approval and access policies still apply.

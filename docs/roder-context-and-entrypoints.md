@@ -74,6 +74,10 @@ and [compaction guide](https://developers.openai.com/api/docs/guides/compaction)
 
 The default extension host registers `EntrypointContextPlanner`. It uses fresh filesystem traversal, recent git changes, and bounded scan-mode search from `roder-search`. It does not rely on a stale index as the source of truth, and it does not inject full file contents. The model receives a compact `EntrypointHint` block with likely file paths and short reasons.
 
+## Request Layout
+
+Each turn request is laid out as `[stable blocks] + [prior turns] + [this turn's blocks] + [user message]`. Stable blocks (the skill index, other non-skill-body instructions, repository facts and prior summaries) lead the request. Prompt-dependent blocks (entrypoint hints, invoked skill bodies, memory, knowledge and retrieved documents) sit right before the current user message. They are persisted with their turn as user messages tagged with a `context_block` origin and replayed in the same place on later turns, so each turn's request extends the previous one byte for byte: providers reuse the cached history prefix and Responses WebSocket sessions can send the turn as an incremental request. History views (the app-server item stream, `thread/read` and the JSONL history index) hide tagged messages, compaction keeps the active turn's blocks with its prompt, and local summaries leave them out.
+
 ## Eval Metrics
 
 Context eval reports include:

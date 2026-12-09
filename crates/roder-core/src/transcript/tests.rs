@@ -44,11 +44,12 @@ async fn skills_context_renders_global_index_and_direct_invocation() {
             &"turn-skills".to_string(),
         )
         .await
-        .unwrap();
+        .unwrap()
+        .items;
     let texts = transcript_texts(&transcript);
     let index = texts
         .iter()
-        .find(|text| text.starts_with("<skills>"))
+        .find(|text| text.starts_with("<skills "))
         .expect("global skill index");
 
     assert!(index.contains("review"));
@@ -97,7 +98,8 @@ async fn skills_disabled_direct_skill_does_not_inject() {
             &"turn-disabled".to_string(),
         )
         .await
-        .unwrap();
+        .unwrap()
+        .items;
     let texts = transcript_texts(&transcript);
 
     assert!(!texts.iter().any(|text| {
@@ -133,7 +135,9 @@ async fn context_compaction_writes_history_artifact_and_emits_metrics() {
             model_context_window: None,
             model_auto_compact_token_limits: Default::default(),
             custom_chat_providers: std::collections::HashMap::new(),
+            custom_provider_context_windows: std::collections::HashMap::new(),
             file_backed_dynamic_context: true,
+            turn_meter: false,
             hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
             tool_search: Default::default(),
             provider_tool_search: std::collections::HashMap::new(),
@@ -175,18 +179,12 @@ async fn context_compaction_writes_history_artifact_and_emits_metrics() {
             PROVIDER_MOCK,
             "mock",
             vec![
-                TranscriptItem::UserMessage(UserMessage {
-                    text: "very large old context".repeat(20),
-                    images: Vec::new(),
-                }),
+                TranscriptItem::UserMessage(UserMessage::text("very large old context".repeat(20))),
                 TranscriptItem::AssistantMessage(AssistantMessage {
                     text: "old answer".to_string(),
                     phase: None,
                 }),
-                TranscriptItem::UserMessage(UserMessage {
-                    text: "current prompt".to_string(),
-                    images: Vec::new(),
-                }),
+                TranscriptItem::UserMessage(UserMessage::text("current prompt".to_string())),
             ],
             CompactionOptions::default(),
         )
@@ -280,7 +278,9 @@ async fn openai_server_side_compaction_models_skip_local_summary_compaction() {
             model_context_window: None,
             model_auto_compact_token_limits: Default::default(),
             custom_chat_providers: std::collections::HashMap::new(),
+            custom_provider_context_windows: std::collections::HashMap::new(),
             file_backed_dynamic_context: true,
+            turn_meter: false,
             hosted_web_search: roder_api::inference::HostedWebSearchConfig::disabled(),
             tool_search: Default::default(),
             provider_tool_search: std::collections::HashMap::new(),
@@ -310,18 +310,12 @@ async fn openai_server_side_compaction_models_skip_local_summary_compaction() {
     )
     .unwrap();
     let transcript = vec![
-        TranscriptItem::UserMessage(UserMessage {
-            text: "very large old context".repeat(20),
-            images: Vec::new(),
-        }),
+        TranscriptItem::UserMessage(UserMessage::text("very large old context".repeat(20))),
         TranscriptItem::AssistantMessage(AssistantMessage {
             text: "old answer".to_string(),
             phase: None,
         }),
-        TranscriptItem::UserMessage(UserMessage {
-            text: "current prompt".to_string(),
-            images: Vec::new(),
-        }),
+        TranscriptItem::UserMessage(UserMessage::text("current prompt".to_string())),
     ];
 
     let compacted = runtime

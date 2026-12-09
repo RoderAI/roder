@@ -135,7 +135,9 @@ async fn item_event_kinds_for_event(
             )))
         }
         RoderEvent::TranscriptItemAppended(event) => {
-            let Some(item) = &event.item else {
+            // Context blocks are model input the runtime injected, not
+            // conversation, so clients never see them as user messages.
+            let Some(item) = event.item.as_ref().filter(|item| !item.is_context_block()) else {
                 return Ok(None);
             };
             match item {

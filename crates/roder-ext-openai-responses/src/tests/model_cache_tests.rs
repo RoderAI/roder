@@ -178,7 +178,30 @@ async fn custom_provider_list_models_returns_cached_models_without_waiting_for_r
     .expect("cached custom model listing should not wait for background refresh")
     .unwrap();
 
-    assert_eq!(models, vec![cached_model]);
+    assert_eq!(models, vec![cached_model.clone()]);
+
+    // A configured context_window replaces the discovered window.
+    let windowed = OpenAiResponsesEngine::new_custom_provider(
+        Some("secret".to_string()),
+        "custom-provider",
+        "Custom Provider",
+        "http://127.0.0.1:9",
+        Default::default(),
+    )
+    .with_context_window(Some(16_384));
+    let models = windowed
+        .list_models(InferenceProviderContext {
+            provider_id: "custom-provider",
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        models,
+        vec![ModelDescriptor {
+            context_window: Some(16_384),
+            ..cached_model
+        }]
+    );
     unsafe {
         std::env::remove_var("RODER_MODELS_CACHE_PATH");
         std::env::remove_var("RODER_MODELS_CACHE_TTL_SECONDS");

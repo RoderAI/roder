@@ -1,0 +1,27 @@
+symbol,name,dimension,factor,offset
+m,metre,length,1,0
+km,kilometre,length,1000,0
+cm,centimetre,length,0.01,0
+mm,millimetre,length,0.001,0
+in,inch,length,0.0254,0
+ft,foot,length,0.3048,0
+yd,yard,length,0.9144,0
+mi,mile,length,1609.344,0
+nmi,nautical mile,length,1852,0
+s,second,time,1,0
+min,minute,time,60,0
+h,hour,time,3600,0
+d,day,time,86400,0
+kg,kilogram,mass,1,0
+g,gram,mass,0.001,0
+lb,pound,mass,0.45359237,0
+oz,ounce,mass,0.028349523125,0
+st,stone,mass,6.35029318,0
+K,kelvin,temperature,1,0
+degC,degree Celsius,temperature,1,273.15
+degF,degree Fahrenheit,temperature,0.5555555555555556,255.37222222222223
+degR,degree Rankine,temperature,0.5555555555555556,0
+m/s,metre per second,speed,1,0
+km/h,kilometre per hour,speed,0.2777777777777778,0
+mph,mile per hour,speed,0.44704,0
+kn,knot,speed,0.5144444444444445,0

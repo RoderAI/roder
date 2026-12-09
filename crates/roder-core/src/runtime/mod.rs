@@ -36,6 +36,8 @@ mod tool_round;
 mod turn_control;
 mod turn_driver;
 mod turn_followup;
+mod turn_meter;
+pub(crate) use turn_meter::strip_turn_meters;
 mod turn_start;
 mod types;
 mod usage_accounting;
@@ -177,9 +179,9 @@ pub(crate) use types::{
     TurnRunOutcome,
 };
 
-/// Injected when `continue_on_failure_limit` turns a consecutive-tool-failure
-/// limit into a continuation, or as the empty-tool-call persistence nudge, so
-/// the model keeps working instead of ending the turn early.
+/// The empty-tool-call persistence nudge (`empty_tool_call_nudges`, eval and
+/// non-interactive turns only), so the model keeps working instead of ending
+/// the turn early.
 const RELIABILITY_CONTINUATION_PROMPT: &str = "Verify the task is fully complete. If any part remains unfinished or unverified, keep working using the available tools — try an alternative approach if one is failing. Only stop once the solution is complete and verified; if it is already complete, restate your final answer.";
 /// Capacity of the runtime event broadcast ring buffer. Sized for generous
 /// headroom across streaming bursts and brief TUI render stalls.

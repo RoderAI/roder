@@ -14,7 +14,14 @@ impl Runtime {
                 &state.provider,
                 &state.model,
                 transcript,
-                self.compaction_options_for_turn(&state.req.thread_id, !state.compacted_this_turn),
+                crate::compaction::CompactionOptions {
+                    turn_prompt: state.turn_prompt.clone(),
+                    stable_head: state.stable_head.clone(),
+                    ..self.compaction_options_for_turn(
+                        &state.req.thread_id,
+                        !state.compacted_this_turn,
+                    )
+                },
             )
             .await?;
         state.compacted_this_turn |=
@@ -75,10 +82,14 @@ impl Runtime {
                     &state.provider,
                     &state.model,
                     transcript,
-                    self.compaction_options_for_turn(
-                        &state.req.thread_id,
-                        !state.compacted_this_turn,
-                    ),
+                    crate::compaction::CompactionOptions {
+                        turn_prompt: state.turn_prompt.clone(),
+                        stable_head: state.stable_head.clone(),
+                        ..self.compaction_options_for_turn(
+                            &state.req.thread_id,
+                            !state.compacted_this_turn,
+                        )
+                    },
                     Some(transcript_limit.max(1)),
                 )
                 .await?;
@@ -153,23 +164,24 @@ impl Runtime {
             .await?;
         state.transcript.push(error_item);
 
-        // After the first failed recovery, drop the item ahead of the latest
-        // user/error so a second compact can succeed when the suffix itself is
-        // still oversized (e.g. a huge tool result right before the prompt).
+        // After the first failed recovery, shrink older tool outputs so a
+        // second compact can succeed when the retained window itself is still
+        // oversized (e.g. a huge tool result in the newest round).
         if state.context_limit_recovery_attempts > 1 {
-            state.transcript = crate::compaction::strip_last_message_before_error(std::mem::take(
-                &mut state.transcript,
-            ));
+            crate::compaction::shrink_for_context_retry(&mut state.transcript);
         }
 
         let force_options = crate::compaction::CompactionOptions {
             allow_repeat: true,
             force: true,
             hysteresis_baseline: None,
+            calibration: None,
             preserve_hint: Some(
                 "Recover from a provider context/prompt-length limit; preserve the active user goal and recent tool outcomes."
                     .to_string(),
             ),
+            turn_prompt: state.turn_prompt.clone(),
+ stable_head: state.stable_head.clone(),
         };
         let before_len = state.transcript.len();
         let tool_images = self.tool_images(&state.provider, &state.model);
@@ -216,13 +228,11 @@ impl Runtime {
         .await;
 
         // If force-compact did not shrink anything and we still have budget,
-        // strip once more so the next round is not identical.
+        // shrink tool outputs so the next request is not identical.
         if after_tokens >= before_tokens
             && state.context_limit_recovery_attempts < MAX_CONTEXT_LIMIT_RECOVERY_ATTEMPTS
         {
-            state.transcript = crate::compaction::strip_last_message_before_error(std::mem::take(
-                &mut state.transcript,
-            ));
+            crate::compaction::shrink_for_context_retry(&mut state.transcript);
         }
         Ok(true)
     }

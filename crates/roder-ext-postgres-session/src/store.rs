@@ -151,10 +151,12 @@ impl PostgresSessionStore {
         thread_id: &ThreadId,
         item: &TranscriptItem,
     ) -> anyhow::Result<()> {
-        if !matches!(
-            item,
-            TranscriptItem::UserMessage(_) | TranscriptItem::AssistantMessage(_)
-        ) {
+        if item.is_context_block()
+            || !matches!(
+                item,
+                TranscriptItem::UserMessage(_) | TranscriptItem::AssistantMessage(_)
+            )
+        {
             return Ok(());
         }
         let mut metadata = match self.load_metadata(thread_id).await? {

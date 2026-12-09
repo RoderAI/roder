@@ -1,0 +1,11 @@
+{
+  "id": "refactor",
+  "exercises": "small multi-file refactor (read several files, edit 4 files, keep behaviour)",
+  "turns": [
+    "Refactor the shop package: shop/cart.py, shop/invoice.py and shop/report.py each contain their own copy of the cents-to-dollars formatting logic. Extract it into a single function `format_money(cents)` in a new module shop/money.py, make all three modules use it, and delete the duplicated helpers. Behaviour must not change and `python3 -m unittest discover -s tests -t .` must still pass. Do not change the existing tests."
+  ],
+  "turn_timeout_s": 480,
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "unchanged_paths": ["tests"],
+  "extra_check": "refactor_check.py"
+}

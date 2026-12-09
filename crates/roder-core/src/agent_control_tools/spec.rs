@@ -17,6 +17,8 @@ pub(super) const INTERRUPT_AGENT: &str = "interrupt_agent";
 pub(super) const MIN_WAIT_TIMEOUT_MS: u64 = 10_000;
 pub(super) const DEFAULT_WAIT_TIMEOUT_MS: u64 = 30_000;
 pub(super) const MAX_WAIT_TIMEOUT_MS: u64 = 3_600_000;
+/// Shared by every tool that addresses an existing agent.
+pub(super) const AGENT_TARGET: &str = "Task name, path, member id or thread id.";
 
 pub(crate) fn contribute_agent_control_tools(registry: &mut ToolRegistry) -> anyhow::Result<()> {
     for kind in AgentControlToolKind::all() {
@@ -77,21 +79,19 @@ impl AgentControlToolKind {
     fn description(self) -> &'static str {
         match self {
             Self::SpawnAgent => {
-                "Spawn a subagent for a concrete bounded task. The child gets a canonical task path, inherits the live model and reasoning by default, and can recursively use the same agent-control tools up to five levels below /root."
+                "Spawn a subagent with a canonical task path. It inherits the live model and reasoning unless overridden and can spawn its own agents up to five levels below /root."
             }
             Self::MessageBoard => {
-                "Use the durable board shared by this agent team. Post findings in channels, subscribe or notify peers, find work with list_posts, claim work, hand it off directly to another agent, and complete it with evidence."
+                "Durable message board shared by this agent team: channels, posts, notices, and claimable work items."
             }
             Self::SendMessage => {
-                "Queue a message for an existing agent without starting a new turn. Running agents receive it at an inference boundary."
+                "Queue a message for an agent without starting a turn. A running agent receives it at its next inference boundary."
             }
-            Self::FollowupTask => {
-                "Assign follow-up work to an existing non-root agent and start a turn when it is idle."
-            }
+            Self::FollowupTask => "Send work to a non-root agent, starting a turn if it is idle.",
             Self::WaitAgent => "Wait for one or more agents to report a terminal result.",
             Self::ListAgents => "List live agents in the caller's canonical task tree.",
             Self::InterruptAgent => {
-                "Interrupt an agent's current turn without closing its reusable identity."
+                "Interrupt a non-root agent's current turn; the agent stays reusable."
             }
         }
     }
@@ -103,36 +103,24 @@ impl AgentControlToolKind {
                 "properties": {
                     "task_name": {
                         "type": "string",
-                        "description": "Short task name. Roder normalizes it into one path segment. Use the canonical path returned in task_name to address the agent."
+                        "description": "Normalized into one path segment; address the agent by the returned canonical task_name."
                     },
-                    "message": {
-                        "type": "string",
-                        "description": "Initial task or prompt for the spawned subagent."
-                    },
+                    "message": { "type": "string", "description": "Initial prompt." },
                     "agent_type": {
                         "type": "string",
-                        "description": "Optional collaboration label for the subagent (for example, release-audit). This label is allowed with a full-history fork and does not select a model, provider, or tool set."
+                        "description": "Label only (e.g. release-audit); selects no model, provider or tools. Allowed with a full-history fork."
                     },
-                    "model": {
-                        "type": "string",
-                        "description": "Optional model override for the spawned subagent."
-                    },
-                    "model_provider": {
-                        "type": "string",
-                        "description": "Optional provider override for the spawned subagent."
-                    },
-                    "reasoning_effort": {
-                        "type": "string",
-                        "description": "Optional reasoning-effort override. Omit to inherit the parent effort."
-                    },
+                    "model": { "type": "string" },
+                    "model_provider": { "type": "string" },
+                    "reasoning_effort": { "type": "string" },
                     "fork_turns": {
                         "type": "string",
-                        "description": "Context to fork: `all` (default), `none`, or a positive integer string for the latest N turns. Full-history forks inherit the parent model, provider, and reasoning effort; agent_type remains an allowed collaboration label, but model, model_provider, and reasoning_effort overrides are rejected."
+                        "description": "History to fork: `all` (default), `none`, or a positive integer string N for the latest N turns. With `all`, model, model_provider and reasoning_effort overrides are rejected."
                     },
                     "workspace_isolation": {
                         "type": "string",
                         "enum": ["shared", "worktree"],
-                        "description": "Filesystem isolation, separate from fork_turns. shared (default) uses the caller's workspace. worktree creates an owned local Git checkout from committed HEAD; dirty sources and remote runners are rejected. Uncommitted changes are not copied. Completed agents retain their checkout for review; cleanup is explicit and refuses dirty worktrees."
+                        "description": "shared (default): the caller's workspace. worktree: a new local Git checkout of committed HEAD without uncommitted changes, rejected for dirty sources and remote runners, kept after completion until explicitly cleaned up."
                     }
                 },
                 "required": ["task_name", "message"],
@@ -142,14 +130,8 @@ impl AgentControlToolKind {
             Self::SendMessage | Self::FollowupTask => json!({
                 "type": "object",
                 "properties": {
-                    "target": {
-                        "type": "string",
-                        "description": "Agent target from spawn_agent or list_agents. Accepts a task name, member id, thread id, canonical path, or relative path."
-                    },
-                    "message": {
-                        "type": "string",
-                        "description": "Message text for the subagent."
-                    }
+                    "target": { "type": "string", "description": AGENT_TARGET },
+                    "message": { "type": "string" }
                 },
                 "required": ["target", "message"],
                 "additionalProperties": false
@@ -159,13 +141,13 @@ impl AgentControlToolKind {
                 "properties": {
                     "target": {
                         "type": "string",
-                        "description": "Optional subagent target. Omit to wait for any subagent owned by this caller thread."
+                        "description": "Omit to wait for any agent this thread owns."
                     },
                     "timeout_ms": {
                         "type": "integer",
                         "minimum": MIN_WAIT_TIMEOUT_MS,
                         "maximum": MAX_WAIT_TIMEOUT_MS,
-                        "description": "Maximum time to wait in milliseconds. Defaults to 30000."
+                        "default": DEFAULT_WAIT_TIMEOUT_MS
                     }
                 },
                 "additionalProperties": false
@@ -173,20 +155,14 @@ impl AgentControlToolKind {
             Self::ListAgents => json!({
                 "type": "object",
                 "properties": {
-                    "path_prefix": {
-                        "type": "string",
-                        "description": "Optional task-name prefix."
-                    }
+                    "path_prefix": { "type": "string" }
                 },
                 "additionalProperties": false
             }),
             Self::InterruptAgent => json!({
                 "type": "object",
                 "properties": {
-                    "target": {
-                        "type": "string",
-                        "description": "Non-root agent target from spawn_agent or list_agents."
-                    }
+                    "target": { "type": "string", "description": AGENT_TARGET }
                 },
                 "required": ["target"],
                 "additionalProperties": false
@@ -416,8 +392,9 @@ mod tests {
             .and_then(serde_json::Value::as_str)
             .expect("fork_turns description");
 
-        assert!(agent_type.contains("allowed with a full-history fork"));
-        assert!(fork_turns.contains("agent_type remains an allowed collaboration label"));
+        assert!(agent_type.contains("Allowed with a full-history fork"));
+        assert!(fork_turns.contains("overrides are rejected"));
+        assert!(!fork_turns.contains("agent_type"));
     }
 
     #[test]

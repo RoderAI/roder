@@ -343,6 +343,13 @@ async fn exec_command_remote_output_uses_exec_truncation_shape() {
     let output = result.data["aggregated_output"].as_str().unwrap();
     assert!(output.starts_with("[120 bytes omitted]\n"));
     assert!(output.ends_with("xxxxxxxx"));
+    let full = result.data[roder_api::tools::TOOL_RESULT_FULL_TEXT_KEY]
+        .as_str()
+        .unwrap();
+    assert!(
+        full.ends_with(&format!("Output:\n{}", "x".repeat(128))),
+        "{full}"
+    );
 
     let _ = std::fs::remove_dir_all(root);
 }

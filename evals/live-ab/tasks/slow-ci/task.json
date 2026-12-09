@@ -1,0 +1,10 @@
+{
+  "id": "slow-ci",
+  "exercises": "a CI command that runs ~50 s before reporting (command early-return, yield/poll behaviour, shell timeouts)",
+  "turns": [
+    "CI is red for this repository. Run ./ci.sh (it takes about a minute) to see what fails, fix the code in the inventory package (not the tests), then run ./ci.sh again and confirm it passes."
+  ],
+  "turn_timeout_s": 720,
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "unchanged_paths": ["tests", "ci.sh", "tools"]
+}

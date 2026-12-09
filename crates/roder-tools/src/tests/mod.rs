@@ -1,4 +1,5 @@
 mod path_and_artifacts;
+mod schema_diet;
 mod search_and_paging;
 
 use std::path::{Path, PathBuf};

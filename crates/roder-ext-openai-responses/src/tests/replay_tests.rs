@@ -208,6 +208,8 @@ fn switching_from_supergrok_strips_reasoning_status_for_openai_and_codex() {
         ] {
             let mut request = super::request();
             request.model.provider = provider.to_string();
+            // Codex would lead the input with the instruction message.
+            request.instructions.system = None;
             request.transcript = vec![TranscriptItem::ProviderMetadata(metadata)];
             let original = request.transcript.clone();
 
@@ -246,6 +248,8 @@ fn switching_from_supergrok_bounds_replayed_item_ids_without_changing_call_ids()
         for compacted in [false, true] {
             let mut request = super::request();
             request.model.provider = provider.to_string();
+            // Codex would lead the input with the instruction message.
+            request.instructions.system = None;
             request.transcript = if compacted {
                 vec![TranscriptItem::ProviderMetadata(json!({
                     "compacted_input": [reasoning.clone(), call.clone(), output.clone()]

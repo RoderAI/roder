@@ -1,0 +1,15 @@
+{
+  "id": "hard/three-turn",
+  "exercises": "three user turns on one thread (`exec`, then `exec resume` twice) with requirements that build on each other: cross-turn prompt-cache reuse over a growing history, per-turn checks",
+  "turns": [
+    "Implement `plan(tasks)` in sched/plan.py. It takes a list of `Task` (sched/model.py) and returns the task ids in an order where every task comes after all of its dependencies. Whenever several tasks are ready, pick the one with the highest priority first, then the shorter duration, then the smaller id. A dependency on an id that is not in the list raises `UnknownDependency` (already defined in sched/plan.py) with `.task` and `.dependency` set. Add unit tests to tests/test_plan.py and make sure `python3 -m unittest discover -s tests -t .` passes.",
+    "Two additions to sched/plan.py. (1) `plan` must detect dependency cycles and raise `CycleError` (define it as a ValueError subclass) with a `.cycle` attribute: the ids on the cycle as a list that follows dependency edges (from a task to one of its dependencies), starts and ends with the smallest id on the cycle, e.g. [\"a\", \"c\", \"b\", \"a\"]. If there are several cycles, report the one containing the smallest id that is on any cycle. (2) Add `critical_path(tasks)` returning `(total, ids)`: the chain of dependencies with the largest total duration, ids listed from the first task to run to the last; break ties by preferring the lexicographically smallest list of ids. Unknown dependencies and cycles raise the same errors as `plan`. Add tests and keep the suite passing.",
+    "Add a command line: `python3 -m sched FILE.json` loads tasks with `sched.load.load_tasks` and prints the plan, one line per task: `<n>. <id> (<duration>m)` numbered from 1. `--critical` prints instead `critical path: <id> -> <id> ... (<total>m)`. `--format json` prints JSON instead: `{\"plan\": [ids]}` or, with --critical, `{\"critical_path\": [ids], \"total\": <total>}`. On a cycle, print `error: cycle a -> c -> b -> a` to stderr and exit with status 2; on an unknown dependency print `error: <task> depends on unknown task <dependency>` to stderr and exit with status 2. Document the command in README.md, add tests, and keep the suite passing."
+  ],
+  "turn_timeout_s": 480,
+  "solution_script": "solve.py",
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "hidden_pattern": "test_hidden*.py",
+  "hidden_pattern_by_turn": ["test_hidden_t1*.py", "test_hidden_t[12]*.py"],
+  "unchanged_paths": ["sched/model.py", "sched/load.py", "examples"]
+}
