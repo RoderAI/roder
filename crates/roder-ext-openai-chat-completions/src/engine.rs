@@ -293,9 +293,10 @@ async fn stream_chat_completions_with_customizer(
     customize(&request, &mut body);
 
     let url = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
+    let headers = resolved_request_headers(&config, &request);
     let options = HttpRequestOptions::new(&config.provider_name, "Chat Completions")
         .with_auth(&config.auth)
-        .with_headers(&config.headers)
+        .with_headers(&headers)
         .with_policy(request.runtime.reliability.as_ref());
     let sse = post_sse(shared_http_client(), &url, &body, &options).await?;
 
@@ -323,4 +324,105 @@ async fn stream_chat_completions_with_customizer(
     };
 
     Ok(Box::pin(stream))
+}
+
+fn openrouter_session_id(key: &str) -> &str {
+    match key.char_indices().nth(256) {
+        Some((end, _)) => &key[..end],
+        None => key,
+    }
+}
+
+fn is_openrouter_endpoint(config: &ChatCompletionsRequestConfig) -> bool {
+    if config.provider_name.eq_ignore_ascii_case("openrouter") {
+        return true;
+    }
+    reqwest::Url::parse(&config.base_url)
+        .ok()
+        .and_then(|url| {
+            url.host_str()
+                .map(|host| host.eq_ignore_ascii_case("openrouter.ai"))
+        })
+        .unwrap_or(false)
+}
+
+fn resolved_request_headers(
+    config: &ChatCompletionsRequestConfig,
+    request: &AgentInferenceRequest,
+) -> Vec<(String, String)> {
+    let mut headers = config.headers.clone();
+    let header_name = config
+        .session_id_header
+        .or_else(|| is_openrouter_endpoint(config).then_some("x-session-id"));
+    if let Some(name) = header_name
+        && !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(name))
+    {
+        let raw_key = request
+            .runtime
+            .prompt_cache_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                request
+                    .runtime
+                    .trace_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            });
+        if let Some(key) = raw_key {
+            let value = if name.eq_ignore_ascii_case("x-session-id") {
+                openrouter_session_id(key)
+            } else {
+                key
+            };
+            headers.push((name.to_string(), value.to_string()));
+        }
+    }
+    headers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use roder_api::inference::{InstructionBundle, ModelSelection};
+    use roder_api::tools::ToolChoice;
+
+    #[test]
+    fn openrouter_endpoint_detection_requires_exact_host_or_provider_name() {
+        let mut req = AgentInferenceRequest {
+            model: ModelSelection::roder("custom", "deepseek/deepseek-v4.1-flash"),
+            instructions: InstructionBundle::default(),
+            transcript: Vec::new(),
+            tools: Vec::new(),
+            tool_choice: ToolChoice::Auto,
+            reasoning: Default::default(),
+            output: Default::default(),
+            runtime: Default::default(),
+            metadata: json!({}),
+        };
+        req.runtime.trace_id = Some("sess-1".into());
+
+        let exact =
+            ChatCompletionsRequestConfig::bearer("Custom", "https://openrouter.ai/api/v1", "k");
+        assert!(
+            resolved_request_headers(&exact, &req)
+                .iter()
+                .any(|(k, v)| k == "x-session-id" && v == "sess-1")
+        );
+
+        for spoofed in [
+            "https://proxy.example.test/openrouter.ai/v1",
+            "https://openrouter.ai.example.test/v1",
+        ] {
+            let cfg = ChatCompletionsRequestConfig::bearer("Custom", spoofed, "k");
+            assert!(
+                !resolved_request_headers(&cfg, &req)
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("x-session-id")),
+                "must not send x-session-id to {spoofed}"
+            );
+        }
+    }
 }

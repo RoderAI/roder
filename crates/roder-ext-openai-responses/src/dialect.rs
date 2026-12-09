@@ -382,6 +382,10 @@ impl ResponsesDialect for OpenRouterDialect {
         }
     }
 
+    fn conversation_id_header<'a>(&self, thread_id: &'a str) -> Option<(&'static str, &'a str)> {
+        (!thread_id.is_empty()).then(|| ("x-session-id", openrouter_session_id(thread_id)))
+    }
+
     fn contextualize_transport_error(&self, err: anyhow::Error) -> anyhow::Error {
         let message = openrouter_error_message(&err.to_string());
         err.context(message)

@@ -7,9 +7,11 @@ use roder_api::inference::{
 use roder_api::sse::{SseDecoder, SseFrame};
 use roder_api::tool_schema::ToolNameMapper;
 use roder_api::transcript::TranscriptItem;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::dialect::ChatStreamOptions;
+
+const CHAT_REASONING_FIELDS: [&str; 3] = ["reasoning_content", "reasoning", "reasoning_text"];
 
 #[derive(Debug)]
 pub struct ChatStreamState {
@@ -20,6 +22,10 @@ pub struct ChatStreamState {
     provider_response_id: Option<String>,
     usage: Option<TokenUsage>,
     metadata_chunks: Vec<Value>,
+    reasoning_field: Option<&'static str>,
+    full_reasoning: String,
+    reasoning_details: Vec<Value>,
+    reasoning_opaque: Option<String>,
     options: ChatStreamOptions,
     estimated_prompt_tokens: u32,
     estimated_completion_tokens: u32,
@@ -52,6 +58,10 @@ impl ChatStreamState {
             provider_response_id: None,
             usage: None,
             metadata_chunks: Vec::new(),
+            reasoning_field: None,
+            full_reasoning: String::new(),
+            reasoning_details: Vec::new(),
+            reasoning_opaque: None,
             options,
             estimated_prompt_tokens,
             estimated_completion_tokens: 0,
@@ -111,13 +121,27 @@ impl ChatStreamState {
     }
 
     fn handle_delta(&mut self, delta: &Value, events: &mut Vec<InferenceEvent>) {
-        if let Some(reasoning) = first_string(delta, &["reasoning_content", "reasoning"])
-            && self.should_emit_text(reasoning)
+        if let Some((field, reasoning)) = first_nonempty_string(delta, &CHAT_REASONING_FIELDS) {
+            if self.reasoning_field.is_none() {
+                self.reasoning_field = Some(field);
+            }
+            self.full_reasoning.push_str(reasoning);
+            if self.should_emit_text(reasoning) {
+                self.add_estimated_tokens(reasoning);
+                events.push(InferenceEvent::ReasoningDelta(ReasoningDelta {
+                    text: reasoning.to_string(),
+                }));
+            }
+        }
+        if let Some(opaque) = delta.get("reasoning_opaque").and_then(Value::as_str)
+            && !opaque.is_empty()
         {
-            self.add_estimated_tokens(reasoning);
-            events.push(InferenceEvent::ReasoningDelta(ReasoningDelta {
-                text: reasoning.to_string(),
-            }));
+            self.reasoning_opaque = Some(opaque.to_string());
+        }
+        if let Some(details) = delta.get("reasoning_details").and_then(Value::as_array) {
+            for detail in details {
+                append_openai_reasoning_detail(&mut self.reasoning_details, detail);
+            }
         }
         if let Some(content) = delta.get("content").and_then(Value::as_str)
             && self.should_emit_text(content)
@@ -243,9 +267,30 @@ impl ChatStreamState {
                 self.estimated_prompt_tokens.saturating_add(completion),
             )));
         }
-        events.push(InferenceEvent::ProviderMetadata(json!({
+        let mut provider_meta = json!({
             "chunks": self.metadata_chunks,
-        })));
+        });
+        if let Some(obj) = provider_meta.as_object_mut() {
+            if !self.reasoning_details.is_empty() {
+                obj.insert(
+                    "reasoning_details".to_string(),
+                    Value::Array(self.reasoning_details),
+                );
+            }
+            if let Some(opaque) = self.reasoning_opaque {
+                obj.insert("reasoning_opaque".to_string(), Value::String(opaque));
+            }
+            if let Some(field) = self.reasoning_field {
+                obj.insert(
+                    "reasoning_field".to_string(),
+                    Value::String(field.to_string()),
+                );
+            }
+            if !self.full_reasoning.is_empty() {
+                obj.insert("reasoning".to_string(), Value::String(self.full_reasoning));
+            }
+        }
+        events.push(InferenceEvent::ProviderMetadata(provider_meta));
         events.push(InferenceEvent::Completed(CompletionMetadata {
             stop_reason: self.stop_reason,
             provider_response_id: self.provider_response_id,
@@ -361,7 +406,238 @@ fn number_to_u32(value: Option<&Value>) -> Option<u32> {
     value?.as_u64().and_then(|n| u32::try_from(n).ok())
 }
 
-fn first_string<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    keys.iter()
-        .find_map(|key| value.get(*key).and_then(Value::as_str))
+fn first_nonempty_string<'a>(
+    value: &'a Value,
+    keys: &[&'static str],
+) -> Option<(&'static str, &'a str)> {
+    keys.iter().find_map(|key| {
+        value
+            .get(*key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|s| (*key, s))
+    })
+}
+
+fn is_openai_reasoning_detail(detail: &Value) -> bool {
+    let Some(obj) = detail.as_object() else {
+        return false;
+    };
+    let valid_opt_str = |key: &str| match obj.get(key) {
+        None | Some(Value::Null) => true,
+        Some(v) => v.is_string(),
+    };
+    if !valid_opt_str("id")
+        || !obj.get("format").is_none_or(Value::is_string)
+        || !obj.get("index").is_none_or(Value::is_number)
+    {
+        return false;
+    }
+    match obj.get("type").and_then(Value::as_str) {
+        Some("reasoning.summary") => obj.get("summary").is_some_and(Value::is_string),
+        Some("reasoning.encrypted") => obj.get("data").is_some_and(Value::is_string),
+        Some("reasoning.text") => {
+            obj.get("text").is_some_and(Value::is_string) && valid_opt_str("signature")
+        }
+        _ => false,
+    }
+}
+
+fn fill_common_reasoning_detail_fields(target: &mut Map<String, Value>, src: &Map<String, Value>) {
+    if target.get("id").is_none_or(Value::is_null)
+        && let Some(id) = src.get("id")
+        && !id.is_null()
+    {
+        target.insert("id".to_string(), id.clone());
+    }
+    if target
+        .get("format")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+        && let Some(fmt) = src.get("format")
+        && fmt.as_str().is_some_and(|s| !s.is_empty())
+    {
+        target.insert("format".to_string(), fmt.clone());
+    }
+    if target.get("index").is_none_or(Value::is_null)
+        && let Some(idx) = src.get("index")
+        && !idx.is_null()
+    {
+        target.insert("index".to_string(), idx.clone());
+    }
+}
+
+fn same_reasoning_detail_slot(last: &Map<String, Value>, src: &Map<String, Value>) -> bool {
+    let last_idx = last.get("index").filter(|v| !v.is_null());
+    let src_idx = src.get("index").filter(|v| !v.is_null());
+    if let (Some(a), Some(b)) = (last_idx, src_idx)
+        && a != b
+    {
+        return false;
+    }
+    let last_id = last
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let src_id = src
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    if let (Some(a), Some(b)) = (last_id, src_id)
+        && a != b
+    {
+        return false;
+    }
+    true
+}
+
+/// Coalesces OpenRouter `reasoning_details` deltas into logical entries matching
+/// OpenRouter / `pi-ai` replay expectations (`reasoning.text` and `reasoning.summary`
+/// concatenate sequentially while `reasoning.encrypted` stays discrete).
+pub(crate) fn append_openai_reasoning_detail(details: &mut Vec<Value>, detail: &Value) {
+    if !is_openai_reasoning_detail(detail) {
+        return;
+    }
+    let Some(src) = detail.as_object() else {
+        return;
+    };
+    let kind = src.get("type").and_then(Value::as_str);
+    if kind == Some("reasoning.text")
+        && let Some(last) = details.last_mut().and_then(Value::as_object_mut)
+        && last.get("type").and_then(Value::as_str) == Some("reasoning.text")
+        && same_reasoning_detail_slot(last, src)
+    {
+        let existing = last.get("text").and_then(Value::as_str).unwrap_or("");
+        let delta = src.get("text").and_then(Value::as_str).unwrap_or("");
+        last.insert(
+            "text".to_string(),
+            Value::String(format!("{existing}{delta}")),
+        );
+        if last
+            .get("signature")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+            && let Some(sig) = src.get("signature")
+            && sig.as_str().is_some_and(|s| !s.is_empty())
+        {
+            last.insert("signature".to_string(), sig.clone());
+        }
+        fill_common_reasoning_detail_fields(last, src);
+        return;
+    }
+    if kind == Some("reasoning.summary")
+        && let Some(last) = details.last_mut().and_then(Value::as_object_mut)
+        && last.get("type").and_then(Value::as_str) == Some("reasoning.summary")
+        && same_reasoning_detail_slot(last, src)
+    {
+        let existing = last.get("summary").and_then(Value::as_str).unwrap_or("");
+        let delta = src.get("summary").and_then(Value::as_str).unwrap_or("");
+        last.insert(
+            "summary".to_string(),
+            Value::String(format!("{existing}{delta}")),
+        );
+        fill_common_reasoning_detail_fields(last, src);
+        return;
+    }
+    details.push(detail.clone());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coalesces_reasoning_details_text_and_tracks_field_and_opaque() {
+        let mut state = ChatStreamState::new(ToolNameMapper::default());
+        for chunk in [
+            json!({
+                "id": "gen-1",
+                "choices": [{ "delta": {
+                    "reasoning": "step 1 ",
+                    "reasoning_details": [{ "type": "reasoning.text", "text": "step 1 ", "format": "unknown", "index": 0 }]
+                }}]
+            }),
+            json!({
+                "id": "gen-1",
+                "choices": [{ "delta": {
+                    "reasoning": "step 2",
+                    "reasoning_details": [
+                        { "type": "reasoning.text", "text": "step 2", "signature": "sig-1", "index": 0 },
+                        { "type": "reasoning.encrypted", "data": "enc-blob" }
+                    ],
+                    "reasoning_opaque": "op-9"
+                }, "finish_reason": "stop" }]
+            }),
+        ] {
+            state.push_sse_data(&chunk.to_string()).unwrap();
+        }
+        let events = state.finish();
+        let meta = events
+            .iter()
+            .find_map(|ev| match ev {
+                InferenceEvent::ProviderMetadata(v) => Some(v),
+                _ => None,
+            })
+            .expect("ProviderMetadata");
+        assert_eq!(meta["reasoning_field"], "reasoning");
+        assert_eq!(meta["reasoning"], "step 1 step 2");
+        assert_eq!(meta["reasoning_opaque"], "op-9");
+        let details = meta["reasoning_details"].as_array().unwrap();
+        assert_eq!(details.len(), 2);
+        assert_eq!(details[0]["text"], "step 1 step 2");
+        assert_eq!(details[0]["signature"], "sig-1");
+        assert_eq!(details[1]["type"], "reasoning.encrypted");
+    }
+
+    #[test]
+    fn emits_reasoning_text_delta_key() {
+        let mut state = ChatStreamState::new(ToolNameMapper::default());
+        let evs = state
+            .push_sse_data(
+                &json!({
+                    "choices": [{ "delta": { "reasoning_text": "alt field" }, "finish_reason": "stop" }]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, InferenceEvent::ReasoningDelta(d) if d.text == "alt field"))
+        );
+        let finished = state.finish();
+        let meta = finished
+            .iter()
+            .find_map(|ev| match ev {
+                InferenceEvent::ProviderMetadata(v) => Some(v),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(meta["reasoning_field"], "reasoning_text");
+        assert_eq!(meta["reasoning"], "alt field");
+    }
+
+    #[test]
+    fn does_not_merge_reasoning_details_with_distinct_index_or_id() {
+        let mut details = Vec::new();
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r0", "index": 0, "text": "first " }),
+        );
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r0", "index": 0, "text": "cont" }),
+        );
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r0", "index": 1, "text": "second index" }),
+        );
+        append_openai_reasoning_detail(
+            &mut details,
+            &json!({ "type": "reasoning.text", "id": "r1", "index": 1, "text": "distinct id" }),
+        );
+        assert_eq!(details.len(), 3);
+        assert_eq!(details[0]["text"], "first cont");
+        assert_eq!(details[1]["text"], "second index");
+        assert_eq!(details[2]["text"], "distinct id");
+    }
 }
