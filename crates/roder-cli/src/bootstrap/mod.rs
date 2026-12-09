@@ -76,11 +76,11 @@ pub(crate) async fn build_runtime_with_config(
         || configured_model
             .as_deref()
             .is_some_and(|model| model.eq_ignore_ascii_case(MODEL_AUTO));
+    let (auto_baseline_provider, auto_baseline_model) =
+        select_initial_auto_baseline(&keys, &custom_inference_provider_configs);
     if auto_mode_requested {
-        let (baseline_provider, baseline_model) =
-            select_initial_auto_baseline(&keys, &custom_inference_provider_configs);
-        default_provider = baseline_provider;
-        configured_model = Some(baseline_model);
+        default_provider = auto_baseline_provider.clone();
+        configured_model = Some(auto_baseline_model.clone());
     }
     if let Some(repair) = repair_unregistered_default_provider(
         &default_provider,
@@ -109,15 +109,20 @@ pub(crate) async fn build_runtime_with_config(
             DEFAULT_MODEL_ID.to_string()
         }
     });
-    let effective_inference_router_cfg = if auto_mode_requested {
-        Some(auto_and_mcp::auto_frontier_router_config(
-            cfg.inference_router.as_ref(),
-            &default_provider,
-            &default_model,
-        ))
+    let (router_baseline_provider, router_baseline_model) = if auto_mode_requested {
+        (default_provider.as_str(), default_model.as_str())
     } else {
-        cfg.inference_router.clone()
+        (
+            auto_baseline_provider.as_str(),
+            auto_baseline_model.as_str(),
+        )
     };
+    let effective_inference_router_cfg = auto_and_mcp::resolve_effective_inference_router_config(
+        cfg.inference_router.as_ref(),
+        auto_mode_requested,
+        router_baseline_provider,
+        router_baseline_model,
+    );
     let inference_router =
         resolve_inference_router_config(effective_inference_router_cfg.as_ref())?;
     let agent_swarm_config = roder_config::resolve_agent_swarm_config(cfg.agent_swarm.as_ref());

@@ -1,6 +1,23 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub(crate) fn resolve_effective_inference_router_config(
+    existing: Option<&roder_config::InferenceRouterConfig>,
+    auto_mode_requested: bool,
+    baseline_provider: &str,
+    baseline_model: &str,
+) -> Option<roder_config::InferenceRouterConfig> {
+    if auto_mode_requested || existing.is_none() {
+        Some(auto_frontier_router_config(
+            existing,
+            baseline_provider,
+            baseline_model,
+        ))
+    } else {
+        existing.cloned()
+    }
+}
+
 pub(crate) fn auto_frontier_router_config(
     existing: Option<&roder_config::InferenceRouterConfig>,
     baseline_provider: &str,
@@ -86,4 +103,66 @@ pub(crate) async fn discover_http_mcp_extension(
         .await
         .ok()?;
     (ext.tool_count() > 0).then(|| Arc::new(ext) as Arc<dyn roder_api::extension::RoderExtension>)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_effective_inference_router_config;
+
+    #[test]
+    fn enables_auto_frontier_by_default_when_config_is_unset() {
+        let cfg = resolve_effective_inference_router_config(
+            None,
+            false,
+            "claude-code",
+            "claude-fable-5-2",
+        )
+        .expect("default router config should be enabled");
+
+        assert!(cfg.enabled);
+        assert_eq!(cfg.router.as_deref(), Some("local"));
+        assert_eq!(cfg.baseline_provider.as_deref(), Some("claude-code"));
+        assert_eq!(cfg.baseline_model.as_deref(), Some("claude-fable-5-2"));
+        assert_eq!(
+            cfg.extension["auto_frontier"],
+            serde_json::Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn respects_explicitly_disabled_router_when_auto_mode_not_requested() {
+        let existing = roder_config::InferenceRouterConfig {
+            enabled: false,
+            ..Default::default()
+        };
+        let cfg = resolve_effective_inference_router_config(
+            Some(&existing),
+            false,
+            "claude-code",
+            "claude-fable-5-2",
+        )
+        .expect("existing config should be preserved");
+
+        assert!(!cfg.enabled);
+    }
+
+    #[test]
+    fn forces_router_enabled_when_auto_mode_is_requested() {
+        let existing = roder_config::InferenceRouterConfig {
+            enabled: false,
+            ..Default::default()
+        };
+        let cfg = resolve_effective_inference_router_config(
+            Some(&existing),
+            true,
+            "claude-code",
+            "claude-fable-5-2",
+        )
+        .expect("auto mode should enable router");
+
+        assert!(cfg.enabled);
+        assert_eq!(cfg.router.as_deref(), Some("local"));
+        assert_eq!(cfg.baseline_provider.as_deref(), Some("claude-code"));
+        assert_eq!(cfg.baseline_model.as_deref(), Some("claude-fable-5-2"));
+    }
 }
