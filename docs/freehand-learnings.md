@@ -1140,7 +1140,15 @@ Sizes are `o200k` tokens of the request body unless marked.
   window; the record is stored as JSON, as before.
 - `/compact` storing its summary at the end of the latest turn is covered by
   runtime tests; the TUI was not driven.
-- The Codex HTTP fallback still does not carry the turn-state token.
+- The Codex HTTP fallback did not carry the turn-state token on this
+  branch. Master has since added it independently (#317, an in-process
+  cache keyed by account and thread), along with its own move of
+  `instructions` into a leading developer message for Codex and GPT-6.2+
+  in the streaming path. After the rebase both are present: this branch's
+  placement runs first in the request mapping (and covers native
+  compaction), so master's move is a no-op for Codex. The live numbers in
+  this document were measured before the rebase and not rerun on the merged
+  build.
 - The overflow and in-turn retention budgets are still untuned.
 
 ## Live A/B Round 4 (failable tasks, reduced window)
