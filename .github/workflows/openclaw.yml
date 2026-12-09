@@ -31,8 +31,11 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           mkdir -p apt-lists/partial node-libs
-          apt-get -o Dir::State::lists="$PWD/apt-lists" -o Debug::NoLocking=true update -qq
-          apt-get -o Dir::State::lists="$PWD/apt-lists" download libatomic1 tini
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu $VERSION_CODENAME main universe" > ubuntu.list
+          apt_options=(-o "Dir::State::lists=$PWD/apt-lists" -o "Dir::Etc::sourcelist=$PWD/ubuntu.list" -o Dir::Etc::sourceparts=-)
+          apt-get "${apt_options[@]}" -o Debug::NoLocking=true -o APT::Update::Error-Mode=any update -qq
+          apt-get "${apt_options[@]}" download libatomic1 tini
           for package in ./*.deb; do dpkg-deb -x "$package" node-libs; done
           echo "$PWD/node-libs/usr/bin" >> "$GITHUB_PATH"
           echo "LD_LIBRARY_PATH=$PWD/node-libs/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
