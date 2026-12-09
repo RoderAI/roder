@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.4.46"
+version = "0.4.47"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -4177,7 +4177,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4377,7 +4377,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4492,7 +4492,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-anthropic"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4591,7 +4591,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-claude-code"
-version = "0.4.10"
+version = "0.4.11"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4864,7 +4864,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-inference-router"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5850,7 +5850,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.4.23"
+version = "0.4.24"
 dependencies = [
  "anyhow",
  "async-trait",
