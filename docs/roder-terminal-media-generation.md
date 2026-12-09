@@ -5,11 +5,10 @@ Roder models generated images and videos as provider-neutral media artifacts. Pr
 ## Tools
 
 - `media_generate_image`: create one or more image artifacts with the configured image provider (see `docs/roder-image-generation-providers.md`).
-- `media_generate_video`: create a video artifact (deterministic fake only).
 - `media_describe`: inspect artifact metadata without reading bytes.
 - `media_attach`: convert artifact bytes into an attachment payload.
 
-`media_generate_image` routes through first-class image generation providers (`openai`, `google`) registered as extension-host media generators, falling back to the deterministic offline `fake` provider when nothing is configured. Live image generation requires per-provider API keys (`OPENAI_API_KEY`; `GEMINI_API_KEY` or `GEMINI_API_TOKEN`), and live tests stay opt-in behind `RODER_OPENAI_IMAGE_LIVE=1` / `RODER_GEMINI_IMAGE_LIVE=1`.
+`media_generate_image` routes through first-class image generation providers (`openai`, `google`) registered as extension-host media generators, falling back to the deterministic offline `fake` provider when nothing is configured. The tool is advertised to the model only when a provider other than `fake` has a key or `[media.image_generation] default_provider` names a provider. Live image generation requires per-provider API keys (`OPENAI_API_KEY`; `GEMINI_API_KEY` or `GEMINI_API_TOKEN`), and live tests stay opt-in behind `RODER_OPENAI_IMAGE_LIVE=1` / `RODER_GEMINI_IMAGE_LIVE=1`.
 
 ## Storage
 
@@ -36,7 +35,7 @@ Events:
 
 ## TUI Behavior
 
-The TUI has compact media rows that show provider, MIME type, byte size, artifact path, and preview fallback labels. If inline image protocols are unavailable, the preview degrades to metadata and a path. Media palette entries seed `/imagegen` and `/videogen` prompts.
+The TUI has compact media rows that show provider, MIME type, byte size, artifact path, and preview fallback labels. If inline image protocols are unavailable, the preview degrades to metadata and a path. Media palette entries seed `/imagegen` prompts.
 
 Generated image attachments reuse the existing image attachment path, so providers that support image input receive base64 data URLs.
 

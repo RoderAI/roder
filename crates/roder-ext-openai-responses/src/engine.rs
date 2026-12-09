@@ -31,7 +31,7 @@ use crate::response_stream::stream_responses_sse_with_options;
 use crate::response_transport::{
     codex_turn_state_key, is_codex_backend_url, send_responses_request_with_codex_state,
 };
-use crate::response_websocket::{try_websocket_stream, websocket_requested};
+use crate::response_websocket::{WebsocketTarget, try_websocket_stream, websocket_requested};
 use crate::tool_definitions::openai_provider_native_tool_search;
 
 pub struct OpenAiResponsesEngine {
@@ -46,6 +46,9 @@ pub struct OpenAiResponsesEngine {
     openrouter_routing: Option<OpenRouterRouting>,
     service_tier: Option<String>,
     provider_capabilities: ResponsesProviderCapabilities,
+    /// A custom provider's configured `context_window`; it replaces the
+    /// window discovered from `/models` in this engine's model metadata.
+    context_window: Option<u32>,
 }
 
 impl OpenAiResponsesEngine {
@@ -85,6 +88,7 @@ impl OpenAiResponsesEngine {
             service_tier: None,
             openrouter_routing,
             provider_capabilities: Default::default(),
+            context_window: None,
         }
     }
 
@@ -105,6 +109,7 @@ impl OpenAiResponsesEngine {
             service_tier: None,
             openrouter_routing: Some(OpenRouterRouting::default()),
             provider_capabilities: Default::default(),
+            context_window: None,
         }
     }
 
@@ -126,6 +131,7 @@ impl OpenAiResponsesEngine {
             headers: Vec::new(),
             dialect: Arc::new(FireworksDialect),
             provider_capabilities: Default::default(),
+            context_window: None,
             discover_models: true,
             refresh_in_flight: Arc::new(AtomicBool::new(false)),
             service_tier: None,
@@ -152,7 +158,15 @@ impl OpenAiResponsesEngine {
             service_tier: None,
             openrouter_routing: None,
             provider_capabilities: capabilities,
+            context_window: None,
         }
+    }
+
+    /// Report `context_window` as every model's window, for a custom endpoint
+    /// whose deployed limit differs from what its `/models` advertises.
+    pub fn with_context_window(mut self, context_window: Option<u32>) -> Self {
+        self.context_window = context_window.filter(|window| *window > 0);
+        self
     }
 
     /// Override the Responses dialect used by this engine.
@@ -286,12 +300,16 @@ impl InferenceEngine for OpenAiResponsesEngine {
                 self.schedule_model_refresh();
             }
         }
-        if let Some(entry) = cached
-            && !entry.models.is_empty()
-        {
-            return Ok(entry.models);
+        let mut models = match cached {
+            Some(entry) if !entry.models.is_empty() => entry.models,
+            _ => models_for_provider(&self.provider_id, false),
+        };
+        if let Some(window) = self.context_window {
+            for model in &mut models {
+                model.context_window = Some(window);
+            }
         }
-        Ok(models_for_provider(&self.provider_id, false))
+        Ok(models)
     }
 
     fn requires_native_compaction(&self) -> bool {
@@ -382,10 +400,13 @@ impl InferenceEngine for OpenAiResponsesEngine {
             && body.get("context_management").is_none()
             && websocket_requested(&self.base_url)
             && let Some(stream) = try_websocket_stream(
-                &self.base_url,
-                api_key,
-                &request_headers,
-                ctx.thread_id,
+                WebsocketTarget {
+                    base_url: &self.base_url,
+                    token: api_key,
+                    headers: &request_headers,
+                    thread_id: ctx.thread_id,
+                    turn_id: ctx.turn_id,
+                },
                 &body,
                 tool_name_map.clone(),
                 continuation.clone(),

@@ -98,7 +98,8 @@ mod tests {
             let context = runtime
                 .transcript_for_turn(&request, &current)
                 .await
-                .unwrap();
+                .unwrap()
+                .items;
             let results: Vec<_> = context
                 .iter()
                 .filter_map(|item| match item {

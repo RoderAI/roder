@@ -1,0 +1,13 @@
+{
+  "id": "hard/wide-migration",
+  "exercises": "a wide API migration across ~40 generated modules with five different call shapes (positional, multi-line keyword, aliased import, lambdas, loops) and a legacy unit table: many reads and edits in one long turn, large cumulative context",
+  "turns": [
+    "Remove the deprecated `register` function from metrics/registry.py, together with its legacy unit-name table, and migrate every collector under metrics/collectors/ to the `@collector` decorator with an explicit `Unit` member. Every collector must keep exactly the name, unit, help text and value it has today (tests/expected_collectors.json is the current snapshot). Do not edit anything under tests/. Make sure `python3 -m unittest discover -s tests -t .` passes."
+  ],
+  "turn_timeout_s": 900,
+  "generator": "gen.py",
+  "solution_script": "solve.py",
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "hidden_pattern": "test_hidden*.py",
+  "unchanged_paths": ["tests"]
+}

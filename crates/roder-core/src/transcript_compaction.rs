@@ -3,10 +3,11 @@ use roder_api::transcript::TranscriptItem;
 use time::OffsetDateTime;
 
 use crate::compaction::{
-    CompactionOptions, CompactionSkipReason, build_compaction_record, compaction_skip_reason,
-    estimate_prompt_tokens, head_items_for_summary_prompt, model_entry_for_compaction,
-    prune_avoids_full_compaction, prune_tool_outputs_in_transcript, select_compaction_suffix,
-    split_transcript_for_summarization,
+    CompactionOptions, CompactionSkipReason, CompactionSplit, RetentionPolicy,
+    build_compaction_record, calibrated_prompt_tokens, compaction_skip_reason, cuts_inside_turn,
+    estimate_prompt_tokens, model_entry_for_compaction, prune_avoids_full_compaction,
+    prune_tool_outputs_in_transcript, split_transcript_for_summarization, stable_head_len,
+    stored_compaction_record,
 };
 use crate::compaction_summary::CompactionSummaryContext;
 use crate::runtime::Runtime;
@@ -72,6 +73,27 @@ impl Runtime {
             .or_else(|| budgets.map(|(_, threshold)| threshold))
             .or(cfg.auto_compact_token_limit)
             .map(|threshold| budgets.map_or(threshold, |(window, _)| threshold.min(window)));
+        // A threshold override is a budget for the transcript alone, already
+        // net of instructions and tools, so it is checked with the plain
+        // estimate. Every other threshold is the size of the whole request.
+        options.calibration = match threshold_override {
+            Some(_) => None,
+            None => self.prompt_calibration(thread_id, provider, model),
+        };
+        let calibration = options.calibration;
+        let retention = RetentionPolicy::for_threshold(
+            threshold.or_else(|| model_entry.map(|entry| entry.auto_compact_token_limit)),
+        )
+        .calibrated(calibration)
+        .with_turn_prompt(options.turn_prompt.as_ref());
+        if !options.allow_repeat
+            && !requires_native_compaction
+            && cuts_inside_turn(&transcript, retention, images)
+        {
+            // Older rounds of the active turn are not in any summary yet, so
+            // another compaction in this turn shrinks the window.
+            options.allow_repeat = true;
+        }
         if let Some(reason) =
             compaction_skip_reason(&transcript, model_entry, threshold, &options, images)
         {
@@ -79,7 +101,7 @@ impl Runtime {
                 thread_id,
                 turn_id,
                 reason,
-                estimate_prompt_tokens(&transcript, images),
+                calibrated_prompt_tokens(&transcript, images, calibration),
                 threshold,
                 None,
             )
@@ -113,13 +135,14 @@ impl Runtime {
                     model_entry,
                     threshold,
                     images,
+                    calibration,
                 )
             {
                 self.emit_compaction_skipped(
                     thread_id,
                     turn_id,
                     CompactionSkipReason::PruneSufficient,
-                    estimate_prompt_tokens(&working, images),
+                    calibrated_prompt_tokens(&working, images, calibration),
                     threshold,
                     Some(pruned_tool_count),
                 )
@@ -135,7 +158,7 @@ impl Runtime {
                 thread_id,
                 turn_id,
                 reason,
-                estimate_prompt_tokens(&working, images),
+                calibrated_prompt_tokens(&working, images, calibration),
                 threshold,
                 Some(pruned_tool_count),
             )
@@ -143,7 +166,12 @@ impl Runtime {
             return Ok(working);
         }
 
-        let estimated_tokens = estimate_prompt_tokens(&working, images);
+        if cfg.turn_meter {
+            // Turn meters are in-memory only; keep them out of the summary,
+            // the history artifact and the retained suffix.
+            crate::runtime::strip_turn_meters(&mut working);
+        }
+        let estimated_tokens = calibrated_prompt_tokens(&working, images, calibration);
         let original_item_count = working.len() as u64;
         let original_estimated_tokens = estimated_tokens;
         let compaction_started_at = std::time::Instant::now();
@@ -174,7 +202,7 @@ impl Runtime {
                     thread_id,
                     turn_id,
                     CompactionSkipReason::NewInput,
-                    estimate_prompt_tokens(&window, images),
+                    calibrated_prompt_tokens(&window, images, calibration),
                     threshold,
                     None,
                 )
@@ -196,7 +224,11 @@ impl Runtime {
                         original_item_count,
                         original_estimated_tokens,
                         compacted_item_count: compacted.len() as u64,
-                        compacted_estimated_tokens: estimate_prompt_tokens(&compacted, images),
+                        compacted_estimated_tokens: calibrated_prompt_tokens(
+                            &compacted,
+                            images,
+                            calibration,
+                        ),
                         file_backed: false,
                         strategy: Some("provider_native".into()),
                         pruned_tool_count: Some(pruned_tool_count + reduced_tool_count),
@@ -211,13 +243,16 @@ impl Runtime {
             crate::provider_compaction::NativeCompactionOutcome::Unsupported => {}
         }
 
-        let split = split_transcript_for_summarization(&working);
-        let suffix = if split.tail.is_empty() {
-            select_compaction_suffix(&working)
-        } else {
-            split.tail
-        };
-        let summary_head = head_items_for_summary_prompt(&split.head, images);
+        // The stable head stays where it is: the next turn sends it again in
+        // front of the replayed history. The summarizer sees every other item
+        // before the retained suffix.
+        let mut stable_head = working;
+        let working = stable_head.split_off(stable_head_len(&stable_head, &options.stable_head));
+        let CompactionSplit {
+            head,
+            tail: suffix,
+            cut_inside_turn,
+        } = split_transcript_for_summarization(&working, retention, images);
         let (summary, strategy) = self
             .build_compaction_summary(
                 CompactionSummaryContext {
@@ -225,20 +260,27 @@ impl Runtime {
                     turn_id,
                     provider,
                     model,
+                    cut_inside_turn,
                 },
-                &summary_head,
+                &head,
                 &working,
                 options.preserve_hint.as_deref(),
                 cfg.file_backed_dynamic_context,
             )
             .await?;
-        let compaction = build_compaction_record(summary);
-        self.persist_turn_item(thread_id, turn_id, &compaction)
-            .await?;
-        let mut compacted = vec![compaction];
+        // The stored record carries the window it keeps, because those items
+        // were persisted before it and replay starts at the latest boundary.
+        self.persist_turn_item(
+            thread_id,
+            turn_id,
+            &stored_compaction_record(&summary, &suffix),
+        )
+        .await?;
+        let mut compacted = stable_head;
+        compacted.push(build_compaction_record(summary));
         compacted.extend(suffix);
         self.record_compaction_hysteresis(thread_id, estimate_prompt_tokens(&compacted, images));
-        let compacted_estimated_tokens = estimate_prompt_tokens(&compacted, images);
+        let compacted_estimated_tokens = calibrated_prompt_tokens(&compacted, images, calibration);
         let duration_ms = u64::try_from(compaction_started_at.elapsed().as_millis()).ok();
         self.emit(RoderEvent::ContextCompactionRecorded(
             ContextCompactionRecorded {
@@ -270,7 +312,9 @@ impl Runtime {
     ) {
         if matches!(
             reason,
-            CompactionSkipReason::BelowThreshold | CompactionSkipReason::AlreadyCompactedThisTurn
+            CompactionSkipReason::BelowThreshold
+                | CompactionSkipReason::AlreadyCompactedThisTurn
+                | CompactionSkipReason::NothingToCompact
         ) {
             return;
         }

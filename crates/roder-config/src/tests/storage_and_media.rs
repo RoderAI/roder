@@ -386,6 +386,30 @@ fn memories_embeddings_config_deserializes_and_env_overrides_apply() {
 }
 
 #[test]
+fn context_meter_is_opt_in() {
+    let config: Config = toml::from_str(
+        r#"
+        [context]
+        file_backed_dynamic_context = true
+        "#,
+    )
+    .unwrap();
+    assert!(!config.context.as_ref().unwrap().meter);
+    assert!(!ContextConfig::default().meter);
+
+    let config: Config = toml::from_str(
+        r#"
+        [context]
+        meter = true
+        "#,
+    )
+    .unwrap();
+    let context = config.context.unwrap();
+    assert!(context.meter);
+    assert!(context.file_backed_dynamic_context);
+}
+
+#[test]
 fn context_config_deserializes_saves_and_env_overrides_apply() {
     let mut config: Config = toml::from_str(
         r#"

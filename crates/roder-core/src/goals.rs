@@ -93,9 +93,9 @@ impl RuntimeGoalController {
             {
                 return Ok(instructions);
             }
-            prompts::budget_limit_prompt(&goal)
+            prompts::budget_limit_instructions(&goal)
         } else {
-            continuation_prompt(&goal)
+            prompts::continuation_instructions(&goal)
         };
         addition.push_str("\n\n");
         addition.push_str(prompts::permission_prompt(mode));

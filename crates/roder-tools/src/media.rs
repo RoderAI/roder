@@ -13,7 +13,6 @@ use crate::registration::ToolRegistrar;
 pub(crate) fn register(registrar: &mut ToolRegistrar<'_>) -> anyhow::Result<()> {
     registrar
         .register(GenerateImageTool)?
-        .register(GenerateVideoTool)?
         .register(DescribeMediaTool)?
         .register(AttachMediaTool)?;
     Ok(())
@@ -21,9 +20,6 @@ pub(crate) fn register(registrar: &mut ToolRegistrar<'_>) -> anyhow::Result<()> 
 
 #[derive(Debug)]
 struct GenerateImageTool;
-
-#[derive(Debug)]
-struct GenerateVideoTool;
 
 #[derive(Debug)]
 struct DescribeMediaTool;
@@ -75,34 +71,6 @@ impl ToolExecutor for GenerateImageTool {
 }
 
 #[async_trait::async_trait]
-impl ToolExecutor for GenerateVideoTool {
-    fn spec(&self) -> ToolSpec {
-        media_tool_spec(
-            "media_generate_video",
-            "Generates a deterministic offline video artifact for tests.",
-        )
-    }
-
-    async fn execute(
-        &self,
-        _ctx: ToolExecutionContext,
-        call: ToolCall,
-    ) -> anyhow::Result<ToolResult> {
-        let args = parse::<GenerateArgs>(&call)?;
-        let response = fake_response(
-            &args.prompt,
-            args.model.as_deref(),
-            MediaKind::Video,
-            "video/mp4",
-            "AAAAHGZ0eXBtcDQy",
-            None,
-            Some(1_000),
-        );
-        Ok(result(call, response, "generated video artifact"))
-    }
-}
-
-#[async_trait::async_trait]
 impl ToolExecutor for DescribeMediaTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
@@ -136,8 +104,7 @@ impl ToolExecutor for AttachMediaTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "media_attach".to_string(),
-            description: "Re-attach media bytes produced by media_generate_* as a later-turn \
-                payload. To view an existing image file on disk, use view_image(path) instead."
+            description: "Attach a generated media artifact's bytes to the conversation. For image files on disk use view_image."
                 .to_string(),
             parameters: json!({
                 "type": "object",

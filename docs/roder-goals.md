@@ -28,6 +28,17 @@ concrete progress and an audit of every requirement against authoritative curren
 state before completion. A blocker must recur for at least three consecutive goal
 turns before the model marks the goal blocked; resuming starts a fresh audit.
 
+The goal text is delivered in two places. The developer-instruction copy is
+re-sent on every inference round inside the provider's cached prompt prefix, so it
+deliberately carries only the token budget and a pointer to `get_goal`, never the
+live tokens used, tokens remaining, or elapsed time. It stays byte-identical while
+the goal's objective, budget, and status are unchanged, so usage accounting no
+longer invalidates prompt caching or Responses websocket incremental requests
+between rounds. This diverges from the Codex template, which renders live usage
+there. Automatic continuation messages, the resume steer, and
+the budget-limit steer are appended once and persisted, so they keep a snapshot of
+live usage. `get_goal` always returns current usage.
+
 After a successful turn, an active goal starts another turn when its thread is
 idle. Paused, blocked, budget-limited, usage-limited, completed, and cleared goals
 stop automatic continuation. User interruption pauses the goal. A terminal

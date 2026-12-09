@@ -1,3 +1,6 @@
+#[cfg(all(test, unix))]
+mod exit_and_timeout_tests;
+mod local;
 #[cfg(test)]
 mod tests;
 
@@ -11,7 +14,7 @@ use tokio::process::Command;
 
 use crate::backend::WorkspaceBackendHandle;
 use crate::command_shell::{
-    ProcessGroupKillOnDrop, command_args_for_shell, detach_controlling_terminal, shell_for_context,
+    command_args_for_shell, detach_controlling_terminal, shell_for_context,
 };
 use crate::files::{parse, require_nonempty, result};
 use crate::registration::ToolRegistrar;
@@ -51,7 +54,10 @@ impl ToolExecutor for ShellTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "shell".to_string(),
-            description: "Run a shell command in the workspace and return aggregated output."
+            description: "Run a shell command in the workspace and return aggregated output. \
+                Returns when the command's process exits; output that background jobs write \
+                more than 200 ms after that is not captured. On timeout the command and \
+                everything it started are killed and the output captured so far is returned."
                 .to_string(),
             parameters: json!({
                 "type": "object",
@@ -92,8 +98,8 @@ impl ToolExecutor for ShellTool {
             Some(workdir) => workspace.resolve_existing_workdir(workdir)?,
             _ => workspace.root().to_path_buf(),
         };
-        let requested_timeout = args
-            .timeout_seconds
+        let raw_requested_timeout = args.timeout_seconds;
+        let requested_timeout = raw_requested_timeout
             .unwrap_or(DEFAULT_TIMEOUT_SECONDS)
             .clamp(1, MAX_TIMEOUT_SECONDS);
         let timeout = effective_timeout_seconds(requested_timeout, ctx.deadline_remaining_seconds);
@@ -145,23 +151,13 @@ impl ToolExecutor for ShellTool {
                 process.args(command_args_for_shell(&shell, &command, true));
                 process.current_dir(&cwd).kill_on_drop(true);
                 detach_controlling_terminal(&mut process);
-                let output =
-                    output_killing_group(process, std::time::Duration::from_secs(timeout)).await;
-                match output {
-                    Ok(Ok(output)) => (
-                        output
-                            .status
-                            .code()
-                            .unwrap_or_else(|| if output.status.success() { 0 } else { -1 }),
+                match local::run_local(process, std::time::Duration::from_secs(timeout)).await {
+                    Ok(output) => (
+                        output.exit_code,
                         aggregate_output(&output.stdout, &output.stderr),
-                        false,
+                        output.timed_out,
                     ),
-                    Ok(Err(err)) => (-1, format!("execution error: {err:?}"), false),
-                    Err(_) => (
-                        -1,
-                        format!("command timed out after {timeout} seconds"),
-                        true,
-                    ),
+                    Err(err) => (-1, format!("execution error: {err:?}"), false),
                 }
             };
         if let Some(backend) = self.backend.as_ref() {
@@ -175,7 +171,14 @@ impl ToolExecutor for ShellTool {
         } else {
             "failed"
         };
-        let text = format_shell_output(exit_code, duration_ms, &aggregated_output);
+        let timeout_line =
+            timeout_line(raw_requested_timeout, requested_timeout, timeout, timed_out);
+        let text = format_shell_output(
+            exit_code,
+            duration_ms,
+            timeout_line.as_deref(),
+            &aggregated_output,
+        );
         let data = json!({
             "command": command,
             "cwd": self.workspace.display(&cwd),
@@ -200,29 +203,6 @@ struct ShellArgs {
     timeout_seconds: Option<u64>,
 }
 
-/// `Command::output` under a timeout that, unlike dropping the child, also
-/// takes down everything the command started. The tool child runs in its own
-/// session, so `kill_on_drop` alone would only kill the shell.
-async fn output_killing_group(
-    mut process: Command,
-    timeout: std::time::Duration,
-) -> Result<std::io::Result<std::process::Output>, tokio::time::error::Elapsed> {
-    process
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let child = match process.spawn() {
-        Ok(child) => child,
-        Err(err) => return Ok(Err(err)),
-    };
-    let mut kill_group = ProcessGroupKillOnDrop::new(child.id());
-    let output = tokio::time::timeout(timeout, child.wait_with_output()).await;
-    if output.is_ok() {
-        kill_group.disarm();
-    }
-    output
-}
-
 fn aggregate_output(stdout: &[u8], stderr: &[u8]) -> String {
     let mut text = String::new();
     if !stdout.is_empty() {
@@ -242,11 +222,61 @@ fn aggregate_output(stdout: &[u8], stderr: &[u8]) -> String {
     }
 }
 
-fn format_shell_output(exit_code: i32, duration_ms: u64, output: &str) -> String {
+fn format_shell_output(
+    exit_code: i32,
+    duration_ms: u64,
+    timeout_line: Option<&str>,
+    output: &str,
+) -> String {
+    let timeout_line = timeout_line
+        .map(|line| format!("Timeout: {line}\n"))
+        .unwrap_or_default();
     format!(
-        "Exit code: {exit_code}\nWall time: {:.3} seconds\nOutput:\n{output}",
+        "Exit code: {exit_code}\nWall time: {:.3} seconds\n{timeout_line}Output:\n{output}",
         duration_ms as f64 / 1000.0
     )
+}
+
+/// The model-visible timeout state, present only when the call timed out or
+/// ran under a different timeout than it asked for (clamped to the maximum or
+/// shortened by the turn deadline). Completed calls under the requested
+/// timeout return `None` so their text is unchanged.
+fn timeout_line(
+    raw_requested: Option<u64>,
+    clamped_requested: u64,
+    effective: u64,
+    timed_out: bool,
+) -> Option<String> {
+    let requested = raw_requested.unwrap_or(DEFAULT_TIMEOUT_SECONDS);
+    let mut reasons = Vec::new();
+    if requested != clamped_requested {
+        reasons.push(if requested > MAX_TIMEOUT_SECONDS {
+            format!("max {MAX_TIMEOUT_SECONDS} s")
+        } else {
+            "min 1 s".to_string()
+        });
+    }
+    if effective < clamped_requested {
+        reasons.push("limited by turn deadline".to_string());
+    }
+    if !timed_out && reasons.is_empty() {
+        return None;
+    }
+    let origin = if raw_requested.is_some() {
+        "requested"
+    } else {
+        "default"
+    };
+    let mut detail = format!("{origin} {requested} s");
+    for reason in reasons {
+        detail.push_str("; ");
+        detail.push_str(&reason);
+    }
+    Some(if timed_out {
+        format!("killed after {effective} s ({detail})")
+    } else {
+        format!("{effective} s ({detail})")
+    })
 }
 
 fn effective_timeout_seconds(

@@ -20,8 +20,11 @@ use std::sync::Mutex as StdMutex;
 
 mod allowlists_and_swarm;
 mod compaction_and_budget;
+mod compaction_calibration;
+mod custom_provider_window;
 mod eval_and_deadlines;
 mod eval_engines;
+mod full_output_spill;
 mod modes_and_external;
 mod profiles_and_instructions;
 mod reasoning_and_routing;
@@ -29,6 +32,7 @@ mod routing_capture;
 mod speed_and_deadlines;
 mod test_engines;
 mod todo_continuation;
+mod turn_meter;
 
 use eval_engines::*;
 use test_engines::*;

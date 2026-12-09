@@ -1,4 +1,4 @@
-use crate::compaction::{format_llm_compaction_summary, summarize_transcript};
+use crate::compaction::{format_llm_compaction_summary, summarize_items, summarize_transcript};
 use crate::runtime::Runtime;
 use roder_api::artifacts::{ContextArtifactKind, CreateArtifactRequest, format_artifact_reference};
 use roder_api::events::{ContextArtifactCreated, RoderEvent, ThreadId, TurnId};
@@ -10,6 +10,9 @@ pub(crate) struct CompactionSummaryContext<'a> {
     pub turn_id: &'a TurnId,
     pub provider: &'a str,
     pub model: &'a str,
+    /// The head holds older rounds of the active turn, whose newer rounds
+    /// stay verbatim; a deterministic summary then covers just the head.
+    pub cut_inside_turn: bool,
 }
 impl Runtime {
     pub(crate) async fn build_compaction_summary(
@@ -25,10 +28,18 @@ impl Runtime {
             turn_id,
             provider,
             model,
+            cut_inside_turn,
         } = context;
+        let deterministic = || {
+            if cut_inside_turn {
+                summarize_items(head)
+            } else {
+                summarize_transcript(full_transcript)
+            }
+        };
         let mut used_llm = false;
         let mut summary = if head.is_empty() {
-            summarize_transcript(full_transcript)
+            deterministic()
         } else if let Some(llm_summary) = self
             .summarize_compaction_head(thread_id, turn_id, provider, model, head, preserve_hint)
             .await?
@@ -36,7 +47,7 @@ impl Runtime {
             used_llm = true;
             format_llm_compaction_summary(&llm_summary)
         } else {
-            summarize_transcript(full_transcript)
+            deterministic()
         };
         let mut strategy = if used_llm {
             "llm".to_string()

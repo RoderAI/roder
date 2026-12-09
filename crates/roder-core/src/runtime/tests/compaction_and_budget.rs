@@ -1,3 +1,4 @@
+use super::custom_provider_window::from_summary;
 use super::*;
 
 #[test]
@@ -123,6 +124,7 @@ async fn oversized_custom_chat_summary_falls_back_without_losing_first_goal() {
                 turn_id: &"test-turn".into(),
                 provider: PROVIDER_MOCK,
                 model: "unknown-custom-model",
+                cut_inside_turn: false,
             },
             &head,
             &head,
@@ -219,10 +221,7 @@ async fn assert_custom_chat_model_compacts_before_request(model: &str) {
     }
     let request = captured.lock().unwrap().clone().unwrap();
     assert_eq!(request.output.max_tokens, Some(2_048));
-    assert!(matches!(
-        request.transcript.first(),
-        Some(TranscriptItem::ContextCompaction(_))
-    ));
+    assert!(!from_summary(&request.transcript).is_empty());
     assert!(request.transcript.iter().any(
         |item| matches!(item, TranscriptItem::UserMessage(message) if message.text == "continue")
     ));
@@ -370,15 +369,9 @@ async fn pre_request_compaction_runs_when_server_side_model_is_at_context_window
     }
 
     let request = captured.lock().unwrap().clone().unwrap();
+    // The local emergency compaction item follows the stable head.
     assert!(
-        matches!(
-            request.transcript.first(),
-            Some(TranscriptItem::ContextCompaction(_))
-        ),
-        "provider request should start with a local emergency compaction item"
-    );
-    assert!(
-        request.transcript.len() < 4,
+        from_summary(&request.transcript).len() < 4,
         "provider request should not replay the full oversized prior transcript: {:?}",
         request.transcript
     );
@@ -468,13 +461,9 @@ async fn continue_after_context_window_failure_compacts_before_provider_request(
     }
 
     let request = captured.lock().unwrap().clone().unwrap();
-    assert!(
-        matches!(
-            request.transcript.first(),
-            Some(TranscriptItem::ContextCompaction(_))
-        ),
-        "provider request after context-window failure should start with local compaction"
-    );
+    // After the context-window failure, local compaction follows the stable
+    // head.
+    assert!(!from_summary(&request.transcript).is_empty());
     assert!(
         request
             .transcript

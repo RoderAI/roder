@@ -190,6 +190,10 @@ impl InferenceEngine for ClaudeCodeEngine {
         }
     }
 
+    fn tool_wire_name(&self, name: &str) -> String {
+        crate::options::claude_wire_tool_name(name)
+    }
+
     fn metadata(&self) -> InferenceProviderMetadata {
         InferenceProviderMetadata {
             name: "Claude Code".to_string(),

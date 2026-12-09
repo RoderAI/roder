@@ -2,15 +2,13 @@ use std::sync::Arc;
 
 use anyhow::bail;
 use roder_api::extension::ToolProviderId;
-use roder_api::policy_mode::PolicyMode;
+use roder_api::policy_mode::{EXIT_PLAN_MODE_TOOL_NAME, PolicyMode};
 use roder_api::tools::{
     ToolCall, ToolContributor, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult,
     ToolSpec,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-
-pub const EXIT_PLAN_MODE_TOOL: &str = "exit_plan_mode";
 
 pub struct ExitPlanModeToolContributor;
 
@@ -30,7 +28,7 @@ pub struct ExitPlanModeTool;
 impl ToolExecutor for ExitPlanModeTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: EXIT_PLAN_MODE_TOOL.to_string(),
+            name: EXIT_PLAN_MODE_TOOL_NAME.to_string(),
             description: "Request user approval to leave plan mode.".to_string(),
             parameters: json!({
                 "type": "object",

@@ -7,6 +7,9 @@ use roder_api::tools::{ToolChoice, ToolSpec};
 
 use super::turn_driver::TurnState;
 use super::*;
+use crate::tool_guidance::apply_tool_guidance;
+
+const SPAWN_AGENT_TOOL_NAME: &str = "spawn_agent";
 
 pub(super) struct BuiltRoundRequest {
     pub(super) request: AgentInferenceRequest,
@@ -29,6 +32,9 @@ impl Runtime {
         state: &mut TurnState,
         round_index: usize,
     ) -> anyhow::Result<RoundModelSelection> {
+        let policy_mode = self
+            .effective_policy_mode_for_thread(&state.req.thread_id)
+            .await;
         let mut routing_tools: Option<(String, String, Vec<ToolSpec>)> = None;
         let mut routing_reasoning = None;
         let mut routing_decision = None;
@@ -47,8 +53,8 @@ impl Runtime {
                 &state.model,
                 &state.provider,
                 state.model_profile.as_ref(),
-                &state.thread_overrides.tool_allowlist,
-                &state.thread_overrides.external_tools,
+                policy_mode,
+                &state.thread_overrides,
             );
             let prior_failures =
                 transcript_failure_count_since(&state.transcript, state.routing_transcript_start)
@@ -125,8 +131,8 @@ impl Runtime {
                     &state.model,
                     &state.provider,
                     state.model_profile.as_ref(),
-                    &state.thread_overrides.tool_allowlist,
-                    &state.thread_overrides.external_tools,
+                    policy_mode,
+                    &state.thread_overrides,
                 ),
             }
         } else {
@@ -230,14 +236,41 @@ impl Runtime {
         if state.agent_swarm_mode_active {
             instructions = apply_agent_swarm_mode(instructions);
         }
+
+        let task_ledger_required_this_round = state.req.task_ledger_required
+            && state.runtime_profile == RuntimeProfile::Eval
+            && !state.deadline_finalization_requested
+            && !has_task_ledger;
+        let task_ledger_tools = (capabilities_tool_calls && task_ledger_required_this_round)
+            .then(|| self.task_ledger_tool_specs(state.model_profile.as_ref()))
+            .filter(|specs| !specs.is_empty());
+        let (request_tools, request_tool_choice) = if state.deadline_finalization_requested {
+            (Vec::new(), ToolChoice::None)
+        } else if let Some(ledger_tools) = task_ledger_tools {
+            (
+                ledger_tools,
+                ToolChoice::Specific(TASK_LEDGER_TOOL_NAME.to_string()),
+            )
+        } else {
+            (tools, tool_choice)
+        };
+
         // Selecting swarm opts into delegation independently of reasoning effort.
+        // Proactive delegation carries the full agent-control workflow. Below
+        // Ultra effort, models that offer it get only the explicit-request-only
+        // line, and only when this request can spawn agents at all.
         let active_model_ref = ModelRef::roder(&state.provider, &state.model);
         let model_has_ultra_effort =
             model_supports_reasoning_effort(&active_model_ref, REASONING_ULTRA);
         let effort_is_ultra = request_reasoning.level.as_deref() == Some(REASONING_ULTRA);
         let proactive_multi_agent =
             state.agent_swarm_mode_active || state.ultra_mode_active || effort_is_ultra;
-        if state.agent_swarm_mode_active || state.ultra_mode_active || model_has_ultra_effort {
+        let can_spawn_agents = request_tools
+            .iter()
+            .any(|spec| spec.name == SPAWN_AGENT_TOOL_NAME);
+        if (state.agent_swarm_mode_active || state.ultra_mode_active || model_has_ultra_effort)
+            && (proactive_multi_agent || can_spawn_agents)
+        {
             instructions = apply_codex_multi_agent_mode(instructions, proactive_multi_agent);
         }
         let compaction_instructions = instructions.clone();
@@ -271,26 +304,20 @@ impl Runtime {
             });
         }
 
-        let task_ledger_required_this_round = state.req.task_ledger_required
-            && state.runtime_profile == RuntimeProfile::Eval
-            && !state.deadline_finalization_requested
-            && !has_task_ledger;
-        let task_ledger_tools = (capabilities_tool_calls && task_ledger_required_this_round)
-            .then(|| self.task_ledger_tool_specs(state.model_profile.as_ref()))
-            .filter(|specs| !specs.is_empty());
-        let (request_tools, request_tool_choice) = if state.deadline_finalization_requested {
-            (Vec::new(), ToolChoice::None)
-        } else if let Some(ledger_tools) = task_ledger_tools {
-            (
-                ledger_tools,
-                ToolChoice::Specific(TASK_LEDGER_TOOL_NAME.to_string()),
-            )
-        } else {
-            (tools, tool_choice)
-        };
-
         // Tool guidance describes the tools this request can call, which is
-        // fewer than `tools` on a deadline finalization or forced ledger round.
+        // fewer than `tools` on a deadline finalization or forced ledger round,
+        // and names them as this provider advertises them on the wire. Fixed
+        // order keeps the developer prefix stable for a given tool set.
+        let engine = self.engine_for(&state.provider).ok();
+        instructions = apply_tool_guidance(
+            instructions,
+            request_tools.iter().map(|spec| spec.name.as_str()),
+            |name| {
+                engine
+                    .as_ref()
+                    .map_or_else(|| name.to_string(), |engine| engine.tool_wire_name(name))
+            },
+        );
         instructions = apply_parallel_web_tools(
             instructions,
             request_tools.iter().map(|spec| spec.name.as_str()),

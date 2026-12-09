@@ -205,7 +205,7 @@ pub(crate) fn resolve_reliability_config(
     // tool-failure limit and nudge once on an empty tool-call finalization.
     // Explicit `[reliability]` config keys below still override these defaults.
     if runtime_profile == RuntimeProfile::Eval {
-        reliability.continue_on_failure_limit = true;
+        reliability.continue_on_failure_limit = Some(true);
         reliability.empty_tool_call_nudges = 1;
     }
     if let Some(cfg) = cfg {
@@ -217,7 +217,7 @@ pub(crate) fn resolve_reliability_config(
         }
         reliability.max_model_calls_per_turn = cfg.max_model_calls_per_turn;
         if let Some(value) = cfg.continue_on_failure_limit {
-            reliability.continue_on_failure_limit = value;
+            reliability.continue_on_failure_limit = Some(value);
         }
         if let Some(value) = cfg.empty_tool_call_nudges {
             reliability.empty_tool_call_nudges = value;

@@ -1,4 +1,5 @@
 mod capacity;
+mod instructions;
 mod mailbox;
 
 use super::codex_v2::{CODEX_V2_MAX_AGENT_DEPTH, CODEX_V2_MAX_RESIDENT_TEAM_THREADS};

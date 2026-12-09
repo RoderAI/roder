@@ -127,12 +127,15 @@ fn the_request_is_the_responses_mapping_of_the_same_prompt() {
     assert_eq!(body["model"], "gpt-6-sol");
     assert_eq!(body["stream"], true);
     assert_eq!(body["store"], false);
-    assert_eq!(body["instructions"], TEXT_VALUE);
+    // Codex requests carry the instructions as the leading developer message.
+    assert!(body.get("instructions").is_none());
     assert_eq!(body["reasoning"], json!({"effort": "low"}));
     assert_eq!(body["text"], json!({"format": value_format()}));
     assert_eq!(
         body["input"],
-        json!([{"type": "message", "role": "user",
+        json!([{"type": "message", "role": "developer",
+                "content": [{"type": "input_text", "text": TEXT_VALUE}]},
+               {"type": "message", "role": "user",
                 "content": [{"type": "input_text", "text": python_json::dumps(&context)}]}])
     );
     let mut keys = body
@@ -144,15 +147,7 @@ fn the_request_is_the_responses_mapping_of_the_same_prompt() {
     keys.sort();
     assert_eq!(
         keys,
-        [
-            "input",
-            "instructions",
-            "model",
-            "reasoning",
-            "store",
-            "stream",
-            "text"
-        ]
+        ["input", "model", "reasoning", "store", "stream", "text"]
     );
     // The schema admits exactly one key, a string or null.
     let schema = &value_format()["schema"];

@@ -1,3 +1,7 @@
+#[cfg(all(test, unix))]
+mod early_return_tests;
+#[cfg(all(test, unix))]
+mod full_output_tests;
 mod process;
 mod remote;
 #[cfg(test)]
@@ -102,7 +106,7 @@ impl ToolExecutor for ExecCommandTool {
                     "yield_time_ms": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "How long to wait for output before yielding."
+                        "description": "Maximum milliseconds to wait for output; returns as soon as the process exits. Default 1000."
                     },
                     "max_output_tokens": {
                         "type": "integer",
@@ -245,7 +249,7 @@ impl ToolExecutor for WriteStdinTool {
                     "yield_time_ms": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "How long to wait for output before yielding."
+                        "description": "Maximum milliseconds to wait for output; returns as soon as the process exits. Default 1000."
                     },
                     "max_output_tokens": {
                         "type": "integer",

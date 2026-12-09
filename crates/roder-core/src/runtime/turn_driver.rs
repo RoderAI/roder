@@ -183,7 +183,7 @@ impl Runtime {
                 }
             }
             if !self
-                .execute_tool_round(&mut state, output, parallel_tool_calls)
+                .execute_tool_round(&mut state, output, parallel_tool_calls, round_index)
                 .await?
             {
                 return Ok(TurnRunOutcome::Stopped);
@@ -273,7 +273,11 @@ impl Runtime {
         let model = default_model.clone();
         let model_profile = model_profile_for_provider_model(&cfg, &provider, &model);
         let compaction_generation_at_start = self.compaction_generation(&req.thread_id);
-        let transcript = self.transcript_for_turn(&req, &turn_id).await?;
+        let crate::transcript::TurnTranscript {
+            items: transcript,
+            stable_head_len,
+        } = self.transcript_for_turn(&req, &turn_id).await?;
+        let stable_head = transcript[..stable_head_len].to_vec();
         let compacted_this_turn =
             self.compaction_generation(&req.thread_id) != compaction_generation_at_start;
         let agent_swarm_mode_active = self
@@ -283,6 +287,8 @@ impl Runtime {
         let thread_overrides = self.thread_turn_overrides(&req.thread_id).await?;
         let verification_gate = VerificationGateState::new(req.message.clone(), runtime_profile);
         let routing_transcript_start = transcript.len().saturating_sub(1);
+        let turn_prompt = transcript.last().cloned();
+        let meter = self.begin_turn_meter(&cfg, &req.thread_id).await;
 
         Ok(TurnState {
             req,
@@ -299,6 +305,8 @@ impl Runtime {
             model,
             model_profile,
             transcript,
+            turn_prompt,
+            stable_head,
             compacted_this_turn,
             agent_swarm_mode_active,
             ultra_mode_active,
@@ -326,6 +334,7 @@ impl Runtime {
             excluded_provider_families: Vec::new(),
             forced_round_selection: None,
             model_fallback_attempts: 0,
+            meter,
         })
     }
 
@@ -385,7 +394,7 @@ impl Runtime {
         }
         if has_verification_tool
             && !state.deadline_finalization_requested
-            && let Some(prompt) = state.verification_gate.blocking_prompt()
+            && let Some(prompt) = state.verification_gate.next_blocking_prompt()
         {
             state.speed_policy.record_verification_required();
             self.emit(RoderEvent::VerificationRequired(VerificationRequired {

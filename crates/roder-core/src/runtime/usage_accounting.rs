@@ -29,7 +29,25 @@ impl TurnUsageAccounting {
     }
 }
 
+/// Usage the turn meter describes: the latest inference and the turn so far.
+#[derive(Default)]
+pub(super) struct TurnUsageView {
+    pub(super) latest: Option<TokenUsage>,
+    pub(super) turn: Option<TokenUsage>,
+}
+
 impl Runtime {
+    pub(super) async fn turn_usage_view(&self, turn_id: &TurnId) -> TurnUsageView {
+        let Some(accounting) = self.turn_usage_accounting(turn_id).await else {
+            return TurnUsageView::default();
+        };
+        let accounting = accounting.lock().await;
+        TurnUsageView {
+            latest: accounting.current.clone(),
+            turn: accounting.snapshot(),
+        }
+    }
+
     pub(crate) async fn begin_compaction_usage(&self, turn_id: &TurnId) -> bool {
         let Some(accounting) = self.turn_usage_accounting(turn_id).await else {
             return false;

@@ -33,15 +33,16 @@ impl ToolExecutor for UnifiedExecTool {
             description: "Runs shell commands in persistent sessions. Omit session_id to start a \
                 new session running `input` as a shell command; pass the session_id returned by an \
                 earlier call to send more input (e.g. a reply, or Ctrl-C as \"\\u0003\") to that \
-                still-running command. Returns output collected up to timeout_ms, plus the session \
-                ID if the command is still running."
+                still-running command, or empty input to poll it without writing. Returns output \
+                collected until the process exits or timeout_ms elapses, plus the session ID if \
+                the command is still running."
                 .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "input": {
                         "type": "string",
-                        "description": "Shell command to start a new session, or characters to write to stdin of an existing session."
+                        "description": "Shell command to start a new session, or characters to write to stdin of an existing session. May be empty when session_id is given (poll without writing)."
                     },
                     "session_id": {
                         "type": ["string", "integer"],
@@ -50,7 +51,7 @@ impl ToolExecutor for UnifiedExecTool {
                     "timeout_ms": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "How long to wait for output before returning. Defaults to 1000ms. The session keeps running past the timeout if it has not exited."
+                        "description": "Maximum milliseconds to wait for output; returns as soon as the process exits. Default 1000. The session keeps running past the timeout if it has not exited."
                     }
                 },
                 "required": ["input"],
@@ -70,7 +71,6 @@ impl ToolExecutor for UnifiedExecTool {
             "unified_exec interactive sessions are not supported on a remote runner workspace; use exec_command for a one-shot command"
         );
         let args = parse::<UnifiedExecArgs>(&call)?;
-        require_nonempty(&args.input, "input")?;
         let session_id = match parse_session_id(args.session_id.as_ref()) {
             Ok(session_id) => session_id,
             Err(message) => {
@@ -97,6 +97,7 @@ impl ToolExecutor for UnifiedExecTool {
                         true,
                     ));
                 };
+                // Empty input polls the session; write_session_stdin skips it.
                 write_session_stdin(&session, Some(args.input.as_str())).await?;
                 (session_id, session)
             }

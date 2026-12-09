@@ -98,23 +98,6 @@ async fn builtin_grep_supports_regex_modes_and_metadata() {
 }
 
 #[tokio::test]
-async fn search_tools_advertise_retrieval_metadata() {
-    let root = test_workspace("retrieval-metadata");
-    let mut registry = ToolRegistry::default();
-    BuiltinCodingToolsContributor::new(root.clone())
-        .unwrap()
-        .contribute(&mut registry)
-        .unwrap();
-
-    let grep = registry.get("grep").unwrap().spec();
-    assert_eq!(grep.parameters["x-roder"]["retrievalMode"], "exact_text");
-    let glob = registry.get("glob").unwrap().spec();
-    assert_eq!(glob.parameters["x-roder"]["retrievalMode"], "file_name");
-
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[tokio::test]
 async fn builtin_grep_refreshes_index_after_workspace_writes() {
     let root = test_workspace("grep-search-refresh");
     std::fs::create_dir_all(root.join("src")).unwrap();

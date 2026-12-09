@@ -319,6 +319,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sanitized_names_replace_dots() {
+        assert_eq!(sanitize_tool_name("discovery.list"), "discovery_list");
+        assert_eq!(sanitize_tool_name("apply_patch"), "apply_patch");
+    }
+
+    #[test]
     fn tool_schema_normalizes_required_before_properties_at_every_object_layer() {
         let schema = serde_json::json!({
             "additionalProperties": false,

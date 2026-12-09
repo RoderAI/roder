@@ -15,14 +15,44 @@ impl Runtime {
     }
 }
 
+/// The context window the runtime budgets against: a custom provider's
+/// configured `context_window` (any wire protocol), otherwise the catalog
+/// window with the native GPT `model_context_window` override applied.
+pub fn effective_context_window(cfg: &RuntimeConfig, provider: &str, model: &str) -> Option<u32> {
+    custom_provider_context_window(cfg, provider)
+        .or_else(|| effective_model_context_window(provider, model, cfg.model_context_window))
+}
+
+fn custom_provider_context_window(cfg: &RuntimeConfig, provider: &str) -> Option<u32> {
+    cfg.custom_provider_context_windows
+        .get(provider)
+        .copied()
+        .filter(|window| *window > 0)
+}
+
 /// Return context and compaction budgets using the same policy for native and
-/// delegated GPT runtimes. Explicit compaction settings remain authoritative,
-/// but cannot put compaction beyond the effective context window.
+/// delegated GPT runtimes and for custom providers with a configured window.
+/// Explicit compaction settings remain authoritative, but cannot put
+/// compaction beyond the effective context window.
 pub fn model_context_budgets(
     cfg: &RuntimeConfig,
     provider: &str,
     model: &str,
 ) -> Option<(u32, u32)> {
+    if let Some(window) = custom_provider_context_window(cfg, provider) {
+        // A custom endpoint's model ID may collide with a catalog ID, but its
+        // configured window is what the deployed backend accepts.
+        let threshold = cfg
+            .auto_compact_token_limit
+            .or_else(|| {
+                cfg.model_auto_compact_token_limits
+                    .get(&ModelRef::roder(provider, model))
+                    .copied()
+            })
+            .unwrap_or((window.saturating_mul(9) / 10).max(1))
+            .min(window);
+        return Some((window, threshold));
+    }
     if !matches!(provider, "openai" | "codex") || !model.starts_with("gpt-") {
         return None;
     }

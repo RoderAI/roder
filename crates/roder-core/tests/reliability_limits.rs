@@ -120,7 +120,7 @@ async fn continue_on_failure_limit_recovers_eval_turn_instead_of_stopping() {
         builder,
         RuntimeReliabilityConfig {
             max_consecutive_tool_failures: 2,
-            continue_on_failure_limit: true,
+            continue_on_failure_limit: Some(true),
             ..RuntimeReliabilityConfig::default()
         },
         RuntimeProfile::Eval,

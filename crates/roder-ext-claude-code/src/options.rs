@@ -15,7 +15,19 @@ mod tests;
 mod tools;
 
 use external_mcp::discover_external_mcp_servers;
-use tools::{allowed_claude_tool_names, roder_sdk_mcp_server};
+use tools::{allowed_claude_tool_names, claude_name_for_roder_tool, roder_sdk_mcp_server};
+
+/// The name Claude Code shows the model for a Roder tool served through the
+/// `roder` SDK MCP server, for example `mcp__roder__Edit` for `edit`. Claude
+/// Code normalizes MCP names to `[A-Za-z0-9_-]` (as in `mcp__Claude_in_Chrome__`),
+/// which the Anthropic API requires, so `discovery.list` is shown as
+/// `mcp__roder__discovery_list`.
+pub(crate) fn claude_wire_tool_name(roder_name: &str) -> String {
+    format!(
+        "mcp__roder__{}",
+        roder_api::tool_schema::sanitize_tool_name(claude_name_for_roder_tool(roder_name))
+    )
+}
 
 /// Maximum JSON message buffer size (64 MiB) for the Claude Code CLI stdout
 /// decoder. The upstream SDK defaults to 1 MiB, which fails mid-turn when a

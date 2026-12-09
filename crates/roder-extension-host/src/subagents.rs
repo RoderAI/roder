@@ -179,7 +179,7 @@ mod tests {
         let registry = build_default_registry(DefaultRegistryConfig {
             subagents: Some(DefaultSubagentsConfig {
                 enabled: false,
-                definitions: vec![definition("explore", &["echo"])],
+                definitions: vec![definition("explore", &["read_file"])],
                 ..DefaultSubagentsConfig::default()
             }),
             ..DefaultRegistryConfig::default()
@@ -211,7 +211,7 @@ mod tests {
         let err = match build_default_registry(DefaultRegistryConfig {
             subagents: Some(DefaultSubagentsConfig {
                 enabled: true,
-                definitions: vec![definition("review", &["echo"])],
+                definitions: vec![definition("review", &["read_file"])],
                 default_agent: "explore".to_string(),
                 ..DefaultSubagentsConfig::default()
             }),
@@ -230,7 +230,7 @@ mod tests {
         let err = match build_default_registry(DefaultRegistryConfig {
             subagents: Some(DefaultSubagentsConfig {
                 enabled: true,
-                definitions: vec![definition("explore", &["echo"])],
+                definitions: vec![definition("explore", &["read_file"])],
                 max_depth: 0,
                 ..DefaultSubagentsConfig::default()
             }),
@@ -267,7 +267,7 @@ mod tests {
         let registry = build_default_registry(DefaultRegistryConfig {
             subagents: Some(DefaultSubagentsConfig {
                 enabled: true,
-                definitions: vec![definition("explore", &["echo"])],
+                definitions: vec![definition("explore", &["read_file"])],
                 ..DefaultSubagentsConfig::default()
             }),
             ..DefaultRegistryConfig::default()
@@ -284,7 +284,7 @@ mod tests {
         let registry = build_default_registry(DefaultRegistryConfig {
             subagents: Some(DefaultSubagentsConfig {
                 enabled: true,
-                definitions: vec![definition("explore", &["echo"])],
+                definitions: vec![definition("explore", &["read_file"])],
                 expose_per_type: true,
                 ..DefaultSubagentsConfig::default()
             }),

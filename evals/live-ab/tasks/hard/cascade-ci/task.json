@@ -1,0 +1,12 @@
+{
+  "id": "hard/cascade-ci",
+  "exercises": "a staged, fail-fast CI (~60 s, ~1,500 lines of build noise per run) hiding three independent bugs in different stages, so fixing one reveals the next: repeated slow runs, polling, large outputs and a long single turn",
+  "turns": [
+    "CI is red. Run ./ci.sh (it takes about a minute and prints a lot of build output) to see what fails, fix the code in the ledgerkit package (not the tests, the tools or ci.sh), and keep going until ./ci.sh passes end to end. Report the root causes when you are done."
+  ],
+  "turn_timeout_s": 900,
+  "solution_script": "solve.py",
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "hidden_pattern": "test_hidden*.py",
+  "unchanged_paths": ["tests", "tools", "ci.sh", "data"]
+}

@@ -236,8 +236,6 @@ fn offers_claude_code_one_copy_of_each_needed_tool() {
         "unified_exec",
         "write_stdin",
         "apply_patch",
-        "echo",
-        "media_generate_video",
         "chrome_click",
         "jev_browse",
         "browser_use_navigate",
@@ -526,5 +524,14 @@ fn maps_claude_native_alias_inputs_to_roder_arguments() {
             "read_file",
         ),
         serde_json::json!({"path": "README.md"})
+    );
+}
+
+#[test]
+fn wire_tool_names_are_the_mcp_names_claude_code_shows() {
+    assert_eq!(super::claude_wire_tool_name("edit"), "mcp__roder__Edit");
+    assert_eq!(
+        super::claude_wire_tool_name("discovery.list"),
+        "mcp__roder__discovery_list"
     );
 }

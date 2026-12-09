@@ -10,6 +10,7 @@ impl Runtime {
         state: &mut TurnState,
         mut output: StreamRoundOutput,
         parallel_tool_calls: bool,
+        round_index: usize,
     ) -> anyhow::Result<bool> {
         if let Some(metadata) = output.provider_metadata {
             self.persist_provider_metadata_and_trim(state, metadata)
@@ -72,12 +73,14 @@ impl Runtime {
             &results,
             state.runtime_profile == RuntimeProfile::Interactive,
         );
+        let mut last_result_index = None;
         for result in results {
             state.verification_gate.record_tool_result(&result);
             state.todo_continuation.record_tool_result(&result);
             let item = TranscriptItem::ToolResult(result);
             if !output.stream_compaction_committed || !state.transcript.contains(&item) {
                 state.transcript.push(item);
+                last_result_index = Some(state.transcript.len() - 1);
             }
             self.persist_model_profile_segment(
                 &state.req.thread_id,
@@ -89,6 +92,11 @@ impl Runtime {
             )
             .await?;
         }
+        // Results were persisted during execution; the meter only touches the
+        // in-memory copy, so reloads never see it.
+        if let Some(index) = last_result_index {
+            self.stamp_turn_meter(state, round_index, index).await;
+        }
         if let Some(limit) = reliability_limit {
             if limit.decision == ReliabilityLimitDecision::RequestContinuation {
                 self.record_reliability_limit_continuation(
@@ -99,10 +107,10 @@ impl Runtime {
                     limit,
                 )
                 .await;
-                state.reliability.reset_consecutive_failures();
-                let nudge = TranscriptItem::UserMessage(UserMessage::text(
-                    RELIABILITY_CONTINUATION_PROMPT.to_string(),
-                ));
+                let notice = state
+                    .reliability
+                    .notify_failure_streak(&state.cfg.reliability);
+                let nudge = TranscriptItem::UserMessage(UserMessage::text(notice));
                 self.persist_turn_item(&state.req.thread_id, &state.turn_id, &nudge)
                     .await?;
                 state.transcript.push(nudge);

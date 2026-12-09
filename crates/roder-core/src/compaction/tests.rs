@@ -32,32 +32,6 @@ fn custom_chat_context_error_code_is_a_context_failure() {
 }
 
 #[test]
-fn strip_last_message_before_error_drops_item_ahead_of_latest_user() {
-    let items = vec![
-        TranscriptItem::UserMessage(UserMessage::text("old")),
-        TranscriptItem::AssistantMessage(AssistantMessage {
-            text: "bulky".to_string(),
-            phase: None,
-        }),
-        TranscriptItem::UserMessage(UserMessage::text("continue")),
-        TranscriptItem::Error(ErrorRecord {
-            message: "maximum prompt length".to_string(),
-        }),
-    ];
-    let stripped = strip_last_message_before_error(items);
-    assert_eq!(stripped.len(), 3);
-    assert!(matches!(
-        &stripped[0],
-        TranscriptItem::UserMessage(message) if message.text == "old"
-    ));
-    assert!(matches!(
-        &stripped[1],
-        TranscriptItem::UserMessage(message) if message.text == "continue"
-    ));
-    assert!(matches!(&stripped[2], TranscriptItem::Error(_)));
-}
-
-#[test]
 fn provider_metadata_is_excluded_from_prompt_token_estimates() {
     let items = vec![
         TranscriptItem::UserMessage(UserMessage::text("hello")),
@@ -278,12 +252,66 @@ fn prune_masks_old_tool_outputs_outside_protect_window() {
     assert!(pruned.items.iter().any(|item| matches!(
         item,
         TranscriptItem::ToolResult(result)
-            if result.id == "old" && result.result.contains(PRUNED_TOOL_OUTPUT_NOTICE)
+            if result.id == "old"
+                && result.result == format!("{PRUNED_TOOL_OUTPUT_PREFIX} grep; 120000 bytes, 1 lines]")
     )));
     assert!(matches!(
         pruned.items.last(),
         Some(TranscriptItem::ToolResult(result)) if result.result == "fresh output"
     ));
+}
+
+#[test]
+fn prune_and_reduce_notices_report_facts_without_advice() {
+    let old_output = "line\n".repeat(30_000);
+    let items = vec![
+        TranscriptItem::UserMessage(UserMessage::text("start")),
+        TranscriptItem::ToolResult(ToolResultRecord {
+            id: "old".to_string(),
+            name: Some("exec_command".to_string()),
+            result: old_output.clone(),
+            display_payload: None,
+            is_error: false,
+        }),
+        TranscriptItem::UserMessage(UserMessage::text("current")),
+        TranscriptItem::ToolResult(ToolResultRecord {
+            id: "recent".to_string(),
+            name: Some("read".to_string()),
+            result: "y".repeat(180_000),
+            display_payload: None,
+            is_error: false,
+        }),
+    ];
+
+    let pruned = prune_tool_outputs_in_transcript(&items);
+    let TranscriptItem::ToolResult(old) = &pruned.items[1] else {
+        panic!("expected the pruned tool result");
+    };
+    assert_eq!(
+        old.result,
+        "[tool output pruned from context: exec_command; 150000 bytes, 30000 lines]"
+    );
+
+    let mut reduced_items = items.clone();
+    assert_eq!(reduce_native_compaction_tool_outputs(&mut reduced_items), 2);
+    let TranscriptItem::ToolResult(recent) = &reduced_items[3] else {
+        panic!("expected the reduced tool result");
+    };
+    let notice = recent.result.lines().last().unwrap();
+    let kept = recent.result.len() - notice.len() - 1;
+    assert_eq!(
+        notice,
+        format!(
+            "[tool output pruned from context: read; kept first {kept} of 180000 bytes, 1 lines total]"
+        )
+    );
+    assert!(recent.result.len() <= 16_000);
+
+    for item in pruned.items.iter().chain(&reduced_items) {
+        if let TranscriptItem::ToolResult(result) = item {
+            assert!(!result.result.contains("rerun"), "{}", result.result);
+        }
+    }
 }
 
 #[test]
@@ -327,7 +355,7 @@ fn split_transcript_for_summarization_keeps_only_active_suffix() {
             is_error: false,
         }),
     ];
-    let split = split_transcript_for_summarization(&items);
+    let split = split_keeping_turn(&items);
     assert!(!split.head.is_empty());
     assert!(split.tail.iter().any(|item| matches!(
         item,
@@ -355,4 +383,83 @@ fn llm_summary_must_be_smaller_than_head() {
         "short snapshot",
         images
     ));
+}
+
+/// Ten finished turns with uniquely tagged messages, then an active turn.
+pub(super) fn tagged_history() -> (Vec<TranscriptItem>, Vec<String>) {
+    let mut items = Vec::new();
+    let mut tags = Vec::new();
+    for turn in 0..10 {
+        let user = format!("TAG-USER-{turn}");
+        let answer = format!("TAG-ANSWER-{turn}");
+        let tool = format!("TAG-TOOL-{turn}");
+        items.push(TranscriptItem::UserMessage(UserMessage::text(format!(
+            "{user} {}",
+            "please work on it ".repeat(40)
+        ))));
+        items.push(TranscriptItem::ToolResult(ToolResultRecord {
+            id: format!("call-{turn}"),
+            name: Some("read".to_string()),
+            result: format!("{tool} {}", "file contents ".repeat(60)),
+            display_payload: None,
+            is_error: false,
+        }));
+        items.push(TranscriptItem::AssistantMessage(AssistantMessage {
+            text: format!("{answer} {}", "done with that ".repeat(40)),
+            phase: None,
+        }));
+        tags.extend([user, tool, answer]);
+    }
+    items.push(TranscriptItem::UserMessage(UserMessage::text(
+        "TAG-ACTIVE current prompt",
+    )));
+    tags.push("TAG-ACTIVE".to_string());
+    (items, tags)
+}
+
+#[test]
+fn compaction_split_represents_every_item_in_summary_input_or_suffix() {
+    let (items, tags) = tagged_history();
+    let split = split_keeping_turn(&items);
+    assert_eq!(split.head.len() + split.tail.len(), items.len());
+    assert_eq!(split.head[..], items[..split.head.len()]);
+    assert_eq!(split.tail[..], items[split.head.len()..]);
+
+    let prompt = build_compaction_summary_prompt(&split.head, None, None);
+    let tail_text = serde_json::to_string(&split.tail).unwrap();
+    let missing: Vec<_> = tags
+        .iter()
+        .filter(|tag| !prompt.contains(tag.as_str()) && !tail_text.contains(tag.as_str()))
+        .collect();
+    assert!(missing.is_empty(), "dropped from compaction: {missing:?}");
+    // The newest finished turn sits right before the suffix and must reach
+    // the summarizer, not just the oldest part of the head.
+    assert!(prompt.contains("TAG-ANSWER-9"));
+}
+
+#[test]
+fn compaction_split_without_prior_turns_summarizes_and_keeps_everything() {
+    let items = vec![
+        TranscriptItem::UserMessage(UserMessage::text("only prompt")),
+        TranscriptItem::AssistantMessage(AssistantMessage {
+            text: "working".to_string(),
+            phase: None,
+        }),
+    ];
+    let split = split_keeping_turn(&items);
+    assert_eq!(split.head, items);
+    assert_eq!(split.tail, items);
+    assert!(split_keeping_turn(&[]).head.is_empty());
+}
+
+/// Split without a cut inside the active turn.
+pub(super) fn split_keeping_turn(items: &[TranscriptItem]) -> CompactionSplit {
+    split_transcript_for_summarization(
+        items,
+        RetentionPolicy {
+            turn_prompt: None,
+            recent_round_tokens: u32::MAX,
+        },
+        ToolImages::Forwarded,
+    )
 }

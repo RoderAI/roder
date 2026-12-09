@@ -111,6 +111,11 @@ impl InferenceEngine for CursorInferenceEngine {
         }
     }
 
+    /// Tools go on the wire under their canonical names.
+    fn tool_wire_name(&self, name: &str) -> String {
+        name.to_string()
+    }
+
     fn metadata(&self) -> InferenceProviderMetadata {
         InferenceProviderMetadata {
             name: "Cursor".to_string(),
@@ -278,7 +283,8 @@ pub fn cursor_request_parts(
                 });
             }
             TranscriptItem::ContextCompaction(compaction) => {
-                history.clear();
+                // The runtime trims history at the summary; what precedes it
+                // is the thread's stable context head, which stays.
                 history.push(CursorHistoryMessage::User {
                     text: format!("Context summary:\n{}", compaction.summary),
                     images: Vec::new(),

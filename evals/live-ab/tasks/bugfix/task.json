@@ -1,0 +1,10 @@
+{
+  "id": "bugfix",
+  "exercises": "ordinary bug fix guided by a failing unit test suite (cheapest task; smoke test)",
+  "turns": [
+    "The unit tests in this repository are failing. Fix the bugs in the textstats package so that `python3 -m unittest discover -s tests -t .` passes. Do not change the tests."
+  ],
+  "turn_timeout_s": 480,
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "unchanged_paths": ["tests"]
+}

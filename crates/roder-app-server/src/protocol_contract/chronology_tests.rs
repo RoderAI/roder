@@ -55,3 +55,42 @@ fn restored_event_only_turns_interleave_with_saved_turns_at_subsecond_precision(
         "saved turns must not be duplicated by item events"
     );
 }
+
+#[test]
+fn completed_turns_hide_context_blocks_and_keep_item_ids() {
+    let timestamp = OffsetDateTime::UNIX_EPOCH;
+    let turns = protocol_turns_from_snapshot(&ThreadSnapshot {
+        metadata: None,
+        events: Vec::new(),
+        turns: vec![TurnRecord {
+            thread_id: "thread".into(),
+            turn_id: "turn".into(),
+            items: vec![
+                TranscriptItem::UserMessage(UserMessage::text("task")),
+                TranscriptItem::UserMessage(UserMessage::context_block(
+                    "Likely entry points: src/lib.rs",
+                    "entrypoints",
+                    roder_api::context::ContextBlockKind::EntrypointHint,
+                )),
+                TranscriptItem::UserMessage(UserMessage::text("steer")),
+            ],
+            created_at: timestamp,
+            completed_at: Some(timestamp),
+            usage: None,
+            finish_reason: Some("stop".into()),
+        }],
+        item_events: Vec::new(),
+        extension_states: Vec::new(),
+    });
+    let users: Vec<_> = turns[0]
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            roder_protocol::Item::UserMessage { id, text, .. } => {
+                Some((id.as_str(), text.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(users, [("turn-user-0", "task"), ("turn-user-2", "steer")]);
+}

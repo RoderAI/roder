@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -21,9 +22,14 @@ where
                     let mut output = session.output.lock().await;
                     output.push_str(&String::from_utf8_lossy(&buf[..n]));
                     let mut cursor = session.cursor.lock().await;
-                    trim_output_buffer_to_max_bytes(&mut output, &mut cursor, MAX_BUFFER_BYTES);
+                    let dropped =
+                        trim_output_buffer_to_max_bytes(&mut output, &mut cursor, MAX_BUFFER_BYTES);
+                    session.dropped_unread.fetch_add(dropped, Ordering::AcqRel);
                 }
             }
+        }
+        if session.readers_open.fetch_sub(1, Ordering::AcqRel) == 1 {
+            session.readers_notify.notify_waiters();
         }
     });
 }

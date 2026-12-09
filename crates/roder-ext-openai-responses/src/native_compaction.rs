@@ -8,10 +8,11 @@ use roder_api::provider_error::{ProviderFailure, ProviderFailureKind};
 use serde_json::{Value, json};
 
 use crate::engine::OpenAiResponsesEngine;
+use crate::instructions::instruction_input_items;
 use crate::request_mapping::{RequestMappingOptions, map_request_with_options};
 use crate::response_stream::stream_responses_sse_with_client_tool_search;
 use crate::response_transport::send_responses_request;
-use crate::response_websocket::{try_websocket_stream, websocket_requested};
+use crate::response_websocket::{WebsocketTarget, try_websocket_stream, websocket_requested};
 
 pub(crate) async fn compact(
     engine: &OpenAiResponsesEngine,
@@ -42,17 +43,23 @@ pub(crate) async fn compact(
         },
     );
     body.as_object_mut().unwrap().remove("context_management");
-    let retained = retained_client_messages(&body);
+    // Every request re-sends the instruction messages, so the compacted
+    // window must not keep a second copy of them.
+    let instruction_items = instruction_input_items(&request, engine.dialect.as_ref()).len();
+    let retained = retained_client_messages(&body, instruction_items);
     body["input"]
         .as_array_mut()
         .unwrap()
         .push(json!({"type":"compaction_trigger"}));
     let stream = if websocket_requested(&engine.base_url) {
         try_websocket_stream(
-            &engine.base_url,
-            key,
-            &engine.headers,
-            ctx.thread_id,
+            WebsocketTarget {
+                base_url: &engine.base_url,
+                token: key,
+                headers: &engine.headers,
+                thread_id: ctx.thread_id,
+                turn_id: ctx.turn_id,
+            },
             &body,
             names.clone(),
             None,
@@ -85,10 +92,13 @@ pub(crate) async fn compact(
     Ok(Some(compaction_stream(stream, retained)))
 }
 
-fn retained_client_messages(body: &Value) -> Vec<Value> {
+/// The newest client messages kept beside the compaction boundary, skipping
+/// the `instruction_items` leading messages that came from the instructions.
+fn retained_client_messages(body: &Value, instruction_items: usize) -> Vec<Value> {
     let mut chars = 0;
     let mut retained: Vec<_> = body["input"]
         .as_array()
+        .and_then(|items| items.get(instruction_items..))
         .into_iter()
         .flatten()
         .rev()
@@ -322,6 +332,10 @@ mod tests {
         let boundary = json!({"id":"compaction1","type":"compaction","encrypted_content":"opaque"});
         let server_boundary = boundary.clone();
         let expected_model = model.to_string();
+        // Every request leads with the per-turn context message; Codex also
+        // carries the instructions as a developer message before it.
+        let codex = provider == PROVIDER_CODEX;
+        let lead = 1 + usize::from(codex);
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut bytes = Vec::new();
@@ -356,7 +370,17 @@ mod tests {
             }
             let body: Value = serde_json::from_slice(&bytes[header_end..]).unwrap();
             assert_eq!(body["model"], expected_model);
-            assert_eq!(body["instructions"], "be helpful");
+            if codex {
+                assert!(body.get("instructions").is_none());
+                assert_eq!(body["input"][0]["role"], "developer");
+                assert_eq!(body["input"][0]["content"][0]["text"], "be helpful");
+            } else {
+                assert_eq!(body["instructions"], "be helpful");
+            }
+            assert_eq!(
+                body["input"][lead - 1]["content"][0]["text"],
+                "Developer context (this turn):\nturn context"
+            );
             assert_eq!(body["stream"], true);
             assert_eq!(body["store"], false);
             assert!(
@@ -375,9 +399,9 @@ mod tests {
             assert!(body.get("max_output_tokens").is_none());
             assert!(body["text"].get("format").is_none());
             let input = body["input"].as_array().unwrap();
-            assert_eq!(input.len(), 3);
-            assert_eq!(input[0]["content"][0]["text"], "Hello");
-            assert_eq!(input[1]["content"][0]["text"], "Hi");
+            assert_eq!(input.len(), 3 + lead);
+            assert_eq!(input[lead]["content"][0]["text"], "Hello");
+            assert_eq!(input[lead + 1]["content"][0]["text"], "Hi");
             assert_eq!(input.last().unwrap(), &json!({"type":"compaction_trigger"}));
             let done = json!({"type":"response.output_item.done","item":server_boundary});
             let completed = json!({"type":"response.completed","response":{"id":"compact-response","output":[server_boundary],"usage":{"input_tokens":100,"output_tokens":20,"total_tokens":120}}});
@@ -408,6 +432,7 @@ mod tests {
         let mut request = crate::tests::request();
         request.model.provider = provider.into();
         request.model.model = model.into();
+        request.instructions.developer_context = Some("turn context".into());
         if provider == "custom" {
             request.runtime.hosted_web_search.mode = HostedWebSearchMode::Live;
         }
@@ -456,10 +481,12 @@ mod tests {
                 roder_api::transcript::UserMessage::text("continue"),
             ));
         let next = OpenAiResponsesEngine::map_request(&request);
-        assert_eq!(next["input"].as_array().unwrap().len(), 3);
-        assert_eq!(next["input"][0]["content"][0]["text"], "Hello");
-        assert_eq!(next["input"][1], boundary);
-        assert_eq!(next["input"][2]["content"][0]["text"], "continue");
+        // The window holds neither the instruction nor the context message, so
+        // replay sends each once.
+        assert_eq!(next["input"].as_array().unwrap().len(), 3 + lead);
+        assert_eq!(next["input"][lead]["content"][0]["text"], "Hello");
+        assert_eq!(next["input"][lead + 1], boundary);
+        assert_eq!(next["input"][lead + 2]["content"][0]["text"], "continue");
         server.await.unwrap();
     }
 }

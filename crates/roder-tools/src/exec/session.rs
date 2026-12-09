@@ -2,22 +2,26 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use roder_api::tools::TOOL_RESULT_FULL_TEXT_KEY;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{Mutex, Notify};
 
 use crate::command_shell::{command_args_for_shell, detach_controlling_terminal};
-use crate::exec_output::{format_exec_output, truncate_output};
+use crate::exec_output::{TruncatedOutput, format_exec_output, truncate_output};
 
 use super::process::{spawn_output_reader, spawn_waiter};
 use super::{
     DEADLINE_TIMEOUT_RESERVE_MS, DEFAULT_MAX_OUTPUT_TOKENS, DEFAULT_YIELD_MS,
     MIN_DEADLINE_TIMEOUT_MS,
 };
+
+/// Grace after the yield for a just-finishing process and its trailing output.
+const SETTLE_WINDOW: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Default)]
 pub(super) struct ExecSessionManager {
@@ -35,8 +39,15 @@ pub(super) struct ExecSession {
     stdin: Mutex<Option<ChildStdin>>,
     pub(super) output: Mutex<String>,
     pub(super) cursor: Mutex<usize>,
+    /// Unread output the 1 MiB buffer has dropped since the last snapshot.
+    /// Updated while `output` is locked.
+    pub(super) dropped_unread: AtomicUsize,
     pub(super) exit: Mutex<Option<ExecExit>>,
     pub(super) exit_notify: Notify,
+    /// Output readers still attached to the child's pipes. They reach EOF once
+    /// every holder of the write end (including background jobs) closes it.
+    pub(super) readers_open: AtomicUsize,
+    pub(super) readers_notify: Notify,
     tty: bool,
 }
 
@@ -85,40 +96,62 @@ impl ExecSession {
         let exit = *self.exit.lock().await;
         let status = status_for(exit);
         let is_error = exit.is_some_and(|exit| exit.exit_code != 0 || exit.timed_out);
-        let full_output = self.output.lock().await.clone();
-        let output = match mode {
+        // Lock order matches the output readers: `output`, then `cursor`.
+        let (output, dropped_bytes) = match mode {
             SnapshotMode::SinceLastRead => {
+                let buffer = self.output.lock().await;
                 let mut cursor = self.cursor.lock().await;
-                let start = (*cursor).min(full_output.len());
-                let chunk = full_output[start..].to_string();
-                *cursor = full_output.len();
-                chunk
+                let start = (*cursor).min(buffer.len());
+                let chunk = buffer[start..].to_string();
+                *cursor = buffer.len();
+                (chunk, self.dropped_unread.swap(0, Ordering::AcqRel))
             }
         };
-        let output = if output.is_empty() && exit.is_some() {
-            "(no output)".to_string()
+        let output = if output.is_empty() && dropped_bytes == 0 && exit.is_some() {
+            TruncatedOutput {
+                visible: "(no output)".to_string(),
+                full: None,
+            }
         } else {
-            truncate_output(&output, max_output_tokens, DEFAULT_MAX_OUTPUT_TOKENS)
+            truncate_output(
+                &output,
+                dropped_bytes,
+                max_output_tokens,
+                DEFAULT_MAX_OUTPUT_TOKENS,
+            )
         };
         let elapsed_ms = self.started.elapsed().as_millis() as u64;
         let exit_code = exit.map(|exit| exit.exit_code);
         let timed_out = exit.is_some_and(|exit| exit.timed_out);
-        let text = format_exec_output(exit_code, status, elapsed_ms, session_id, &output);
+        let format = |output: &str| {
+            format_exec_output(
+                exit_code,
+                status,
+                elapsed_ms,
+                session_id,
+                self.effective_timeout_ms,
+                output,
+            )
+        };
+        let mut data = json!({
+            "command": self.command,
+            "cwd": self.cwd,
+            "shell": self.shell,
+            "session_id": session_id,
+            "aggregated_output": output.visible,
+            "exit_code": exit_code,
+            "duration_ms": elapsed_ms,
+            "effective_timeout_ms": self.effective_timeout_ms,
+            "status": status,
+            "timed_out": timed_out,
+            "tty": self.tty,
+        });
+        if let Some(full) = output.full.as_deref() {
+            data[TOOL_RESULT_FULL_TEXT_KEY] = json!(format(full));
+        }
         ExecSnapshot {
-            text,
-            data: json!({
-                "command": self.command,
-                "cwd": self.cwd,
-                "shell": self.shell,
-                "session_id": session_id,
-                "aggregated_output": output,
-                "exit_code": exit_code,
-                "duration_ms": elapsed_ms,
-                "effective_timeout_ms": self.effective_timeout_ms,
-                "status": status,
-                "timed_out": timed_out,
-                "tty": self.tty,
-            }),
+            text: format(&output.visible),
+            data,
             is_error,
         }
     }
@@ -149,8 +182,13 @@ pub(super) async fn spawn_exec_session(
         stdin: Mutex::new(stdin),
         output: Mutex::new(String::new()),
         cursor: Mutex::new(0),
+        dropped_unread: AtomicUsize::new(0),
         exit: Mutex::new(None),
         exit_notify: Notify::new(),
+        readers_open: AtomicUsize::new(
+            usize::from(stdout.is_some()) + usize::from(stderr.is_some()),
+        ),
+        readers_notify: Notify::new(),
         tty: opts.tty,
     });
 
@@ -188,9 +226,9 @@ pub(super) async fn write_session_stdin(
     Ok(())
 }
 
-/// Waits for output, takes a snapshot since the last read, and evicts the
-/// session from `manager` if it has completed. Shared by all three exec
-/// tools.
+/// Waits for output until the process exits or the yield elapses, takes a
+/// snapshot since the last read, and evicts the session from `manager` if it
+/// has completed. Shared by all three exec tools.
 pub(super) async fn settle_and_snapshot(
     manager: &ExecSessionManager,
     session_id: u64,
@@ -198,8 +236,20 @@ pub(super) async fn settle_and_snapshot(
     yield_time_ms: Option<u64>,
     max_output_tokens: Option<usize>,
 ) -> ExecSnapshot {
-    sleep_for(yield_time_ms).await;
-    settle_completed_exit(session).await;
+    let yield_time = Duration::from_millis(yield_time_ms.unwrap_or(DEFAULT_YIELD_MS));
+    let exited = wait_for_exit(session, yield_time).await;
+    // A short settle window: catch an exit that lands just after the yield,
+    // then drain output the readers have not consumed yet.
+    let settle_deadline = Instant::now() + SETTLE_WINDOW;
+    let exited = exited || wait_for_exit(session, SETTLE_WINDOW).await;
+    if exited {
+        wait_for_readers(
+            session,
+            settle_deadline.saturating_duration_since(Instant::now()),
+        )
+        .await;
+    }
+    tokio::task::yield_now().await;
     let completed = session.exit.lock().await.is_some();
     let snapshot = session
         .snapshot(
@@ -269,18 +319,36 @@ fn status_for(exit: Option<ExecExit>) -> &'static str {
     }
 }
 
-async fn sleep_for(yield_time_ms: Option<u64>) {
-    let millis = yield_time_ms.unwrap_or(DEFAULT_YIELD_MS);
-    if millis > 0 {
-        tokio::time::sleep(Duration::from_millis(millis)).await;
+/// Returns whether the session has exited, waiting at most `limit`. The
+/// notification is registered before `exit` is checked so an exit that lands
+/// between the check and the wait is not lost.
+async fn wait_for_exit(session: &ExecSession, limit: Duration) -> bool {
+    let notified = session.exit_notify.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    if session.exit.lock().await.is_some() {
+        return true;
     }
+    if limit.is_zero() {
+        return false;
+    }
+    let _ = tokio::time::timeout(limit, notified).await;
+    session.exit.lock().await.is_some()
 }
 
-async fn settle_completed_exit(session: &ExecSession) {
-    if session.exit.lock().await.is_some() {
-        tokio::task::yield_now().await;
-        return;
-    }
-    let _ = tokio::time::timeout(Duration::from_millis(250), session.exit_notify.notified()).await;
-    tokio::task::yield_now().await;
+/// Waits at most `limit` for every output reader to reach EOF. A background
+/// job that keeps the pipe open holds this for the full `limit`.
+async fn wait_for_readers(session: &ExecSession, limit: Duration) {
+    let _ = tokio::time::timeout(limit, async {
+        loop {
+            let notified = session.readers_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if session.readers_open.load(Ordering::Acquire) == 0 {
+                return;
+            }
+            notified.await;
+        }
+    })
+    .await;
 }

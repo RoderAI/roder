@@ -6,6 +6,9 @@ pub type MediaArtifactId = String;
 /// Provider id reserved for the deterministic offline image generator.
 pub const FAKE_MEDIA_PROVIDER_ID: &str = "fake";
 
+/// Model-facing image generation tool.
+pub const MEDIA_GENERATE_IMAGE_TOOL_NAME: &str = "media_generate_image";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum MediaKind {

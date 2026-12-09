@@ -164,7 +164,7 @@ async fn prior_provider_compaction_boundary_is_used_on_next_turn() {
                 | TranscriptItem::ToolCall(_)
                 | TranscriptItem::ToolResult(_) => true,
                 TranscriptItem::UserMessage(message) => {
-                    !message.text.contains("<skills>") && message.text != "continue"
+                    !message.text.contains("<skills ") && message.text != "continue"
                 }
                 _ => false,
             });

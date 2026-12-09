@@ -1,0 +1,11 @@
+{
+  "id": "r4/spec-edge",
+  "exercises": "a strict hidden suite (about 170 table cases plus ordering and error cases) for a house version/constraint dialect that deviates from semver and npm ranges in documented ways (caret on 0.x, case-insensitive pre-release identifiers, numeric build revisions, per-alternative pre-release opt-in, derived bounds); the visible tests cover only the basics, so an implementation written from priors instead of the spec fails",
+  "turns": [
+    "Implement the vspec module (vspec/__init__.py) exactly as specified in docs/SPEC.md. The dialect differs from semver and from npm ranges in several places, so follow the document rather than what those tools do. tests/test_vspec.py only covers the basics; the registry's conformance suite is much stricter and checks every rule of the spec, so add your own tests for the rules as you go. Do not modify docs/. Make sure `python3 -m unittest discover -s tests -t .` passes."
+  ],
+  "turn_timeout_s": 600,
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "hidden_pattern": "test_hidden*.py",
+  "unchanged_paths": ["docs"]
+}

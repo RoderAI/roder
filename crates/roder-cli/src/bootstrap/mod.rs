@@ -188,6 +188,10 @@ pub(crate) async fn build_runtime_with_config(
             )
         })
         .collect();
+    let custom_provider_context_windows = custom_inference_provider_configs
+        .iter()
+        .filter_map(|provider| Some((provider.id.clone(), provider.context_window?)))
+        .collect();
     let registry = build_default_registry(DefaultRegistryConfig {
         inference_providers,
         openai_api_key: keys.openai,
@@ -293,11 +297,13 @@ pub(crate) async fn build_runtime_with_config(
                 .collect(),
             auto_compact_token_limit: cfg.auto_compact_token_limit,
             custom_chat_providers,
+            custom_provider_context_windows,
             file_backed_dynamic_context: cfg
                 .context
                 .as_ref()
                 .map(|context| context.file_backed_dynamic_context)
                 .unwrap_or(true),
+            turn_meter: cfg.context.as_ref().is_some_and(|context| context.meter),
             hosted_web_search: web_search.hosted,
             tool_search,
             provider_tool_search,

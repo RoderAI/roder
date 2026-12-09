@@ -1,0 +1,8 @@
+[project]
+name = "unitconv"
+version = "0.7.0"
+requires-python = "==3.10.*"
+
+[tool.unitconv.dev]
+interpreter = "3.10.14"
+dev-requirements = "requirements-dev.txt"

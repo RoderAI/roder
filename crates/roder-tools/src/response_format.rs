@@ -17,7 +17,7 @@ impl ResponseFormat {
             "type": "string",
             "enum": ["concise", "detailed"],
             "default": "concise",
-            "description": "concise keeps model-facing output bounded; detailed preserves full returned line text."
+            "description": format!("concise cuts lines at {CONCISE_LINE_CHARS} chars; detailed keeps them whole.")
         })
     }
 

@@ -1,38 +1,22 @@
 use super::super::{PaletteAction, PaletteItem, StaticPaletteSource};
 
 pub fn media_source() -> StaticPaletteSource {
-    let mut entries = vec![
-        (
-            PaletteItem {
-                id: "media-image".to_string(),
-                title: "Generate image".to_string(),
-                subtitle: Some(
-                    "Use media_generate_image with the configured image provider".to_string(),
-                ),
-                keywords: vec![
-                    "media".to_string(),
-                    "imagegen".to_string(),
-                    "artifact".to_string(),
-                ],
-                icon: Some('I'),
-            },
-            PaletteAction::InsertComposerText("/imagegen ".to_string()),
-        ),
-        (
-            PaletteItem {
-                id: "media-video".to_string(),
-                title: "Generate video".to_string(),
-                subtitle: Some("Use media_generate_video and save a Roder artifact".to_string()),
-                keywords: vec![
-                    "media".to_string(),
-                    "videogen".to_string(),
-                    "artifact".to_string(),
-                ],
-                icon: Some('V'),
-            },
-            PaletteAction::InsertComposerText("/videogen ".to_string()),
-        ),
-    ];
+    let mut entries = vec![(
+        PaletteItem {
+            id: "media-image".to_string(),
+            title: "Generate image".to_string(),
+            subtitle: Some(
+                "Use media_generate_image with the configured image provider".to_string(),
+            ),
+            keywords: vec![
+                "media".to_string(),
+                "imagegen".to_string(),
+                "artifact".to_string(),
+            ],
+            icon: Some('I'),
+        },
+        PaletteAction::InsertComposerText("/imagegen ".to_string()),
+    )];
     for provider in roder_api::catalog::built_in_image_providers() {
         let default_model =
             roder_api::catalog::lookup_image_model(provider.id, provider.default_model);

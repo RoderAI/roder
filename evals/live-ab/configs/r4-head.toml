@@ -1,0 +1,13 @@
+# Round-4 reduced window: top-level keys, the same for every arm.
+# Both are read by the base binary (master 3c59f003) and by later builds for
+# provider codex + gpt-* models: roder-core context_window.rs model_context_budgets().
+#
+# auto_compact_token_limit is compared with Roder's chars/4 estimate of the
+# transcript. The system prompt and tool schemas (about 9.2K provider tokens)
+# are not counted, so 8000 corresponds to a provider-reported prompt of about
+# 18K-19K tokens. Calibration: the one live smoke run (r4/tight-migration,
+# 2026-12-09) finished at a 10.5K-token transcript estimate and a 21.6K-token
+# peak prompt, so the 32000 first tried here was never reached; round-3 runs
+# peaked at 18K-58K provider tokens (roughly 8K-40K estimated).
+model_context_window = 24000
+auto_compact_token_limit = 8000

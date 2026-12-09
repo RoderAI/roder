@@ -4,7 +4,7 @@ use roder_api::inference::AgentInferenceRequest;
 use roder_api::tool_schema::{ToolNameMapper, sanitize_tool_name};
 use serde_json::{Value, json};
 
-use crate::dialect::{OpenAiDialect, ResponsesDialect};
+use crate::dialect::{InstructionsPlacement, OpenAiDialect, ResponsesDialect};
 use crate::instructions::{response_input_items_with_options, stable_responses_instructions};
 use crate::tool_definitions::responses_tools;
 
@@ -51,7 +51,7 @@ pub(crate) fn map_request_with_options(
         "store": false,
         "stream": true,
     });
-    if dialect.uses_top_level_instructions()
+    if dialect.instructions_placement(&request.model.provider) == InstructionsPlacement::TopLevel
         && let Some(instructions) = stable_responses_instructions(request)
     {
         body["instructions"] = json!(instructions);

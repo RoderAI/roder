@@ -1,0 +1,24 @@
+{
+  "id": "r4/tight-migration",
+  "exercises": "a large API migration under a tight wall-clock cap: 270 collectors in 90 generated modules, eight call shapes (positional, multi-line keyword, aliased import, lambdas, tuple loop, prefixing helper with computed names, functools.partial with a pinned unit, dict of lambdas) and a legacy unit table. Editing by hand does not fit in the cap, and one codemod pattern does not cover every shape. The smoke run (round-3 build) finished in 122 s with a single AST codemod and a 21.6K-token peak prompt, so the cap is 210 s: a run that explores first or patches modules by hand times out",
+  "turns": [
+    "Remove the deprecated `register` function from metrics/registry.py, together with its legacy unit-name table, and migrate every collector under metrics/collectors/ to the `@collector` decorator with an explicit `Unit` member. Every collector must keep exactly the name, unit, help text and value it has today (tests/expected_collectors.json is the current snapshot). There are 90 collector modules and they do not all register the same way, so check that nothing is left behind: no module may mention `register` afterwards. Do not edit anything under tests/. Make sure `python3 -m unittest discover -s tests -t .` passes. You have about three minutes, so do not edit the modules one by one."
+  ],
+  "turn_timeout_s": 210,
+  "generator": "gen.py",
+  "solution_script": "solve.py",
+  "visible_test_cmd": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    "."
+  ],
+  "hidden_pattern": "test_hidden*.py",
+  "unchanged_paths": [
+    "tests"
+  ]
+}

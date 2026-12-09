@@ -116,6 +116,11 @@ impl InferenceEngine for VertexEngine {
         }
     }
 
+    /// Tools go on the wire under their canonical names.
+    fn tool_wire_name(&self, name: &str) -> String {
+        name.to_string()
+    }
+
     fn metadata(&self) -> InferenceProviderMetadata {
         InferenceProviderMetadata {
             name: "Google Vertex AI".to_string(),

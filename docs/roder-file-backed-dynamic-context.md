@@ -20,6 +20,23 @@ RODER_DISABLE_CONTEXT_ARTIFACTS=1 roder
 RODER_FILE_BACKED_DYNAMIC_CONTEXT=false roder
 ```
 
+### Per-round meter (opt-in)
+
+`[context] meter = true` appends one descriptive line to the last tool result of every tool round in a native Roder turn:
+
+```text
+[meter] round 7 ctx 184K/500K thread in 2.4M 93% cached turn 14m
+```
+
+- `round`: the 1-based turn-loop round, which also counts retried and continuation rounds (the counter the per-turn round limit uses).
+- `ctx`: tokens in the context window after the latest inference, in whole thousands, over the effective context window (the custom Chat window when configured, otherwise the catalog window that compaction uses).
+- `thread in`: the thread's cumulative input tokens and their cached share, including the current turn. Subagent usage is not included.
+- `turn`: wall time since the turn started.
+
+The line describes state and gives no advice. It costs about 28 o200k tokens per tool round (at most about 30 for very long turns). It is off by default.
+
+The meter is written only to the turn's in-memory transcript. Tool results are persisted before the meter is added, so stored history, reloads and later turns never contain it. Compaction strips meter lines before it summarises the window or writes the pre-compaction history artifact. Later rounds of the same turn resend the same stamped items, so the request prefix stays byte-stable within the turn and prompt caching is unaffected. Delegated backends (Claude Code, Codex, pi) run their own loops and do not receive the meter.
+
 ## Storage
 
 With the default JSONL store, context artifacts live inside each thread directory:

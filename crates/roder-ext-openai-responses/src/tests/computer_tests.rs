@@ -1,3 +1,4 @@
+use crate::tests::ws_target;
 use roder_api::computer::computer_tool_spec;
 use roder_api::inference::{AgentInferenceRequest, InferenceEvent};
 use roder_api::tool_schema::ToolNameMapper;
@@ -300,10 +301,7 @@ pub(super) async fn native_websocket_round(notes: &[&str], next_input: Value) {
     request.runtime.auto_compact_token_limit = None;
     let body = OpenAiResponsesEngine::map_request(&request);
     let first = try_websocket_stream(
-        &url,
-        "fixture-token",
-        &[],
-        "native-ws-fixture",
+        ws_target(&url, "fixture-token", "native-ws-fixture"),
         &body,
         ToolNameMapper::new(),
         None,
@@ -326,10 +324,7 @@ pub(super) async fn native_websocket_round(notes: &[&str], next_input: Value) {
     set_result(&mut request, "Observed current screen", live_payload(notes));
     let body = OpenAiResponsesEngine::map_request(&request);
     let second = try_websocket_stream(
-        &url,
-        "fixture-token",
-        &[],
-        "native-ws-fixture",
+        ws_target(&url, "fixture-token", "native-ws-fixture"),
         &body,
         ToolNameMapper::new(),
         None,

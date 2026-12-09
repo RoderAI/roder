@@ -121,7 +121,8 @@ fn the_form_bodies_carry_the_form_instructions_and_schema() {
     assert_eq!(body["max_tokens"], json!(2048));
     assert_eq!(body["response_format"], json!({"type": "json_object"}));
     let body = responses::request_body(Ask::Form, &context, "gpt", Effort::Low);
-    assert_eq!(body["instructions"], json!(FORM_VALUES));
+    assert_eq!(body["input"][0]["role"], json!("developer"));
+    assert_eq!(body["input"][0]["content"][0]["text"], json!(FORM_VALUES));
     assert_eq!(body["text"]["format"], responses::form_format());
     let item = &responses::form_format()["schema"]["properties"]["fields"]["items"];
     assert_eq!(item["required"], json!(["id", "text"]));

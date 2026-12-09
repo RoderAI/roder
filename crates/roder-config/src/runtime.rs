@@ -11,9 +11,10 @@ pub struct ReliabilityConfig {
     pub max_consecutive_tool_failures: Option<u32>,
     pub max_tool_failures_per_turn: Option<u32>,
     pub max_model_calls_per_turn: Option<u32>,
-    /// When true, hitting `max_consecutive_tool_failures` continues the turn
-    /// (reset + nudge) instead of stopping it. Defaults to false; the eval
-    /// runtime profile enables it automatically.
+    /// Whether hitting `max_consecutive_tool_failures` continues the turn
+    /// (with one factual notice per failure streak) instead of stopping it.
+    /// Unset: interactive and eval turns continue, non-interactive turns stop.
+    /// `false` stops interactive turns too.
     pub continue_on_failure_limit: Option<bool>,
     /// Number of times a non-interactive/eval turn may be nudged to keep working
     /// after the model returns a final message with no tool calls. Defaults to 0
@@ -55,12 +56,18 @@ impl Default for SpeedPolicyConfig {
 pub struct ContextConfig {
     #[serde(default = "default_true")]
     pub file_backed_dynamic_context: bool,
+    /// Append a one-line descriptive usage meter (round, context fill, thread
+    /// tokens, turn time) to the last tool result of each tool round. The
+    /// meter lives only in the in-memory turn transcript and is never persisted.
+    #[serde(default)]
+    pub meter: bool,
 }
 
 impl Default for ContextConfig {
     fn default() -> Self {
         Self {
             file_backed_dynamic_context: true,
+            meter: false,
         }
     }
 }

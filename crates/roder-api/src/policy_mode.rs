@@ -3,6 +3,10 @@ use time::OffsetDateTime;
 
 use crate::events::{ThreadId, TurnId};
 
+/// Tool that asks the user to leave plan mode. It only works in [`PolicyMode::Plan`], so the
+/// runtime advertises it only to threads in that mode.
+pub const EXIT_PLAN_MODE_TOOL_NAME: &str = "exit_plan_mode";
+
 #[derive(
     Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash,
 )]

@@ -29,22 +29,22 @@ impl ToolExecutor for EventTool {
     fn spec(&self) -> ToolSpec {
         let (description, properties, required) = match self.0 {
             "subscribe_event" => (
-                "Subscribe this thread to a runtime-local topic, optionally with a one-shot delay or recurring timer. Use only for requested follow-ups such as CI babysitting. Ticks wait until the thread is idle and preserve its context. Subscriptions expire within 24 hours and do not survive harness exit; use durable automations for unattended schedules. Cancel when finished.",
-                json!({"topic":{"type":"string"},"prompt":{"type":"string"},"delaySeconds":{"type":["integer","null"],"minimum":1,"maximum":86400,"description":"First timer delay in seconds. Set intervalSeconds to null for a one-shot. Null with no interval means publish-only."},"intervalSeconds":{"type":["integer","null"],"minimum":1,"maximum":86400,"description":"Recurring timer cadence. Set to null or omit for a one-shot delay or a publish-only subscription. Do not copy the delay here for one-shot reminders."},"maxDeliveries":{"type":"integer","minimum":1,"maximum":1000,"default":100},"ttlSeconds":{"type":"integer","minimum":1,"maximum":86400,"default":86400}}),
+                "Subscribe this thread to a runtime-local topic, optionally on a timer. Each tick runs prompt as a new turn once the thread is idle. Subscriptions expire within 24 hours and end when the harness exits.",
+                json!({"topic":{"type":"string"},"prompt":{"type":"string"},"delaySeconds":{"type":["integer","null"],"minimum":1,"maximum":86400,"description":"First tick delay. Null with no interval: publish-only."},"intervalSeconds":{"type":["integer","null"],"minimum":1,"maximum":86400,"description":"Recurring cadence. Null or omitted: one-shot or publish-only."},"maxDeliveries":{"type":"integer","minimum":1,"maximum":1000,"default":100},"ttlSeconds":{"type":"integer","minimum":1,"maximum":86400,"default":86400}}),
                 vec!["topic", "prompt"],
             ),
             "list_event_subscriptions" => (
-                "List this thread's live topic and timer subscriptions, including next tick time, last admitted delivery, pending delivery, and last errors.",
+                "List this thread's live subscriptions with next tick, deliveries and last error.",
                 json!({}),
                 vec![],
             ),
             "cancel_event_subscription" => (
-                "Cancel a subscription belonging to this thread, discarding pending ticks.",
+                "Cancel one of this thread's subscriptions and its pending ticks.",
                 json!({"subscriptionId":{"type":"string"}}),
                 vec!["subscriptionId"],
             ),
             _ => (
-                "Publish a runtime-local topic event to threads that explicitly subscribed. Coalesces to one pending event per subscription; returns acceptance count, not delivery confirmation.",
+                "Publish an event to the threads subscribed to a runtime-local topic. Coalesces to one pending event per subscription; returns the number of subscriptions queued.",
                 json!({"topic":{"type":"string"},"message":{"type":"string"}}),
                 vec!["topic", "message"],
             ),

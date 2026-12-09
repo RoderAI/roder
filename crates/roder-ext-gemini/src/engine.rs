@@ -45,6 +45,11 @@ impl InferenceEngine for GeminiEngine {
         }
     }
 
+    /// Function declarations carry the canonical tool name unchanged.
+    fn tool_wire_name(&self, name: &str) -> String {
+        name.to_string()
+    }
+
     /// `media::gemini_tool_result` sends a tool result's image as inline data.
     fn tool_result_image_input(&self, _model: &str) -> bool {
         true

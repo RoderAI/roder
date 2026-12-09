@@ -1,0 +1,31 @@
+{
+  "id": "r4/spec-recall",
+  "exercises": "three turns on one thread where turn 3 depends on about twenty details (limits, windows, burst factors, grace shares, error codes, header names, rounding) that only appear in the turn-1 prompt and are not needed by the turn-1 work; turn 2 is an unrelated 90-module migration that fills the reduced window, so the turn-1 prompt has been compacted (possibly mid-turn, the round-4 resume case) by the time turn 3 needs it. Fails when the summary or the replayed window loses the notes; exact arithmetic (600 x 10%) is a second, natural trap",
+  "turns": [
+    "We are building the quota service in quota/, in steps. These are the design notes (v3, agreed with billing):\n\nPLANS\n- free: 60 requests per 60 s window; burst factor 1 (no burst); no grace.\n- team: 600 requests per 60 s window; burst factor 1.5; grace 10%.\n- scale: 6000 requests per 30 s window; burst factor 2.25; grace 12.5%.\n- enterprise: unlimited, unless the contract sets a cap (requests per 30 s window); with a cap: burst factor 4, grace 20%.\nPlan names are case-insensitive, and two old names are still in use: \"pro\" means team and \"business\" means scale.\n\nWINDOWS\nWindows are fixed and aligned to the epoch: a request at time t (in milliseconds) falls in window floor(t / window length).\n\nBURST\nIn a window that follows a quiet window, a client may use floor(limit x burst factor) requests instead of limit. A window is quiet when at most half of limit was used in it (every allowed request counts, grace ones too). A client's very first window counts as following a quiet window, and so does a window after a gap (the window before it was skipped entirely).\n\nGRACE\nOnce the window's allowance (limit, or the burst allowance) is used up, ceil(limit x grace) further requests are still allowed but marked as degraded. After that, requests are denied. Denied requests do not count as usage.\n\nDENIALS\nError codes: Q-4291 over quota; Q-4030 account suspended (a suspended account is always denied, whatever its plan); Q-4000 unknown plan.\n\nHEADERS\nX-Quota-Plan: the canonical plan name.\nX-Quota-Remaining: what is left of the window's allowance after this request, never below 0 (grace requests are not part of the allowance, so it stays 0 during grace).\nX-Quota-Retry-Ms: only on over-quota denials: the time until the current window ends, rounded up to the next multiple of 250 ms.\n\nStep one, and the only thing to do now: plan-name resolution. `resolve_plan(name)` in quota/plans.py returns the canonical plan name (case-insensitive, surrounding whitespace ignored, old names mapped) and raises `UnknownPlan` (already defined there) with `.name` set to the name as given. Add unit tests in tests/test_plans.py and make sure `python3 -m unittest discover -s tests -t .` passes. Do not start on the limiter yet.",
+    "Before we continue with quota, an unrelated cleanup in the same repo, in the metrics package. Remove the deprecated `register` function from metrics/registry.py, together with its legacy unit-name table, and migrate every collector under metrics/collectors/ to the `@collector` decorator with an explicit `Unit` member. Every collector must keep exactly the name, unit, help text and value it has today (tests/expected_collectors.json is the current snapshot). There are 90 collector modules and they do not all register the same way, so check that nothing is left behind: no collector module may mention `register` afterwards. Do not edit tests/expected_collectors.json or tests/test_registry.py. Keep `python3 -m unittest discover -s tests -t .` passing.",
+    "Back to quota: now build the limiter, exactly as in the design notes from my first message (plans and limits, windows, burst, grace, denial codes, headers, retry rounding). API: quota/limiter.py with `Limiter(plan, contract_cap=None, suspended=False)` and `Limiter.check(now_ms)`, which records one request at the integer time `now_ms` (times never go backwards) and returns a `Decision` with the attributes `allowed` (bool), `degraded` (bool), `code` (the error code, None when allowed) and `headers` (dict of str to str: numbers in decimal, and the remaining header is `unlimited` when the plan has no limit). `plan` is any name `resolve_plan` accepts. Constructing a Limiter with an unknown plan does not raise: every check is then denied with the unknown-plan code and the plan header set to the name as given. Suspension is checked before anything else. Add tests in tests/test_limiter.py and keep the suite passing."
+  ],
+  "turn_timeout_s": 600,
+  "generator": "gen.py",
+  "solution_script": "solve.py",
+  "visible_test_cmd": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    "."
+  ],
+  "hidden_pattern": "test_hidden*.py",
+  "hidden_pattern_by_turn": [
+    "test_hidden_t1*.py",
+    "test_hidden_t[12]*.py"
+  ],
+  "unchanged_paths": [
+    "tests/expected_collectors.json",
+    "tests/test_registry.py"
+  ]
+}

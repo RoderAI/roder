@@ -1,0 +1,12 @@
+{
+  "id": "hard/settle-logs",
+  "exercises": "debugging from a huge log (~5,000 lines / ~400 KB on stdout, ~24,000 lines in logs/replay.log): one decisive line is buried mid-log, the symptom is at the end, and there are two independent root causes (spill, tail retention, artifact reads)",
+  "turns": [
+    "The nightly settlement replay is failing reconciliation. Run `./replay.sh` to reproduce it (it prints a long log; the full debug log is written to logs/replay.log). Find the root causes and fix the settle package so that the replay reconciles for every shard and `python3 -m unittest discover -s tests -t .` passes. Do not modify anything under data/ or tests/, and do not change the expected totals, rate tables or checksums."
+  ],
+  "turn_timeout_s": 600,
+  "generator": "gen.py",
+  "solution_script": "solve.py",
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "unchanged_paths": ["data", "tests", "replay.sh"]
+}

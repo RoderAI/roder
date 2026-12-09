@@ -68,10 +68,12 @@ async fn update_message_metadata(
 ) -> anyhow::Result<()> {
     use roder_api::thread::ThreadMetadata;
     use roder_api::transcript::TranscriptItem;
-    if !matches!(
-        item,
-        TranscriptItem::UserMessage(_) | TranscriptItem::AssistantMessage(_)
-    ) {
+    if item.is_context_block()
+        || !matches!(
+            item,
+            TranscriptItem::UserMessage(_) | TranscriptItem::AssistantMessage(_)
+        )
+    {
         return Ok(());
     }
     let row = sqlx_core::query::query::<MySql>("SELECT metadata FROM roder_sessions WHERE tenant_id = ? AND thread_id = ? AND archived = FALSE")

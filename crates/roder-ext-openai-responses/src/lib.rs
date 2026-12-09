@@ -20,13 +20,15 @@ mod response_tools;
 mod response_transport;
 mod response_websocket;
 mod stream_diagnostics;
+mod turn_state;
+mod wire_log;
 
 #[cfg(test)]
 mod tests;
 
 pub use dialect::{
-    FireworksDialect, OpenAiDialect, OpenRouterDialect, ResponsesDialect, XaiDialect,
-    dialect_for_provider, forwards_tool_result_images,
+    FireworksDialect, InstructionsPlacement, OpenAiDialect, OpenRouterDialect, ResponsesDialect,
+    XaiDialect, dialect_for_provider, forwards_tool_result_images,
 };
 pub use engine::OpenAiResponsesEngine;
 pub use extension::OpenAiResponsesExtension;

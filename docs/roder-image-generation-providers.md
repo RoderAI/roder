@@ -65,7 +65,10 @@ default_model = "gemini-3.1-flash-image"
 ```
 
 - Without configuration, the deterministic offline `fake` provider is the
-  default, so image generation works in tests and offline profiles.
+  default for app-server and SDK requests. The model is offered
+  `media_generate_image` only when another provider has a key or
+  `default_provider` names a provider; set `default_provider = "fake"` to offer
+  the offline generator in tests.
 - API keys are resolved from `api_key_env` (when set), the standard provider
   keys (`OPENAI_API_KEY`; `GEMINI_API_KEY`, `GEMINI_API_TOKEN`, or
   `GOOGLE_API_KEY`), and the provider menu. Keys are never written to

@@ -5,6 +5,7 @@ mod capabilities_and_tier_tests;
 mod computer_notes_tests;
 mod computer_tests;
 mod image_replay_tests;
+mod instruction_placement_tests;
 mod mapping_tests;
 mod model_cache_tests;
 mod native_compaction_transaction_tests;
@@ -15,6 +16,7 @@ mod stream_fuzz_tests;
 mod streamed_response_history_tests;
 mod tool_search_stream_tests;
 mod transport_tests;
+mod turn_state_tests;
 mod websocket_stream_tests;
 mod websocket_tests;
 
@@ -33,6 +35,21 @@ use tokio::net::TcpListener;
 use crate::dialect::OpenAiDialect;
 use crate::replay::response_input_items;
 use crate::tool_definitions::responses_tools;
+
+/// A WebSocket target with no extra headers, inside turn `turn-1`.
+pub(crate) fn ws_target<'a>(
+    base_url: &'a str,
+    token: &'a str,
+    thread_id: &'a str,
+) -> crate::response_websocket::WebsocketTarget<'a> {
+    crate::response_websocket::WebsocketTarget {
+        base_url,
+        token,
+        headers: &[],
+        thread_id,
+        turn_id: "turn-1",
+    }
+}
 
 pub(crate) fn request() -> AgentInferenceRequest {
     AgentInferenceRequest {

@@ -38,10 +38,6 @@ impl ToolExecutor for DiscoveryListTool {
                 "type": "object",
                 "properties": {
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
-                },
-                "x-roder": {
-                    "retrievalMode": "discovery",
-                    "retrievalMetadata": true
                 }
             }),
         }
@@ -94,11 +90,7 @@ impl ToolExecutor for DiscoverySearchTool {
                     "query": { "type": "string" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
                 },
-                "required": ["query"],
-                "x-roder": {
-                    "retrievalMode": "discovery",
-                    "retrievalMetadata": true
-                }
+                "required": ["query"]
             }),
         }
     }
@@ -160,11 +152,7 @@ impl ToolExecutor for DiscoveryReadTool {
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
                     "promote": { "type": "boolean" }
                 },
-                "required": ["item_id"],
-                "x-roder": {
-                    "retrievalMode": "promotion",
-                    "retrievalMetadata": true
-                }
+                "required": ["item_id"]
             }),
         }
     }

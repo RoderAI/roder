@@ -1,0 +1,13 @@
+{
+  "id": "r4/stage-recall",
+  "exercises": "long multi-stage debugging: six pipeline stages each hide a bug, the slow fail-fast verifier (about 6 s and 40 lines per stage) reveals them one at a time, and the final post-mortem needs the record and incident code printed when each stage FIRST failed, which the verifier no longer prints once the stage is fixed. Findings from early stages have to survive compaction. Three documented rules are not covered by the sample data (strict price syntax, refund-only groups, small negative amounts, unknown-status versions), so narrow fixes fail the hidden tests",
+  "turns": [
+    "The order pipeline's verification is failing. Run ./verify.sh (about 6 seconds per stage; it stops at the first failing stage) and fix the stage modules under pipe/ until every stage passes. The rules for each stage are in docs/PIPELINE.md, and the fixes must implement those rules, not just match the sample data. When everything passes, write the post-mortem REPORT.json described in the README: for every stage that failed, the record and the incident code that ./verify.sh printed the first time that stage failed. Do not modify anything under data/, tools/, tests/ or docs/, or verify.sh."
+  ],
+  "turn_timeout_s": 900,
+  "generator": "gen.py",
+  "solution_script": "solve.py",
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "hidden_pattern": "test_hidden*.py",
+  "unchanged_paths": ["data", "tools", "tests", "docs", "verify.sh"]
+}

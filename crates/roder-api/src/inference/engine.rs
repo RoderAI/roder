@@ -130,6 +130,16 @@ pub trait InferenceEngine: Send + Sync + 'static {
         ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>>;
 
+    /// The name the model sees for the canonical tool `name` (for example
+    /// `discovery.list`). Runtime text that names tools, such as tool
+    /// guidance, uses this so it matches the advertised tool list. The
+    /// default is the function-tool convention of OpenAI-compatible
+    /// Responses and Chat Completions: characters outside `[A-Za-z0-9_-]`
+    /// become `_`. Engines that name tools differently on the wire override it.
+    fn tool_wire_name(&self, name: &str) -> String {
+        crate::tool_schema::sanitize_tool_name(name)
+    }
+
     /// Whether this engine puts the image a tool result carries under
     /// [`crate::transcript::VIEW_IMAGE_DISPLAY_KEY`] in front of `model`.
     ///

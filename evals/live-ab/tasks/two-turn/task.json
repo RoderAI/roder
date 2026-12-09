@@ -1,0 +1,11 @@
+{
+  "id": "two-turn",
+  "exercises": "two user turns: `roder exec` then `roder exec resume THREAD_ID` (cross-turn prompt-cache prefix; turn-2 first-call cached share)",
+  "turns": [
+    "Add a function `slugify(title)` to blog/text.py. It returns a URL slug: lower-case, ASCII letters and digits are kept, every run of any other characters becomes a single hyphen, and there are no leading or trailing hyphens (an empty or all-punctuation title gives \"\"). Add unit tests for it to tests/test_text.py and make sure `python3 -m unittest discover -s tests -t .` passes.",
+    "Now extend slugify with an optional keyword argument `max_length` (default None, meaning no limit). When set, the slug must be at most max_length characters: cut it at a hyphen boundary so no partial word is left and it never ends with a hyphen; if even the first word is longer than max_length, hard-truncate that word to max_length characters. Update the tests and make sure the suite passes."
+  ],
+  "turn_timeout_s": 420,
+  "visible_test_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+  "unchanged_paths": []
+}

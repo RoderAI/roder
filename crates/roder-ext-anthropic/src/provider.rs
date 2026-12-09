@@ -75,6 +75,11 @@ impl InferenceEngine for AnthropicEngine {
         }
     }
 
+    /// Dots become `__` on the wire (see `request::anthropic_tool_name`).
+    fn tool_wire_name(&self, name: &str) -> String {
+        crate::request::anthropic_tool_name(name)
+    }
+
     /// `media::tool_result_content` sends a tool result's image as an image
     /// block. `image_input` above is about user attachments and stays false.
     fn tool_result_image_input(&self, _model: &str) -> bool {
@@ -149,6 +154,13 @@ mod tests {
     #[test]
     fn tool_result_images_are_sent_as_image_blocks() {
         assert!(AnthropicEngine::new(None).tool_result_image_input("claude-sonnet-4-5"));
+    }
+
+    #[test]
+    fn tool_wire_names_match_the_request_mapping() {
+        let engine = AnthropicEngine::new(None);
+        assert_eq!(engine.tool_wire_name("discovery.list"), "discovery__list");
+        assert_eq!(engine.tool_wire_name("apply_patch"), "apply_patch");
     }
 
     #[test]

@@ -19,6 +19,7 @@ use crate::paging::{
 };
 use crate::registration::ToolRegistrar;
 use crate::response_format::ResponseFormat;
+use crate::schema_text::{PAGE_OFFSET, PATH_FORMS};
 use crate::workspace::Workspace;
 
 #[cfg(test)]
@@ -52,60 +53,47 @@ impl ToolExecutor for GrepTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "grep".to_string(),
-            description: "Search text files for a regular expression (default) or literal query with paginated output. Relative paths resolve from the workspace root; absolute paths, `~/...`, `user://...` ($HOME), and `workspace://...` are also accepted."
-                .to_string(),
+            description: "Search text files for a regex or literal string. Paginated.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Regular expression to search for (set regex:false for a literal string)." },
+                    "query": { "type": "string" },
                     "path": {
                         "type": "string",
                         "default": ".",
-                        "description": "Directory or file to search. Relative paths resolve from the workspace root; absolute paths, `~/...`, `user://...` ($HOME), and `workspace://...` are also accepted."
+                        "description": format!("File or directory to search. {PATH_FORMS}")
                     },
-                    "glob": { "type":"string", "description":"Optional file glob, applied before pagination." },
+                    "glob": { "type": "string", "description": "File filter, applied before pagination." },
                     "regex": {
                         "type": "boolean",
                         "default": true,
-                        "description": "Treat query as a regular expression (default). Set false to match the query as a literal string."
+                        "description": "false matches query literally."
                     },
-                    "case_sensitive": {
-                        "type": "boolean",
-                        "default": true,
-                        "description": "Match case exactly when true."
-                    },
-                    "word_boundary": {
-                        "type": "boolean",
-                        "default": false,
-                        "description": "Require word boundaries around the query."
-                    },
+                    "case_sensitive": { "type": "boolean", "default": true },
+                    "word_boundary": { "type": "boolean", "default": false },
                     "mode": {
                         "type": "string",
                         "enum": ["auto", "indexed", "scan"],
                         "default": "auto",
-                        "description": "Search engine preference. Auto uses the index when it can narrow candidates."
+                        "description": "auto uses the index when it narrows candidates."
                     },
                     "offset": {
                         "type": "integer",
                         "minimum": 0,
                         "default": 0,
-                        "description": "Zero-based match offset for pagination."
+                        "description": PAGE_OFFSET
                     },
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": MAX_PAGE_LINES,
                         "default": DEFAULT_PAGE_LINES,
-                        "description": "Maximum number of matching lines to return."
+                        "description": "Maximum matching lines."
                     },
                     "response_format": ResponseFormat::schema_property()
                 },
                 "required": ["query"],
-                "additionalProperties": false,
-                "x-roder": {
-                    "retrievalMode": "exact_text",
-                    "retrievalMetadata": true
-                }
+                "additionalProperties": false
             }),
         }
     }
@@ -207,34 +195,31 @@ impl ToolExecutor for GlobTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "glob".to_string(),
-            description:
-                "Find files matching a glob pattern with paginated output. Relative patterns resolve from the workspace root; absolute patterns search that path directly when filesystem access is allowed. Supports *, ?, [..], {a,b} and **."
-                    .to_string(),
+            description: "Find files matching a glob pattern. Paginated.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "pattern": { "type": "string", "description": "Glob pattern. Relative patterns resolve from the workspace root; absolute patterns are searched directly, e.g. src/**/*.{ts,tsx} or /tmp/project/**/*.rs." },
+                    "pattern": {
+                        "type": "string",
+                        "description": "Supports *, ?, [..], {a,b} and **. Relative to the workspace root unless absolute, e.g. src/**/*.{ts,tsx}."
+                    },
                     "offset": {
                         "type": "integer",
                         "minimum": 0,
                         "default": 0,
-                        "description": "Zero-based match offset for pagination."
+                        "description": PAGE_OFFSET
                     },
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": MAX_PAGE_LINES,
                         "default": DEFAULT_PAGE_LINES,
-                        "description": "Maximum number of file paths to return."
+                        "description": "Maximum paths."
                     },
                     "response_format": ResponseFormat::schema_property()
                 },
                 "required": ["pattern"],
-                "additionalProperties": false,
-                "x-roder": {
-                    "retrievalMode": "file_name",
-                    "retrievalMetadata": true
-                }
+                "additionalProperties": false
             }),
         }
     }

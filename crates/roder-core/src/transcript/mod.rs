@@ -1,9 +1,13 @@
 #[cfg(test)]
+mod compaction_replay_tests;
+#[cfg(test)]
 mod compaction_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turn_order_tests;
 
-use roder_api::context::{ContextBlockKind, ContextPlan, ContextQuery};
+use roder_api::context::{ContextBlock, ContextBlockKind, ContextPlan, ContextQuery};
 use roder_api::events::*;
 use roder_api::retrieval::{RetrievalRoutePlan, RetrievalRoutePlanned};
 use roder_api::transcript::{TranscriptItem, UserMessage};
@@ -15,38 +19,92 @@ use crate::compaction::{
 use crate::runtime::{Runtime, StartTurnRequest};
 use crate::tool_result_images::ToolImages;
 
+/// Where a context block lands in the turn request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BlockPlacement {
+    /// Same on every turn of a thread; sent before prior history.
+    StableHead,
+    /// Recomputed from each prompt; sent after prior history, right before the
+    /// current user message. Persisted as tagged turn items so later turns
+    /// replay them in place and the request stays an append-only extension.
+    BeforePrompt,
+}
+
+/// Skill bodies are injected only for the turn that invokes them.
+const SKILL_BODY_BLOCK_PREFIX: &str = "skills.body.";
+
+fn block_placement(block: &ContextBlock) -> Option<BlockPlacement> {
+    match block.kind {
+        ContextBlockKind::RepositoryFact | ContextBlockKind::PriorSummary => {
+            Some(BlockPlacement::StableHead)
+        }
+        ContextBlockKind::Instruction if block.id.starts_with(SKILL_BODY_BLOCK_PREFIX) => {
+            Some(BlockPlacement::BeforePrompt)
+        }
+        ContextBlockKind::Instruction => Some(BlockPlacement::StableHead),
+        ContextBlockKind::EntrypointHint
+        | ContextBlockKind::Memory
+        | ContextBlockKind::Knowledge
+        | ContextBlockKind::RetrievedDocument => Some(BlockPlacement::BeforePrompt),
+        ContextBlockKind::Environment
+        | ContextBlockKind::ToolAvailability
+        | ContextBlockKind::SafetyPolicy
+        | ContextBlockKind::TaskMetadata
+        | ContextBlockKind::RetrievalHint
+        | ContextBlockKind::Other(_) => None,
+    }
+}
+
+/// The window a turn starts with.
+pub(crate) struct TurnTranscript {
+    pub items: Vec<TranscriptItem>,
+    /// How many leading items are the stable context head, which is rebuilt
+    /// for every turn rather than read from history.
+    pub stable_head_len: usize,
+}
+
 impl Runtime {
     pub(crate) async fn transcript_for_turn(
         &self,
         req: &StartTurnRequest,
         turn_id: &TurnId,
-    ) -> anyhow::Result<Vec<TranscriptItem>> {
+    ) -> anyhow::Result<TurnTranscript> {
         let context_plan = self.start_context_assembly(req, turn_id).await?;
-        let mut transcript = Vec::with_capacity(context_plan.blocks.len() + 1);
+        let mut head = Vec::new();
+        let mut turn_blocks = Vec::new();
         for block in context_plan.blocks {
-            if matches!(
-                block.kind,
-                ContextBlockKind::Instruction
-                    | ContextBlockKind::Memory
-                    | ContextBlockKind::Knowledge
-                    | ContextBlockKind::RepositoryFact
-                    | ContextBlockKind::RetrievedDocument
-                    | ContextBlockKind::PriorSummary
-                    | ContextBlockKind::EntrypointHint
-            ) {
-                transcript.push(TranscriptItem::UserMessage(UserMessage {
-                    text: block.text,
-                    images: Vec::new(),
-                }));
+            match block_placement(&block) {
+                Some(BlockPlacement::StableHead) => {
+                    head.push(TranscriptItem::UserMessage(UserMessage::text(block.text)));
+                }
+                Some(BlockPlacement::BeforePrompt) => {
+                    turn_blocks.push(TranscriptItem::UserMessage(UserMessage::context_block(
+                        block.text, block.id, block.kind,
+                    )));
+                }
+                None => {}
             }
         }
+        // Layout: [stable head] + [prior turns] + [this turn's blocks] + [prompt].
+        // Prompt-dependent blocks sit after history and are persisted with the
+        // turn, so the next turn's request extends this one byte for byte.
+        let stable_head_len = head.len();
+        let mut transcript = head;
         transcript.extend(self.prior_transcript(&req.thread_id, turn_id).await?);
-        transcript.push(TranscriptItem::UserMessage(UserMessage {
-            text: req.message.clone(),
-            images: req.images.clone(),
-        }));
+        for block in &turn_blocks {
+            self.persist_turn_item(&req.thread_id, turn_id, block)
+                .await?;
+        }
+        transcript.extend(turn_blocks);
+        transcript.push(TranscriptItem::UserMessage(UserMessage::with_images(
+            req.message.clone(),
+            req.images.clone(),
+        )));
         // Provider-specific compaction runs after routing selects the engine.
-        Ok(transcript)
+        Ok(TurnTranscript {
+            items: transcript,
+            stable_head_len,
+        })
     }
 
     async fn start_context_assembly(
@@ -176,10 +234,21 @@ impl Runtime {
             if &turn.turn_id == current_turn_id {
                 continue;
             }
-            let mut items = turn.items;
+            let mut items = context_blocks_first(turn.items);
             crate::transcript_recovery::close_unanswered_calls(&mut items);
             out.extend(items);
         }
         Ok(trim_to_last_compaction_boundary(out))
     }
+}
+
+/// A turn persists its prompt at admission, before context assembly runs, so
+/// its context blocks are stored after the prompt. Replay them ahead of it, in
+/// the order the turn's requests sent them.
+pub(crate) fn context_blocks_first(items: Vec<TranscriptItem>) -> Vec<TranscriptItem> {
+    let (mut ordered, rest): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(TranscriptItem::is_context_block);
+    ordered.extend(rest);
+    ordered
 }

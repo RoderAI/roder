@@ -1,0 +1,5 @@
+# Round-4 shared tables, the same for every arm. Without this a plain
+# `roder exec` turn stops at 5 consecutive tool failures in every build, so
+# neither the base continuation prompt nor the round-2 notice can fire.
+[reliability]
+continue_on_failure_limit = true

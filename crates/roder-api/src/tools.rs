@@ -126,6 +126,13 @@ pub struct ToolCall {
     pub turn_id: TurnId,
 }
 
+/// Key in [`ToolResult::data`] for the complete result text when a tool cut
+/// `text` down for the model (for example the exec tools' output tail). The
+/// runtime removes it from `data`; when the result spills to a context
+/// artifact, the artifact stores this text instead of `text`, so the whole
+/// output stays readable with `read_artifact` / `grep_artifact`.
+pub const TOOL_RESULT_FULL_TEXT_KEY: &str = "full_text";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ToolResult {
     pub id: String,
