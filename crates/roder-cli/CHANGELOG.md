@@ -1,3 +1,11 @@
+## 0.7.5 (2026-12-10)
+
+### Fixes
+
+#### Compact idle conversations before their prompt cache expires
+
+Roder schedules one background compaction when the last request used more than 35% of the model's context window and the provider supplies a cache lifetime. Resuming work cancels the pending timer.
+
 ## 0.7.4 (2026-12-10)
 
 ### Fixes
