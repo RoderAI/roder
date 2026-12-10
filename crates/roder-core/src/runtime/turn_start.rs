@@ -124,6 +124,7 @@ impl Runtime {
                 .clone()
                 .unwrap_or_else(|| cfg.default_provider.clone());
             self.engine_for(&provider)?;
+            self.cancel_idle_compaction(&req.thread_id).await;
             let turn_id = uuid::Uuid::new_v4().to_string();
             let mut initial_mailbox_ack = None;
             if let Some((team_id, member)) = &team_member {

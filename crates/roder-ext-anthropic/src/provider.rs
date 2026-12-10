@@ -61,6 +61,17 @@ impl InferenceEngine for AnthropicEngine {
         "anthropic".to_string()
     }
 
+    fn prompt_cache_lifetime(
+        &self,
+        request: &AgentInferenceRequest,
+    ) -> Option<std::time::Duration> {
+        request
+            .model
+            .model
+            .starts_with("claude-")
+            .then_some(std::time::Duration::from_secs(300))
+    }
+
     fn capabilities(&self) -> InferenceCapabilities {
         InferenceCapabilities {
             streaming: true,

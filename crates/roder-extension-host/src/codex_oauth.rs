@@ -10,6 +10,13 @@ pub(crate) struct CodexOAuthInferenceEngine;
 
 #[async_trait::async_trait]
 impl InferenceEngine for CodexOAuthInferenceEngine {
+    fn prompt_cache_lifetime(
+        &self,
+        request: &AgentInferenceRequest,
+    ) -> Option<std::time::Duration> {
+        roder_ext_openai_responses::prompt_cache_lifetime(PROVIDER_CODEX, request)
+    }
+
     fn requires_native_compaction(&self) -> bool {
         true
     }

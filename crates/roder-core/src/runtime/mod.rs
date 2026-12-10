@@ -9,6 +9,7 @@ mod config;
 mod eager_tools;
 mod events_cache;
 mod execution_receipts;
+mod idle_compaction;
 mod instructions;
 mod model_fallback;
 mod model_fallback_rules;
@@ -33,6 +34,7 @@ mod todo_continuation;
 mod tool_advertisement;
 mod tool_approvals;
 mod tool_round;
+mod turn_completion;
 mod turn_control;
 mod turn_driver;
 mod turn_followup;
@@ -226,6 +228,7 @@ pub struct Runtime {
     provider_cleanup_unknown: AtomicUsize,
     active_turns_changed: Notify,
     active_turn_selections: RwLock<HashMap<TurnId, ModelSelectionMode>>,
+    idle_compactions: Mutex<HashMap<ThreadId, oneshot::Sender<()>>>,
     compaction_templates: RwLock<HashMap<ThreadId, AgentInferenceRequest>>,
     thread_admission_gates: Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>,
     session_hook_started: RwLock<HashSet<ThreadId>>,
@@ -344,6 +347,7 @@ impl Runtime {
             provider_cleanup_unknown: AtomicUsize::new(0),
             active_turns_changed: Notify::new(),
             active_turn_selections: RwLock::new(HashMap::new()),
+            idle_compactions: Mutex::default(),
             compaction_templates: RwLock::new(HashMap::new()),
             thread_admission_gates: Mutex::new(HashMap::new()),
             session_hook_started: RwLock::new(HashSet::new()),

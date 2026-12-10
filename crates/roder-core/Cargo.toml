@@ -1,6 +1,6 @@
 [package]
 name = "roder-core"
-version = "0.6.9"
+version = "0.6.11"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
@@ -28,6 +28,7 @@ unicode-normalization.workspace = true
 uuid = { workspace = true, features = ["v4", "serde"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 roder-ext-openai-responses.workspace = true
 roder-context.workspace = true
 roder-ext-git.workspace = true

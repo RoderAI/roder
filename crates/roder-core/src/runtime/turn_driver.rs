@@ -22,6 +22,7 @@ impl Runtime {
             .prepare_turn(req, turn_id, initial_mailbox_ack, automatic_goal_turn)
             .await?;
 
+        let mut idle_expiry = None;
         for round_index in 0usize.. {
             match self.check_round_start(&mut state, &mut steering).await? {
                 RoundStartAction::Proceed => {}
@@ -147,6 +148,10 @@ impl Runtime {
                 &state.thread_overrides.external_tools,
                 parallel_tool_calls,
             );
+            let expiry = selected
+                .engine
+                .prompt_cache_lifetime(&built.request)
+                .and_then(|ttl| tokio::time::Instant::now().checked_add(ttl));
             let output = match self
                 .sample_inference_round(
                     &mut state,
@@ -168,6 +173,8 @@ impl Runtime {
                 output.tool_calls.len(),
             );
             if output.tool_calls.is_empty() {
+                let context_tokens = output.context_tokens;
+                let compacted = output.stream_compaction_committed;
                 match self
                     .handle_no_tool_calls(
                         &mut state,
@@ -179,7 +186,18 @@ impl Runtime {
                     .await?
                 {
                     NoToolCallsAction::ContinueRound => continue,
-                    NoToolCallsAction::FinishTurn => break,
+                    NoToolCallsAction::FinishTurn => {
+                        idle_expiry = expiry.filter(|_| {
+                            !compacted
+                                && super::idle_compaction::above_idle_threshold(
+                                    &state.cfg,
+                                    &state.provider,
+                                    &state.model,
+                                    context_tokens,
+                                )
+                        });
+                        break;
+                    }
                 }
             }
             if !self
@@ -190,7 +208,7 @@ impl Runtime {
             }
         }
 
-        self.finish_turn(state).await
+        self.finish_turn(state, idle_expiry).await
     }
 
     async fn prepare_turn(
@@ -448,46 +466,5 @@ impl Runtime {
         state.final_assistant_text = output.assistant_text;
         state.final_provider_metadata = output.provider_metadata;
         Ok(NoToolCallsAction::FinishTurn)
-    }
-
-    async fn finish_turn(&self, state: TurnState) -> anyhow::Result<TurnRunOutcome> {
-        if let Some(metadata) = state.final_provider_metadata {
-            self.persist_turn_item(
-                &state.req.thread_id,
-                &state.turn_id,
-                &TranscriptItem::ProviderMetadata(metadata),
-            )
-            .await?;
-        }
-
-        let (cleanup, ownership) = self.await_provider_turn_cleanup(&state.turn_id).await;
-        self.record_turn_lifecycle_with_ownership(
-            state.req.thread_id.clone(),
-            state.turn_id.clone(),
-            TurnLifecycleState::Completed,
-            cleanup,
-            None,
-            ownership,
-        )
-        .await;
-        // Hosts start their next turn on TurnCompleted; that must not join this one.
-        self.mark_turn_finishing(&state.turn_id).await;
-        self.emit(RoderEvent::TurnCompleted(TurnCompleted {
-            thread_id: state.req.thread_id.clone(),
-            turn_id: state.turn_id.clone(),
-            usage: None,
-            finish_reason: state.turn_finish_reason,
-            timestamp: OffsetDateTime::now_utc(),
-        }))
-        .await;
-        self.complete_team_member_turn_with_result(
-            &state.req.thread_id,
-            &state.turn_id,
-            TeamMemberStatus::Completed,
-            (!state.final_assistant_text.is_empty()).then_some(state.final_assistant_text),
-            None,
-        )
-        .await?;
-        Ok(TurnRunOutcome::Completed)
     }
 }

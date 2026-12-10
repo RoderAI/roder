@@ -31,6 +31,14 @@ impl InferenceEngine for BedrockEngine {
         BEDROCK_PROVIDER_ID.to_string()
     }
 
+    fn prompt_cache_lifetime(
+        &self,
+        request: &AgentInferenceRequest,
+    ) -> Option<std::time::Duration> {
+        crate::mapping::bedrock_is_anthropic_model(&request.model.model)
+            .then_some(std::time::Duration::from_secs(300))
+    }
+
     fn capabilities(&self) -> InferenceCapabilities {
         InferenceCapabilities {
             streaming: true,
