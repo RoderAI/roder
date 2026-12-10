@@ -57,11 +57,26 @@ impl ChromeColors {
         let resolve = |token: fn(&roder_tui::NativeViewState) -> Color, fallback| {
             gpui::rgb(frame.map_or(fallback, |f| color(token(f), fallback)))
         };
+        let selected = resolve(|f| f.selection_bg, 0x303842);
+        let linear = |channel: f32| {
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let luminance =
+            0.2126 * linear(selected.r) + 0.7152 * linear(selected.g) + 0.0722 * linear(selected.b);
+        let selected_fallback = if luminance > 0.179 {
+            0x101116
+        } else {
+            0xffffff
+        };
         Self {
             panel: resolve(|f| f.dialog_bg, 0x20242b),
             border: resolve(|f| f.border, 0x363d45),
-            selected: resolve(|f| f.selection_bg, 0x303842),
-            selected_ink: resolve(|f| f.selection_fg, 0xe2eee9),
+            selected,
+            selected_ink: resolve(|f| f.selection_fg, selected_fallback),
             ink: resolve(|f| f.text, 0xdde2e8),
             muted: resolve(|f| f.muted, 0xb3bac5),
         }

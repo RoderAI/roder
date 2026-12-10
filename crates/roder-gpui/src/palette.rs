@@ -66,6 +66,7 @@ pub fn panel(
                         .id(("result", i))
                         .role(Role::Button)
                         .aria_label(item.title.clone())
+                        .w_full()
                         .h(px(50.))
                         .px_3()
                         .flex()
@@ -91,7 +92,11 @@ pub fn panel(
                                 div()
                                     .truncate()
                                     .text_size(px(12.))
-                                    .text_color(colors.muted)
+                                    .text_color(if p.selected == i {
+                                        colors.selected_ink
+                                    } else {
+                                        colors.muted
+                                    })
                                     .child(s),
                             )
                         })
