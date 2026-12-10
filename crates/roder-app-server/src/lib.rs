@@ -32,6 +32,7 @@ mod processes;
 mod protocol_contract;
 pub mod remote;
 pub mod remote_client;
+pub mod remote_client_stdio;
 mod retrieval;
 mod review;
 pub mod router;

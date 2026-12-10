@@ -180,6 +180,9 @@ async fn run_app_server(args: &[String]) -> anyhow::Result<()> {
         return sdk_schema::run_app_server_schema_cli(&args[1..]);
     }
 
+    if args.first().is_some_and(|arg| arg == "--ssh-attach") {
+        return crate::desktop_daemon::ssh::serve(&args[1..]).await;
+    }
     if args.first().is_some_and(|arg| arg == "--daemon") {
         return crate::desktop_daemon::serve(&args[1..]).await;
     }

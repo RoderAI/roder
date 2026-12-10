@@ -470,7 +470,20 @@ where
     pub(in crate::app) async fn run_shell_command(&mut self, command: String) {
         self.timeline.push_shell(command.clone());
         self.push_event(format!("shell command started: {command}"));
-        match run_shell_command(command.clone()).await {
+        let result = if let Some(cwd) = &self.ssh_workspace {
+            let response=self.client.send_request(JsonRpcRequest{
+                jsonrpc:"2.0".into(),id:Some(1.into()),method:"command/exec".into(),
+                params:Some(serde_json::json!({"command":["sh","-lc",command],"cwd":cwd,"timeoutMs":120000,"outputBytesCap":16000})),
+            }).await;
+            decode_response::<roder_protocol::CommandExecResponse>(response).and_then(|r| {
+                let text = format!("{}{}", r.stdout, r.stderr);
+                anyhow::ensure!(r.exit_code == 0, "exit status {}: {}", r.exit_code, text);
+                Ok(text)
+            })
+        } else {
+            run_shell_command(command.clone()).await
+        };
+        match result {
             Ok(output) => {
                 self.timeline.push_shell_output(output);
                 self.push_event(format!("shell command finished: {command}"));

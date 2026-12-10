@@ -3,6 +3,8 @@
 mod pairing;
 mod queue;
 pub(crate) mod recording;
+pub mod ssh;
+mod upgrade;
 use crate::args::{
     built_in_agent_backends, parse_cli_options, resolve_effective_backend_and_model,
     selected_agent_backend, startup_model,
@@ -27,6 +29,8 @@ use std::{
 
 #[derive(Serialize, Deserialize)]
 struct Endpoint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    build: Option<String>,
     port: u16,
     fingerprint: String,
     model: String,
@@ -92,6 +96,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     let server = Arc::new(server);
     let identity =
         agent_node::load_or_generate_identity(&dir.join("client"), "Roder Flash client")?;
+    let pairing = pairing::DaemonPairing::new(server.clone()).await?;
     let controller = agent_node::server::serve_agent_node_with_control(
         server.clone(),
         AgentNodeOptions {
@@ -102,7 +107,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
         },
         Some(agent_node::server::PinnedLocalControl {
             fingerprint: identity.fingerprint.clone(),
-            handler: pairing::DaemonPairing::new(server.clone()).await?,
+            handler: pairing.clone(),
         }),
     )
     .await?;
@@ -111,6 +116,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
         .trust
         .enroll(&identity.fingerprint, "Local desktop")?;
     let info = Endpoint {
+        build: upgrade::managed_build(),
         port: controller.handle.listen_addr.port(),
         fingerprint: controller.handle.fingerprint.clone(),
         model: startup_model(options.backend, options.model_ref.as_ref(), model),
@@ -121,11 +127,16 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     serde_json::to_writer(&mut file, &info)?;
     file.flush()?;
     file.persist(dir.join("endpoint.json"))?;
-    tokio::signal::ctrl_c().await?;
+    let replacement =
+        upgrade::wait(&dir, info.build.as_deref(), &server, &controller, &pairing).await?;
     controller.stop().await?;
     server.shutdown_terminal_backends().await?;
     server.drain_runtime(Duration::from_secs(10)).await;
     fs::remove_file(dir.join("endpoint.json"))?;
+    if let Some(replacement) = replacement {
+        drop(owner);
+        return replacement.restart(args);
+    }
     Ok(())
 }
 
@@ -144,8 +155,8 @@ async fn connect(dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
 }
 
 async fn ensure_server(args: &[String], dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
-    if let Ok(attached) = connect(dir).await {
-        return Ok(attached);
+    if let Some(build) = upgrade::managed_build() {
+        upgrade::request(dir, &build).await?;
     }
     let gate = lock(&dir.join("launch.lock"))?;
     tokio::task::block_in_place(|| gate.lock())?;
@@ -169,13 +180,20 @@ async fn ensure_server(args: &[String], dir: &Path) -> Result<(RemoteAppClient, 
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let mut child = command.spawn()?;
+    let mut child = if lock(&dir.join("daemon.lock"))?.try_lock().is_ok() {
+        Some(command.spawn()?)
+    } else {
+        None
+    };
     let limit = tokio::time::Instant::now() + Duration::from_secs(45);
     loop {
         if let Ok(attached) = connect(dir).await {
             return Ok(attached);
         }
-        if let Some(status) = child.try_wait()? {
+        if let Some(child) = &mut child
+            && let Some(status) = child.try_wait()?
+            && lock(&dir.join("daemon.lock"))?.try_lock().is_ok()
+        {
             anyhow::bail!(
                 "App-server exited ({status}). See {}",
                 dir.join("daemon.log").display()
@@ -198,6 +216,7 @@ pub async fn attach_desktop_tab(
     mut surface: NativeSurface,
     recording: Option<recording::DesktopRecording>,
     tab: usize,
+    ssh_target: Option<String>,
 ) -> Result<()> {
     let mut resume = None;
     let mut roadmap = None;
@@ -222,7 +241,13 @@ pub async fn attach_desktop_tab(
     }
     loop {
         let (options, _, dir) = config(&args)?;
-        let (client, info) = ensure_server(&args, &dir).await?;
+        let (client, info, remote_cwd) = if let Some(target) = &ssh_target {
+            let (client, info, cwd) = ssh::connect_remote(target, options.backend.id()).await?;
+            (client, info, Some(cwd))
+        } else {
+            let (client, info) = ensure_server(&args, &dir).await?;
+            (client, info, None)
+        };
         if args.iter().any(|arg| arg == "--chrome")
             && let Err(err) = crate::chrome::enable_chrome_for_session(&client).await
         {
@@ -234,7 +259,11 @@ pub async fn attach_desktop_tab(
             TuiStartup::NewThread
         });
         use_launch_startup = false;
-        let model = startup_model(options.backend, options.model_ref.as_ref(), info.model);
+        let model = if ssh_target.is_some() {
+            info.model
+        } else {
+            startup_model(options.backend, options.model_ref.as_ref(), info.model)
+        };
         let backend = AgentBackendChoice::from_id(&info.backend).unwrap_or_default();
         let switch = if let Some(recording) = &recording {
             let recorded = roder_app_server::transcript::RecordingAppClient::new(
@@ -242,7 +271,9 @@ pub async fn attach_desktop_tab(
                 recording.recorder.clone(),
                 format!("gpui-{tab}"),
             );
-            let app = TuiApp::new_with_startup_and_remote(recorded, model, startup, None).await?;
+            let app =
+                TuiApp::new_in_workspace(recorded, model, startup, None, remote_cwd.as_deref())
+                    .await?;
             run_tab(
                 &mut surface,
                 client,
@@ -253,8 +284,14 @@ pub async fn attach_desktop_tab(
             )
             .await?
         } else {
-            let app =
-                TuiApp::new_with_startup_and_remote(client.clone(), model, startup, None).await?;
+            let app = TuiApp::new_in_workspace(
+                client.clone(),
+                model,
+                startup,
+                None,
+                remote_cwd.as_deref(),
+            )
+            .await?;
             run_tab(&mut surface, client, app, backend, None, roadmap.take()).await?
         };
         let Some(switch) = switch else {
@@ -302,6 +339,10 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
     let sibling = std::env::current_exe()?
         .with_file_name(format!("roder-gpui{}", std::env::consts::EXE_SUFFIX));
     let mut paths = vec![sibling];
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::home_dir() {
+        paths.push(home.join("Applications/Roder Flash.app/Contents/MacOS/roder-gpui"));
+    }
     #[cfg(target_os = "macos")]
     paths.push(PathBuf::from(
         "/Applications/Roder Flash.app/Contents/MacOS/roder-gpui",

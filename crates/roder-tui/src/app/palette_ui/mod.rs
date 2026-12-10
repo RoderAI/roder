@@ -144,7 +144,8 @@ where
         if self.palette_source_enabled("agents") {
             sources.push(agent_source(&agents.agents));
         }
-        if self.palette_source_enabled("files")
+        if self.ssh_workspace.is_none()
+            && self.palette_source_enabled("files")
             && let Ok(root) = std::env::current_dir()
         {
             sources.push(file_source(&root));

@@ -1,6 +1,8 @@
 mod disclosures;
 mod keyboard;
-mod sidebar;
+mod render;
+mod switcher;
+mod tabs;
 use crate::session::{SavedSession, SavedTab};
 use crate::{input, theme::GROUND};
 use crossterm::event::{Event, KeyEventKind};
@@ -12,6 +14,7 @@ use tokio::runtime::Handle;
 
 struct Tab {
     id: usize,
+    host: Option<String>,
     input: mpsc::Sender<NativeInput>,
     frame: Option<Arc<NativeViewState>>,
     error: Option<String>,
@@ -24,7 +27,11 @@ struct Tab {
 pub struct Workspace {
     tabs: Vec<Tab>,
     active: usize,
+    hosts: Vec<String>,
     next_id: usize,
+    tab_scroll: ScrollHandle,
+    pub(crate) switcher: Option<switcher::Switcher>,
+    prefix: bool,
     args: Vec<String>,
     dir: PathBuf,
     project: String,
@@ -56,7 +63,11 @@ impl Workspace {
                 .unwrap_or_else(|| "Workspace".into()),
             tabs: Vec::new(),
             active: 0,
+            hosts: saved.hosts,
             next_id: 1,
+            tab_scroll: Default::default(),
+            switcher: None,
+            prefix: false,
             recording,
             args,
             dir,
@@ -68,10 +79,10 @@ impl Workspace {
             selection: Default::default(),
         };
         if saved.tabs.is_empty() || app.args.iter().any(|arg| arg == "resume") {
-            app.add(None, window, cx);
+            app.add(None, None, window, cx);
         } else {
             for tab in saved.tabs {
-                app.add(Some(tab), window, cx);
+                app.add(tab.host.clone(), Some(tab), window, cx);
             }
             app.active = app.tabs[saved.active.min(app.tabs.len() - 1)].id;
         }
@@ -92,7 +103,7 @@ impl Workspace {
             .iter()
             .filter_map(|t| t.saved.clone())
             .collect::<Vec<_>>();
-        if tabs.is_empty() {
+        if tabs.is_empty() && !self.tabs.is_empty() {
             return;
         }
         let active = self
@@ -101,17 +112,38 @@ impl Workspace {
             .take_while(|t| t.id != self.active)
             .filter(|t| t.saved.is_some())
             .count()
-            .min(tabs.len() - 1);
-        if let Err(e) = (SavedSession { tabs, active }).save(&self.dir) {
+            .min(tabs.len().saturating_sub(1));
+        if let Err(e) = (SavedSession {
+            hosts: self.hosts.clone(),
+            tabs,
+            active,
+        })
+        .save(&self.dir)
+        {
             eprintln!("Save workspace: {e}");
         }
     }
-    fn add(&mut self, saved: Option<SavedTab>, window: &mut Window, cx: &mut Context<Self>) {
+    fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active)
+            .and_then(|t| t.host.clone());
+        self.add(host, None, window, cx);
+    }
+    fn add(
+        &mut self,
+        host: Option<String>,
+        saved: Option<SavedTab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let id = self.next_id;
         self.next_id += 1;
         let (surface, port) = NativeSurface::new();
         self.tabs.push(Tab {
             id,
+            host: host.clone(),
             input: port.input,
             frame: None,
             error: None,
@@ -125,6 +157,7 @@ impl Workspace {
         self.selection.clear();
         self.composition = None;
         self.active = id;
+        self.tab_scroll.scroll_to_item(self.tabs.len() - 1);
         let args = self.args.clone();
         let handle = self.runtime.clone();
         let recording = self.recording.clone();
@@ -136,6 +169,7 @@ impl Workspace {
                 surface,
                 recording,
                 id,
+                host,
             ))
         });
         let mut frames = port.frames;
@@ -179,6 +213,7 @@ impl Workspace {
                                 }
                             }
                             let save = frame.as_ref().map(|f| SavedTab {
+                                host: tab.host.clone(),
                                 backend: f.backend.clone(),
                                 location: f.location.clone(),
                                 thread: f.session_thread_id.clone(),
@@ -202,6 +237,12 @@ impl Workspace {
                                     f.composer.clone()
                                 },
                             });
+                            if save.is_some()
+                                && let Some(host) = &tab.host
+                                && !app.hosts.contains(host)
+                            {
+                                app.hosts.push(host.clone());
+                            }
                             let changed = tab.saved != save;
                             if changed {
                                 tab.saved = save;
@@ -339,134 +380,4 @@ pub(crate) fn control(id: impl Into<ElementId>, label: impl Into<SharedString>) 
         .text_size(px(13.))
         .hover(|d| d.bg(rgba(0x88888830)))
         .child(label)
-}
-
-impl Render for Workspace {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.selection.begin_frame();
-        let tab = self.tabs.iter().find(|t| t.id == self.active);
-        let colors = crate::theme::ChromeColors::new(tab.and_then(|t| t.frame.as_deref()));
-        let field_focused = tab
-            .and_then(|t| t.frame.as_ref())
-            .is_some_and(|f| f.panel.as_ref().is_none_or(|p| p.field.is_some()));
-        let view = match tab {
-            None => {
-                window.remove_window();
-                div().into_any_element()
-            }
-            Some(t) if t.error.is_some() => div()
-                .p_4()
-                .child(t.error.clone().unwrap_or_default())
-                .into_any_element(),
-            Some(t) => match &t.frame {
-                Some(f) if f.panel.is_some() => {
-                    crate::panels::panel(f, &self.focus, cx).into_any_element()
-                }
-                Some(f)
-                    if f.palette.as_ref().is_some_and(|p| {
-                        p.filter.as_deref() == Some("models")
-                            && p.sources.iter().all(|(id, _)| id == "models")
-                    }) =>
-                {
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .child(crate::conversation::conversation(
-                            f.clone(),
-                            &t.chat_scroll,
-                            &self.focus,
-                            &self.project,
-                            self,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .occlude()
-                                .id("dismiss-models")
-                                .on_click(
-                                    cx.listener(|app, _, _, _| app.send(NativeInput::CloseModels)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .occlude()
-                                .right_5()
-                                .bottom(px(92.))
-                                .max_w_full()
-                                .w(px(370.))
-                                .h(px(320.))
-                                .rounded_xl()
-                                .overflow_hidden()
-                                .shadow_lg()
-                                .border_1()
-                                .border_color(colors.border)
-                                .child(crate::palette::panel(
-                                    f.clone(),
-                                    &self.scroll,
-                                    &self.focus,
-                                    cx,
-                                )),
-                        )
-                        .into_any_element()
-                }
-                Some(f) if f.palette.is_some() => {
-                    crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx)
-                        .into_any_element()
-                }
-                Some(f) => crate::conversation::conversation(
-                    f.clone(),
-                    &t.chat_scroll,
-                    &self.focus,
-                    &self.project,
-                    self,
-                    cx,
-                )
-                .into_any_element(),
-                None => div().p_4().child("Opening thread…").into_any_element(),
-            },
-        };
-        let focus = self.focus.clone();
-        let entity = cx.entity();
-        let input = canvas(
-            |_, _, _| {},
-            move |bounds, _, w, cx| {
-                w.handle_input(&focus, ElementInputHandler::new(bounds, entity), cx);
-            },
-        )
-        .absolute()
-        .left(px(18.))
-        .bottom(px(70.))
-        .w(px(12.))
-        .h(px(24.));
-        div()
-            .id("workspace")
-            .size_full()
-            .flex()
-            .bg(rgb(GROUND))
-            .text_color(colors.ink)
-            .when(!field_focused, |d| d.track_focus(&self.focus))
-            .on_key_down(cx.listener(Self::key_down))
-            .on_key_up(cx.listener(|app, e: &KeyUpEvent, _, _| {
-                if let Some(event) = input::key(&e.keystroke, KeyEventKind::Release) {
-                    app.event(event);
-                }
-            }))
-            .child(self.sidebar(colors, window.viewport_size().width < px(820.), cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .child(view),
-            )
-            .child(input)
-    }
 }

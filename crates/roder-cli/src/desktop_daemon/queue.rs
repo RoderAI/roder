@@ -29,6 +29,15 @@ pub(super) struct Queue {
     server: Arc<AppServer>,
 }
 impl Queue {
+    pub async fn is_empty(&self) -> bool {
+        self.state
+            .lock()
+            .await
+            .threads
+            .values()
+            .all(VecDeque::is_empty)
+    }
+
     pub fn new(server: Arc<AppServer>) -> Arc<Self> {
         let queue = Arc::new(Self {
             state: Mutex::default(),

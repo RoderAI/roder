@@ -133,6 +133,18 @@ impl AgentBackendBridge {
         }
     }
 
+    pub(crate) async fn has_work_for_update(&self) -> bool {
+        if !self.request_routes.read().await.is_empty() {
+            return true;
+        }
+        for handle in self.threads.read().await.values() {
+            let thread = handle.thread.read().await;
+            if thread.status.active_turn_id.is_some() || thread.status.kind != "idle" {
+                return true;
+            }
+        }
+        false
+    }
     pub(crate) async fn thread_mode(&self, id: &str) -> Option<PolicyMode> {
         self.threads
             .read()

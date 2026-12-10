@@ -37,7 +37,19 @@ where
         };
         match token.kind {
             MentionKind::File => {
-                if self.mention.file_cache.is_none() {
+                if self.ssh_workspace.is_some() {
+                    let response=self.client.send_request(roder_protocol::JsonRpcRequest {
+                        jsonrpc:"2.0".into(),id:Some(1.into()),method:"workspace/files/query".into(),
+                        params:Some(serde_json::json!({"workspaceId":self.workspace_id,"rootId":self.root_id,"query":token.query,"limit":80})),
+                    }).await;
+                    self.mention.file_cache = Some(
+                        super::decode_response::<roder_protocol::WorkspaceFilesQueryResult>(
+                            response,
+                        )
+                        .map(|r| r.matches.into_iter().map(|m| m.entry.path).collect())
+                        .unwrap_or_default(),
+                    );
+                } else if self.mention.file_cache.is_none() {
                     let root =
                         std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
                     self.mention.file_cache = Some(walk_workspace_files(&root));

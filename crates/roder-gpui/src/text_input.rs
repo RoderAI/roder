@@ -38,16 +38,20 @@ fn position(text: &str, byte: usize) -> (usize, usize) {
 
 impl Workspace {
     pub(crate) fn document(&self) -> (String, Range<usize>, Option<Range<usize>>) {
-        let (mut text, selection) = self.editor().map_or_else(
-            || (String::new(), 0..0),
-            |f| {
-                let (start, end) = f.selection.unwrap_or((f.cursor, f.cursor));
-                (
-                    f.composer.clone(),
-                    byte_offset(&f.composer, start)..byte_offset(&f.composer, end),
-                )
-            },
-        );
+        let (mut text, selection) = if let Some(s) = &self.switcher {
+            (s.query.clone(), s.selection.clone())
+        } else {
+            self.editor().map_or_else(
+                || (String::new(), 0..0),
+                |f| {
+                    let (start, end) = f.selection.unwrap_or((f.cursor, f.cursor));
+                    (
+                        f.composer.clone(),
+                        byte_offset(&f.composer, start)..byte_offset(&f.composer, end),
+                    )
+                },
+            )
+        };
         if let Some(c) = &self.composition
             && text.get(c.replaced.clone()).is_some()
         {
@@ -64,6 +68,13 @@ impl Workspace {
 
     fn commit(&mut self, replacement: Option<Range<usize>>, text: &str) {
         let composition = self.composition.take();
+        if let Some(s) = &mut self.switcher {
+            let range = composition
+                .map(|c| c.replaced)
+                .or_else(|| replacement.map(|r| bytes(&s.query, r)));
+            s.replace(range, text);
+            return;
+        }
         if let Some(f) = self.editor() {
             let range = composition
                 .map(|c| c.replaced)
