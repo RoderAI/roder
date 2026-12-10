@@ -1,3 +1,11 @@
+## 0.1.4 (2026-12-10)
+
+### Fixes
+
+#### Simplify tool calls in Roder Flash
+
+Group consecutive tool calls into a compact activity summary. Expand a call inline to see its command, arguments and output. Running and failed calls show their status in the transcript.
+
 ## 0.1.3 (2026-12-10)
 
 ### Fixes
