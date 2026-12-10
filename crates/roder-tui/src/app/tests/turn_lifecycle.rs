@@ -172,7 +172,7 @@ async fn pi_branch_switches_threads_and_prefills_without_sending() {
     assert!(app.show_palette);
     assert_eq!(app.palette_entries.len(), 2);
     app.palette_query = "original prompt".into();
-    app.handle_palette_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+    app.handle_palette_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), None)
         .await;
     assert_eq!(app.thread_id, "pi-child");
     assert_eq!(composer_text(&app.composer), "original\nprompt");

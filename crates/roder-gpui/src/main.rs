@@ -3,6 +3,7 @@ mod conversation;
 mod images;
 mod input;
 mod markdown;
+mod motion;
 mod palette;
 mod panels;
 mod selection;

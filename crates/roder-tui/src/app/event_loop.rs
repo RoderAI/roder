@@ -141,6 +141,7 @@ where
             needs_redraw |= self.poll_prompt_receipt().await;
             needs_redraw |= self.poll_source_copy_completion().await;
             needs_redraw |= self.poll_older_resume_history().await;
+            needs_redraw |= self.poll_native_models().await;
             needs_redraw |= self.poll_claude_menu(now).await;
             if self.claude_menu.is_none() {
                 needs_redraw |= self.submit_next_queued_prompt().await;
@@ -203,7 +204,7 @@ where
             // wakes the poll immediately.
             let poll_timeout = if self.claude_menu.is_some() {
                 IDLE_POLL_TIMEOUT.min(Duration::from_millis(100))
-            } else if !terminal && self.is_ui_live() {
+            } else if !terminal && (self.is_ui_live() || self.native_models.loading) {
                 Duration::from_millis(30)
             } else if self.is_ui_live() {
                 self.animation_poll_timeout(next_animation_tick, clock.now())
@@ -217,16 +218,19 @@ where
                     index,
                     label,
                 }) => {
-                    if self
-                        .run_native_panel_action(title, request_id, index, label)
-                        .await
+                    if let surface::Surface::Native(host) = &mut surface
+                        && self
+                            .run_native_panel_action(host, title, request_id, index, label)
+                            .await
                     {
                         break;
                     }
                     needs_redraw = true;
                 }
                 surface::Input::Native(command) => {
-                    self.handle_native_command(command).await;
+                    if let surface::Surface::Native(host) = &mut surface {
+                        self.handle_native_command(command, host).await;
+                    }
                     needs_redraw = true;
                 }
                 surface::Input::Idle => {}
@@ -236,7 +240,13 @@ where
                         recorder.record_input(record)?;
                     }
                     needs_redraw = true;
-                    if self.handle_input_event(event).await {
+                    let quit = match &mut surface {
+                        surface::Surface::Native(host) => {
+                            self.handle_input_event_on(event, Some(host)).await
+                        }
+                        surface::Surface::Terminal(_) => self.handle_input_event(event).await,
+                    };
+                    if quit {
                         break;
                     }
                 }

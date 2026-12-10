@@ -3,6 +3,7 @@ use super::model_ref::{
 };
 use super::*;
 use roder_api::BACKEND_PI;
+use roder_api::backend::BackendModel;
 use roder_api::catalog::normalize_provider_id;
 use roder_api::inference::{
     InferenceCapabilities, ModelDescriptor, ProviderAuthType, ReasoningEffortDescriptor,
@@ -12,17 +13,44 @@ use roder_protocol::{
     Model, ModelListResult, ModelSelectResult, ProviderDescriptor, ProviderSelectResult,
     ProvidersListResult,
 };
+use std::time::{Duration, Instant};
+
+const MODEL_CATALOG_TTL: Duration = Duration::from_secs(30);
+
+pub(super) struct BackendModelCatalog {
+    loaded: Instant,
+    models: Vec<BackendModel>,
+}
 
 impl AgentBackendBridge {
+    async fn catalog_models(
+        &self,
+        selection: Option<(&str, &str)>,
+    ) -> anyhow::Result<Vec<BackendModel>> {
+        // Only reuse models we've already advertised. Listings and unknown
+        // selections still query the backend so newly added models are found.
+        if let Some((provider, model)) = selection
+            && let Some(catalog) = &*self.model_catalog.read().await
+            && catalog.loaded.elapsed() < MODEL_CATALOG_TTL
+            && catalog.models.iter().any(|candidate| {
+                candidate.id == model && normalize_provider_id(&candidate.provider) == provider
+            })
+        {
+            return Ok(catalog.models.clone());
+        }
+        let models = self.backend.list_models(std::env::current_dir()?).await?;
+        *self.model_catalog.write().await = Some(BackendModelCatalog {
+            loaded: Instant::now(),
+            models: models.clone(),
+        });
+        Ok(models)
+    }
+
     async fn catalog(
         &self,
-    ) -> anyhow::Result<(
-        Vec<roder_api::backend::BackendModel>,
-        String,
-        String,
-        String,
-    )> {
-        let models = self.backend.list_models(std::env::current_dir()?).await?;
+        selection: Option<(&str, &str)>,
+    ) -> anyhow::Result<(Vec<BackendModel>, String, String, String)> {
+        let models = self.catalog_models(selection).await?;
         let selected = self.selected_model.read().await.clone();
         let default = models
             .iter()
@@ -46,7 +74,7 @@ impl AgentBackendBridge {
     }
 
     pub(super) async fn initialize(&self) -> anyhow::Result<Value> {
-        let (_, provider, model, _) = self.catalog().await?;
+        let (_, provider, model, _) = self.catalog(None).await?;
         Ok(serde_json::to_value(roder_protocol::InitializeResult {
             backend: self.backend.id().into(),
             provider,
@@ -60,7 +88,7 @@ impl AgentBackendBridge {
     }
 
     pub(super) async fn models(&self) -> anyhow::Result<Value> {
-        let (models, active_provider, active_model, _) = self.catalog().await?;
+        let (models, active_provider, active_model, _) = self.catalog(None).await?;
         Ok(serde_json::to_value(ModelListResult {
             models: models
                 .into_iter()
@@ -81,7 +109,7 @@ impl AgentBackendBridge {
     }
 
     pub(super) async fn providers(&self) -> anyhow::Result<Value> {
-        let (models, active_provider, active_model, active_reasoning) = self.catalog().await?;
+        let (models, active_provider, active_model, active_reasoning) = self.catalog(None).await?;
         let cfg = self.runtime.status().await;
         let backend_label = backend_name(self.backend.id());
         let mut grouped: Vec<(String, Vec<roder_api::backend::BackendModel>)> = Vec::new();
@@ -178,7 +206,13 @@ impl AgentBackendBridge {
         };
         let (requested_provider, requested_model) =
             parse_backend_selection(self.backend.id(), backend, Some(provider), model)?;
-        let (models, current_provider, current_model, _) = self.catalog().await?;
+        let (models, current_provider, current_model, _) = self
+            .catalog(
+                requested_provider
+                    .as_deref()
+                    .zip(requested_model.as_deref()),
+            )
+            .await?;
         let provider = requested_provider.unwrap_or_else(|| current_provider.clone());
         let terminal_thread = if self.backend.has_terminal()
             && let Some(id) = &thread_id
@@ -322,8 +356,10 @@ mod tests {
     use roder_api::extension::ExtensionRegistryBuilder;
     use roder_core::{RuntimeConfig, fake_provider::FakeInferenceEngine};
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct CatalogBackend;
+    #[derive(Default)]
+    struct CatalogBackend(AtomicUsize);
 
     #[async_trait::async_trait]
     impl AgentBackend for CatalogBackend {
@@ -344,6 +380,7 @@ mod tests {
         }
 
         async fn list_models(&self, _: PathBuf) -> anyhow::Result<Vec<BackendModel>> {
+            self.0.fetch_add(1, Ordering::Relaxed);
             Ok(vec![
                 BackendModel {
                     provider: "google".into(),
@@ -368,10 +405,42 @@ mod tests {
     }
 
     fn bridge() -> AgentBackendBridge {
+        bridge_with_backend(Arc::new(CatalogBackend::default()))
+    }
+
+    fn bridge_with_backend(backend: Arc<CatalogBackend>) -> AgentBackendBridge {
         let mut builder = ExtensionRegistryBuilder::new();
         builder.inference_engine(Arc::new(FakeInferenceEngine));
         let runtime = Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap();
-        AgentBackendBridge::new(Arc::new(CatalogBackend), Arc::new(runtime))
+        AgentBackendBridge::new(backend, Arc::new(runtime))
+    }
+
+    #[tokio::test]
+    async fn model_selection_reuses_recent_catalog_but_refreshes_unknown_or_expired_models() {
+        let backend = Arc::new(CatalogBackend::default());
+        let bridge = bridge_with_backend(backend.clone());
+        bridge.providers().await.unwrap();
+        assert_eq!(backend.0.load(Ordering::Relaxed), 1);
+
+        let select = |model: &'static str| {
+            bridge.select_model(
+                "providers/select",
+                json!({ "provider": "anthropic", "model": model }),
+            )
+        };
+        assert_eq!(
+            select("claude-sonnet-4-5").await.unwrap()["model"],
+            "claude-sonnet-4-5"
+        );
+        assert_eq!(backend.0.load(Ordering::Relaxed), 1);
+
+        assert!(select("not-in-catalog").await.is_err());
+        assert_eq!(backend.0.load(Ordering::Relaxed), 2);
+
+        bridge.model_catalog.write().await.as_mut().unwrap().loaded =
+            Instant::now() - MODEL_CATALOG_TTL;
+        select("claude-sonnet-4-5").await.unwrap();
+        assert_eq!(backend.0.load(Ordering::Relaxed), 3);
     }
 
     #[test]

@@ -5,12 +5,20 @@ where
     C: AppClient,
 {
     pub(in crate::app) async fn handle_input_event(&mut self, event: Event) -> bool {
+        self.handle_input_event_on(event, None).await
+    }
+
+    pub(super) async fn handle_input_event_on(
+        &mut self,
+        event: Event,
+        host: Option<&mut NativeSurface>,
+    ) -> bool {
         match event {
             Event::Key(key) if self.command_key.observe(key) => {}
             Event::FocusLost | Event::FocusGained => {
                 self.command_key = transcript_hyperlinks::CommandKey::default();
             }
-            Event::Key(key) => return self.handle_key_event(key).await,
+            Event::Key(key) => return self.handle_key_event(key, host).await,
             Event::Paste(text) if self.user_input_dialog.is_some() => {
                 if let Some(state) = self.user_input_dialog.as_mut() {
                     dialog::paste_user_input(state, &text);
@@ -28,7 +36,7 @@ where
         false
     }
 
-    async fn handle_key_event(&mut self, key: KeyEvent) -> bool {
+    async fn handle_key_event(&mut self, key: KeyEvent, host: Option<&mut NativeSurface>) -> bool {
         if self.claude_menu.is_some() && should_handle_key_event(key) {
             self.handle_claude_menu_key(key).await;
             return false;
@@ -91,7 +99,7 @@ where
                 return false;
             }
         } else if self.show_palette {
-            self.handle_palette_key(key).await;
+            self.handle_palette_key(key, host).await;
         } else if palette_ui::is_palette_open_key_in(&self.keymap, key) {
             self.open_palette().await;
         } else if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
@@ -128,6 +136,18 @@ where
         {
             self.resolve_pending_plan_exit(false).await;
         } else if self.show_provider_popup {
+            if key.code == KeyCode::Enter
+                && let Some(host) = host
+                && self.provider_popup_screen == ProviderPopupScreen::Reasoning
+                && self.provider_state.selected().is_some_and(|i| {
+                    matches!(
+                        self.filtered_provider_menu_items().get(i),
+                        Some(ProviderMenuItem::Reasoning(_))
+                    )
+                })
+            {
+                self.publish_switching_model(host);
+            }
             self.handle_provider_popup_key(key).await;
         } else if self.roadmap_mode.is_some() && self.handle_roadmap_key(key).await {
             return false;

@@ -186,8 +186,12 @@ impl Workspace {
                         if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id) {
                             let changed_title = tab.frame.as_ref().map(|f| &f.title)
                                 != frame.as_ref().map(|f| &f.title);
-                            let selection =
-                                |f: &NativeViewState| f.palette.as_ref().map(|p| p.selected);
+                            let selection = |f: &NativeViewState| {
+                                f.palette
+                                    .as_ref()
+                                    .filter(|p| !p.entries.is_empty())
+                                    .map(|p| p.selected)
+                            };
                             if let Some(sel) = frame.as_deref().and_then(selection)
                                 && tab.frame.as_deref().and_then(selection) != Some(sel)
                                 && app.active == id

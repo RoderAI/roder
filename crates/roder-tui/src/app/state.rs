@@ -68,6 +68,7 @@ where
     pub(in crate::app) welcome: welcome::Welcome,
     pub(in crate::app) show_event_log: bool,
     pub(in crate::app) show_palette: bool,
+    pub(in crate::app) native_models: palette_ui::NativeModelPicker,
     pub(in crate::app) palette_entries: Vec<PaletteEntry>,
     pub(in crate::app) palette_query: String,
     pub(in crate::app) palette_source_filter: Option<String>,

@@ -219,11 +219,23 @@ pub fn conversation(
             cx.listener(|app, _, _, _| app.event(key(KeyCode::BackTab, KeyModifiers::SHIFT))),
         ))
         .child(div().flex_1())
-        .child(
-            control("model", format!("{}  {}  ⌄", s.model, s.reasoning))
-                .aria_label(s.model.clone())
-                .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Models))),
-        )
+        .when(s.model_switch_pending, |d| {
+            d.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .text_size(px(13.))
+                    .text_color(colors.muted)
+                    .child("Switching model..."),
+            )
+        })
+        .when(!s.model_switch_pending, |d| {
+            d.child(
+                control("model", format!("{}  {}  ⌄", s.model, s.reasoning))
+                    .aria_label(s.model.clone())
+                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Models))),
+            )
+        })
         .when_some(s.active_turn.clone(), |d, turn| {
             d.child(control("steer", "Steer now").on_click(
                 cx.listener(move |app, _, _, _| app.send(NativeInput::SteerComposer(turn.clone()))),

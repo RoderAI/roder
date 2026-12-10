@@ -89,6 +89,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         welcome: welcome::Welcome::default(),
         show_event_log: false,
         show_palette: false,
+        native_models: Default::default(),
         palette_entries: Vec::new(),
         palette_query: String::new(),
         palette_source_filter: None,

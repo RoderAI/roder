@@ -192,6 +192,7 @@ impl<C: AppClient> TuiApp<C> {
 
     pub(super) async fn run_native_panel_action(
         &mut self,
+        host: &mut NativeSurface,
         title: String,
         request_id: Option<String>,
         index: usize,
@@ -243,10 +244,10 @@ impl<C: AppClient> TuiApp<C> {
             }
             return false;
         }
-        self.handle_input_event(Event::Key(KeyEvent::new(
-            KeyCode::Enter,
-            KeyModifiers::NONE,
-        )))
+        self.handle_input_event_on(
+            Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            Some(host),
+        )
         .await
     }
 }
