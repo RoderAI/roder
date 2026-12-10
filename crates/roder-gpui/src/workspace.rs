@@ -27,6 +27,7 @@ pub struct Workspace {
     dir: PathBuf,
     project: String,
     runtime: Handle,
+    recording: Option<roder::DesktopRecording>,
     focus: FocusHandle,
     pub(crate) composition: Option<crate::text_input::Composition>,
     pub(crate) layout: std::cell::RefCell<Option<TextLayout>>,
@@ -39,6 +40,7 @@ impl Workspace {
         runtime: Handle,
         dir: PathBuf,
         saved: SavedSession,
+        recording: Option<roder::DesktopRecording>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -52,6 +54,7 @@ impl Workspace {
             tabs: Vec::new(),
             active: 0,
             next_id: 1,
+            recording,
             args,
             dir,
             runtime,
@@ -115,12 +118,15 @@ impl Workspace {
         self.active = id;
         let args = self.args.clone();
         let handle = self.runtime.clone();
+        let recording = self.recording.clone();
         let worker = self.runtime.spawn_blocking(move || {
             handle.block_on(roder::attach_desktop_tab(
                 args,
                 saved.map(|t| (t.backend, t.thread)),
                 id == 1,
                 surface,
+                recording,
+                id,
             ))
         });
         let mut frames = port.frames;
@@ -129,6 +135,11 @@ impl Workspace {
                 let frame = frames.borrow_and_update().clone();
                 if this
                     .update(cx, |app, cx| {
+                        if let (Some(recording), Some(f)) = (&app.recording, &frame)
+                            && let Err(error) = recording.capture(id, f)
+                        {
+                            eprintln!("Recording desktop frame: {error}");
+                        }
                         if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id) {
                             let changed_title = tab.frame.as_ref().map(|f| &f.title)
                                 != frame.as_ref().map(|f| &f.title);

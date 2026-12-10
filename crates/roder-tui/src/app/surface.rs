@@ -109,7 +109,12 @@ impl<C: super::AppClient> super::TuiApp<C> {
             selected_suggestion: self.slash_command_selection,
             plan_steps: self.plan_panel.native_steps(),
             plan_count: self.plan_panel.len(),
-            widgets: self.backend_ui.native_widgets(),
+            widgets: self
+                .backend_ui
+                .native_widgets()
+                .into_iter()
+                .chain(self.backend_queue_label())
+                .collect(),
             queued: if self.remote_panel.is_attached() {
                 self.desktop_queue.rows.clone()
             } else {

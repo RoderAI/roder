@@ -485,8 +485,11 @@ where
     }
 }
 
-impl TuiApp<roder_app_server::RemoteAppClient> {
-    pub async fn attach_desktop_pairing(&mut self) -> anyhow::Result<()> {
-        self.remote_panel.attach(self.client.clone()).await
+impl<C: AppClient> TuiApp<C> {
+    pub async fn attach_desktop_pairing(
+        &mut self,
+        client: roder_app_server::RemoteAppClient,
+    ) -> anyhow::Result<()> {
+        self.remote_panel.attach(client).await
     }
 }

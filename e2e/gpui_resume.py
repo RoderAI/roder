@@ -30,7 +30,8 @@ def run(binary, root):
     env = dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="4500")
 
     def open_client():
-        proc = subprocess.Popen([binary, "--config-dir", str(config),
+        trace = root / f"client-{len(processes)}.jsonl"
+        proc = subprocess.Popen([binary, "--config-dir", str(config), "--record-api-transcript", str(trace), "--record-ui-frames",
                                  "--model", "roder/mock/mock"], cwd=root, env=env)
         processes.append(proc)
         window = until(lambda: call("list_windows", pid=proc.pid)["windows"], "window")[0]
@@ -58,6 +59,9 @@ def run(binary, root):
     try:
         proc, window = open_client()
         wait_label(window, 'AXTextField "Message"')
+        act(window, "mock", "click")
+        wait_label(window, 'AXButton "Back"')
+        act(window, "Back", "click")
         key(window, "super+t")
         wait_label(window, 'AXTextField "Message"')
         session = until(lambda: next(config.glob("desktop/*/tabs.json"), None), "saved session")
@@ -138,6 +142,18 @@ def run(binary, root):
         proc, window = open_client()
         wait_label(window, 'AXStaticText "Queued follow-up"')
         assert json.loads(endpoint.read_text()) == original
+        trace = [json.loads(line) for line in (root/"client-0.jsonl").read_text().splitlines()]
+        assert any("gpui" in r.get("features", []) for r in trace), "native recording header"
+        assert any(r.get("request", {}).get("method") == "turn/start" for r in trace), "recorded RPC"
+        assert any(r.get("artifact", {}).get("mediaType") == "application/json" for r in trace), "recorded view"
+        act(window, "Message", "type_text", text="Continue while attaching")
+        key(window, "Return")
+        wait_label(window, 'AXButton "Queue"')
+        act(window, "Message", "type_text", text="Live follow-up")
+        act(window, "Queue", "click")
+        wait_label(window, 'AXStaticText "Queued · Live follow-up"')
+        wait_label(window, 'AXStaticText "Live follow-up"')
+        wait_label(window, 'AXButton "Send')
         print(f"Passed. Daemon {original['pid']} completed turn {started[0]} on thread {thread}.")
     finally:
         for proc in processes:

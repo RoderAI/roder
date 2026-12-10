@@ -61,6 +61,7 @@ fn main() -> anyhow::Result<()> {
         serde_json::to_writer(file.as_file(), &std::env::current_dir()?)?;
         file.persist(recent)?;
     }
+    let recording = roder::DesktopRecording::from_args(&args)?;
     let saved = crate::session::SavedSession::read(&dir)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .thread_stack_size(32 * 1024 * 1024)
@@ -84,7 +85,9 @@ fn main() -> anyhow::Result<()> {
                 }),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| Workspace::new(args, handle, dir, saved, window, cx)),
+            move |window, cx| {
+                cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
+            },
         )
         .detach_and_log_err(cx);
         cx.activate(true);

@@ -47,14 +47,28 @@ struct RecorderState {
     started_at: Option<Instant>,
     records: Vec<ApiTranscriptRecord>,
     jsonl: Vec<u8>,
+    file: Option<std::fs::File>,
 }
 
 impl TranscriptRecorder {
+    pub fn to_file(path: &std::path::Path) -> anyhow::Result<Self> {
+        let file = std::fs::File::create(path)?;
+        Ok(Self {
+            state: Arc::new(Mutex::new(RecorderState {
+                file: Some(file),
+                ..Default::default()
+            })),
+        })
+    }
     pub fn push(&self, record: ApiTranscriptRecord) -> anyhow::Result<()> {
         let mut state = self
             .state
             .lock()
             .expect("transcript recorder mutex poisoned");
+        if let Some(file) = &mut state.file {
+            write_jsonl_record(file, &record)?;
+            return Ok(());
+        }
         write_jsonl_record(&mut state.jsonl, &record)?;
         state.records.push(record);
         Ok(())

@@ -2,6 +2,7 @@
 //! pinned mTLS RPC transport as remote agent nodes, bound to loopback.
 mod pairing;
 mod queue;
+pub(crate) mod recording;
 use crate::args::{
     built_in_agent_backends, parse_cli_options, resolve_effective_backend_and_model,
     selected_agent_backend, startup_model,
@@ -195,6 +196,8 @@ pub async fn attach_desktop_tab(
     saved: Option<(String, String)>,
     mut use_launch_startup: bool,
     mut surface: NativeSurface,
+    recording: Option<recording::DesktopRecording>,
+    tab: usize,
 ) -> Result<()> {
     let mut resume = None;
     if let Some((backend, thread)) = saved {
@@ -226,14 +229,28 @@ pub async fn attach_desktop_tab(
                 });
         use_launch_startup = false;
         let model = startup_model(options.backend, options.model_ref.as_ref(), info.model);
-        let mut app = TuiApp::new_with_startup_and_remote(client, model, startup, None)
+        let backend = AgentBackendChoice::from_id(&info.backend).unwrap_or_default();
+        let switch = if let Some(recording) = &recording {
+            let recorded = roder_app_server::transcript::RecordingAppClient::new(
+                client.clone(),
+                recording.recorder.clone(),
+                format!("gpui-{tab}"),
+            );
+            let app = TuiApp::new_with_startup_and_remote(recorded, model, startup, None).await?;
+            run_tab(
+                &mut surface,
+                client,
+                app,
+                backend,
+                Some(recording.recorder.clone()),
+            )
             .await?
-            .with_agent_backend(AgentBackendChoice::from_id(&info.backend).unwrap_or_default())
-            .with_available_agent_backends(built_in_agent_backends());
-        app.attach_desktop_pairing().await?;
-        app.run_native(&mut surface, TuiRunOptions::default())
-            .await?;
-        let Some(switch) = app.requested_backend_switch() else {
+        } else {
+            let app =
+                TuiApp::new_with_startup_and_remote(client.clone(), model, startup, None).await?;
+            run_tab(&mut surface, client, app, backend, None).await?
+        };
+        let Some(switch) = switch else {
             return Ok(());
         };
         args = crate::backend_relaunch::relaunch_args(
@@ -245,6 +262,28 @@ pub async fn attach_desktop_tab(
             args.extend(["--backend".into(), "roder".into()]);
         }
     }
+}
+
+async fn run_tab<C: roder_app_server::AppClient>(
+    surface: &mut NativeSurface,
+    client: RemoteAppClient,
+    app: TuiApp<C>,
+    backend: AgentBackendChoice,
+    recorder: Option<roder_app_server::transcript::TranscriptRecorder>,
+) -> Result<Option<roder_tui::RequestedBackendSwitch>> {
+    let mut app = app
+        .with_agent_backend(backend)
+        .with_available_agent_backends(built_in_agent_backends());
+    app.attach_desktop_pairing(client).await?;
+    app.run_native(
+        surface,
+        TuiRunOptions {
+            transcript_recorder: recorder,
+            record_ui_frames: false,
+        },
+    )
+    .await?;
+    Ok(app.requested_backend_switch().cloned())
 }
 
 /// Open the native client in the caller's working directory.

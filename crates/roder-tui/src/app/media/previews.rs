@@ -122,6 +122,14 @@ impl Default for ImagePreviews {
 }
 
 impl ImagePreviews {
+    pub(in crate::app) fn paths(&self, item: usize) -> Vec<PathBuf> {
+        self.entries
+            .get(&item)
+            .into_iter()
+            .flatten()
+            .map(|e| e.path.clone())
+            .collect()
+    }
     pub fn attach(&mut self, item: usize, paths: impl IntoIterator<Item = PathBuf>) {
         let paths = paths.into_iter().take(MAX_PER_ITEM).collect::<Vec<_>>();
         if paths.is_empty() {

@@ -51,4 +51,4 @@ pub fn prepare_native_args(raw: &[String]) -> anyhow::Result<Vec<String>> {
 }
 
 #[cfg(not(test))]
-pub use desktop_daemon::{attach_desktop_tab, desktop_workspace_dir};
+pub use desktop_daemon::{attach_desktop_tab, desktop_workspace_dir, recording::DesktopRecording};

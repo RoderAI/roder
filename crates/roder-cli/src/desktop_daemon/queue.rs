@@ -20,6 +20,7 @@ struct Entry {
 #[derive(Default)]
 struct State {
     next: u64,
+    delivered: VecDeque<(String, String, String)>,
     threads: HashMap<String, VecDeque<Entry>>,
 }
 pub(super) struct Queue {
@@ -76,7 +77,10 @@ impl Queue {
     }
     async fn dispatch(&self, thread: &str) {
         let status = self
-            .rpc("thread/read", json!({"threadId":thread}))
+            .rpc(
+                "thread/read",
+                json!({"threadId":thread,"includeTurns":false}),
+            )
             .await
             .and_then(|v| {
                 Ok(serde_json::from_value::<ThreadReadResult>(v)?
@@ -107,10 +111,19 @@ impl Queue {
             Err(err) => Err(err),
         };
         match result {
-            Ok(_) => {
+            Ok(receipt) => {
+                let display = entry.display.clone();
                 q.pop_front();
                 if q.is_empty() {
                     state.threads.remove(thread);
+                }
+                if let Some(turn) = receipt["turnId"].as_str() {
+                    state
+                        .delivered
+                        .push_back((thread.into(), turn.into(), display));
+                    if state.delivered.len() > 256 {
+                        state.delivered.pop_front();
+                    }
                 }
             }
             Err(err) => {
@@ -122,6 +135,17 @@ impl Queue {
         let thread = params["threadId"].as_str().context("Missing threadId")?;
         let mut state = self.state.lock().await;
         match params["action"].as_str() {
+            Some("delivered") => {
+                let turn = params["turnId"].as_str().context("Missing turnId")?;
+                return Ok(json!(
+                    state
+                        .delivered
+                        .iter()
+                        .rev()
+                        .find(|(t, id, _)| t == thread && id == turn)
+                        .map(|(_, _, display)| display)
+                ));
+            }
             Some("add") => {
                 let input = params["input"]
                     .as_array()

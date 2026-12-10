@@ -57,7 +57,7 @@ impl NodeLocalControl for DaemonPairing {
             _ => (-32601, Err(anyhow::anyhow!("Unknown desktop method"))),
         };
         let (result, error) = match result {
-            Ok(()) => (Some(serde_json::json!(panel.snapshot())), None),
+            Ok(()) => (Some(serde_json::json!(panel.listener_snapshot())), None),
             Err(e) => (
                 None,
                 Some(JsonRpcError {

@@ -5,7 +5,8 @@ impl TimelineState {
         use TimelineItemKind::*;
         self.items
             .iter()
-            .filter_map(|item| {
+            .enumerate()
+            .filter_map(|(index, item)| {
                 let (role, text, detail) = match &item.kind {
                     User(t) => ("You", t.clone(), None),
                     Assistant(m) => ("Roder", m.text.clone(), None),
@@ -39,8 +40,23 @@ impl TimelineState {
                     }
                     PlanReview(t) => (
                         "Plan",
-                        t.review.title.clone(),
-                        Some(t.review.markdown.clone()),
+                        format!("{} · {:?}", t.review.title, t.review.status),
+                        Some(
+                            t.review
+                                .steps
+                                .iter()
+                                .map(|step| {
+                                    format!(
+                                        "{} {}",
+                                        if step.completed { "✓" } else { "○" },
+                                        step.title
+                                    )
+                                })
+                                .chain(std::iter::once(t.review.markdown.clone()))
+                                .chain(t.review.comments.iter().map(|c| c.body.clone()))
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        ),
                     ),
                 };
                 let images = match &item.kind {
@@ -52,7 +68,7 @@ impl TimelineState {
                             t.output.as_deref(),
                         )
                     }
-                    _ => Vec::new(),
+                    _ => self.image_previews.paths(index),
                 };
                 Some(NativeMessage {
                     tool_id: match &item.kind {

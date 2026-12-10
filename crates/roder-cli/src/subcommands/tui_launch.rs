@@ -82,7 +82,7 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
     let tui_backend = roder_tui::AgentBackendChoice::from_id(cli_backend.id()).unwrap_or_default();
     let (drain_outcome, requested_backend) = if let Some(path) = record_api_transcript {
         let recorder = TranscriptRecorder::default();
-        push_transcript_header(&recorder)?;
+        push_transcript_header(&recorder, "tui")?;
         let recording_client = RecordingAppClient::new(client, recorder.clone(), "tui");
         let mut tui = TuiApp::new_with_startup_and_remote(
             recording_client,
@@ -172,7 +172,10 @@ async fn list_threads(client: &LocalAppClient) -> anyhow::Result<Vec<Thread>> {
     Ok(threads)
 }
 
-fn push_transcript_header(recorder: &TranscriptRecorder) -> anyhow::Result<()> {
+pub(crate) fn push_transcript_header(
+    recorder: &TranscriptRecorder,
+    frontend: &str,
+) -> anyhow::Result<()> {
     let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
     recorder.push(ApiTranscriptRecord::Header(ApiTranscriptHeader {
         schema_version: SUPPORTED_SCHEMA_VERSION,
@@ -182,7 +185,7 @@ fn push_transcript_header(recorder: &TranscriptRecorder) -> anyhow::Result<()> {
             .map(|path| path.display().to_string())
             .unwrap_or_else(|_| "<unknown>".to_string()),
         terminal: RecordedTerminalSize { cols, rows },
-        features: vec!["tui".to_string(), "app-server".to_string()],
+        features: vec![frontend.to_string(), "app-server".to_string()],
         metadata: serde_json::Value::Null,
     }))
 }

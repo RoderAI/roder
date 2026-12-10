@@ -93,6 +93,19 @@ impl RemotePanelController {
             .map_or_else(|| self.server.is_some(), |(_, s)| s.running)
     }
 
+    pub fn listener_snapshot(&self) -> RemotePanelSnapshot {
+        self.server
+            .as_ref()
+            .map(|server| {
+                RemotePanelSnapshot::from_handle(server.handle(), server.connected_clients())
+            })
+            .unwrap_or_else(RemotePanelSnapshot::stopped)
+    }
+    pub(super) async fn refresh_attached(&mut self) {
+        if self.is_attached() {
+            let _ = self.update_attached("status").await;
+        }
+    }
     pub fn snapshot(&self) -> RemotePanelSnapshot {
         if let Some((_, snapshot)) = &self.attached {
             return snapshot.clone();

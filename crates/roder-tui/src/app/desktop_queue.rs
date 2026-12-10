@@ -20,6 +20,17 @@ impl<C: AppClient> TuiApp<C> {
                 .await,
         )
     }
+    pub(super) async fn show_dispatched_prompt(&mut self, thread: &str, turn: &str) {
+        if let Ok(Some(display)) = self
+            .desktop_queue_call::<Option<String>>(
+                serde_json::json!({"action":"delivered","threadId":thread,"turnId":turn}),
+            )
+            .await
+        {
+            self.timeline.push_user(display);
+            self.thread_message_count = self.thread_message_count.saturating_add(1);
+        }
+    }
     pub(super) async fn sync_desktop_queue(&mut self) -> bool {
         // A follow-up cannot overtake the initial start RPC while it is in flight.
         if !self.pending_turn_requests.is_empty() {
