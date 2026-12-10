@@ -1,3 +1,9 @@
+## 0.1.8 (2026-12-10)
+
+### Fixes
+
+- Keep Flash tool groups open or closed as successive calls run and finish, instead of repeatedly collapsing and reopening the transcript.
+
 ## 0.1.7 (2026-12-10)
 
 ### Fixes
