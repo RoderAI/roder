@@ -15,8 +15,8 @@ pub fn panel(
 ) -> Div {
     let colors = theme::ChromeColors::new(Some(&frame));
     let palette = frame.palette.as_ref().expect("open palette");
-    let models = palette.filter.as_deref() == Some("models")
-        && palette.sources.iter().all(|(id, _)| id == "models");
+    let models = palette.models_only;
+    let empty_message = palette.empty_message;
     let placeholder = if models {
         "Search models"
     } else {
@@ -172,7 +172,7 @@ pub fn panel(
                         .flex_1()
                         .min_w_0()
                         .child(list)
-                        .when(count == 0, |d| d.child("No matching entries")),
+                        .when(count == 0, |d| d.child(empty_message)),
                 ),
         )
 }

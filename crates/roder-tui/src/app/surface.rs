@@ -35,6 +35,7 @@ pub struct NativeViewState {
     pub active_turn: Option<String>,
     pub status: String,
     pub reasoning: String,
+    pub model_switch_pending: bool,
     pub mode: String,
     pub tokens: u64,
     pub suggestions: Vec<String>,
@@ -93,12 +94,21 @@ pub struct NativeToolCall {
 pub struct NativePalette {
     pub query: String,
     pub filter: Option<String>,
+    pub models_only: bool,
+    pub empty_message: &'static str,
     pub sources: Vec<(String, String)>,
     pub entries: Vec<(String, crate::palette::PaletteItem)>,
     pub selected: usize,
 }
 
 impl<C: super::AppClient> super::TuiApp<C> {
+    pub(super) fn publish_switching_model(&self, host: &mut NativeSurface) {
+        let mut frame = self.native_view_state();
+        frame.model_switch_pending = true;
+        frame.panel = None;
+        host.publish(frame);
+    }
+
     pub(super) fn native_view_state(&self) -> NativeViewState {
         let palette = (self.show_palette
             && self.confirm_dialog.is_none()
@@ -113,6 +123,14 @@ impl<C: super::AppClient> super::TuiApp<C> {
             NativePalette {
                 query: self.palette_query.clone(),
                 filter: self.palette_source_filter.clone(),
+                models_only: self.native_model_picker_open(),
+                empty_message: if self.native_model_picker_open() && self.native_models.loading {
+                    "Loading models..."
+                } else if self.native_model_picker_open() && self.native_models.load_failed {
+                    "Could not load models. Reopen the picker to try again."
+                } else {
+                    "No matching entries"
+                },
                 sources: sources.into_iter().collect(),
                 entries: self
                     .palette_matches()
@@ -157,6 +175,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
             active_turn: self.active_turn_id.clone(),
             working: self.active_turn_id.is_some() || !self.pending_turn_requests.is_empty(),
             reasoning: self.reasoning_effort.clone(),
+            model_switch_pending: false,
             mode: super::pretty_policy_mode_label(self.policy_mode).into(),
             tokens: self.thread_tokens,
             suggestions: self

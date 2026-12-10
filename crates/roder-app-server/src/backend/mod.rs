@@ -118,6 +118,7 @@ pub(crate) struct AgentBackendBridge {
     threads: RwLock<HashMap<String, ThreadHandle>>,
     request_routes: Arc<RequestRoutes>,
     selected_model: RwLock<Option<SelectedBackendModel>>,
+    model_catalog: RwLock<Option<catalog::BackendModelCatalog>>,
     terminal_lifecycle: Mutex<()>,
 }
 
@@ -129,6 +130,7 @@ impl AgentBackendBridge {
             threads: RwLock::new(HashMap::new()),
             request_routes: Arc::new(RwLock::new(HashMap::new())),
             selected_model: RwLock::new(None),
+            model_catalog: RwLock::new(None),
             terminal_lifecycle: Mutex::new(()),
         }
     }

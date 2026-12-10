@@ -1,4 +1,6 @@
 mod actions;
+mod native_models;
+pub(super) use native_models::NativeModelPicker;
 
 use super::thread_resume::threads_list;
 use super::*;
@@ -38,6 +40,11 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    pub(super) fn close_palette(&mut self) {
+        self.show_palette = false;
+        self.native_models.active = false;
+    }
+
     pub(super) async fn open_palette(&mut self) {
         self.show_provider_popup = false;
         self.palette_query.clear();
@@ -53,6 +60,7 @@ where
     }
 
     pub(super) async fn populate_palette(&mut self) {
+        self.native_models.active = false;
         self.refresh_command_catalog().await;
 
         let threads = match threads_list(&self.client).await {
@@ -70,7 +78,11 @@ where
             }
         };
         let providers = match self.providers_list().await {
-            Ok(providers) => Some(providers),
+            Ok(providers) => {
+                self.model_options = provider_options_from_list(&providers);
+                self.provider_choices = provider_choices_from_list(&providers);
+                Some(providers)
+            }
             Err(err) => {
                 self.push_event(format!("providers/list unavailable: {err}"));
                 None
@@ -226,10 +238,14 @@ where
         self.show_palette = true;
     }
 
-    pub(super) async fn handle_palette_key(&mut self, key: crossterm::event::KeyEvent) {
+    pub(super) async fn handle_palette_key(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+        host: Option<&mut NativeSurface>,
+    ) {
         match key.code {
             _ if is_palette_close_key(key) => {
-                self.show_palette = false;
+                self.close_palette();
             }
             KeyCode::Up => {
                 self.move_palette_selection(-1);
@@ -243,7 +259,7 @@ where
             KeyCode::Char('j') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.move_palette_selection(1);
             }
-            KeyCode::Tab => {
+            KeyCode::Tab if !self.native_models.active => {
                 self.palette_source_filter = cycle_source_filter(
                     self.palette_source_filter.as_deref(),
                     &self.palette_entries,
@@ -251,7 +267,7 @@ where
                 self.clamp_palette_selection();
             }
             KeyCode::Enter => {
-                self.execute_selected_palette_action().await;
+                self.execute_selected_palette_action(host).await;
             }
             KeyCode::Backspace => {
                 self.palette_query.pop();
@@ -296,7 +312,11 @@ where
         )
     }
 
-    pub(super) async fn handle_native_command(&mut self, command: NativeInput) {
+    pub(super) async fn handle_native_command(
+        &mut self,
+        command: NativeInput,
+        host: &mut NativeSurface,
+    ) {
         if self.confirm_dialog.is_some()
             || self.user_input_dialog.is_some()
             || self.tool_detail_modal.is_some()
@@ -419,24 +439,12 @@ where
                 self.composer.insert_str(format!("/{name} "));
             }
             NativeInput::Threads => self.open_resume_palette().await,
-            NativeInput::CloseModels
-                if self.show_palette && self.palette_source_filter.as_deref() == Some("models") =>
-            {
-                self.show_palette = false
+            NativeInput::CloseModels if self.native_model_picker_open() => {
+                self.close_palette();
             }
-            NativeInput::Models => match self.providers_list().await {
-                Ok(providers) => {
-                    self.palette_query.clear();
-                    self.palette_source_filter = Some("models".into());
-                    self.palette_entries = collect_entries(&[model_source(&providers)]);
-                    self.palette_state
-                        .select((!self.palette_entries.is_empty()).then_some(0));
-                    self.show_palette = true;
-                }
-                Err(error) => self.record_error(format!("Could not load models: {error}")),
-            },
+            NativeInput::Models => self.open_native_model_picker(),
             NativeInput::Commands => self.open_palette().await,
-            NativeInput::Filter(source) if self.show_palette => {
+            NativeInput::Filter(source) if self.show_palette && !self.native_models.active => {
                 self.palette_source_filter = source;
                 self.palette_state.select(Some(0));
                 self.clamp_palette_selection();
@@ -448,8 +456,7 @@ where
                     .find(|m| m.entry.source_id == source && m.entry.item.id == id)
                     .map(|m| m.entry.action.clone());
                 if let Some(action) = action {
-                    self.show_palette = false;
-                    self.execute_palette_action(action).await;
+                    self.accept_palette_action(action, Some(host)).await;
                 }
             }
             _ => {}

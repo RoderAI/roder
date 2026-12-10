@@ -8,7 +8,7 @@ where
     C: AppClient,
 {
     pub(super) fn open_diff_preview(&mut self, preview: roder_api::events::FileChangePreviewReady) {
-        self.show_palette = false;
+        self.close_palette();
         self.show_provider_popup = false;
         let path = preview.path.clone();
         self.diff_viewer = Some(DiffViewerState::from_preview(preview));

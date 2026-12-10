@@ -4,7 +4,31 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
-    pub(super) async fn execute_selected_palette_action(&mut self) {
+    fn palette_model_option(&self, provider: &str, model: &str) -> Option<&ProviderOption> {
+        self.model_options.iter().find(|option| {
+            option.routing_option_id.is_none()
+                && option.provider_id == provider
+                && option.model_id == model
+        })
+    }
+
+    fn opens_reasoning_submenu(&self, action: &PaletteAction) -> bool {
+        match action {
+            PaletteAction::SwitchModel {
+                provider,
+                model,
+                reasoning: None,
+            } => self
+                .palette_model_option(provider, model)
+                .is_some_and(|option| !option.reasoning_options.is_empty()),
+            _ => false,
+        }
+    }
+
+    pub(super) async fn execute_selected_palette_action(
+        &mut self,
+        host: Option<&mut NativeSurface>,
+    ) {
         let matches = self.palette_matches();
         let selected = self.palette_state.selected().unwrap_or(0);
         let action = matches
@@ -13,10 +37,24 @@ where
         drop(matches);
 
         let Some(action) = action else {
-            self.show_palette = false;
+            if !self.native_model_picker_open() {
+                self.close_palette();
+            }
             return;
         };
-        self.show_palette = false;
+        self.accept_palette_action(action, host).await;
+    }
+
+    pub(super) async fn accept_palette_action(
+        &mut self,
+        action: PaletteAction,
+        host: Option<&mut NativeSurface>,
+    ) {
+        let switching = self.native_model_picker_open() && !self.opens_reasoning_submenu(&action);
+        self.close_palette();
+        if switching && let Some(host) = host {
+            self.publish_switching_model(host);
+        }
         self.execute_palette_action(action).await;
     }
 
@@ -57,56 +95,19 @@ where
                 model,
                 reasoning,
             } => {
-                if let Some(effort) = reasoning {
+                if reasoning.is_none()
+                    && let Some(option) = self.palette_model_option(&provider, &model).cloned()
+                {
+                    self.select_provider_model(option).await;
+                } else {
                     self.select_provider_model_params(ProviderSelectParams {
                         backend: Some(self.agent_backend.id().to_string()),
                         provider,
                         model: Some(model),
-                        reasoning: Some(effort),
+                        reasoning,
                         thread_id: Some(self.focused_thread_id().to_string()),
                     })
                     .await;
-                } else {
-                    // Match Ctrl+P model picker: open the thinking submenu when
-                    // the model advertises efforts (including max).
-                    match self.providers_list().await {
-                        Ok(list) => {
-                            self.model_options = provider_options_from_list(&list);
-                            self.provider_choices = provider_choices_from_list(&list);
-                            if let Some(option) = self
-                                .model_options
-                                .iter()
-                                .find(|option| {
-                                    option.routing_option_id.is_none()
-                                        && option.provider_id == provider
-                                        && option.model_id == model
-                                })
-                                .cloned()
-                            {
-                                self.select_provider_model(option).await;
-                            } else {
-                                self.select_provider_model_params(ProviderSelectParams {
-                                    backend: Some(self.agent_backend.id().to_string()),
-                                    provider,
-                                    model: Some(model),
-                                    reasoning: None,
-                                    thread_id: Some(self.focused_thread_id().to_string()),
-                                })
-                                .await;
-                            }
-                        }
-                        Err(err) => {
-                            self.record_error(format!("providers/list failed: {err}"));
-                            self.select_provider_model_params(ProviderSelectParams {
-                                backend: Some(self.agent_backend.id().to_string()),
-                                provider,
-                                model: Some(model),
-                                reasoning: None,
-                                thread_id: Some(self.focused_thread_id().to_string()),
-                            })
-                            .await;
-                        }
-                    }
                 }
             }
             PaletteAction::SetPolicyMode(mode) => {

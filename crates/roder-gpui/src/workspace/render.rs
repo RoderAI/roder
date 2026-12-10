@@ -10,7 +10,8 @@ impl Render for Workspace {
             .and_then(|t| t.frame.as_ref())
             .is_some_and(|f| f.panel.as_ref().is_none_or(|p| p.field.is_some()));
         let view = if self.switcher.is_some() {
-            self.switcher_view(colors, cx).into_any_element()
+            crate::motion::fade_in(self.switcher_view(colors, cx), "switcher-enter")
+                .into_any_element()
         } else {
             match tab {
                 None => {
@@ -37,63 +38,64 @@ impl Render for Workspace {
                     Some(f) if f.panel.is_some() => {
                         crate::panels::panel(f, &self.focus, cx).into_any_element()
                     }
-                    Some(f)
-                        if f.palette.as_ref().is_some_and(|p| {
-                            p.filter.as_deref() == Some("models")
-                                && p.sources.iter().all(|(id, _)| id == "models")
-                        }) =>
-                    {
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .child(crate::conversation::conversation(
-                                f.clone(),
-                                &t.chat_scroll,
-                                &self.focus,
-                                project,
-                                self,
-                                cx,
-                            ))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .occlude()
-                                    .id("dismiss-models")
-                                    .on_click(cx.listener(|app, _, _, _| {
-                                        app.send(NativeInput::CloseModels)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .absolute()
-                                    .occlude()
-                                    .right_5()
-                                    .bottom(px(92.))
-                                    .max_w_full()
-                                    .w(px(370.))
-                                    .h(px(320.))
-                                    .rounded_xl()
-                                    .overflow_hidden()
-                                    .shadow_lg()
-                                    .border_1()
-                                    .border_color(colors.border)
-                                    .child(crate::palette::panel(
-                                        f.clone(),
-                                        &self.scroll,
-                                        &self.focus,
-                                        cx,
-                                    )),
-                            )
-                            .into_any_element()
-                    }
-                    Some(f) if f.palette.is_some() => {
-                        crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx)
-                            .into_any_element()
-                    }
+                    Some(f) if f.palette.as_ref().is_some_and(|p| p.models_only) => div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(crate::conversation::conversation(
+                            f.clone(),
+                            &t.chat_scroll,
+                            &self.focus,
+                            project,
+                            self,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .occlude()
+                                .id("dismiss-models")
+                                .on_click(
+                                    cx.listener(|app, _, _, _| app.send(NativeInput::CloseModels)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .occlude()
+                                .right_5()
+                                .bottom(px(92.))
+                                .max_w_full()
+                                .w(px(370.))
+                                .h(px(320.))
+                                .rounded_xl()
+                                .overflow_hidden()
+                                .shadow_lg()
+                                .border_1()
+                                .border_color(colors.border)
+                                .child(crate::palette::panel(
+                                    f.clone(),
+                                    &self.scroll,
+                                    &self.focus,
+                                    cx,
+                                ))
+                                .with_animation(
+                                    "models-enter",
+                                    crate::motion::enter(),
+                                    |panel, t| {
+                                        panel.bottom(px(88. + 4. * t)).opacity(0.72 + 0.28 * t)
+                                    },
+                                ),
+                        )
+                        .into_any_element(),
+                    Some(f) if f.palette.is_some() => crate::motion::fade_in(
+                        crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx),
+                        "commands-enter",
+                    )
+                    .into_any_element(),
                     Some(f) => crate::conversation::conversation(
                         f.clone(),
                         &t.chat_scroll,
