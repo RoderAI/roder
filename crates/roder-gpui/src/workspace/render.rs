@@ -140,7 +140,7 @@ impl Render for Workspace {
                     app.event(event);
                 }
             }))
-            .child(self.tab_bar(colors, cx))
+            .child(self.tab_bar(colors, window, cx))
             .child(
                 div()
                     .flex_1()

@@ -29,12 +29,18 @@ impl Workspace {
             self.activate(self.tabs[index].id, w, cx);
         }
     }
-    pub(super) fn tab_bar(&self, c: crate::theme::ChromeColors, cx: &Context<Self>) -> Div {
+    pub(super) fn tab_bar(
+        &self,
+        c: crate::theme::ChromeColors,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let mut strip = div()
             .id("tabs")
             .role(Role::TabList)
             .flex()
             .items_center()
+            .gap_2()
             .h_full()
             .flex_1()
             .min_w_0()
@@ -63,7 +69,7 @@ impl Workspace {
                     .role(Role::Tab)
                     .aria_selected(active)
                     .aria_label(label.clone())
-                    .h_full()
+                    .h(px(32.))
                     .flex_none()
                     .min_w(px(106.))
                     .max_w(px(230.))
@@ -72,16 +78,17 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .border_r_1()
-                    .border_color(c.border.opacity(0.6))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(gpui::transparent_black())
                     .text_color(c.muted)
                     .when(active, |d| {
                         d.bg(c.selected)
-                            .text_color(c.ink)
-                            .border_b_2()
-                            .border_color(c.ink.opacity(0.7))
+                            .text_color(c.selected_ink)
+                            .border_color(c.border)
                     })
                     .hover(|d| d.bg(c.selected.opacity(0.7)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
                             .text_xs()
@@ -91,7 +98,7 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(label))
                     .when(active, |d| {
                         d.child(
-                            control(("close-tab", id), "×")
+                            tab_control(("close-tab", id), "×")
                                 .aria_label("Close tab")
                                 .on_click(cx.listener(move |app, _, _, cx| {
                                     cx.stop_propagation();
@@ -107,13 +114,25 @@ impl Workspace {
             .flex()
             .flex_none()
             .items_center()
+            .gap_1()
             .w_full()
-            .h(px(37.))
+            .h(px(crate::titlebar::HEIGHT))
+            .pl(px(crate::titlebar::leading_inset(window.is_fullscreen())))
+            .pr_2()
             .bg(c.panel)
             .border_b_1()
             .border_color(c.border)
+            .when(cfg!(target_os = "macos"), |bar| {
+                bar.on_mouse_down(MouseButton::Left, |event, window, _| {
+                    if event.click_count == 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
+            })
             .child(
-                control("switcher", "⌘ K")
+                tab_control("switcher", "⌘ K")
                     .aria_label("Switch tabs or connect over SSH")
                     .text_color(c.muted)
                     .mx_1()
@@ -121,17 +140,21 @@ impl Workspace {
             )
             .child(strip)
             .child(
-                control("new-tab", "＋")
+                tab_control("new-tab", "＋")
                     .aria_label("New thread")
                     .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
             )
             .child(
-                control("threads", "Threads")
+                tab_control("threads", "Threads")
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Threads))),
             )
             .child(
-                control("commands", "Commands")
+                tab_control("commands", "Commands")
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
             )
     }
+}
+
+fn tab_control(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    control(id, label).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
