@@ -188,21 +188,20 @@ jobs:
           cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
           python3 scripts/package-gpui-macos.py "target/${{ matrix.target }}/release/roder-gpui" "$RUNNER_TEMP/Roder.app"
           signing_dir="$(mktemp -d)"
-          keychain="$signing_dir/release.keychain-db"
-          trap 'security delete-keychain "$keychain" || true; rm -rf "$signing_dir"' EXIT
+          trap 'rm -rf "$signing_dir"' EXIT
           umask 077
           printf '%s' "$SIGN_P12" | base64 -D > "$signing_dir/cert.p12"
+          printf '%s' "$SIGN_PASSWORD" > "$signing_dir/password"
           printf '%s' "$NOTARY_KEY" | base64 -D > "$signing_dir/notary.p8"
-          password="$(openssl rand -hex 24)"
-          security create-keychain -p "$password" "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$signing_dir/cert.p12" -k "$keychain" -P "$SIGN_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')"
-          test -n "$identity"
+          archive=apple-codesign-0.29.0-macos-universal.tar.gz
+          curl --fail --location --silent --show-error \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$archive" \
+            -o "$signing_dir/$archive"
+          (cd "$signing_dir" && echo "d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d  $archive" | shasum -a 256 -c -)
+          tar -xzf "$signing_dir/$archive" -C "$signing_dir"
           bundle="$RUNNER_TEMP/Roder.app"
-          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" \
-            --entitlements .github/roder-darwin-signing-entitlements.plist "$bundle"
+          "$signing_dir/${archive%.tar.gz}/rcodesign" sign --for-notarization \
+            --p12-file "$signing_dir/cert.p12" --p12-password-file "$signing_dir/password" "$bundle"
           codesign --verify --deep --strict "$bundle"
           ditto -c -k --keepParent "$bundle" "$signing_dir/submission.zip"
           xcrun notarytool submit "$signing_dir/submission.zip" --wait \
