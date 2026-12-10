@@ -1,3 +1,13 @@
+## 0.5.0 (2026-12-10)
+
+### Breaking Changes
+
+#### Remove the experimental Zerolang integration
+
+Roder no longer ships the `roder zerolang` command, `zerolang_*` tools,
+`zerolang` Cargo feature, or `zero-coder-edits` distribution profile. The
+standalone Zero compiler and existing project files are unchanged.
+
 ## 0.4.1 (2026-12-08)
 
 ### Fixes

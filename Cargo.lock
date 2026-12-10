@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -4203,7 +4203,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -4331,7 +4331,7 @@ dependencies = [
 
 [[package]]
 name = "roder-config"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -4349,7 +4349,7 @@ dependencies = [
 
 [[package]]
 name = "roder-configure"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4376,7 +4376,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4412,7 +4412,7 @@ dependencies = [
 
 [[package]]
 name = "roder-dist-hosted"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "futures",
@@ -4470,7 +4470,7 @@ dependencies = [
 
 [[package]]
 name = "roder-evals"
-version = "0.4.6"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4490,7 +4490,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-anthropic"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4528,7 +4528,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-bedrock"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4589,7 +4589,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-claude-code"
-version = "0.4.11"
+version = "0.4.12"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4638,7 +4638,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-cua"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4679,7 +4679,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-deepseek"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4848,7 +4848,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-hopper"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4875,7 +4875,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-jev"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4918,7 +4918,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-kimi-code"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5028,7 +5028,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-openai-chat-completions"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -5114,7 +5114,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-opencode"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -5358,7 +5358,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-sprites"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5418,7 +5418,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-synthetic"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5507,7 +5507,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-vertex"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5545,7 +5545,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-webwright"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5574,7 +5574,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-xiaomi-mimo"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5607,7 +5607,7 @@ dependencies = [
 
 [[package]]
 name = "roder-extension-host"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5832,7 +5832,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.4.25"
+version = "0.4.26"
 dependencies = [
  "anyhow",
  "async-trait",

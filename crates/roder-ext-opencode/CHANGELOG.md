@@ -16,6 +16,16 @@ Chat Completions failures now surface structured OpenCode error details such as
 `ModelError: Model is disabled` and `CreditsError: No payment method` instead of
 only the raw status/body blob.
 
+## 0.3.3 (2026-12-10)
+
+### Fixes
+
+#### Remove the experimental Zerolang integration
+
+Roder no longer ships the `roder zerolang` command, `zerolang_*` tools,
+`zerolang` Cargo feature, or `zero-coder-edits` distribution profile. The
+standalone Zero compiler and existing project files are unchanged.
+
 ## 0.3.2 (2026-11-30)
 
 ### Fixes
