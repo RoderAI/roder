@@ -11,10 +11,11 @@ mod session;
 mod text_input;
 mod theme;
 mod thumbnails;
+mod titlebar;
 mod tool_rows;
 mod workspace;
 
-use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 use workspace::Workspace;
 
 fn main() -> anyhow::Result<()> {
@@ -85,10 +86,7 @@ fn main() -> anyhow::Result<()> {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Roder Flash".into()),
-                    ..Default::default()
-                }),
+                titlebar: Some(titlebar::options()),
                 ..Default::default()
             },
             move |window, cx| {

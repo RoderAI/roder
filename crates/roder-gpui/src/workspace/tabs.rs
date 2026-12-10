@@ -29,12 +29,18 @@ impl Workspace {
             self.activate(self.tabs[index].id, w, cx);
         }
     }
-    pub(super) fn tab_bar(&self, c: crate::theme::ChromeColors, cx: &Context<Self>) -> Div {
+    pub(super) fn tab_bar(
+        &self,
+        c: crate::theme::ChromeColors,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let mut strip = div()
             .id("tabs")
             .role(Role::TabList)
             .flex()
             .items_center()
+            .gap_2()
             .h_full()
             .flex_1()
             .min_w_0()
@@ -57,13 +63,15 @@ impl Workspace {
             } else {
                 title.clone()
             };
+            // Only empty chrome starts a native drag; tab/button mouse-down events
+            // must reach GPUI's click tracking unchanged.
             strip = strip.child(
                 div()
                     .id(("tab", id))
                     .role(Role::Tab)
                     .aria_selected(active)
                     .aria_label(label.clone())
-                    .h_full()
+                    .h(px(32.))
                     .flex_none()
                     .min_w(px(106.))
                     .max_w(px(230.))
@@ -72,14 +80,14 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .border_r_1()
-                    .border_color(c.border.opacity(0.6))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(gpui::transparent_black())
                     .text_color(c.muted)
                     .when(active, |d| {
                         d.bg(c.selected)
-                            .text_color(c.ink)
-                            .border_b_2()
-                            .border_color(c.ink.opacity(0.7))
+                            .text_color(c.selected_ink)
+                            .border_color(c.border)
                     })
                     .hover(|d| d.bg(c.selected.opacity(0.7)))
                     .child(
@@ -103,12 +111,27 @@ impl Workspace {
                     .on_click(cx.listener(move |app, _, w, cx| app.activate(id, w, cx))),
             );
         }
+        strip = strip.child(div().h_full().min_w(px(24.)).flex_1().when(
+            cfg!(target_os = "macos"),
+            |area| {
+                area.on_mouse_down(MouseButton::Left, |event, window, _| {
+                    if event.click_count == 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
+            },
+        ));
         div()
             .flex()
             .flex_none()
             .items_center()
+            .gap_1()
             .w_full()
-            .h(px(37.))
+            .h(px(crate::titlebar::HEIGHT))
+            .pl(px(crate::titlebar::leading_inset(window.is_fullscreen())))
+            .pr_2()
             .bg(c.panel)
             .border_b_1()
             .border_color(c.border)
