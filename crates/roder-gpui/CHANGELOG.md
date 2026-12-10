@@ -1,3 +1,10 @@
+## 0.1.9 (2026-12-10)
+
+### Fixes
+
+- Integrate Flash tabs into the macOS title bar beside the native window controls, with rounded tabs and theme-matched chrome instead of a separate white header.
+- Remove the token count beneath the Flash message composer.
+
 ## 0.1.8 (2026-12-10)
 
 ### Fixes
