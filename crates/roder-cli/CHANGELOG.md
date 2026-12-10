@@ -1,3 +1,9 @@
+## 0.7.6 (2026-12-10)
+
+### Fixes
+
+- Start idle compaction one minute before estimated prompt-cache expiry
+
 ## 0.7.5 (2026-12-10)
 
 ### Fixes
