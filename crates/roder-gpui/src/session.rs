@@ -5,6 +5,8 @@ use std::{fs, path::Path};
 pub struct SavedTab {
     pub thread: String,
     pub backend: String,
+    #[serde(default)]
+    pub location: roder_tui::NativeTabLocation,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub draft: String,
 }

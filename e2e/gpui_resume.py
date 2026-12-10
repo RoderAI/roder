@@ -12,8 +12,11 @@ import time
 
 
 def call(method, **params):
-    return json.loads(subprocess.check_output(
-        ["cua-driver", "call", method, json.dumps(params)], text=True, timeout=20))
+    result = subprocess.run(["cua-driver", "call", method, json.dumps(params)],
+                            text=True, capture_output=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError(f"{method}: {result.stdout} {result.stderr}")
+    return json.loads(result.stdout)
 
 
 def until(predicate, description):
@@ -47,7 +50,7 @@ def key(window, text):
 def run(binary, root, pi=False):
     config = root / "config"
     processes = []
-    env = dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="4500")
+    env = dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="8500")
 
     options = ["--model", "roder/mock/mock"]
     if pi:
@@ -124,6 +127,10 @@ def run(binary, root, pi=False):
         act(window, "Message", "type_text", text="/roadmap", delay_ms=10)
         key(window, "Return")
         wait_label(window, "Roadmap ·")
+        proc.terminate()
+        proc.wait(timeout=15)
+        proc, window = open_client()
+        wait_label(window, "Roadmap ·")
         act(window, "Next pane", "click")
         wait_label(window, "Roadmap ·")
         key(window, "Escape")
@@ -182,7 +189,7 @@ def run(binary, root, pi=False):
         proc, window = open_client()
         wait_label(window, 'AXStaticText "Queued follow-up"')
         assert json.loads(endpoint.read_text()) == original
-        trace = [json.loads(line) for line in (root/"client-0.jsonl").read_text().splitlines()]
+        trace = [json.loads(line) for path in root.glob("client-*.jsonl") for line in path.read_text().splitlines()]
         assert any("gpui" in r.get("features", []) for r in trace), "native recording header"
         assert any(r.get("request", {}).get("method") == "turn/start" for r in trace), "recorded RPC"
         assert any(r.get("artifact", {}).get("mediaType") == "application/json" for r in trace), "recorded view"
@@ -194,6 +201,11 @@ def run(binary, root, pi=False):
         act(window, "Message", "type_text", text="Live follow-up")
         act(window, "Queue", "click")
         wait_label(window, 'AXStaticText "Queued · Live follow-up"')
+        proc.terminate()
+        proc.wait(timeout=15)
+        proc, window = open_client()
+        wait_label(window, 'AXButton "Queue"')
+        assert json.loads(endpoint.read_text()) == original
         wait_label(window, 'AXStaticText "Live follow-up"')
         wait_label(window, 'AXButton "Send')
         print(f"Passed. Daemon {original['pid']} completed turn {started[0]} on thread {thread}.")

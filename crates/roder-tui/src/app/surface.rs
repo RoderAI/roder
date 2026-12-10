@@ -8,7 +8,22 @@ use tokio::sync::watch;
 
 use super::{CrosstermInputSource, TerminalSession, TuiInputSource};
 
+#[derive(Clone, Default, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "view", rename_all = "camelCase")]
+pub enum NativeTabLocation {
+    #[default]
+    Thread,
+    Team {
+        team_id: String,
+        member_id: String,
+    },
+    Roadmap {
+        path: Option<String>,
+    },
+}
+
 pub struct NativeViewState {
+    pub location: NativeTabLocation,
     pub thread_id: String,
     pub session_thread_id: String,
     pub backend: String,
@@ -91,6 +106,13 @@ impl<C: super::AppClient> super::TuiApp<C> {
             }
         });
         NativeViewState {
+            location: if let Some(roadmap) = &self.roadmap_mode {
+                NativeTabLocation::Roadmap {
+                    path: roadmap.selected_plan.clone(),
+                }
+            } else {
+                self.team_ui.native_location().unwrap_or_default()
+            },
             thread_id: self.focused_thread_id().into(),
             session_thread_id: self.thread_id.clone(),
             backend: self.agent_backend.id().into(),

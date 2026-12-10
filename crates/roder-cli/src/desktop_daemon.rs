@@ -193,14 +193,15 @@ async fn ensure_server(args: &[String], dir: &Path) -> Result<(RemoteAppClient, 
 /// Attach one native tab. Dropping the input port detaches the UI only.
 pub async fn attach_desktop_tab(
     mut args: Vec<String>,
-    saved: Option<(String, String)>,
+    saved: Option<(String, String, roder_tui::NativeTabLocation)>,
     mut use_launch_startup: bool,
     mut surface: NativeSurface,
     recording: Option<recording::DesktopRecording>,
     tab: usize,
 ) -> Result<()> {
     let mut resume = None;
-    if let Some((backend, thread)) = saved {
+    let mut roadmap = None;
+    if let Some((backend, thread, location)) = saved {
         let (current, _, _) = config(&args)?;
         if current.backend.id() != backend {
             args = crate::backend_relaunch::relaunch_args(&args, &backend, None);
@@ -208,7 +209,16 @@ pub async fn attach_desktop_tab(
                 args.extend(["--backend".into(), backend]);
             }
         }
-        resume = Some(thread);
+        resume = Some(match location {
+            roder_tui::NativeTabLocation::Thread => TuiStartup::ResumeThread(thread),
+            roder_tui::NativeTabLocation::Roadmap { path } => {
+                roadmap = Some(path);
+                TuiStartup::ResumeThread(thread)
+            }
+            roder_tui::NativeTabLocation::Team { team_id, member_id } => {
+                TuiStartup::TeamAttach { team_id, member_id }
+            }
+        });
     }
     loop {
         let (options, _, dir) = config(&args)?;
@@ -218,15 +228,11 @@ pub async fn attach_desktop_tab(
         {
             eprintln!("Could not enable Chrome: {err}");
         }
-        let startup =
-            resume
-                .take()
-                .map(TuiStartup::ResumeThread)
-                .unwrap_or(if use_launch_startup {
-                    options.startup
-                } else {
-                    TuiStartup::NewThread
-                });
+        let startup = resume.take().unwrap_or(if use_launch_startup {
+            options.startup
+        } else {
+            TuiStartup::NewThread
+        });
         use_launch_startup = false;
         let model = startup_model(options.backend, options.model_ref.as_ref(), info.model);
         let backend = AgentBackendChoice::from_id(&info.backend).unwrap_or_default();
@@ -243,12 +249,13 @@ pub async fn attach_desktop_tab(
                 app,
                 backend,
                 Some(recording.recorder.clone()),
+                roadmap.take(),
             )
             .await?
         } else {
             let app =
                 TuiApp::new_with_startup_and_remote(client.clone(), model, startup, None).await?;
-            run_tab(&mut surface, client, app, backend, None).await?
+            run_tab(&mut surface, client, app, backend, None, roadmap.take()).await?
         };
         let Some(switch) = switch else {
             return Ok(());
@@ -270,10 +277,14 @@ async fn run_tab<C: roder_app_server::AppClient>(
     app: TuiApp<C>,
     backend: AgentBackendChoice,
     recorder: Option<roder_app_server::transcript::TranscriptRecorder>,
+    roadmap: Option<Option<String>>,
 ) -> Result<Option<roder_tui::RequestedBackendSwitch>> {
     let mut app = app
         .with_agent_backend(backend)
         .with_available_agent_backends(built_in_agent_backends());
+    if let Some(path) = roadmap {
+        app.enter_roadmap_mode(path);
+    }
     app.attach_desktop_pairing(client).await?;
     app.run_native(
         surface,

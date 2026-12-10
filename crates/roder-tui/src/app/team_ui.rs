@@ -39,6 +39,12 @@ pub(super) struct TeamUiState {
 }
 
 impl TeamUiState {
+    pub(super) fn native_location(&self) -> Option<super::NativeTabLocation> {
+        Some(super::NativeTabLocation::Team {
+            team_id: self.team_id.clone()?,
+            member_id: self.focused_member_id()?.into(),
+        })
+    }
     pub(super) fn native_members(&self) -> Vec<(String, String, bool)> {
         self.members
             .iter()

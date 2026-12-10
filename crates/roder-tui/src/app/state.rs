@@ -229,12 +229,6 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
-    pub(in crate::app) fn retain_startup_events(&mut self, events: C::EventReceiver) {
-        if self.agent_backend == AgentBackendChoice::Pi || self.provider == "pi" {
-            self.startup_events = Some(events);
-        }
-    }
-
     pub fn enter_roadmap_mode(&mut self, path: Option<String>) {
         let label = path.clone().unwrap_or_else(|| "roadmap".to_string());
         let workspace = std::env::current_dir();

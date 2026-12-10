@@ -87,7 +87,7 @@ where
                 },
             )
             .await?;
-            app.retain_startup_events(startup_events);
+            app.startup_events = Some(startup_events);
             app.team_ui.set_team(team.id, team.members);
             app.team_ui.focus_member(&member_id);
             app.load_focused_team_timeline();
@@ -102,6 +102,14 @@ where
             let thread = thread_read
                 .thread
                 .ok_or_else(|| anyhow::anyhow!("thread not found: {}", short_id(&thread_id)))?;
+            // Pi publishes extension controls during resume. Other providers
+            // already supplied the historical transcript, so listen for new
+            // deltas immediately, before fetching settings and commands.
+            let startup_events = if thread.model_provider == "pi" {
+                startup_events
+            } else {
+                client.subscribe_events()
+            };
             let provider = thread.model_provider.clone();
             let thread_model = if thread.model.trim().is_empty() {
                 model.clone()
@@ -140,7 +148,7 @@ where
                 },
             )
             .await?;
-            app.retain_startup_events(startup_events);
+            app.startup_events = Some(startup_events);
             app.apply_resumed_thread(thread, thread_read.lifecycle, thread_read.before);
             return Ok(app);
         }
@@ -209,7 +217,7 @@ where
             },
         )
         .await?;
-        app.retain_startup_events(startup_events);
+        app.startup_events = Some(startup_events);
         app.timeline.set_image_origin(image_origin);
         app.workspace_id = Some(skills_workspace_id);
         app.root_id = Some(skills_root_id);

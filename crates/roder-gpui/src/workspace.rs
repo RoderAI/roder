@@ -128,7 +128,7 @@ impl Workspace {
         let worker = self.runtime.spawn_blocking(move || {
             handle.block_on(roder::attach_desktop_tab(
                 args,
-                saved.map(|t| (t.backend, t.thread)),
+                saved.map(|t| (t.backend, t.thread, t.location)),
                 id == 1,
                 surface,
                 recording,
@@ -176,6 +176,7 @@ impl Workspace {
                             }
                             let save = frame.as_ref().map(|f| SavedTab {
                                 backend: f.backend.clone(),
+                                location: f.location.clone(),
                                 thread: f.session_thread_id.clone(),
                                 draft: if tab.restoring_draft {
                                     tab.saved
