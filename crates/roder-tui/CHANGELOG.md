@@ -1,3 +1,13 @@
+## 0.4.31 (2026-12-10)
+
+### Fixes
+
+- Open the Flash model picker while models load, switch models without redundant catalog lookups, and add 120 ms transitions to the model, command, and tab pickers.
+
+#### Switch between local and SSH threads in Roder Flash
+
+Flash has numbered horizontal tabs, keyboard navigation, and a Command-K picker for open tabs, recent remote workspaces, and SSH host aliases. Remote tabs attach to persistent Roder daemons using OpenSSH and restore their conversations when reopened.
+
 ## 0.4.30 (2026-12-10)
 
 ### Fixes
