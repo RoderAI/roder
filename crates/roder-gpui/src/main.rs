@@ -9,6 +9,7 @@ mod session;
 mod text_input;
 mod theme;
 mod thumbnails;
+mod tool_rows;
 mod workspace;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};

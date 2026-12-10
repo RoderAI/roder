@@ -67,12 +67,25 @@ pub struct NativeViewState {
 
 #[derive(PartialEq, Eq)]
 pub struct NativeMessage {
-    pub tool_id: Option<String>,
+    pub tools: Vec<NativeToolCall>,
     pub images: Vec<std::path::PathBuf>,
     pub color: ratatui::style::Color,
     pub role: &'static str,
     pub text: String,
     pub detail: Option<String>,
+}
+
+#[derive(PartialEq, Eq)]
+pub struct NativeToolCall {
+    pub id: String,
+    pub title: String,
+    pub subject: String,
+    pub input: String,
+    pub output: String,
+    pub status: super::ToolTimelineStatus,
+    pub color: ratatui::style::Color,
+    pub shell: bool,
+    pub diff: Vec<(String, ratatui::style::Color)>,
 }
 
 pub struct NativePalette {

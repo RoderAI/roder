@@ -1,4 +1,3 @@
-use super::super::shell_summary;
 use super::*;
 
 impl ToolTimelineTool {
@@ -19,18 +18,7 @@ impl ToolTimelineTool {
 
         let shell_like = is_shell_like_tool(&self.entry.name);
         let command = shell_like.then(|| self.shell_command()).flatten();
-        let (t_title, formatted_args) = if shell_like {
-            let summary = command.as_deref().map(shell_summary::summarize);
-            match summary {
-                Some(summary) => (summary.action.into(), summary.detail),
-                None => ("Run".into(), String::new()),
-            }
-        } else {
-            (
-                tool_title(&self.entry.name),
-                format_tool_arguments(&self.entry.arguments),
-            )
-        };
+        let (t_title, formatted_args) = self.headline(command.as_deref());
         let tool_title_style = if self.status == ToolTimelineStatus::Failed {
             theme.error()
         } else if self.status == ToolTimelineStatus::Running {

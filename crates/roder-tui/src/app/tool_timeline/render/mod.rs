@@ -13,11 +13,11 @@ use super::super::stream_animation::{
     AnimatedText, StreamFadePalette, animated_markdown_lines, animated_plain_lines,
 };
 use super::super::transcript_hyperlinks::LinkTargets;
-use super::args::{RELATIVE_TIME_COLUMN_WIDTH, format_tool_arguments};
+use super::args::RELATIVE_TIME_COLUMN_WIDTH;
 use super::is_shell_like_tool;
 use super::markdown::markdown_with_links;
 use super::patch_preview::{tool_diff_preview, tool_diff_preview_lines};
-use super::preview::{agent_swarm_result_summary, tool_title};
+use super::preview::agent_swarm_result_summary;
 use super::{
     MESSAGE_FOLD_LINE_LIMIT, RUNNING_SHELL_TAIL_ROWS, TimelineItem, TimelineItemKind,
     ToolTimelineStatus, ToolTimelineTool, reasoning_visible_body,

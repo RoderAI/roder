@@ -416,6 +416,20 @@ impl ToolTimelineTool {
             || (is_shell_like_tool(&self.entry.name) && self.shell_command().is_some())
     }
 
+    pub(super) fn headline(&self, command: Option<&str>) -> (String, String) {
+        if let Some(command) = command {
+            let summary = super::shell_summary::summarize(command);
+            (summary.action.into(), summary.detail)
+        } else if is_shell_like_tool(&self.entry.name) {
+            ("Run".into(), String::new())
+        } else {
+            (
+                super::preview::tool_title(&self.entry.name),
+                super::args::format_tool_arguments(&self.entry.arguments),
+            )
+        }
+    }
+
     pub(super) fn shell_command(&self) -> Option<String> {
         let text = self.entry.arguments.trim();
         if text.is_empty() {

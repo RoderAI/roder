@@ -23,8 +23,9 @@ mod surface;
 pub use native_panel::{NativeOption, NativePanel};
 pub use surface::{
     NativeInput, NativeMessage, NativePalette, NativeQueueAction, NativeSurface, NativeTabLocation,
-    NativeViewState, NativeWindowPort,
+    NativeToolCall, NativeViewState, NativeWindowPort,
 };
+pub use tool_timeline::ToolTimelineStatus;
 mod forks;
 mod goals;
 mod init;

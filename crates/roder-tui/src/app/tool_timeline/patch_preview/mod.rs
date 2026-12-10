@@ -39,6 +39,29 @@ impl ToolDiffPreview {
         )
     }
 
+    pub(super) fn native_lines(&self, theme: Theme) -> Vec<(String, ratatui::style::Color)> {
+        let mut lines = Vec::new();
+        for file in &self.files {
+            lines.push((file.path.clone(), theme.text));
+            let start = file.lines.len().saturating_sub(MAX_PATCH_PREVIEW_LINES);
+            if start > 0 {
+                lines.push((format!("… {start} earlier lines"), theme.muted));
+            }
+            for line in &file.lines[start..] {
+                let (prefix, color) = match line.kind {
+                    DiffPreviewLineKind::Added => ("+", theme.diff_added),
+                    DiffPreviewLineKind::Removed => ("−", theme.diff_removed),
+                    DiffPreviewLineKind::Hunk => ("", theme.muted),
+                    DiffPreviewLineKind::Context => (" ", theme.text),
+                };
+                if !line.text.is_empty() || !prefix.is_empty() {
+                    lines.push((format!("{prefix} {}", line.text), color));
+                }
+            }
+        }
+        lines
+    }
+
     fn additions(&self) -> usize {
         self.files.iter().map(|file| file.additions).sum()
     }
