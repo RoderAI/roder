@@ -106,7 +106,9 @@ async fn resumed_turn_replaces_timer_and_idle_summary_preserves_request_prefix()
     }
     assert_eq!(engine.0.lock().unwrap().len(), 2);
     tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(111)).await;
+    // The second turn has been idle for 160 seconds. Its five-minute
+    // cache should trigger compaction at the four-minute mark.
+    tokio::time::advance(Duration::from_secs(81)).await;
     tokio::time::resume();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {

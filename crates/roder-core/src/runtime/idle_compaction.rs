@@ -2,7 +2,7 @@ use super::*;
 use std::time::Duration;
 use tokio::time::Instant;
 
-const LEAD: Duration = Duration::from_secs(30);
+const LEAD: Duration = Duration::from_secs(60);
 const MIN_IDLE: Duration = Duration::from_secs(30);
 
 pub(super) fn above_idle_threshold(
