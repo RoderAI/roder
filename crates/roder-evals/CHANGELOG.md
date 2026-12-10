@@ -1,3 +1,13 @@
+## 0.4.6 (2026-12-10)
+
+### Fixes
+
+#### Remove Design Mode from Roder
+
+The `design/*` app-server methods and notifications, `design_*` agent tools,
+and `design` Cargo feature are no longer available. Existing user design
+documents are left on disk.
+
 ## 0.4.5 (2026-12-08)
 
 ### Fixes
