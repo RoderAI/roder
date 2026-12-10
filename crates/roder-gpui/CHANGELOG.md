@@ -1,3 +1,9 @@
+## 0.1.10 (2026-12-10)
+
+### Fixes
+
+- Quit Roder Flash with Cmd+Q, and add a Quit item to its macOS application menu.
+
 ## 0.1.9 (2026-12-10)
 
 ### Fixes
