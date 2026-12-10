@@ -270,7 +270,7 @@ fn local_now() -> time::OffsetDateTime {
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-enum ToolTimelineStatus {
+pub enum ToolTimelineStatus {
     Running,
     Completed,
     Failed,

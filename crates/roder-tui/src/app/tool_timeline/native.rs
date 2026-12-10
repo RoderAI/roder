@@ -1,5 +1,5 @@
 use super::{TimelineItemKind, TimelineState};
-use crate::app::NativeMessage;
+use crate::app::{NativeMessage, NativeToolCall};
 impl TimelineState {
     pub(in crate::app) fn native_messages(&self, theme: crate::app::Theme) -> Vec<NativeMessage> {
         use TimelineItemKind::*;
@@ -16,15 +16,7 @@ impl TimelineState {
                     Shell(t) => ("Shell", t.clone(), None),
                     ShellOutput(t) => ("Output", t.clone(), None),
                     System(t) => ("System", t.clone(), None),
-                    Tool(t) => (
-                        "Tool",
-                        format!("{} · {:?}", t.entry.label(), t.status),
-                        Some(format!(
-                            "{}\n\n{}",
-                            t.entry.arguments,
-                            t.output.as_deref().unwrap_or_default()
-                        )),
-                    ),
+                    Tool(_) => ("Tool", String::new(), None),
                     TurnCompleted(t) => (
                         "Turn",
                         format!(
@@ -72,9 +64,9 @@ impl TimelineState {
                     _ => self.image_previews.paths(index),
                 };
                 Some(NativeMessage {
-                    tool_id: match &item.kind {
-                        Tool(t) => Some(t.tool_id.clone()),
-                        _ => None,
+                    tools: match &item.kind {
+                        Tool(t) => vec![t.native_call(theme)],
+                        _ => Vec::new(),
                     },
                     color: match &item.kind {
                         Error(_) => theme.error,
@@ -93,6 +85,76 @@ impl TimelineState {
                     images,
                 })
             })
-            .collect()
+            .fold(Vec::<NativeMessage>::new(), |mut rows, mut message| {
+                if !message.tools.is_empty()
+                    && message.images.is_empty()
+                    && let Some(previous) = rows.last_mut()
+                    && !previous.tools.is_empty()
+                    && previous.images.is_empty()
+                {
+                    previous.tools.append(&mut message.tools);
+                } else {
+                    rows.push(message);
+                }
+                rows
+            })
+    }
+}
+
+impl super::ToolTimelineTool {
+    fn native_call(&self, theme: crate::app::Theme) -> NativeToolCall {
+        use super::ToolTimelineStatus::*;
+        let shell = super::is_shell_like_tool(&self.entry.name);
+        let command = shell.then(|| self.shell_command()).flatten();
+        let (mut title, mut subject) = self.headline(command.as_deref());
+        let name = self
+            .entry
+            .name
+            .rsplit('.')
+            .next()
+            .unwrap_or(&self.entry.name);
+        title = match name {
+            "read_file" => "Read".into(),
+            "read_skill_file" | "read_skill" => "Read skill".into(),
+            "search_files" | "glob" | "grep" => "Search".into(),
+            _ => title,
+        };
+        let diff = super::patch_preview::tool_diff_preview(&self.entry);
+        if let Some(diff) = &diff {
+            title = diff.title();
+            subject.clear();
+        }
+        let color = match self.status {
+            Failed => theme.error,
+            Running => theme.tool_running,
+            Completed
+                if matches!(
+                    title.as_str(),
+                    "Read" | "Read skill" | "Search" | "List files"
+                ) =>
+            {
+                theme.diff_added
+            }
+            Completed => theme.mode_plan,
+        };
+        let input = command.map(|c| format!("$ {c}")).unwrap_or_else(|| {
+            let args = self.entry.arguments.trim();
+            if args == "{}" {
+                String::new()
+            } else {
+                args.into()
+            }
+        });
+        NativeToolCall {
+            id: self.tool_id.clone(),
+            title,
+            subject,
+            status: self.status,
+            color,
+            shell,
+            diff: diff.map_or_else(Vec::new, |d| d.native_lines(theme)),
+            input,
+            output: self.output.clone().unwrap_or_default(),
+        }
     }
 }

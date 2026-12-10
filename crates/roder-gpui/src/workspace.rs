@@ -1,3 +1,4 @@
+mod disclosures;
 mod keyboard;
 use crate::session::{SavedSession, SavedTab};
 use crate::{
@@ -17,6 +18,7 @@ struct Tab {
     frame: Option<Arc<NativeViewState>>,
     error: Option<String>,
     chat_scroll: ListState,
+    disclosures: std::collections::HashMap<String, bool>,
     saved: Option<SavedTab>,
     restoring_draft: bool,
 }
@@ -115,6 +117,7 @@ impl Workspace {
             input: port.input,
             frame: None,
             error: None,
+            disclosures: Default::default(),
             chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
             restoring_draft: saved
                 .as_ref()
@@ -206,6 +209,13 @@ impl Workspace {
                                 tab.saved = save;
                             }
                             if let Some(next) = &frame {
+                                if tab
+                                    .frame
+                                    .as_ref()
+                                    .is_some_and(|old| old.thread_id != next.thread_id)
+                                {
+                                    tab.disclosures.clear();
+                                }
                                 if app.active == id
                                     && tab.frame.as_ref().is_some_and(|f| {
                                         f.thread_id != next.thread_id

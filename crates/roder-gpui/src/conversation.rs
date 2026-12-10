@@ -101,66 +101,63 @@ pub fn conversation(
                 cx.processor(move |app, i: usize, _, cx| {
                     let m = &frame.messages[i];
                     let s = &*frame;
-                    let user = m.role == "You";
-                    let compact = m.role == "Turn";
-                    let heading = div()
-                        .text_size(px(12.))
-                        .text_color(if user { accent } else { muted })
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(m.role);
-                    let row = div()
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .font_family("monospace")
-                        .text_size(px(14.))
-                        .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
-                        .rounded_lg()
-                        .px_3()
-                        .py_2()
-                        .when(user, |d| {
-                            d.bg(rgb(theme::color(s.user_background, 0x28252d)))
-                        })
-                        .when(!compact, |d| d.child(heading))
-                        .child(if matches!(m.role, "Roder" | "Reasoning" | "Plan") {
-                            crate::markdown::render(i, &m.text, accent, &app.selection, cx)
-                                .into_any_element()
-                        } else {
-                            let text = StyledText::new(m.text.clone()).with_highlights(
-                                app.selection.highlights((i, 0), &m.text, vec![], accent),
-                            );
-                            crate::selection::selectable(
-                                (i, 0),
-                                m.text.len(),
-                                text.layout().clone(),
-                                cx,
-                            )
-                            .id(("message", i))
-                            .role(Role::Label)
-                            .aria_label(m.text.clone())
-                            .child(text)
-                            .text_size(px(if compact { 12. } else { 15. }))
+                    let row = if !m.tools.is_empty() {
+                        crate::tool_rows::activity(&m.tools, i, &frame, app, cx)
+                    } else {
+                        let user = m.role == "You";
+                        let compact = m.role == "Turn";
+                        let heading = div()
+                            .text_size(px(12.))
+                            .text_color(if user { accent } else { muted })
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(m.role);
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .font_family("monospace")
+                            .text_size(px(14.))
                             .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
-                            .into_any_element()
-                        })
-                        .when_some(m.tool_id.clone(), |d, id| {
-                            d.child(control(("tool-detail", i), "Inspect tool call").on_click(
-                                cx.listener(move |app, _, _, _| {
-                                    app.send(NativeInput::OpenTool(id.clone()))
-                                }),
-                            ))
-                        })
-                        .when_some(
-                            m.detail.as_ref().filter(|_| m.tool_id.is_none()),
-                            |d, detail| {
+                            .rounded_lg()
+                            .px_3()
+                            .py_2()
+                            .when(user, |d| {
+                                d.bg(rgb(theme::color(s.user_background, 0x28252d)))
+                            })
+                            .when(!compact, |d| d.child(heading))
+                            .child(if matches!(m.role, "Roder" | "Reasoning" | "Plan") {
+                                crate::markdown::render(i, &m.text, accent, &app.selection, cx)
+                                    .into_any_element()
+                            } else {
+                                let text = StyledText::new(m.text.clone()).with_highlights(
+                                    app.selection.highlights((i, 0), &m.text, vec![], accent),
+                                );
+                                crate::selection::selectable(
+                                    (i, 0),
+                                    m.text.len(),
+                                    text.layout().clone(),
+                                    cx,
+                                )
+                                .id(("message", i))
+                                .role(Role::Label)
+                                .aria_label(m.text.clone())
+                                .child(text)
+                                .text_size(px(if compact { 12. } else { 15. }))
+                                .text_color(rgb(theme::color(
+                                    m.color,
+                                    theme::color(s.text, 0xe2e3e7),
+                                )))
+                                .into_any_element()
+                            })
+                            .when_some(m.detail.as_ref(), |d, detail| {
                                 d.child(
                                     label(("detail", i), detail.clone())
                                         .font_family("monospace")
                                         .text_size(px(13.)),
                                 )
-                            },
-                        );
+                            })
+                    };
                     row.when(!m.images.is_empty(), |row| {
                         row.child(div().w_full().flex().flex_wrap().gap_2().children(
                             m.images.iter().enumerate().map(|(j, path)| {
@@ -473,12 +470,16 @@ pub fn update_list(list: &ListState, previous: Option<&NativeViewState>, next: &
         return;
     };
     let old = &previous.messages;
-    if next.loaded_history_items > previous.loaded_history_items
-        && new.len() > old.len()
+    if previous.older_history
+        && next.loaded_history_items > previous.loaded_history_items
         && !old.is_empty()
-        && new.ends_with(old)
     {
-        list.splice(0..0, new.len() - old.len());
+        if new.ends_with(old) {
+            list.splice(0..0, new.len() - old.len());
+        } else {
+            // New calls can join the first existing disclosure across a page boundary.
+            list.reset(new.len());
+        }
         list.pause_following_tail();
         list.scroll_to(ListOffset {
             item_ix: 0,
