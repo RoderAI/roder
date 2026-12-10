@@ -5,7 +5,14 @@ impl AppServer {
         &self,
         params: ThreadStateParams,
     ) -> Result<serde_json::Value, JsonRpcError> {
-        let mode = if let Some(id) = &params.thread_id {
+        let mode = if let (Some(backend), Some(id)) = (&self.agent_backend, &params.thread_id)
+            && backend.has_thread(id).await
+        {
+            backend
+                .thread_mode(id)
+                .await
+                .unwrap_or(self.runtime.status().await.policy_mode)
+        } else if let Some(id) = &params.thread_id {
             self.require_policy_thread(id).await?;
             self.runtime
                 .thread_policy_mode(id)
@@ -35,7 +42,16 @@ impl AppServer {
                 requested_at: pending.requested_at,
                 expires_at: pending.expires_at,
             });
+        let (pending_approvals, pending_user_inputs) = match &params.thread_id {
+            Some(id) if let Some(backend) = &self.agent_backend => {
+                backend.pending_prompts(id).await
+            }
+            Some(id) => self.runtime.pending_prompts(id).await,
+            None => Default::default(),
+        };
         Ok(serde_json::to_value(ThreadStateResult {
+            pending_approvals,
+            pending_user_inputs,
             mode,
             pending_plan_exit: pending,
         })
@@ -47,6 +63,28 @@ impl AppServer {
         params: ThreadSetModeParams,
     ) -> Result<serde_json::Value, JsonRpcError> {
         if let Some(thread_id) = params.thread_id {
+            if let Some(backend) = &self.agent_backend {
+                let previous_mode = backend
+                    .thread_mode(&thread_id)
+                    .await
+                    .unwrap_or(self.runtime.status().await.policy_mode);
+                if backend.set_thread_mode(&thread_id, params.mode).await {
+                    self.runtime
+                        .bus
+                        .emit(roder_api::events::RoderEvent::PolicyModeChanged(
+                            roder_api::events::PolicyModeChanged {
+                                thread_id,
+                                turn_id: None,
+                                previous_mode,
+                                new_mode: params.mode,
+                                reason: params.reason,
+                                timestamp: time::OffsetDateTime::now_utc(),
+                            },
+                        ));
+                    return serde_json::to_value(ThreadSetModeResult { mode: params.mode })
+                        .map_err(internal_error);
+                }
+            }
             self.require_policy_thread(&thread_id).await?;
             self.runtime
                 .set_thread_policy_mode(&thread_id, params.mode)
@@ -72,6 +110,11 @@ impl AppServer {
     }
 
     async fn require_policy_thread(&self, id: &str) -> Result<(), JsonRpcError> {
+        if let Some(backend) = &self.agent_backend
+            && backend.has_thread(id).await
+        {
+            return Ok(());
+        }
         if self.protocol_threads.read().await.contains_key(id)
             || self
                 .runtime

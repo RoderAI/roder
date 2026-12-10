@@ -181,6 +181,7 @@ pub struct PendingPlanExit {
 }
 
 pub(crate) struct PendingToolApproval {
+    pub(crate) prompt: ApprovalRequested,
     pub(crate) thread_id: ThreadId,
     pub(crate) turn_id: TurnId,
     pub(crate) tool_id: String,
@@ -191,6 +192,7 @@ pub(crate) struct PendingToolApproval {
 }
 
 pub(crate) struct PendingUserInput {
+    pub(crate) prompt: UserInputRequested,
     pub(crate) thread_id: ThreadId,
     pub(crate) turn_id: TurnId,
     pub(crate) tx: oneshot::Sender<serde_json::Value>,

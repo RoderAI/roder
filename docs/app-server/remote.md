@@ -68,3 +68,28 @@ These events include connection metadata and token previews only, never the full
 ## TUI
 
 Use `/remote` or `Ctrl+P -> Remote control` to open the remote pairing workflow. The TUI surface shows connection URLs, token preview, pairing payload, connected-client count, and a warning when the selected URL is a LAN WebSocket without TLS.
+
+## Desktop daemon
+
+Run `roder app-server --daemon` in the project directory to prestart the server.
+Roder Desktop also starts it on first attach. Each workspace and backend has a
+loopback agent-node endpoint with a pinned server certificate and an enrolled
+desktop client certificate. The endpoint is discovered in
+`<config-dir>/desktop/<workspace hash>/<backend>/endpoint.json`. The daemon
+owns the runtime until stopped. Reopening a window resumes saved thread IDs.
+
+The desktop controller can call `desktop/pairing` over this connection with
+`{"action":"status"}`. Actions are `status`, `start`, `rotate`, and `stop`.
+The result includes `running`, `connectUrls`, `tokenPreview`, `pairUrl`,
+`pairingUrl`, `pairingQr`, `connectedClients`, and `tlsWarning`. Pairing URLs
+contain credentials. The daemon restricts this method to its pinned local
+desktop certificate. An unsupported action returns `-32602`.
+
+Desktop follow-ups are owned by the daemon. The pinned desktop client calls
+`desktop/queue` with a `threadId` and an `action`. `add` takes a display
+label and a nonempty array of turn input items. `list` and `add` return
+ordered pairs of queue IDs and labels. `take` removes an entry by ID and
+returns its input. `steer` also requires the active turn ID. `delivered`
+returns the display text for a recently dispatched turn ID. An idle thread
+can start its next follow-up with every window closed. Queues live for the
+lifetime of the daemon process.

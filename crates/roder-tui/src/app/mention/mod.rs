@@ -127,7 +127,7 @@ where
 
     /// Replace the active `@`/`$` token with the selected entry and a trailing
     /// space, then close the popup.
-    fn accept_mention(&mut self) {
+    pub(super) fn accept_mention(&mut self) {
         let Some((_, matches, selection)) = self.mention_matches() else {
             self.mention.popup = None;
             return;

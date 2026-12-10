@@ -60,7 +60,10 @@ where
     /// until the user has paired at least once (no pairing file, no listener),
     /// and the listener reuses the remembered loopback port and token.
     pub(in crate::app) async fn resume_browser_pairing(&mut self) {
-        if self.remote_panel.is_running() || !roder_app_server::remote::pairing::exists() {
+        if self.remote_panel.is_attached()
+            || self.remote_panel.is_running()
+            || !roder_app_server::remote::pairing::exists()
+        {
             return;
         }
         match self.remote_panel.start().await {
@@ -78,18 +81,39 @@ where
     }
 
     pub async fn run_with_options(&mut self, options: TuiRunOptions) -> anyhow::Result<()> {
+        let mut session = TerminalSession::enter()?;
+        let result = self
+            .run_surface(surface::Surface::Terminal(&mut session), options)
+            .await;
+        session.restore()?;
+        result
+    }
+
+    pub async fn run_native(
+        &mut self,
+        surface: &mut NativeSurface,
+        options: TuiRunOptions,
+    ) -> anyhow::Result<()> {
+        self.run_surface(surface::Surface::Native(surface), options)
+            .await
+    }
+
+    async fn run_surface(
+        &mut self,
+        mut surface: surface::Surface<'_>,
+        options: TuiRunOptions,
+    ) -> anyhow::Result<()> {
         self.resume_browser_pairing().await;
         for warning in std::mem::take(&mut self.startup_warnings) {
             self.push_event(warning);
         }
-        let mut session = TerminalSession::enter()?;
-        let mut rex_status = rex_status::RexStatus::detect();
-        let mut input = RecordingInputSource::new(
-            CrosstermInputSource,
-            OptionalInputRecorder {
-                recorder: options.transcript_recorder.clone(),
-            },
-        );
+        let mut rex_status = match surface {
+            surface::Surface::Terminal(_) => rex_status::RexStatus::detect(),
+            surface::Surface::Native(_) => None,
+        };
+        let mut recorder = OptionalInputRecorder {
+            recorder: options.transcript_recorder.clone(),
+        };
         let clock = SystemClock;
 
         let mut rx = self
@@ -98,6 +122,7 @@ where
             .unwrap_or_else(|| self.client.subscribe_events());
         let mut next_animation_tick = clock.now() + top_status_animation_interval();
 
+        let terminal = matches!(surface, surface::Surface::Terminal(_));
         let mut needs_redraw = true;
         loop {
             if self.requested_agent_backend.is_some() {
@@ -108,10 +133,9 @@ where
             // so a transition that *ends* an animation (e.g. voice transcription
             // finishing, or the watchdog clearing a stuck turn) still triggers
             // one final redraw of the resulting state.
-            let live_before = self.is_ui_live();
+            let live_before = terminal && self.is_ui_live();
             advance_top_status_animation(&mut self.animation_frame, &mut next_animation_tick, now);
-            let anim_changed =
-                self.tick_streaming_animations(now, session.terminal_mut().size()?.width);
+            let anim_changed = terminal && self.tick_streaming_animations(now, surface.width()?);
             self.recover_stuck_turn_if_needed(now);
             needs_redraw |= self.finish_turn_requests_if_ready().await;
             needs_redraw |= self.poll_prompt_receipt().await;
@@ -121,17 +145,21 @@ where
             if self.claude_menu.is_none() {
                 needs_redraw |= self.submit_next_queued_prompt().await;
             }
-            let images_visible = self.transcript_unobscured();
-            needs_redraw |= self.timeline.set_image_previews_visible(images_visible);
-            needs_redraw |= self.timeline.update_image_previews(self.last_frame_width);
+            if terminal {
+                let images_visible = self.transcript_unobscured();
+                needs_redraw |= self.timeline.set_image_previews_visible(images_visible);
+                needs_redraw |= self.timeline.update_image_previews(self.last_frame_width);
+            }
             self.stop_idle_voice_recording(now).await;
             self.finish_voice_transcription_if_ready().await;
             // Reflect the latest turn state onto the terminal's native progress
             // indicator (OSC 9;4). No-op when the state is unchanged.
-            let _ = self.progress.flush(session.terminal_mut().backend_mut());
-            let _ = self
-                .backend_ui
-                .flush_title(session.terminal_mut().backend_mut());
+            if let surface::Surface::Terminal(session) = &mut surface {
+                let _ = self.progress.flush(session.terminal_mut().backend_mut());
+                let _ = self
+                    .backend_ui
+                    .flush_title(session.terminal_mut().backend_mut());
+            }
             if let Some(rex_status) = &mut rex_status {
                 let _ = rex_status.report(
                     self.thread_title.as_deref(),
@@ -139,24 +167,33 @@ where
                     self.progress.desired(),
                 );
             }
-            let live = self.is_ui_live();
+            let live = terminal && self.is_ui_live();
             // Only repaint when something changed or an animation is in flight.
             // When fully idle this lets the loop stop repainting at the status
             // animation cadence, which over a long idle period removes a
             // continuous stream of full-frame renders. `record_ui_frames` forces
             // a frame every iteration so transcript recordings stay complete.
             if needs_redraw || live || live_before || anim_changed || options.record_ui_frames {
-                session.terminal_mut().draw(|f| {
-                    self.render(f);
-                    if options.record_ui_frames
-                        && let Some(recorder) = &options.transcript_recorder
-                    {
-                        let frame = frame_snapshot::recorded_frame(f.buffer_mut(), true);
-                        let (seq, at_ms) = recorder.next_seq_at_ms();
-                        let _ = recorder.push(ApiTranscriptRecord::UiFrame { seq, at_ms, frame });
+                match &mut surface {
+                    surface::Surface::Native(host) => host.publish(self.native_view_state()),
+                    surface::Surface::Terminal(session) => {
+                        session.terminal_mut().draw(|f| {
+                            self.render(f);
+                            if options.record_ui_frames
+                                && let Some(recorder) = &options.transcript_recorder
+                            {
+                                let frame = frame_snapshot::recorded_frame(f.buffer_mut(), true);
+                                let (seq, at_ms) = recorder.next_seq_at_ms();
+                                let _ = recorder.push(ApiTranscriptRecord::UiFrame {
+                                    seq,
+                                    at_ms,
+                                    frame,
+                                });
+                            }
+                            self.transcript_links.encode_osc8(f.buffer_mut());
+                        })?;
                     }
-                    self.transcript_links.encode_osc8(f.buffer_mut());
-                })?;
+                }
                 needs_redraw = false;
             }
 
@@ -166,18 +203,44 @@ where
             // wakes the poll immediately.
             let poll_timeout = if self.claude_menu.is_some() {
                 IDLE_POLL_TIMEOUT.min(Duration::from_millis(100))
+            } else if !terminal && self.is_ui_live() {
+                Duration::from_millis(30)
             } else if self.is_ui_live() {
                 self.animation_poll_timeout(next_animation_tick, clock.now())
             } else {
                 IDLE_POLL_TIMEOUT
             };
-            if input.poll(poll_timeout)? {
-                needs_redraw = true;
-                if self.handle_input_event(input.read()?).await {
-                    break;
+            match surface.input(poll_timeout)? {
+                surface::Input::Native(NativeInput::PanelAction {
+                    request_id,
+                    title,
+                    index,
+                    label,
+                }) => {
+                    if self
+                        .run_native_panel_action(title, request_id, index, label)
+                        .await
+                    {
+                        break;
+                    }
+                    needs_redraw = true;
+                }
+                surface::Input::Native(command) => {
+                    self.handle_native_command(command).await;
+                    needs_redraw = true;
+                }
+                surface::Input::Idle => {}
+                surface::Input::Closed => break,
+                surface::Input::Event(event) => {
+                    if let Some(record) = crate::runtime_io::recorded_ui_input_from_event(&event) {
+                        recorder.record_input(record)?;
+                    }
+                    needs_redraw = true;
+                    if self.handle_input_event(event).await {
+                        break;
+                    }
                 }
             }
-
             if self.drain_server_events(&mut rx, &clock).await {
                 needs_redraw = true;
             }
@@ -190,20 +253,22 @@ where
         // cancel the inference stream and drop the child's reader task. The
         // local CLI invokes `runtime/drain` after terminal restoration, where a
         // bounded wait cannot leave the terminal in raw mode.
-        self.shutdown_active_turn().await;
+        if matches!(surface, surface::Surface::Terminal(_)) {
+            self.shutdown_active_turn().await;
+        }
 
         // Clear the progress indicator before we tear down the terminal so we
         // never leave a stale loader in the tab bar / Dock after exit.
-        let _ = self.progress.clear(session.terminal_mut().backend_mut());
-        self.backend_ui.reset();
-        let _ = self
-            .backend_ui
-            .flush_title(session.terminal_mut().backend_mut());
+        if let surface::Surface::Terminal(session) = &mut surface {
+            let _ = self.progress.clear(session.terminal_mut().backend_mut());
+            self.backend_ui.reset();
+            let _ = self
+                .backend_ui
+                .flush_title(session.terminal_mut().backend_mut());
+        }
         if let Some(rex_status) = &mut rex_status {
             let _ = rex_status.clear();
         }
-        session.restore()?;
-
         Ok(())
     }
 

@@ -29,7 +29,7 @@ pub(super) async fn run_session(
     mut commands: mpsc::Receiver<Command>,
     thread: Arc<RwLock<Thread>>,
     runtime: Arc<Runtime>,
-    routes: Arc<RwLock<HashMap<String, String>>>,
+    routes: Arc<crate::backend::RequestRoutes>,
     ephemeral: bool,
 ) {
     let thread_id = session.thread_id().to_owned();

@@ -158,22 +158,23 @@ impl Runtime {
             });
         }
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.pending_user_inputs.lock().await.insert(
-            request_id.to_string(),
-            crate::runtime::PendingUserInput {
-                thread_id: thread_id.clone(),
-                turn_id: turn_id.clone(),
-                tx,
-            },
-        );
-        self.emit(RoderEvent::UserInputRequested(UserInputRequested {
+        let prompt = UserInputRequested {
             thread_id: thread_id.clone(),
             turn_id: turn_id.clone(),
             request_id: request_id.to_string(),
             questions,
             timestamp: OffsetDateTime::now_utc(),
-        }))
-        .await;
+        };
+        self.pending_user_inputs.lock().await.insert(
+            request_id.to_string(),
+            crate::runtime::PendingUserInput {
+                prompt: prompt.clone(),
+                thread_id: thread_id.clone(),
+                turn_id: turn_id.clone(),
+                tx,
+            },
+        );
+        self.emit(RoderEvent::UserInputRequested(prompt)).await;
         let answers = rx.await.unwrap_or_else(|_| serde_json::json!({}));
         Ok(ToolResult {
             id: result.id,

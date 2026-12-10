@@ -102,6 +102,35 @@ pub(super) struct AgentActivityState {
 }
 
 impl AgentActivityState {
+    pub(super) fn native(&self, theme: super::Theme) -> Option<NativePanel> {
+        if !self.open {
+            return None;
+        }
+        if let Some(agent) = self.inspecting.as_ref().and_then(|id| self.agents.get(id)) {
+            let transcript = agent
+                .timeline
+                .native_messages(theme)
+                .into_iter()
+                .map(|m| format!("{}  {}\n{}", m.role, m.text, m.detail.unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Some(NativePanel::new(&agent.label, transcript, [], usize::MAX));
+        }
+        Some(NativePanel::new(
+            "Agent activity",
+            "",
+            self.order
+                .iter()
+                .filter_map(|id| self.agents.get(id))
+                .map(|a| format!("{} · {}", a.label, a.status)),
+            self.selected,
+        ))
+    }
+    pub(super) fn select_native(&mut self, index: usize) {
+        self.selected = index;
+        self.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    }
+
     pub fn record(
         &mut self,
         event: &RoderEvent,
@@ -290,6 +319,18 @@ impl AgentActivityState {
 impl<C: AppClient> TuiApp<C> {
     /// Return true for events consumed by a background stream. Approval and
     /// input requests still reach the canonical dialogs, regardless of owner.
+    pub(super) fn owns_native_event(&self, event: &RoderEvent) -> bool {
+        let belongs = |id: &str| {
+            id == self.thread_id
+                || id == self.focused_thread_id()
+                || self.agent_activity.agents.contains_key(id)
+                || self.team_ui.member_id_for_thread(id).is_some()
+        };
+        match event {
+            RoderEvent::SubagentStarted(ev) => belongs(&ev.parent_thread_id),
+            _ => event.thread_id().is_none_or(|id| belongs(id)),
+        }
+    }
     pub(super) fn route_background_agent_event(&mut self, event: &RoderEvent) -> bool {
         let Some(thread_id) = event.thread_id() else {
             return false;

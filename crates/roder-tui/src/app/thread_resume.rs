@@ -63,7 +63,10 @@ where
     pub(super) async fn load_thread(&mut self, thread_id: String) {
         match read_thread(&self.client, &thread_id).await {
             Ok(read) => match read.thread {
-                Some(thread) => self.apply_resumed_thread(thread, read.lifecycle, read.before),
+                Some(thread) => {
+                    self.apply_resumed_thread(thread, read.lifecycle, read.before);
+                    self.refresh_thread_state().await;
+                }
                 None => self.record_error(format!("thread not found: {}", short_id(&thread_id))),
             },
             Err(err) => self.record_error(format!("thread resume failed: {err}")),
@@ -91,6 +94,9 @@ where
         let thread_id = thread.id.clone();
         let active_turn_id = thread.status.active_turn_id.clone();
         if self.thread_id != thread_id {
+            self.confirm_dialog = None;
+            self.user_input_dialog = None;
+            self.desktop_queue = Default::default();
             self.agent_activity = super::agent_activity::AgentActivityState::default();
             self.backend_ui.reset();
             self.welcome = super::welcome::Welcome::default();

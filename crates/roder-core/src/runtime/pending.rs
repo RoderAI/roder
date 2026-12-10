@@ -1,6 +1,31 @@
 use super::*;
 
 impl Runtime {
+    pub async fn pending_prompts(
+        &self,
+        thread_id: &ThreadId,
+    ) -> (Vec<ApprovalRequested>, Vec<UserInputRequested>) {
+        let mut approvals: Vec<_> = self
+            .pending_tool_approvals
+            .lock()
+            .await
+            .values()
+            .filter(|a| &a.thread_id == thread_id)
+            .map(|a| a.prompt.clone())
+            .collect();
+        let mut questions: Vec<_> = self
+            .pending_user_inputs
+            .lock()
+            .await
+            .values()
+            .filter(|q| &q.thread_id == thread_id)
+            .map(|q| q.prompt.clone())
+            .collect();
+        approvals.sort_by_key(|a| a.timestamp);
+        questions.sort_by_key(|q| q.timestamp);
+        (approvals, questions)
+    }
+
     pub async fn pending_plan_exit(&self) -> Option<PendingPlanExit> {
         let mut pending = self.pending_plan_exit.write().await;
         let current = pending.clone()?;

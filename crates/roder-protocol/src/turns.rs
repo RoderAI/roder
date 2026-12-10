@@ -157,6 +157,10 @@ pub struct ThreadStateParams {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadStateResult {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_approvals: Vec<roder_api::events::ApprovalRequested>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_user_inputs: Vec<roder_api::events::UserInputRequested>,
     pub mode: PolicyMode,
     pub pending_plan_exit: Option<PendingPlanExitDescriptor>,
 }

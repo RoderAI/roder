@@ -1,0 +1,318 @@
+//! One persistent app-server per workspace and backend. Clients use the same
+//! pinned mTLS RPC transport as remote agent nodes, bound to loopback.
+mod pairing;
+mod queue;
+pub(crate) mod recording;
+use crate::args::{
+    built_in_agent_backends, parse_cli_options, resolve_effective_backend_and_model,
+    selected_agent_backend, startup_model,
+};
+use crate::subcommands::app_server::resolve_local_app_server_feature_config;
+use anyhow::{Context, Result};
+use roder_app_server::{
+    AppServer, RemoteAppClient, RemoteNodeConnection,
+    agent_node::{self, AgentNodeOptions},
+};
+use roder_tui::{AgentBackendChoice, NativeSurface, TuiApp, TuiRunOptions, TuiStartup};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::Duration,
+};
+
+#[derive(Serialize, Deserialize)]
+struct Endpoint {
+    port: u16,
+    fingerprint: String,
+    model: String,
+    backend: String,
+    pid: u32,
+}
+
+pub fn desktop_workspace_dir() -> Result<PathBuf> {
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    let digest = Sha256::digest(cwd.as_os_str().as_encoded_bytes());
+    Ok(roder_config::config_dir().join("desktop").join(
+        digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+    ))
+}
+
+fn private_dir(path: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)?;
+    Ok(())
+}
+
+fn lock(path: &Path) -> Result<File> {
+    Ok(OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?)
+}
+
+fn config(args: &[String]) -> Result<(crate::CliOptions, roder_config::Config, PathBuf)> {
+    let mut options = parse_cli_options(args)?;
+    let cfg = roder_config::load_config()?;
+    resolve_effective_backend_and_model(&mut options, &cfg)?;
+    let path = desktop_workspace_dir()?.join(options.backend.id());
+    private_dir(&path)?;
+    Ok((options, cfg, path))
+}
+
+pub(crate) async fn serve(args: &[String]) -> Result<()> {
+    let (options, cfg, dir) = config(args)?;
+    let owner = lock(&dir.join("daemon.lock"))?;
+    owner
+        .try_lock()
+        .context("Workspace daemon already running")?;
+    let backend = selected_agent_backend(options.backend)?;
+    let (runtime, model) = crate::build_runtime_with_config(options.clone(), cfg).await?;
+    let mut server =
+        AppServer::with_feature_config(runtime, resolve_local_app_server_feature_config()?)
+            .with_user_config_persistence();
+    if let Some(backend) = backend {
+        server = server.with_agent_backend(backend);
+    }
+    let server = Arc::new(server);
+    let identity =
+        agent_node::load_or_generate_identity(&dir.join("client"), "Roder desktop client")?;
+    let controller = agent_node::server::serve_agent_node_with_control(
+        server.clone(),
+        AgentNodeOptions {
+            listen: "127.0.0.1:0".into(),
+            node_name: "Roder Desktop".into(),
+            state_dir: dir.join("server"),
+            workspace: Some(std::env::current_dir()?.display().to_string()),
+        },
+        Some(agent_node::server::PinnedLocalControl {
+            fingerprint: identity.fingerprint.clone(),
+            handler: pairing::DaemonPairing::new(server.clone()).await?,
+        }),
+    )
+    .await?;
+    controller
+        .handle
+        .trust
+        .enroll(&identity.fingerprint, "Local desktop")?;
+    let info = Endpoint {
+        port: controller.handle.listen_addr.port(),
+        fingerprint: controller.handle.fingerprint.clone(),
+        model: startup_model(options.backend, options.model_ref.as_ref(), model),
+        backend: options.backend.id().into(),
+        pid: std::process::id(),
+    };
+    let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+    serde_json::to_writer(&mut file, &info)?;
+    file.flush()?;
+    file.persist(dir.join("endpoint.json"))?;
+    tokio::signal::ctrl_c().await?;
+    controller.stop().await?;
+    server.shutdown_terminal_backends().await?;
+    server.drain_runtime(Duration::from_secs(10)).await;
+    fs::remove_file(dir.join("endpoint.json"))?;
+    Ok(())
+}
+
+async fn connect(dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
+    let info: Endpoint = serde_json::from_slice(&fs::read(dir.join("endpoint.json"))?)?;
+    let identity =
+        agent_node::load_or_generate_identity(&dir.join("client"), "Roder desktop client")?;
+    let client = RemoteAppClient::connect(RemoteNodeConnection {
+        address: format!("127.0.0.1:{}", info.port),
+        server_fingerprint: info.fingerprint.clone(),
+        controller_identity: identity,
+        pairing_token: None,
+    })
+    .await?;
+    Ok((client, info))
+}
+
+async fn ensure_server(args: &[String], dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
+    if let Ok(attached) = connect(dir).await {
+        return Ok(attached);
+    }
+    let gate = lock(&dir.join("launch.lock"))?;
+    tokio::task::block_in_place(|| gate.lock())?;
+    if let Ok(attached) = connect(dir).await {
+        return Ok(attached);
+    }
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .args(["app-server", "--daemon"])
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(
+            OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(dir.join("daemon.log"))?,
+        );
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn()?;
+    let limit = tokio::time::Instant::now() + Duration::from_secs(45);
+    loop {
+        if let Ok(attached) = connect(dir).await {
+            return Ok(attached);
+        }
+        if let Some(status) = child.try_wait()? {
+            anyhow::bail!(
+                "App-server exited ({status}). See {}",
+                dir.join("daemon.log").display()
+            );
+        }
+        anyhow::ensure!(
+            tokio::time::Instant::now() < limit,
+            "Timed out attaching to app-server in {}",
+            dir.display()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Attach one native tab. Dropping the input port detaches the UI only.
+pub async fn attach_desktop_tab(
+    mut args: Vec<String>,
+    saved: Option<(String, String, roder_tui::NativeTabLocation)>,
+    mut use_launch_startup: bool,
+    mut surface: NativeSurface,
+    recording: Option<recording::DesktopRecording>,
+    tab: usize,
+) -> Result<()> {
+    let mut resume = None;
+    let mut roadmap = None;
+    if let Some((backend, thread, location)) = saved {
+        let (current, _, _) = config(&args)?;
+        if current.backend.id() != backend {
+            args = crate::backend_relaunch::relaunch_args(&args, &backend, None);
+            if backend == "roder" {
+                args.extend(["--backend".into(), backend]);
+            }
+        }
+        resume = Some(match location {
+            roder_tui::NativeTabLocation::Thread => TuiStartup::ResumeThread(thread),
+            roder_tui::NativeTabLocation::Roadmap { path } => {
+                roadmap = Some(path);
+                TuiStartup::ResumeThread(thread)
+            }
+            roder_tui::NativeTabLocation::Team { team_id, member_id } => {
+                TuiStartup::TeamAttach { team_id, member_id }
+            }
+        });
+    }
+    loop {
+        let (options, _, dir) = config(&args)?;
+        let (client, info) = ensure_server(&args, &dir).await?;
+        if args.iter().any(|arg| arg == "--chrome")
+            && let Err(err) = crate::chrome::enable_chrome_for_session(&client).await
+        {
+            eprintln!("Could not enable Chrome: {err}");
+        }
+        let startup = resume.take().unwrap_or(if use_launch_startup {
+            options.startup
+        } else {
+            TuiStartup::NewThread
+        });
+        use_launch_startup = false;
+        let model = startup_model(options.backend, options.model_ref.as_ref(), info.model);
+        let backend = AgentBackendChoice::from_id(&info.backend).unwrap_or_default();
+        let switch = if let Some(recording) = &recording {
+            let recorded = roder_app_server::transcript::RecordingAppClient::new(
+                client.clone(),
+                recording.recorder.clone(),
+                format!("gpui-{tab}"),
+            );
+            let app = TuiApp::new_with_startup_and_remote(recorded, model, startup, None).await?;
+            run_tab(
+                &mut surface,
+                client,
+                app,
+                backend,
+                Some(recording.recorder.clone()),
+                roadmap.take(),
+            )
+            .await?
+        } else {
+            let app =
+                TuiApp::new_with_startup_and_remote(client.clone(), model, startup, None).await?;
+            run_tab(&mut surface, client, app, backend, None, roadmap.take()).await?
+        };
+        let Some(switch) = switch else {
+            return Ok(());
+        };
+        args = crate::backend_relaunch::relaunch_args(
+            &args,
+            switch.backend.id(),
+            switch.model_ref.as_ref(),
+        );
+        if switch.backend == AgentBackendChoice::Roder && switch.model_ref.is_none() {
+            args.extend(["--backend".into(), "roder".into()]);
+        }
+    }
+}
+
+async fn run_tab<C: roder_app_server::AppClient>(
+    surface: &mut NativeSurface,
+    client: RemoteAppClient,
+    app: TuiApp<C>,
+    backend: AgentBackendChoice,
+    recorder: Option<roder_app_server::transcript::TranscriptRecorder>,
+    roadmap: Option<Option<String>>,
+) -> Result<Option<roder_tui::RequestedBackendSwitch>> {
+    let mut app = app
+        .with_agent_backend(backend)
+        .with_available_agent_backends(built_in_agent_backends());
+    if let Some(path) = roadmap {
+        app.enter_roadmap_mode(path);
+    }
+    app.attach_desktop_pairing(client).await?;
+    app.run_native(
+        surface,
+        TuiRunOptions {
+            transcript_recorder: recorder,
+            record_ui_frames: false,
+        },
+    )
+    .await?;
+    Ok(app.requested_backend_switch().cloned())
+}
+
+/// Open the native client in the caller's working directory.
+pub(crate) fn open_window(args: &[String]) -> Result<()> {
+    let sibling = std::env::current_exe()?
+        .with_file_name(format!("roder-gpui{}", std::env::consts::EXE_SUFFIX));
+    let mut paths = vec![sibling];
+    #[cfg(target_os = "macos")]
+    paths.push(PathBuf::from(
+        "/Applications/Roder.app/Contents/MacOS/roder-gpui",
+    ));
+    paths.push(PathBuf::from("roder-gpui"));
+    for path in paths {
+        match Command::new(path).args(args).spawn() {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    anyhow::bail!("Install Roder.app or place roder-gpui on PATH to open the native workspace")
+}

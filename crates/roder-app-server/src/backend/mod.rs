@@ -28,6 +28,7 @@ pub(super) struct ThreadHandle {
     thread: Arc<RwLock<Thread>>,
     commands: mpsc::Sender<Command>,
     ephemeral: bool,
+    policy_mode: Option<PolicyMode>,
 }
 
 pub(super) enum Command {
@@ -96,11 +97,26 @@ pub(super) struct SelectedBackendModel {
 
 type ModelSelectionReply = oneshot::Sender<anyhow::Result<SelectedBackendModel>>;
 
+#[derive(Clone)]
+pub(super) enum PendingRequest {
+    Approval(roder_api::events::ApprovalRequested),
+    Question(roder_api::events::UserInputRequested),
+}
+impl PendingRequest {
+    fn thread_id(&self) -> &str {
+        match self {
+            Self::Approval(a) => &a.thread_id,
+            Self::Question(q) => &q.thread_id,
+        }
+    }
+}
+type RequestRoutes = RwLock<HashMap<String, PendingRequest>>;
+
 pub(crate) struct AgentBackendBridge {
     backend: Arc<dyn AgentBackend>,
     runtime: Arc<Runtime>,
     threads: RwLock<HashMap<String, ThreadHandle>>,
-    request_routes: Arc<RwLock<HashMap<String, String>>>,
+    request_routes: Arc<RequestRoutes>,
     selected_model: RwLock<Option<SelectedBackendModel>>,
     terminal_lifecycle: Mutex<()>,
 }
@@ -117,6 +133,49 @@ impl AgentBackendBridge {
         }
     }
 
+    pub(crate) async fn thread_mode(&self, id: &str) -> Option<PolicyMode> {
+        self.threads
+            .read()
+            .await
+            .get(id)
+            .and_then(|thread| thread.policy_mode)
+    }
+    pub(crate) async fn set_thread_mode(&self, id: &str, mode: PolicyMode) -> bool {
+        let mut threads = self.threads.write().await;
+        let Some(thread) = threads.get_mut(id) else {
+            return false;
+        };
+        thread.policy_mode = Some(mode);
+        true
+    }
+    pub(crate) async fn has_thread(&self, id: &str) -> bool {
+        self.threads.read().await.contains_key(id)
+    }
+    pub(crate) async fn pending_prompts(
+        &self,
+        id: &str,
+    ) -> (
+        Vec<roder_api::events::ApprovalRequested>,
+        Vec<roder_api::events::UserInputRequested>,
+    ) {
+        let mut approvals = Vec::new();
+        let mut inputs = Vec::new();
+        for entry in self
+            .request_routes
+            .read()
+            .await
+            .values()
+            .filter(|r| r.thread_id() == id)
+        {
+            match entry {
+                PendingRequest::Approval(a) => approvals.push(a.clone()),
+                PendingRequest::Question(q) => inputs.push(q.clone()),
+            }
+        }
+        approvals.sort_by_key(|a| a.timestamp);
+        inputs.sort_by_key(|q| q.timestamp);
+        (approvals, inputs)
+    }
     pub(crate) fn backend_id(&self) -> &'static str {
         self.backend.id()
     }

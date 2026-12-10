@@ -58,6 +58,7 @@ impl AppClient for HistoryClient {
         };
         let params = request.params.unwrap();
         response.result = match request.method.as_str() {
+            "thread/state" => Some(serde_json::json!({"mode":"default"})),
             "thread/resume" => {
                 assert_eq!(params["limit"], RESUME_VISIBLE_TAIL_ITEMS);
                 if let Some(error) = self.reported_error.clone() {
@@ -154,7 +155,7 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
     )));
     let mut app = test_app_with_client(client.clone(), server);
     app.load_thread(id.to_string()).await;
-    assert_eq!(client.methods(), ["thread/resume"]);
+    assert_eq!(client.methods(), ["thread/resume", "thread/state"]);
     assert_eq!(app.thread_message_count, 100);
     assert_eq!(app.active_turn_id.as_deref(), Some("live-turn"));
     assert!(app.resume_history.older_items.is_empty());
@@ -182,7 +183,10 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
     .await
     .unwrap();
 
-    assert_eq!(client.methods(), ["thread/resume", "thread/history/read"]);
+    assert_eq!(
+        client.methods(),
+        ["thread/resume", "thread/state", "thread/history/read"]
+    );
     assert!(
         app.timeline.scroll_offset() > 0,
         "keep the viewport anchored"

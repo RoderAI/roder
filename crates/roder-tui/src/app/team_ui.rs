@@ -39,6 +39,24 @@ pub(super) struct TeamUiState {
 }
 
 impl TeamUiState {
+    pub(super) fn native_location(&self) -> Option<super::NativeTabLocation> {
+        Some(super::NativeTabLocation::Team {
+            team_id: self.team_id.clone()?,
+            member_id: self.focused_member_id()?.into(),
+        })
+    }
+    pub(super) fn native_members(&self) -> Vec<(String, String, bool)> {
+        self.members
+            .iter()
+            .map(|m| {
+                (
+                    m.id.clone(),
+                    format!("{} · {:?}", m.name, m.status),
+                    Some(m.id.as_str()) == self.focused_member_id(),
+                )
+            })
+            .collect()
+    }
     #[allow(dead_code)]
     pub fn is_active(&self) -> bool {
         self.team_id.is_some() && !self.members.is_empty()

@@ -298,6 +298,31 @@ pub(super) fn render_shortcuts_dialog(f: &mut Frame<'_>, area: Rect, theme: Them
     f.render_widget(controls_line(theme), chunks[1]);
 }
 
+pub(super) fn help_text() -> String {
+    HELP_DIALOG_GROUPS
+        .iter()
+        .map(|g| {
+            format!(
+                "{}
+{}",
+                g.title,
+                g.shortcuts
+                    .iter()
+                    .map(|s| format!("{}    {}", s.keys, s.action))
+                    .collect::<Vec<_>>()
+                    .join(
+                        "
+"
+                    )
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(
+            "
+
+",
+        )
+}
 fn shortcut_lines(theme: Theme) -> Paragraph<'static> {
     let mut lines = Vec::new();
     for (index, group) in HELP_DIALOG_GROUPS.iter().enumerate() {

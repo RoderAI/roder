@@ -5,6 +5,7 @@ mod interaction;
 mod layout;
 mod markdown;
 mod messages;
+mod native;
 mod patch_preview;
 mod preview;
 mod render;

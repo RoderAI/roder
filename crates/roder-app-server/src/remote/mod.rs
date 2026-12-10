@@ -59,9 +59,13 @@ pub struct RemoteServerController {
     handle: RemoteServerHandle,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<()>,
+    clients: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl RemoteServerController {
+    pub fn connected_clients(&self) -> usize {
+        self.clients.load(std::sync::atomic::Ordering::Relaxed)
+    }
     pub fn handle(&self) -> &RemoteServerHandle {
         &self.handle
     }
@@ -79,7 +83,8 @@ pub async fn listen_remote_websocket(
     app_server: Arc<AppServer>,
     options: RemoteServerOptions,
 ) -> anyhow::Result<RemoteServerHandle> {
-    let (handle, task) = spawn_remote_websocket(app_server, options, None).await?;
+    let (handle, task) =
+        spawn_remote_websocket(app_server, options, None, Default::default()).await?;
     drop(task);
     Ok(handle)
 }
@@ -89,9 +94,13 @@ pub async fn listen_remote_websocket_controller(
     options: RemoteServerOptions,
 ) -> anyhow::Result<RemoteServerController> {
     let (shutdown, shutdown_rx) = oneshot::channel();
-    let (handle, task) = spawn_remote_websocket(app_server, options, Some(shutdown_rx)).await?;
+    let clients = Arc::default();
+    let (handle, task) =
+        spawn_remote_websocket(app_server, options, Some(shutdown_rx), Arc::clone(&clients))
+            .await?;
     Ok(RemoteServerController {
         handle,
+        clients,
         shutdown: Some(shutdown),
         task,
     })
@@ -101,6 +110,7 @@ async fn spawn_remote_websocket(
     app_server: Arc<AppServer>,
     options: RemoteServerOptions,
     mut shutdown: Option<oneshot::Receiver<()>>,
+    clients: Arc<std::sync::atomic::AtomicUsize>,
 ) -> anyhow::Result<(RemoteServerHandle, JoinHandle<()>)> {
     let bind_addr = parse_ws_listen(&options.listen)?;
     let listener = TcpListener::bind(bind_addr).await?;
@@ -157,6 +167,7 @@ async fn spawn_remote_websocket(
             let Ok((stream, peer_addr)) = accepted else {
                 break;
             };
+            let clients = clients.clone();
             let auth = auth.clone();
             let app_server = app_server.clone();
             let remote_initialize_metadata = remote_initialize_metadata.clone();
@@ -203,6 +214,7 @@ async fn spawn_remote_websocket(
                 else {
                     return;
                 };
+                clients.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 app_server
                     .runtime
                     .bus
@@ -324,6 +336,7 @@ async fn spawn_remote_websocket(
                 notification_forwarder.abort();
                 drop(outbound_tx);
                 let _ = writer.await;
+                clients.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                 app_server
                     .runtime
                     .bus

@@ -23,7 +23,7 @@ use futures::{SinkExt, StreamExt};
 use roder_api::events::EventEnvelope;
 use roder_protocol::{JsonRpcError, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use tokio::net::TcpStream;
-use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -73,6 +73,7 @@ struct Pending {
 }
 
 struct Inner {
+    closed: watch::Receiver<()>,
     connection: RemoteNodeConnection,
     next_id: AtomicU64,
     pending: Mutex<HashMap<u64, Pending>>,
@@ -83,6 +84,7 @@ struct Inner {
 
 #[derive(Clone)]
 pub struct RemoteAppClient {
+    _lifetime: watch::Sender<()>,
     inner: Arc<Inner>,
 }
 
@@ -93,7 +95,9 @@ impl RemoteAppClient {
     pub async fn connect(connection: RemoteNodeConnection) -> anyhow::Result<Self> {
         let (events, _) = broadcast::channel(1024);
         let (notifications, _) = broadcast::channel(1024);
+        let (lifetime, closed) = watch::channel(());
         let inner = Arc::new(Inner {
+            closed,
             connection,
             next_id: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
@@ -107,7 +111,10 @@ impl RemoteAppClient {
         let socket = open_socket(&inner.connection).await?;
         spawn_connection_driver(inner.clone(), socket).await;
         tokio::spawn(reconnect_loop(inner.clone()));
-        Ok(Self { inner })
+        Ok(Self {
+            inner,
+            _lifetime: lifetime,
+        })
     }
 
     pub async fn request(&self, request: JsonRpcRequest) -> JsonRpcResponse {
@@ -239,7 +246,11 @@ async fn spawn_connection_driver(inner: Arc<Inner>, socket: SecureSocket) {
                 }
             });
 
-            while let Some(message) = read.next().await {
+            let mut closed = inner.closed.clone();
+            while let Some(message) = tokio::select! {
+                _ = closed.changed() => None,
+                frame = read.next() => frame,
+            } {
                 let Ok(Message::Text(text)) = message else {
                     continue;
                 };
@@ -297,10 +308,10 @@ async fn route_frame(inner: &Arc<Inner>, text: &str) {
 async fn reconnect_loop(inner: Arc<Inner>) {
     let mut backoff = RECONNECT_MIN;
     loop {
-        tokio::time::sleep(backoff).await;
-        if Arc::strong_count(&inner) == 1 {
-            // Client dropped; stop reconnecting.
-            return;
+        let mut closed = inner.closed.clone();
+        tokio::select! {
+            _ = closed.changed() => return,
+            _ = tokio::time::sleep(backoff) => {}
         }
         let connected = inner.outbound.lock().await.is_some();
         if connected {

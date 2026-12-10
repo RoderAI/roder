@@ -1,0 +1,252 @@
+use super::*;
+
+pub struct NativePanel {
+    pub request_id: Option<String>,
+    pub title: String,
+    pub field: Option<(String, String)>,
+    pub description: String,
+    pub options: Vec<NativeOption>,
+    pub selected: usize,
+}
+
+pub struct NativeOption {
+    pub label: String,
+    pub enabled: bool,
+    key: Option<KeyCode>,
+}
+
+impl NativePanel {
+    pub(super) fn for_request(mut self, id: String) -> Self {
+        self.request_id = Some(id);
+        self
+    }
+    pub(super) fn keys(mut self, actions: &[(&str, KeyCode)]) -> Self {
+        self.options
+            .extend(actions.iter().map(|(label, key)| NativeOption {
+                label: (*label).into(),
+                enabled: true,
+                key: Some(*key),
+            }));
+        self
+    }
+    pub(super) fn new(
+        title: impl Into<String>,
+        description: impl Into<String>,
+        labels: impl IntoIterator<Item = String>,
+        selected: usize,
+    ) -> Self {
+        Self {
+            request_id: None,
+            field: None,
+            title: title.into(),
+            description: description.into(),
+            options: labels
+                .into_iter()
+                .map(|label| NativeOption {
+                    label,
+                    enabled: true,
+                    key: None,
+                })
+                .collect(),
+            selected,
+        }
+    }
+}
+
+impl<C: AppClient> TuiApp<C> {
+    pub(super) fn native_panel(&self) -> Option<NativePanel> {
+        if let Some(menu) = &self.claude_menu {
+            return Some(menu.native());
+        }
+        if let Some(tool) = &self.tool_detail_modal {
+            return Some(tool.native());
+        }
+        if let Some(dialog) = &self.user_input_dialog {
+            let q = dialog.questions.get(dialog.current)?;
+            let mut body = q.question.clone();
+            for o in &q.options {
+                if !o.description.is_empty() {
+                    body.push_str(&format!("\n{} · {}", o.label, o.description));
+                }
+            }
+            let mut panel = NativePanel::new(
+                q.header.clone(),
+                body,
+                q.options.iter().map(|o| o.label.clone()),
+                dialog.selected,
+            )
+            .for_request(format!("{}:{}", dialog.request_id, q.id));
+            if let (Some(editor), Some(input)) = (&dialog.editor, &q.text_input) {
+                panel.field = Some((
+                    if input.placeholder.is_empty() {
+                        "Answer".into()
+                    } else {
+                        input.placeholder.clone()
+                    },
+                    editor.lines().join("\n"),
+                ));
+                panel = panel.keys(&[(
+                    "Submit answer",
+                    if input.multiline {
+                        KeyCode::F(2)
+                    } else {
+                        KeyCode::Enter
+                    },
+                )]);
+            }
+            return Some(panel);
+        }
+        if let Some(state) = &self.confirm_dialog {
+            let copy = dialog::dialog_copy(&state.dialog);
+            let mut panel = NativePanel::new(
+                copy.title,
+                format!("{}\n{}", copy.heading, copy.detail),
+                [copy.confirm_label, "Cancel".into()],
+                usize::from(state.selected == ConfirmChoice::No),
+            );
+            if let ConfirmDialog::ToolApproval { approval_id, .. } = &state.dialog {
+                panel = panel.for_request(approval_id.clone());
+            }
+            return Some(panel);
+        }
+        if let Some(panel) = self.native_copy_panel() {
+            return Some(panel);
+        }
+        if let Some(panel) = self.agent_activity.native(self.theme) {
+            return Some(panel);
+        }
+        if self.show_shortcuts_dialog {
+            return Some(NativePanel::new(
+                "Keyboard shortcuts",
+                shortcuts::help_text(),
+                [],
+                0,
+            ));
+        }
+        if let Some(panel) = &self.plugin_browser {
+            return Some(panel.native());
+        }
+        if let Some(panel) = &self.chrome_panel {
+            return Some(panel.native());
+        }
+        if let Some(panel) = &self.review_panel {
+            return Some(panel.native());
+        }
+        if let Some(panel) = self.workflows.native() {
+            return Some(panel);
+        }
+        if let Some(plan) = &self.pending_plan_exit {
+            return Some(
+                NativePanel::new(
+                    "Exit plan mode",
+                    plan.plan_summary.clone().unwrap_or_default(),
+                    [],
+                    usize::MAX,
+                )
+                .for_request(plan.request_id.clone())
+                .keys(&[
+                    ("Approve", KeyCode::Char('y')),
+                    ("Decline", KeyCode::Char('n')),
+                ]),
+            );
+        }
+        if self.show_provider_popup {
+            let mut description = self.provider_menu_filter.clone();
+            if self.provider_popup_screen == ProviderPopupScreen::ApiKey {
+                description = "•".repeat(description.chars().count());
+            } else if self.provider_popup_screen == ProviderPopupScreen::ContextWindow {
+                description.clone_from(&self.context_settings.input);
+            }
+            return Some(NativePanel {
+                request_id: None,
+                title: self.provider_popup_title().trim().to_string(),
+                field: Some((
+                    (match self.provider_popup_screen {
+                        ProviderPopupScreen::ApiKey => "API key",
+                        ProviderPopupScreen::ContextWindow => "Context window",
+                        _ => "Filter settings",
+                    })
+                    .into(),
+                    description,
+                )),
+                description: String::new(),
+                options: self
+                    .filtered_provider_menu_items()
+                    .iter()
+                    .map(|item| NativeOption {
+                        label: item.label(),
+                        enabled: item.is_selectable(),
+                        key: None,
+                    })
+                    .collect(),
+                selected: self.provider_state.selected().unwrap_or(0),
+            });
+        }
+        if !self.show_palette
+            && let Some(roadmap) = &self.roadmap_mode
+        {
+            return Some(roadmap.native_panel(&self.events));
+        }
+        None
+    }
+
+    pub(super) async fn run_native_panel_action(
+        &mut self,
+        title: String,
+        request_id: Option<String>,
+        index: usize,
+        label: String,
+    ) -> bool {
+        let Some(panel) = self.native_panel() else {
+            return false;
+        };
+        if panel.request_id != request_id
+            || panel.title != title
+            || !panel
+                .options
+                .get(index)
+                .is_some_and(|o| o.enabled && o.label == label)
+        {
+            return false;
+        }
+        if let Some(key) = panel.options[index].key {
+            return self
+                .handle_input_event(Event::Key(KeyEvent::new(key, KeyModifiers::NONE)))
+                .await;
+        }
+        if let Some(dialog) = &mut self.user_input_dialog {
+            dialog.selected = index;
+        } else if let Some(dialog) = &mut self.confirm_dialog {
+            dialog.selected = if index == 0 {
+                ConfirmChoice::Yes
+            } else {
+                ConfirmChoice::No
+            };
+        } else if self.agent_activity.is_open() {
+            self.agent_activity.select_native(index);
+            return false;
+        } else if let Some(browser) = &mut self.plugin_browser {
+            browser.select_native(index);
+            return false;
+        } else if let Some(review) = &mut self.review_panel {
+            review.select_native(index);
+            return false;
+        } else if self.workflows.overlay_visible() {
+            if !self.workflows.select_native(index) {
+                return false;
+            }
+        } else if self.show_provider_popup {
+            self.provider_state.select(Some(index));
+        } else if let Some(roadmap) = &mut self.roadmap_mode {
+            if let Err(err) = roadmap.select_native(index) {
+                self.record_error(err.to_string());
+            }
+            return false;
+        }
+        self.handle_input_event(Event::Key(KeyEvent::new(
+            KeyCode::Enter,
+            KeyModifiers::NONE,
+        )))
+        .await
+    }
+}

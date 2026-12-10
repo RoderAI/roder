@@ -1,0 +1,77 @@
+use roder_app_server::{AppServer, agent_node::server::NodeLocalControl};
+use roder_protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
+use roder_tui::RemotePanelController;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+
+pub(super) struct DaemonPairing {
+    panel: Mutex<RemotePanelController>,
+    queue: Arc<super::queue::Queue>,
+}
+impl DaemonPairing {
+    pub async fn new(server: Arc<AppServer>) -> anyhow::Result<Arc<Self>> {
+        let mut panel = RemotePanelController::new(
+            server.clone(),
+            Some(std::env::current_dir()?.display().to_string()),
+        );
+        if roder_app_server::remote::pairing::exists()
+            && let Err(err) = panel.start().await
+        {
+            eprintln!("Could not resume browser pairing: {err}");
+        }
+        Ok(Arc::new(Self {
+            panel: Mutex::new(panel),
+            queue: super::queue::Queue::new(server),
+        }))
+    }
+}
+#[async_trait::async_trait]
+impl NodeLocalControl for DaemonPairing {
+    async fn request(&self, req: JsonRpcRequest) -> JsonRpcResponse {
+        if req.method == "desktop/queue" {
+            let result = self.queue.request(req.params.unwrap_or_default()).await;
+            return JsonRpcResponse {
+                jsonrpc: "2.0".into(),
+                id: req.id,
+                result: result.as_ref().ok().cloned(),
+                error: result.err().map(|err| JsonRpcError {
+                    code: -32000,
+                    message: err.to_string(),
+                    data: None,
+                }),
+            };
+        }
+        let mut panel = self.panel.lock().await;
+        let action = req
+            .params
+            .as_ref()
+            .and_then(|p| p.get("action"))
+            .and_then(|v| v.as_str());
+        let (code, result) = match (req.method.as_str(), action) {
+            ("desktop/pairing", Some("status")) => (0, Ok(())),
+            ("desktop/pairing", Some("start")) if panel.is_running() => (0, Ok(())),
+            ("desktop/pairing", Some("start")) => (-32000, panel.start().await),
+            ("desktop/pairing", Some("rotate")) => (-32000, panel.rotate_pairing().await),
+            ("desktop/pairing", Some("stop")) => (-32000, panel.stop().await),
+            ("desktop/pairing", _) => (-32602, Err(anyhow::anyhow!("Unknown pairing action"))),
+            _ => (-32601, Err(anyhow::anyhow!("Unknown desktop method"))),
+        };
+        let (result, error) = match result {
+            Ok(()) => (Some(serde_json::json!(panel.listener_snapshot())), None),
+            Err(e) => (
+                None,
+                Some(JsonRpcError {
+                    code,
+                    message: e.to_string(),
+                    data: None,
+                }),
+            ),
+        };
+        JsonRpcResponse {
+            jsonrpc: "2.0".into(),
+            id: req.id,
+            result,
+            error,
+        }
+    }
+}

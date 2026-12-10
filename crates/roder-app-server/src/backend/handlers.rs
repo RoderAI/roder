@@ -178,6 +178,7 @@ impl AgentBackendBridge {
                 thread: state.clone(),
                 commands: tx,
                 ephemeral,
+                policy_mode: None,
             },
         );
         tokio::spawn(run_session(

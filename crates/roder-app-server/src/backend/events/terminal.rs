@@ -9,7 +9,7 @@ pub(in crate::backend) enum TurnEnd {
 pub(in crate::backend) async fn finish_turn(
     thread: &RwLock<Thread>,
     runtime: &SessionEventSink<'_>,
-    routes: &RwLock<HashMap<String, String>>,
+    routes: &crate::backend::RequestRoutes,
     turn_id: String,
     end: TurnEnd,
     usage: Option<TokenUsage>,
@@ -84,7 +84,10 @@ pub(in crate::backend) async fn finish_turn(
             });
         (thread_id, assistant_item)
     };
-    routes.write().await.retain(|_, owner| owner != &thread_id);
+    routes
+        .write()
+        .await
+        .retain(|_, owner| owner.thread_id() != thread_id);
     for tool in interrupted_tools {
         runtime.emit(RoderEvent::ToolCallCompleted(tool)).await;
     }

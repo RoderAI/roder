@@ -30,6 +30,25 @@ impl Drop for SourceCopyUi {
 }
 
 impl<C: AppClient> TuiApp<C> {
+    pub(super) fn native_copy_panel(&self) -> Option<NativePanel> {
+        if !self.source_copy_active() {
+            return None;
+        }
+        let mode = self.source_copy.mode.as_ref()?;
+        Some(
+            NativePanel::new(
+                "Copy response",
+                mode.selected_text().unwrap_or_default(),
+                [],
+                usize::MAX,
+            )
+            .keys(&[
+                ("Previous", KeyCode::Up),
+                ("Next", KeyCode::Down),
+                ("Copy", KeyCode::Enter),
+            ]),
+        )
+    }
     pub(super) fn source_copy_active(&self) -> bool {
         self.source_copy.mode.is_some()
             && self.source_copy.thread_id.as_deref() == Some(self.focused_thread_id())

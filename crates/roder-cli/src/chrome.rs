@@ -63,7 +63,9 @@ pub async fn run_chrome_cli(args: &[String]) -> anyhow::Result<()> {
 ///
 /// Returns the resulting [`ChromeStatus`] so the caller can surface it. Failure
 /// to enable is non-fatal to startup and is reported to the caller.
-pub async fn enable_chrome_for_session(client: &LocalAppClient) -> anyhow::Result<ChromeStatus> {
+pub async fn enable_chrome_for_session(
+    client: &impl roder_app_server::AppClient,
+) -> anyhow::Result<ChromeStatus> {
     chrome_call::<ChromeStatus>(client, "chrome/enable", None).await
 }
 
@@ -73,7 +75,7 @@ async fn chrome_client() -> anyhow::Result<LocalAppClient> {
 }
 
 async fn chrome_call<T: serde::de::DeserializeOwned>(
-    client: &LocalAppClient,
+    client: &impl roder_app_server::AppClient,
     method: &str,
     params: Option<serde_json::Value>,
 ) -> anyhow::Result<T> {

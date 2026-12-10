@@ -7,7 +7,8 @@ use roder_app_server::remote::{
     listen_remote_websocket_controller, pairing, render_pairing_qr,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RemotePanelSnapshot {
     pub running: bool,
     pub connect_urls: Vec<String>,
@@ -20,7 +21,8 @@ pub struct RemotePanelSnapshot {
 }
 
 pub struct RemotePanelController {
-    app_server: Arc<AppServer>,
+    app_server: Option<Arc<AppServer>>,
+    attached: Option<(roder_app_server::RemoteAppClient, RemotePanelSnapshot)>,
     listen: String,
     workspace: Option<String>,
     server: Option<RemoteServerController>,
@@ -31,17 +33,18 @@ pub struct RemotePanelController {
 }
 
 impl RemotePanelController {
-    pub fn new(app_server: Arc<AppServer>, workspace: Option<String>) -> Self {
+    pub fn new(app_server: impl Into<Option<Arc<AppServer>>>, workspace: Option<String>) -> Self {
         Self::with_listen(app_server, "ws://0.0.0.0:0".to_string(), workspace)
     }
 
     pub fn with_listen(
-        app_server: Arc<AppServer>,
+        app_server: impl Into<Option<Arc<AppServer>>>,
         listen: String,
         workspace: Option<String>,
     ) -> Self {
         Self {
-            app_server,
+            app_server: app_server.into(),
+            attached: None,
             listen,
             workspace,
             server: None,
@@ -58,11 +61,55 @@ impl RemotePanelController {
         self
     }
 
+    pub(super) async fn attach(
+        &mut self,
+        client: roder_app_server::RemoteAppClient,
+    ) -> anyhow::Result<()> {
+        self.attached = Some((client, RemotePanelSnapshot::stopped()));
+        self.update_attached("status").await
+    }
+    async fn update_attached(&mut self, action: &str) -> anyhow::Result<()> {
+        let (client, snapshot) = self
+            .attached
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("Missing daemon connection"))?;
+        let response = client
+            .request(roder_protocol::JsonRpcRequest {
+                jsonrpc: "2.0".into(),
+                id: Some(1.into()),
+                method: "desktop/pairing".into(),
+                params: Some(serde_json::json!({"action":action})),
+            })
+            .await;
+        *snapshot = super::decode_response(response)?;
+        Ok(())
+    }
+    pub(super) fn is_attached(&self) -> bool {
+        self.attached.is_some()
+    }
     pub fn is_running(&self) -> bool {
-        self.server.is_some()
+        self.attached
+            .as_ref()
+            .map_or_else(|| self.server.is_some(), |(_, s)| s.running)
     }
 
+    pub fn listener_snapshot(&self) -> RemotePanelSnapshot {
+        self.server
+            .as_ref()
+            .map(|server| {
+                RemotePanelSnapshot::from_handle(server.handle(), server.connected_clients())
+            })
+            .unwrap_or_else(RemotePanelSnapshot::stopped)
+    }
+    pub(super) async fn refresh_attached(&mut self) {
+        if self.is_attached() {
+            let _ = self.update_attached("status").await;
+        }
+    }
     pub fn snapshot(&self) -> RemotePanelSnapshot {
+        if let Some((_, snapshot)) = &self.attached {
+            return snapshot.clone();
+        }
         self.server
             .as_ref()
             .map(|server| RemotePanelSnapshot::from_handle(server.handle(), self.connected_clients))
@@ -78,6 +125,9 @@ impl RemotePanelController {
     /// remembered port is taken (another Roder already has it), a secondary
     /// listener uses an ephemeral port without replacing the stored pairing.
     pub async fn start(&mut self) -> anyhow::Result<()> {
+        if self.attached.is_some() {
+            return self.update_attached("start").await;
+        }
         #[cfg(test)]
         if let Some(path) = self.pairing_path.clone() {
             return self
@@ -147,6 +197,9 @@ impl RemotePanelController {
 
     /// Mint a new token, invalidating every paired browser, and restart on it.
     pub async fn rotate_pairing(&mut self) -> anyhow::Result<()> {
+        if self.attached.is_some() {
+            return self.update_attached("rotate").await;
+        }
         let rotated = self.rotate_stored_pairing()?;
         let token = pairing::token_of(&rotated)?;
         self.start_with_token(token).await?;
@@ -166,7 +219,9 @@ impl RemotePanelController {
             self.stop().await?;
         }
         let server = listen_remote_websocket_controller(
-            self.app_server.clone(),
+            self.app_server
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("Remote pairing is owned by the attached daemon"))?,
             RemoteServerOptions {
                 listen: self.listen.clone(),
                 token: token.clone(),
@@ -188,6 +243,9 @@ impl RemotePanelController {
     }
 
     pub async fn stop(&mut self) -> anyhow::Result<()> {
+        if self.attached.is_some() {
+            return self.update_attached("stop").await;
+        }
         if let Some(server) = self.server.take() {
             server.stop().await?;
         }

@@ -117,6 +117,7 @@ where
     pub(in crate::app) last_image_attachment_remove_buttons: Vec<ImageAttachmentRemoveButton>,
     pub(in crate::app) last_queued_prompt_buttons: Vec<QueuedPromptButton>,
     pub(in crate::app) hovered_queued_prompt_button: Option<(usize, QueuedPromptAction)>,
+    pub(in crate::app) desktop_queue: super::desktop_queue::DesktopQueue,
     pub(in crate::app) queued_prompts: PromptQueue,
     pub(in crate::app) agent_backend: AgentBackendChoice,
     /// Backends this binary can relaunch into; build features decide the set.
@@ -228,12 +229,6 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
-    pub(in crate::app) fn retain_startup_events(&mut self, events: C::EventReceiver) {
-        if self.agent_backend == AgentBackendChoice::Pi || self.provider == "pi" {
-            self.startup_events = Some(events);
-        }
-    }
-
     pub fn enter_roadmap_mode(&mut self, path: Option<String>) {
         let label = path.clone().unwrap_or_else(|| "roadmap".to_string());
         let workspace = std::env::current_dir();

@@ -232,7 +232,7 @@ impl RoadmapModeState {
         Ok(self.selected_plan.as_deref())
     }
 
-    fn select_plan_at(&mut self, index: usize) -> anyhow::Result<()> {
+    pub(crate) fn select_plan_at(&mut self, index: usize) -> anyhow::Result<()> {
         let Some(summary) = self.documents.get(index) else {
             return Ok(());
         };

@@ -242,3 +242,5 @@ Thread follow-ups are available through `thread/events/subscribe`,
 Subscriptions and timers live in the owning runtime and resume idle threads using
 normal turn/item notifications. They stop on user interruption, archive, expiry,
 or runtime exit. See [thread events](thread-events.md) for the complete contract.
+
+Desktop clients restore open threads through `thread/resume` and retrieve unanswered prompts through a thread-scoped `thread/state` after subscribing to live events.

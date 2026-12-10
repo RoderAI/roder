@@ -27,6 +27,9 @@ where
                 // Empty: nothing left to drain. Closed: producer gone.
                 Err(_) => break,
             };
+            if self.remote_panel.is_attached() && !self.owns_native_event(&envelope.event) {
+                continue;
+            }
             let now = clock.now();
             self.last_event_at = now;
             self.observe_prompt_admission(&envelope.event);
@@ -36,6 +39,15 @@ where
             }
             needs_redraw = true;
             self.push_event(format!("{} #{}", envelope.kind, envelope.seq));
+            if matches!(
+                envelope.event,
+                RoderEvent::RemoteClientConnected(_)
+                    | RoderEvent::RemoteClientDisconnected(_)
+                    | RoderEvent::RemoteServerStarted(_)
+                    | RoderEvent::RemoteServerStopped(_)
+            ) {
+                self.remote_panel.refresh_attached().await;
+            }
             self.remote_panel.apply_event(&envelope);
             if let Some(event) = self.workflows.apply_event(&envelope.event) {
                 self.push_event(event);
@@ -57,6 +69,13 @@ where
     async fn handle_server_event(&mut self, event: RoderEvent, now: Instant) {
         match event {
             RoderEvent::TurnStarted(ev) => {
+                if self.remote_panel.is_attached()
+                    && self.active_turn_id.as_deref() != Some(&ev.turn_id)
+                    && ev.thread_id == self.thread_id
+                {
+                    self.show_dispatched_prompt(&ev.thread_id, &ev.turn_id)
+                        .await;
+                }
                 self.active_turn_id = Some(ev.turn_id);
                 self.lagged_during_active_turn = false;
                 self.active_turn_timer.start(now);
@@ -232,6 +251,9 @@ where
                 {
                     self.record_tool_completed(&ev.tool_id, !ev.approved, None);
                 }
+                if ev.thread_id == self.thread_id && self.remote_panel.is_attached() {
+                    self.refresh_thread_state().await;
+                }
             }
             RoderEvent::BackendUiUpdated(update) => self.apply_backend_ui(update),
             RoderEvent::BackendQueueUpdated(update) => self.apply_backend_queue(update),
@@ -288,6 +310,9 @@ where
                 {
                     self.active_turn_timer.resume(now);
                     self.progress.set(TerminalProgress::Working);
+                }
+                if ev.thread_id == self.thread_id && self.remote_panel.is_attached() {
+                    self.refresh_thread_state().await;
                 }
             }
             RoderEvent::ToolCallCompleted(ev) => {

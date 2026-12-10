@@ -14,8 +14,17 @@ mod composer;
 mod composer_render;
 mod context_settings;
 mod context_window;
+mod desktop_queue;
 mod dialog;
 mod event_loop;
+mod native_panel;
+mod native_roadmap;
+mod surface;
+pub use native_panel::{NativeOption, NativePanel};
+pub use surface::{
+    NativeInput, NativeMessage, NativePalette, NativeQueueAction, NativeSurface, NativeTabLocation,
+    NativeViewState, NativeWindowPort,
+};
 mod forks;
 mod goals;
 mod init;
@@ -181,8 +190,7 @@ use crate::roadmap::RoadmapModeState;
 #[cfg(test)]
 use crate::runtime_io::keyboard_enhancement_flags;
 use crate::runtime_io::{
-    CrosstermInputSource, RecordingInputSource, SystemClock, TerminalSession, TuiClock,
-    TuiInputRecorder, TuiInputSource,
+    CrosstermInputSource, SystemClock, TerminalSession, TuiClock, TuiInputRecorder, TuiInputSource,
 };
 pub use agent_backend::{AgentBackendChoice, RequestedBackendSwitch};
 use composer::{
@@ -197,7 +205,8 @@ use plan_panel::{
 use plugin_browser::PluginBrowserState;
 use progress::{ProgressReporter, TerminalProgress, WaitKind};
 use prompt_admission::{PendingTurnRequest, PromptAdmission};
-use remote::{RemotePanelController, render_remote_panel_lines};
+use remote::render_remote_panel_lines;
+pub use remote::{RemotePanelController, RemotePanelSnapshot};
 use review_panel::{ReviewPanelState, findings_transcript};
 use roadmap_workspace::{RoadmapWorkspaceMeta, render_roadmap_workspace};
 use roder_roadmap::ThreadAttachment;

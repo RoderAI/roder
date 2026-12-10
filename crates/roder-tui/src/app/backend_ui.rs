@@ -25,6 +25,13 @@ pub(super) struct BackendUiState {
 }
 
 impl BackendUiState {
+    pub(super) fn native_widgets(&self) -> Vec<String> {
+        self.widgets
+            .values()
+            .flat_map(|(_, lines)| lines.iter().cloned())
+            .chain(self.statuses.values().cloned())
+            .collect()
+    }
     pub(super) fn reset(&mut self) {
         self.statuses.clear();
         self.widgets.clear();

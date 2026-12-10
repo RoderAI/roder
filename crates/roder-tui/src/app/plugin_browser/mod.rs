@@ -46,6 +46,27 @@ pub(super) enum PluginBrowserAction {
 }
 
 impl PluginBrowserState {
+    pub(super) fn native(&self) -> super::NativePanel {
+        let detail = self
+            .selected_plugin()
+            .and_then(|plugin| plugin.description.as_deref())
+            .unwrap_or_default();
+        super::NativePanel::new(
+            "Plugins",
+            format!("{}\n{detail}", render::status_text(&self.status)),
+            self.plugins.iter().map(|p| p.display_name.clone()),
+            self.list_state.selected().unwrap_or(usize::MAX),
+        )
+        .keys(&[
+            ("Install selected variant", KeyCode::Enter),
+            ("Install all variants", KeyCode::Char('a')),
+        ])
+    }
+    pub(super) fn select_native(&mut self, index: usize) {
+        self.list_state.select(Some(index));
+        self.pending_install_all_key = None;
+    }
+
     pub(super) fn new(plugins: Vec<DedupedMarketplacePlugin>) -> Self {
         let mut list_state = ListState::default();
         list_state.select((!plugins.is_empty()).then_some(0));

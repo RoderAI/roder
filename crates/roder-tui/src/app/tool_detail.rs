@@ -21,6 +21,22 @@ pub(super) struct ToolDetailModal {
 }
 
 impl ToolDetailModal {
+    pub(super) fn native(&self) -> super::NativePanel {
+        let mut text = String::new();
+        if !self.output_only {
+            if let Some(command) = &self.detail.command {
+                text.push_str(command);
+                text.push('\n');
+            }
+            text.push_str(&self.detail.arguments);
+            text.push('\n');
+        }
+        if let Some(output) = &self.detail.output {
+            text.push_str(output);
+        }
+        super::NativePanel::new(&self.detail.title, text, [], usize::MAX)
+            .keys(&[("Toggle output only", KeyCode::Char('o'))])
+    }
     pub(super) fn new(detail: ToolDetail, scroll_settings: ScrollSettings) -> Self {
         Self {
             detail,

@@ -23,7 +23,7 @@ where
         client: C,
         model: String,
         startup: TuiStartup,
-        remote_panel_server: Arc<AppServer>,
+        remote_panel_server: impl Into<Option<Arc<AppServer>>>,
     ) -> anyhow::Result<Self> {
         // Pi emits extension UI updates during thread/start and thread/resume.
         // Keep the subscription alive until the event loop starts.
@@ -87,7 +87,7 @@ where
                 },
             )
             .await?;
-            app.retain_startup_events(startup_events);
+            app.startup_events = Some(startup_events);
             app.team_ui.set_team(team.id, team.members);
             app.team_ui.focus_member(&member_id);
             app.load_focused_team_timeline();
@@ -102,6 +102,14 @@ where
             let thread = thread_read
                 .thread
                 .ok_or_else(|| anyhow::anyhow!("thread not found: {}", short_id(&thread_id)))?;
+            // Pi publishes extension controls during resume. Other providers
+            // already supplied the historical transcript, so listen for new
+            // deltas immediately, before fetching settings and commands.
+            let startup_events = if thread.model_provider == "pi" {
+                startup_events
+            } else {
+                client.subscribe_events()
+            };
             let provider = thread.model_provider.clone();
             let thread_model = if thread.model.trim().is_empty() {
                 model.clone()
@@ -140,7 +148,7 @@ where
                 },
             )
             .await?;
-            app.retain_startup_events(startup_events);
+            app.startup_events = Some(startup_events);
             app.apply_resumed_thread(thread, thread_read.lifecycle, thread_read.before);
             return Ok(app);
         }
@@ -209,7 +217,7 @@ where
             },
         )
         .await?;
-        app.retain_startup_events(startup_events);
+        app.startup_events = Some(startup_events);
         app.timeline.set_image_origin(image_origin);
         app.workspace_id = Some(skills_workspace_id);
         app.root_id = Some(skills_root_id);
@@ -233,7 +241,7 @@ where
 
     pub(in crate::app) async fn from_thread_parts(
         client: C,
-        remote_panel_server: Arc<AppServer>,
+        remote_panel_server: impl Into<Option<Arc<AppServer>>>,
         parts: ThreadParts,
     ) -> anyhow::Result<Self> {
         let ThreadParts {
@@ -267,7 +275,7 @@ where
                     .map(|e| e.id.clone())
             }
         };
-        let policy_state = thread_state(&client).await.ok();
+        let policy_state = thread_state(&client, &thread_id).await.ok();
         let settings_state = settings_get(&client).await.ok();
         let shell_settings = settings_state
             .as_ref()
@@ -418,8 +426,26 @@ where
             file_backed_dynamic_context: settings_state
                 .map(|settings| settings.file_backed_dynamic_context)
                 .unwrap_or(true),
-            confirm_dialog: None,
-            user_input_dialog: None,
+            confirm_dialog: policy_state
+                .as_ref()
+                .and_then(|s| s.pending_approvals.first())
+                .map(|ev| {
+                    ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+                        approval_id: ev.approval_id.clone(),
+                        tool_name: ev.tool_name.clone(),
+                        reason: ev.reason.clone(),
+                    })
+                }),
+            user_input_dialog: policy_state
+                .as_ref()
+                .and_then(|s| s.pending_user_inputs.first())
+                .and_then(|ev| {
+                    UserInputDialogState::from_event(
+                        ev.request_id.clone(),
+                        ev.turn_id.clone(),
+                        &ev.questions,
+                    )
+                }),
             tool_detail_modal: None,
             plugin_browser: None,
             chrome_panel: None,
@@ -434,6 +460,7 @@ where
             last_image_attachment_remove_buttons: Vec::new(),
             last_queued_prompt_buttons: Vec::new(),
             hovered_queued_prompt_button: None,
+            desktop_queue: Default::default(),
             queued_prompts: PromptQueue::default(),
             agent_backend,
             available_agent_backends: AgentBackendChoice::ALL.to_vec(),
@@ -463,5 +490,14 @@ where
             active_theme_id,
             theme_preview_baseline: None,
         })
+    }
+}
+
+impl<C: AppClient> TuiApp<C> {
+    pub async fn attach_desktop_pairing(
+        &mut self,
+        client: roder_app_server::RemoteAppClient,
+    ) -> anyhow::Result<()> {
+        self.remote_panel.attach(client).await
     }
 }

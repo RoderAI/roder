@@ -2126,6 +2126,14 @@ Purpose: Read policy mode and any pending plan-exit request. Omit `threadId` for
 the runtime default. Supply it for an existing thread's effective mode and only
 that thread's pending plan exit. Unknown thread IDs return `-32602`.
 
+A client attaching to an existing thread should subscribe to live events, then
+request `thread/state` with `{"threadId":"thread-123"}`. The optional arrays
+`pendingUserInputs` and `pendingApprovals` contain the original user-input and
+approval event payloads still awaiting an answer, oldest first. Match live
+events by `request_id` or `approval_id`. Submit the recovered ID through
+`thread/resolve_user_input` or `thread/resolve_approval`. Closing a client
+connection leaves these requests with the running app-server.
+
 Request:
 
 ```json
@@ -2152,8 +2160,9 @@ Response:
 ### `thread/set_mode`
 
 Purpose: Set the live runtime default, or persist one thread's mode when
-`threadId` is supplied. The thread override survives unload and process restart
-without changing other threads. Team policy restrictions still take precedence.
+`threadId` is supplied. Roder-managed threads keep their override across unload and process restart.
+An attached external backend keeps a per-thread override for the lifetime of
+its loaded session, including while desktop windows are closed. Team policy restrictions still take precedence.
 Stored policy errors fail closed; scoped reads return an error rather than
 reporting a successful mode selection.
 
@@ -6990,3 +6999,5 @@ These methods follow the [ACP v1 session lifecycle](https://agentclientprotocol.
 Model/mode selection, image prompts, MCP transports and host instructions are
 documented in [ACP integration](../roder-acp.md). Session deletion and additional
 roots remain unsupported.
+
+The workspace daemon exposes `desktop/pairing` to its pinned local controller. See the [desktop daemon transport contract](remote.md#desktop-daemon).

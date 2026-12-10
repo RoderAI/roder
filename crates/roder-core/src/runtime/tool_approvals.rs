@@ -95,9 +95,19 @@ impl Runtime {
     ) -> anyhow::Result<bool> {
         let approval_id = call.id.clone();
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let prompt = ApprovalRequested {
+            thread_id: thread_id.clone(),
+            turn_id: turn_id.clone(),
+            approval_id: approval_id.clone(),
+            tool_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            reason: reason.clone(),
+            timestamp: OffsetDateTime::now_utc(),
+        };
         self.pending_tool_approvals.lock().await.insert(
             approval_id.clone(),
             crate::runtime::PendingToolApproval {
+                prompt: prompt.clone(),
                 thread_id: thread_id.clone(),
                 turn_id: turn_id.clone(),
                 tool_id: call.id.clone(),
@@ -129,16 +139,7 @@ impl Runtime {
             serde_json::json!({"toolName": call.name, "toolInput": call.arguments, "reason": reason}),
         )
         .await;
-        self.emit(RoderEvent::ApprovalRequested(ApprovalRequested {
-            thread_id: thread_id.clone(),
-            turn_id: turn_id.clone(),
-            approval_id,
-            tool_id: call.id.clone(),
-            tool_name: call.name.clone(),
-            reason,
-            timestamp: OffsetDateTime::now_utc(),
-        }))
-        .await;
+        self.emit(RoderEvent::ApprovalRequested(prompt)).await;
         Ok(rx.await.unwrap_or(false))
     }
 
@@ -149,9 +150,19 @@ impl Runtime {
     ) -> anyhow::Result<bool> {
         let approval_id = call.id.clone();
         let (tx, rx) = oneshot::channel();
+        let prompt = ApprovalRequested {
+            thread_id: call.thread_id.clone(),
+            turn_id: call.turn_id.clone(),
+            approval_id: approval_id.clone(),
+            tool_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            reason: reason.clone(),
+            timestamp: OffsetDateTime::now_utc(),
+        };
         self.pending_tool_approvals.lock().await.insert(
             approval_id.clone(),
             PendingToolApproval {
+                prompt: prompt.clone(),
                 thread_id: call.thread_id.clone(),
                 turn_id: call.turn_id.clone(),
                 tool_id: call.id.clone(),
@@ -170,16 +181,7 @@ impl Runtime {
         {
             return Ok(rx.await.unwrap_or(false));
         }
-        self.emit(RoderEvent::ApprovalRequested(ApprovalRequested {
-            thread_id: call.thread_id.clone(),
-            turn_id: call.turn_id.clone(),
-            approval_id,
-            tool_id: call.id.clone(),
-            tool_name: call.name.clone(),
-            reason,
-            timestamp: OffsetDateTime::now_utc(),
-        }))
-        .await;
+        self.emit(RoderEvent::ApprovalRequested(prompt)).await;
         Ok(rx.await.unwrap_or(false))
     }
 }

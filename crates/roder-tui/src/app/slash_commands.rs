@@ -360,7 +360,10 @@ where
         let result = match action {
             "start" => self.remote_panel.start().await,
             "stop" => self.remote_panel.stop().await,
-            "restart" => self.remote_panel.start().await,
+            "restart" => match self.remote_panel.stop().await {
+                Ok(()) => self.remote_panel.start().await,
+                Err(error) => Err(error),
+            },
             // Now that the pairing persists, "regenerate" has to actually mint a
             // new token — a plain restart would hand back the same one.
             "regenerate" | "unpair" => self.remote_panel.rotate_pairing().await,
