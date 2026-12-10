@@ -1,3 +1,9 @@
+## 0.1.3 (2026-12-10)
+
+### Fixes
+
+- Add a native GPUI workspace with tabbed conversations and a persistent local app-server. Reattaching clients can recover outstanding questions and tool approvals.
+
 ## 0.1.2 (2026-11-30)
 
 ### Fixes
