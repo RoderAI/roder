@@ -22,6 +22,7 @@ mod allowlists_and_swarm;
 mod compaction_and_budget;
 mod eval_and_deadlines;
 mod eval_engines;
+mod idle_compaction;
 mod modes_and_external;
 mod profiles_and_instructions;
 mod reasoning_and_routing;

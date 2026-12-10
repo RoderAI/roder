@@ -24,6 +24,14 @@ impl Runtime {
                 .goals
                 .apply_goal_instructions(thread_id, template.instructions, mode)
                 .await?;
+            template.instructions = apply_parallel_web_tools(
+                template.instructions,
+                template.tools.iter().map(|tool| tool.name.as_str()),
+            );
+            template.instructions = apply_browser_routing(
+                template.instructions,
+                template.tools.iter().map(|tool| tool.name.as_str()),
+            );
             return Ok(template);
         }
         let overrides = self.thread_turn_overrides(thread_id).await?;

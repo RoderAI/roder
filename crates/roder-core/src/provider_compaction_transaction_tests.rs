@@ -189,7 +189,7 @@ async fn failed_compaction_preserves_history_and_usage_after_cold_restart() {
                 "transactional",
                 "model",
                 &original_history(),
-                None,
+                &Default::default(),
             )
             .await;
         assert!(error.is_err());
@@ -222,7 +222,14 @@ async fn steering_preemption_discards_staged_candidate_but_keeps_observed_usage(
     });
     let history = original_history();
     let result = preemptible(
-        live.compact_with_provider(&thread, &turn, "transactional", "model", &history, None),
+        live.compact_with_provider(
+            &thread,
+            &turn,
+            "transactional",
+            "model",
+            &history,
+            &Default::default(),
+        ),
         &mut Some(receiver),
     )
     .await;

@@ -123,6 +123,7 @@ async fn oversized_custom_chat_summary_falls_back_without_losing_first_goal() {
                 turn_id: &"test-turn".into(),
                 provider: PROVIDER_MOCK,
                 model: "unknown-custom-model",
+                cache_expiry: None,
             },
             &head,
             &head,

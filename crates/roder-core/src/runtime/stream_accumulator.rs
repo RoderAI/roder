@@ -3,6 +3,7 @@ use super::turn_driver::TurnState;
 use super::*;
 
 pub(super) struct StreamRoundOutput {
+    pub(super) context_tokens: u32,
     pub(super) assistant_text: String,
     pub(super) reasoning_text: String,
     pub(super) phase_messages: Vec<AssistantMessage>,
@@ -89,6 +90,7 @@ impl Runtime {
         let mut provider_requests_continuation = false;
         let mut stream_compaction = turn_compaction::TurnCompaction::new(state.transcript.len());
         let stream_compaction_committed;
+        let mut context_tokens = 0;
 
         loop {
             let next_future = async {
@@ -275,7 +277,8 @@ impl Runtime {
                     .await?;
                     return Ok(RoundSampleOutcome::StopTurn);
                 }
-                InferenceEvent::Usage(_) => {
+                InferenceEvent::Usage(usage) => {
+                    context_tokens = usage.context_window_tokens();
                     self.sync_turn_goal_usage(&state.req.thread_id, &state.turn_id)
                         .await?;
                 }
@@ -360,6 +363,7 @@ impl Runtime {
         }
 
         Ok(RoundSampleOutcome::Completed(Box::new(StreamRoundOutput {
+            context_tokens,
             assistant_text,
             reasoning_text,
             phase_messages,

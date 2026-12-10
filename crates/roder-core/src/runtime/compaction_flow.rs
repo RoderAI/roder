@@ -165,6 +165,7 @@ impl Runtime {
         let force_options = crate::compaction::CompactionOptions {
             allow_repeat: true,
             force: true,
+            cache_expiry: None,
             hysteresis_baseline: None,
             preserve_hint: Some(
                 "Recover from a provider context/prompt-length limit; preserve the active user goal and recent tool outcomes."
