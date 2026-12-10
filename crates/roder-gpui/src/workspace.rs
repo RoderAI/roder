@@ -259,6 +259,12 @@ impl Workspace {
                                 {
                                     tab.disclosures.clear();
                                 }
+                                for message in &next.messages {
+                                    disclosures::remember_tool_group(
+                                        &mut tab.disclosures,
+                                        &message.tools,
+                                    );
+                                }
                                 if app.active == id
                                     && tab.frame.as_ref().is_some_and(|f| {
                                         f.thread_id != next.thread_id

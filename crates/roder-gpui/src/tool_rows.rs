@@ -40,7 +40,7 @@ pub fn activity(
         summary.push_str(&format!(" · {failed} failed"));
     }
     let key = format!("group/{}", calls[0].id);
-    let open = app.disclosure(&key, running);
+    let open = app.disclosure(&key, false);
     let color = calls
         .iter()
         .find(|c| c.status == ToolTimelineStatus::Failed)
