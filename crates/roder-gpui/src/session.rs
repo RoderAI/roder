@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedTab {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     pub thread: String,
     pub backend: String,
     #[serde(default)]
@@ -14,6 +16,8 @@ pub struct SavedTab {
 }
 #[derive(Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedSession {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
     pub tabs: Vec<SavedTab>,
     pub active: usize,
 }

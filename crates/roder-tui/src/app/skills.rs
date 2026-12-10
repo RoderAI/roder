@@ -18,12 +18,12 @@ where
         let params = SkillsListParams {
             workspace_id: self.workspace_id.clone(),
             root_id: self.root_id.clone(),
-            cwd: self
-                .workspace_id
-                .is_some()
-                .then(|| std::env::current_dir().ok())
-                .flatten()
-                .map(|path| path.display().to_string()),
+            cwd: self.ssh_workspace.clone().or_else(|| {
+                self.workspace_id
+                    .as_ref()
+                    .and_then(|_| std::env::current_dir().ok())
+                    .map(|p| p.display().to_string())
+            }),
         };
         let res = self
             .client

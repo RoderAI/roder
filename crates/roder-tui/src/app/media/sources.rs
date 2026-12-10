@@ -11,6 +11,7 @@ pub(in crate::app) enum ImageOrigin {
         cwd: PathBuf,
     },
     Remote,
+    Ssh,
 }
 
 impl ImageOrigin {
@@ -54,6 +55,9 @@ pub(in crate::app) fn tool_image_paths(
     arguments: &str,
     output: Option<&str>,
 ) -> Vec<PathBuf> {
+    if matches!(origin, ImageOrigin::Ssh) {
+        return Vec::new();
+    }
     let name = name.rsplit(['/', '.']).next().unwrap_or(name);
     match name {
         "view_image" => serde_json::from_str::<Value>(arguments)

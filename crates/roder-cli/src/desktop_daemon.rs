@@ -3,6 +3,7 @@
 mod pairing;
 mod queue;
 pub(crate) mod recording;
+pub mod ssh;
 use crate::args::{
     built_in_agent_backends, parse_cli_options, resolve_effective_backend_and_model,
     selected_agent_backend, startup_model,
@@ -198,6 +199,7 @@ pub async fn attach_desktop_tab(
     mut surface: NativeSurface,
     recording: Option<recording::DesktopRecording>,
     tab: usize,
+    ssh_target: Option<String>,
 ) -> Result<()> {
     let mut resume = None;
     let mut roadmap = None;
@@ -222,7 +224,13 @@ pub async fn attach_desktop_tab(
     }
     loop {
         let (options, _, dir) = config(&args)?;
-        let (client, info) = ensure_server(&args, &dir).await?;
+        let (client, info, remote_cwd) = if let Some(target) = &ssh_target {
+            let (client, info, cwd) = ssh::connect_remote(target, options.backend.id()).await?;
+            (client, info, Some(cwd))
+        } else {
+            let (client, info) = ensure_server(&args, &dir).await?;
+            (client, info, None)
+        };
         if args.iter().any(|arg| arg == "--chrome")
             && let Err(err) = crate::chrome::enable_chrome_for_session(&client).await
         {
@@ -234,7 +242,11 @@ pub async fn attach_desktop_tab(
             TuiStartup::NewThread
         });
         use_launch_startup = false;
-        let model = startup_model(options.backend, options.model_ref.as_ref(), info.model);
+        let model = if ssh_target.is_some() {
+            info.model
+        } else {
+            startup_model(options.backend, options.model_ref.as_ref(), info.model)
+        };
         let backend = AgentBackendChoice::from_id(&info.backend).unwrap_or_default();
         let switch = if let Some(recording) = &recording {
             let recorded = roder_app_server::transcript::RecordingAppClient::new(
@@ -242,7 +254,9 @@ pub async fn attach_desktop_tab(
                 recording.recorder.clone(),
                 format!("gpui-{tab}"),
             );
-            let app = TuiApp::new_with_startup_and_remote(recorded, model, startup, None).await?;
+            let app =
+                TuiApp::new_in_workspace(recorded, model, startup, None, remote_cwd.as_deref())
+                    .await?;
             run_tab(
                 &mut surface,
                 client,
@@ -253,8 +267,14 @@ pub async fn attach_desktop_tab(
             )
             .await?
         } else {
-            let app =
-                TuiApp::new_with_startup_and_remote(client.clone(), model, startup, None).await?;
+            let app = TuiApp::new_in_workspace(
+                client.clone(),
+                model,
+                startup,
+                None,
+                remote_cwd.as_deref(),
+            )
+            .await?;
             run_tab(&mut surface, client, app, backend, None, roadmap.take()).await?
         };
         let Some(switch) = switch else {
@@ -302,6 +322,10 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
     let sibling = std::env::current_exe()?
         .with_file_name(format!("roder-gpui{}", std::env::consts::EXE_SUFFIX));
     let mut paths = vec![sibling];
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::home_dir() {
+        paths.push(home.join("Applications/Roder Flash.app/Contents/MacOS/roder-gpui"));
+    }
     #[cfg(target_os = "macos")]
     paths.push(PathBuf::from(
         "/Applications/Roder Flash.app/Contents/MacOS/roder-gpui",

@@ -10,6 +10,7 @@ where
     /// Workspace/root the TUI created at startup. Sent with `skills/list` so the
     /// server resolves the full workspace skill registry (not just the global
     /// snapshot, which only holds built-ins until a turn runs).
+    pub(in crate::app) ssh_workspace: Option<String>,
     pub(in crate::app) workspace_id: Option<String>,
     pub(in crate::app) root_id: Option<String>,
     pub(in crate::app) thread_title: Option<String>,

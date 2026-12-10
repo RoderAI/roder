@@ -73,9 +73,15 @@ struct Pending {
     tx: oneshot::Sender<JsonRpcResponse>,
 }
 
+#[derive(Clone)]
+enum Transport {
+    Node(RemoteNodeConnection),
+    Ssh(crate::remote_client_stdio::SshCommand),
+}
+
 struct Inner {
     closed: watch::Receiver<()>,
-    connection: RemoteNodeConnection,
+    connection: Transport,
     next_id: AtomicU64,
     pending: Mutex<HashMap<u64, Pending>>,
     outbound: Mutex<Option<mpsc::UnboundedSender<Message>>>,
@@ -94,6 +100,16 @@ impl RemoteAppClient {
     /// when the first connection cannot be established (bad address, TLS
     /// trust failure, rejected certificate/token).
     pub async fn connect(connection: RemoteNodeConnection) -> anyhow::Result<Self> {
+        Self::connect_transport(Transport::Node(connection)).await
+    }
+
+    pub async fn connect_ssh(
+        command: crate::remote_client_stdio::SshCommand,
+    ) -> anyhow::Result<Self> {
+        Self::connect_transport(Transport::Ssh(command)).await
+    }
+
+    async fn connect_transport(connection: Transport) -> anyhow::Result<Self> {
         let (events, _) = broadcast::channel(1024);
         let (notifications, _) = broadcast::channel(1024);
         let (lifetime, closed) = watch::channel(());
@@ -197,9 +213,12 @@ impl AppClient for RemoteAppClient {
     }
 }
 
-type SecureSocket = tokio_tungstenite::WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
-
-async fn open_socket(connection: &RemoteNodeConnection) -> anyhow::Result<SecureSocket> {
+use crate::remote_client_stdio::{Socket as SecureSocket, SocketIo};
+async fn open_socket(transport: &Transport) -> anyhow::Result<SecureSocket> {
+    let connection = match transport {
+        Transport::Node(connection) => connection,
+        Transport::Ssh(command) => return command.open().await,
+    };
     let tls = client_tls_config(
         &connection.server_fingerprint,
         Some(&connection.controller_identity),
@@ -223,9 +242,10 @@ async fn open_socket(connection: &RemoteNodeConnection) -> anyhow::Result<Secure
             format!("Bearer {token}").parse().context("bearer header")?,
         );
     }
-    let (socket, _) = tokio_tungstenite::client_async(request, tls_stream)
-        .await
-        .context("agent node rejected the connection (authorization)")?;
+    let (socket, _) =
+        tokio_tungstenite::client_async(request, Box::new(tls_stream) as Box<dyn SocketIo>)
+            .await
+            .context("agent node rejected the connection (authorization)")?;
     Ok(socket)
 }
 
@@ -320,7 +340,9 @@ async fn reconnect_loop(inner: Arc<Inner>) {
             continue;
         }
         let mut connection = inner.connection.clone();
-        connection.pairing_token = None;
+        if let Transport::Node(node) = &mut connection {
+            node.pairing_token = None;
+        }
         match open_socket(&connection).await {
             Ok(socket) => {
                 spawn_connection_driver(inner.clone(), socket).await;

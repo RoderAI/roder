@@ -1,7 +1,68 @@
 use super::*;
 impl Workspace {
+    fn navigation(&mut self, k: &Keystroke, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = k.modifiers;
+        let key = k.key.as_str();
+        if m.platform && key == "k" {
+            self.open_switcher(w, cx);
+            return true;
+        }
+        if self.switcher.is_some() {
+            return false;
+        }
+        if self.prefix {
+            self.prefix = false;
+            match key {
+                "n" => self.adjacent(1, w, cx),
+                "p" => self.adjacent(-1, w, cx),
+                "c" => self.new_tab(w, cx),
+                _ => return false,
+            }
+        } else if m.control && key == "a" {
+            self.prefix = true;
+        } else if m.control && key == "tab" {
+            self.adjacent(if m.shift { -1 } else { 1 }, w, cx);
+        } else if m.platform {
+            match key {
+                "t" => self.new_tab(w, cx),
+                "w" => {
+                    self.remove(self.active);
+                    cx.notify();
+                }
+                "[" | "{" => self.adjacent(-1, w, cx),
+                "]" | "}" => self.adjacent(1, w, cx),
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+                    let n = (key.as_bytes()[0] - b'1') as usize;
+                    let tab = if n == 8 {
+                        self.tabs.last()
+                    } else {
+                        self.tabs.get(n)
+                    };
+                    if let Some(t) = tab {
+                        self.activate(t.id, w, cx);
+                    }
+                }
+                _ => return false,
+            }
+        } else {
+            return false;
+        }
+        true
+    }
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if self.navigation(k, w, cx) {
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
+        if self.switcher.is_some() {
+            if self.switcher_key(k, w, cx) {
+                cx.stop_propagation();
+                w.prevent_default();
+            }
+            return;
+        }
         if k.key == "enter"
             && k.modifiers == Modifiers::default()
             && self
@@ -15,21 +76,6 @@ impl Workspace {
         }
         if k.modifiers.platform {
             match k.key.as_str() {
-                digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
-                    if let Some(tab) = digit
-                        .parse::<usize>()
-                        .ok()
-                        .and_then(|n| n.checked_sub(1))
-                        .and_then(|i| self.tabs.get(i))
-                    {
-                        self.active = tab.id;
-                        self.selection.clear();
-                        self.composition = None;
-                        self.persist();
-                        cx.notify();
-                    }
-                    return;
-                }
                 "o" => {
                     self.open_folder(cx);
                     return;
@@ -62,15 +108,6 @@ impl Workspace {
                             )));
                         }
                     }
-                    return;
-                }
-                "t" => {
-                    self.add(None, w, cx);
-                    return;
-                }
-                "w" => {
-                    self.remove(self.active);
-                    cx.notify();
                     return;
                 }
                 "v" if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) => {

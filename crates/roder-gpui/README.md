@@ -1,7 +1,7 @@
 # Roder Flash
 
 A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app in Applications and run `roder flash` from your project. From a source checkout,
-run `cargo run -p roder-gpui`. Use **New thread** in the sidebar to start another thread and
+run `cargo run -p roder-gpui`. Use **＋** in the tab strip to start another thread and
 **Threads** to open saved conversations. **Commands** opens the command palette.
 
 The first tab starts a local app-server daemon for the workspace and selected
@@ -13,6 +13,20 @@ Press **⌘T** for a new tab, **⌘W** to close the active tab and **⌘O** to
 choose a workspace on macOS. The packaged app remembers the last workspace
 when opened from Finder. Use **Queue** to run a follow-up after the current
 turn or **Steer now** to send it into the current turn.
+
+**⌘K** opens the tab and SSH picker. Search for a tab, choose an SSH config
+alias, or enter `ssh://user@host:port/absolute/workspace`. Use the arrow keys
+and Return to select. The remote login needs a trusted host key, key or agent
+authentication, and a `roder` binary on its noninteractive PATH that supports
+`app-server --ssh-attach`. Flash starts or attaches to the host's persistent
+workspace daemon. **Threads** opens saved conversations on the active host.
+**⌘T** inherits the active host. Choose **New local tab** in the picker to
+return to a local workspace. Successful destinations remain in the picker.
+
+**⌘1–8** selects a numbered tab, **⌘9** selects the last tab, and **Ctrl-Tab**
+and **Ctrl-Shift-Tab** cycle in either direction. **⌘[** and **⌘]** also cycle.
+The Rex-style **Ctrl-A** prefix accepts **C** (new), **N** (next), or **P**
+(previous).
 
 Pass `--record-api-transcript FILE` to record traffic from all tabs into a
 single JSONL file. With `--record-ui-frames`, it also saves semantic views
@@ -37,3 +51,8 @@ drags high-resolution PNGs to and from Finder, kills and reopens Flash, and
 compares the submitted images with the originals. The Finder checks move the
 pointer and activate temporary windows. Pass `--evidence DIR` to save gallery
 and preview screenshots.
+
+Validate the SSH flow on macOS with
+`python3 e2e/gpui_ssh.py /path/to/roder-gpui /path/to/roder`. This test starts
+a private loopback sshd with temporary keys and exercises the installed UI,
+including a dropped connection and reopening the remote thread.

@@ -123,8 +123,16 @@ where
         self.last_user_prompt = None;
         self.image_attachments.clear();
         self.timeline = TimelineState::default();
-        self.timeline
-            .set_image_origin(super::media::ImageOrigin::from_thread(&thread));
+        if self.ssh_workspace.is_some() {
+            self.ssh_workspace = Some(thread.cwd.clone());
+            self.workspace_id = thread.workspace_id.clone();
+            self.root_id = thread.root_id.clone();
+            self.timeline
+                .set_image_origin(super::media::ImageOrigin::Ssh);
+        } else {
+            self.timeline
+                .set_image_origin(super::media::ImageOrigin::from_thread(&thread));
+        }
         self.resume_history = ResumeHistoryState::default();
 
         if !thread.model_provider.trim().is_empty() {
