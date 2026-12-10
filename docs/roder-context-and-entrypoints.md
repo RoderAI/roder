@@ -50,7 +50,7 @@ effective context window.
 
 ## Idle compaction before prompt-cache expiry
 
-After a successful native Roder turn, the runtime checks the final model request’s token usage against the effective context window. Above **35%**, it schedules one compaction for 30 seconds before the estimated cache expiry, allowing at least 30 seconds of idle time after the response. A new turn, manual compaction, thread unload, or archive cancels a pending timer. The runtime skips an elapsed window and never sends a keepalive.
+After a successful native Roder turn, the runtime checks the final model request’s token usage against the effective context window. Above **35%**, it schedules one compaction for one minute before the estimated cache expiry, allowing at least 30 seconds of idle time after the response. A new turn, manual compaction, thread unload, or archive cancels a pending timer. The runtime skips an elapsed window and never sends a keepalive.
 
 The timer starts at sampling. Direct Anthropic and Claude on Bedrock use the five-minute cache policy selected by their request adapters. OpenAI Responses and native Codex use a 30-minute estimate for GPT-5.5, GPT-5.6, and GPT-6 models and a conservative five-minute estimate for older models with unspecified retention. Provider eviction, routing, and account settings can affect the actual discount. Routes without a known lifetime or context window skip idle compaction. [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching), [Anthropic prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [Bedrock prompt caching](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)
 
