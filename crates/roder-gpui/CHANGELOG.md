@@ -1,3 +1,11 @@
+## 0.1.6 (2026-12-10)
+
+### Fixes
+
+#### Send large image batches in Flash
+
+Flash and its persistent daemon now split large messages into WebSocket frames so image batches can be sent and reopened within the existing message size limit.
+
 ## 0.1.5 (2026-12-10)
 
 ### Fixes
