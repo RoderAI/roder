@@ -419,13 +419,7 @@ pub fn conversation(
                 .max_w(px(846.))
                 .mx_auto()
                 .w_full()
-                .child(input.child(tools))
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(muted)
-                        .child(format!("{} tokens", s.tokens)),
-                ),
+                .child(input.child(tools)),
         )
 }
 
