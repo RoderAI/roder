@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
-use futures::{SinkExt, StreamExt};
+use futures::StreamExt;
 use roder_api::events::{
     RemoteAuthFailed, RemoteClientConnected, RemoteClientDisconnected, RemoteServerStarted,
     RemoteServerStopped, RoderEvent,
@@ -38,6 +38,7 @@ use tokio_tungstenite::tungstenite::http::StatusCode;
 
 use crate::AppServer;
 use crate::agent_node::auth::{ControllerTrust, PairingTokens};
+use crate::agent_node::frames::send_message;
 use crate::agent_node::tls::{TlsIdentity, fingerprint_der, generate_identity, server_tls_config};
 
 /// Agent-node protocol identifier surfaced in `initialize` metadata.
@@ -335,7 +336,7 @@ async fn serve_connection(
     let mut subtasks = tokio::task::JoinSet::new();
     subtasks.spawn(async move {
         while let Some(message) = outbound_rx.recv().await {
-            if ws_write.send(message).await.is_err() {
+            if send_message(&mut ws_write, message).await.is_err() {
                 break;
             }
         }

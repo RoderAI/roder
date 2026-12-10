@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::Context;
-use futures::{SinkExt, StreamExt};
+use futures::StreamExt;
 use roder_api::events::EventEnvelope;
 use roder_protocol::{JsonRpcError, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use tokio::net::TcpStream;
@@ -28,6 +28,7 @@ use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
+use crate::agent_node::frames::send_message;
 use crate::agent_node::server::NODE_EVENT_METHOD;
 use crate::agent_node::tls::{TlsIdentity, client_tls_config};
 use crate::client::AppClient;
@@ -240,7 +241,7 @@ async fn spawn_connection_driver(inner: Arc<Inner>, socket: SecureSocket) {
             let (mut write, mut read) = socket.split();
             let writer = tokio::spawn(async move {
                 while let Some(message) = outbound_rx.recv().await {
-                    if write.send(message).await.is_err() {
+                    if send_message(&mut write, message).await.is_err() {
                         break;
                     }
                 }

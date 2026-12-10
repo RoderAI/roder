@@ -4,6 +4,7 @@
 //! `docs/roder-agent-mode-remote-node.md`.
 
 pub mod auth;
+pub(crate) mod frames;
 pub mod server;
 pub mod tls;
 
