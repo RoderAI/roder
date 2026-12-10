@@ -63,6 +63,8 @@ impl Workspace {
             } else {
                 title.clone()
             };
+            // Only empty chrome starts a native drag; tab/button mouse-down events
+            // must reach GPUI's click tracking unchanged.
             strip = strip.child(
                 div()
                     .id(("tab", id))
@@ -88,7 +90,6 @@ impl Workspace {
                             .border_color(c.border)
                     })
                     .hover(|d| d.bg(c.selected.opacity(0.7)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
                             .text_xs()
@@ -98,7 +99,7 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(label))
                     .when(active, |d| {
                         d.child(
-                            tab_control(("close-tab", id), "×")
+                            control(("close-tab", id), "×")
                                 .aria_label("Close tab")
                                 .on_click(cx.listener(move |app, _, _, cx| {
                                     cx.stop_propagation();
@@ -110,6 +111,18 @@ impl Workspace {
                     .on_click(cx.listener(move |app, _, w, cx| app.activate(id, w, cx))),
             );
         }
+        strip = strip.child(div().h_full().min_w(px(24.)).flex_1().when(
+            cfg!(target_os = "macos"),
+            |area| {
+                area.on_mouse_down(MouseButton::Left, |event, window, _| {
+                    if event.click_count == 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
+            },
+        ));
         div()
             .flex()
             .flex_none()
@@ -122,17 +135,8 @@ impl Workspace {
             .bg(c.panel)
             .border_b_1()
             .border_color(c.border)
-            .when(cfg!(target_os = "macos"), |bar| {
-                bar.on_mouse_down(MouseButton::Left, |event, window, _| {
-                    if event.click_count == 2 {
-                        window.titlebar_double_click();
-                    } else {
-                        window.start_window_move();
-                    }
-                })
-            })
             .child(
-                tab_control("switcher", "⌘ K")
+                control("switcher", "⌘ K")
                     .aria_label("Switch tabs or connect over SSH")
                     .text_color(c.muted)
                     .mx_1()
@@ -140,21 +144,17 @@ impl Workspace {
             )
             .child(strip)
             .child(
-                tab_control("new-tab", "＋")
+                control("new-tab", "＋")
                     .aria_label("New thread")
                     .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
             )
             .child(
-                tab_control("threads", "Threads")
+                control("threads", "Threads")
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Threads))),
             )
             .child(
-                tab_control("commands", "Commands")
+                control("commands", "Commands")
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
             )
     }
-}
-
-fn tab_control(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    control(id, label).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
