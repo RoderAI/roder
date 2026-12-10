@@ -1,6 +1,6 @@
 [package]
 name = "roder-gpui"
-version = "0.1.2"
+version = "0.1.3"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -12,7 +12,7 @@ image.workspace = true
 anyhow.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
-roder = { version = "0.7.0", path = "../roder-cli" }
+roder = { version = "0.7.1", path = "../roder-cli" }
 roder-tui.workspace = true
 roder-config.workspace = true
 ratatui.workspace = true
