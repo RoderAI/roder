@@ -1,3 +1,11 @@
+## 0.1.5 (2026-12-10)
+
+### Fixes
+
+#### Work with files, models and follow-ups in Roder Flash
+
+Flash has a workspace sidebar, a centered conversation and a compact composer. Pick files, search available models and reasoning levels, queue a follow-up with Return, or steer the active turn. File snapshots survive client restarts.
+
 ## 0.1.4 (2026-12-10)
 
 ### Fixes
