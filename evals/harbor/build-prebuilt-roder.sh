@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 mkdir -p evals/harbor/artifacts
 
 image="${RODER_HARBOR_BUILDER_IMAGE:-ubuntu:20.04}"
-rust_version="${RODER_HARBOR_RUST_VERSION:-1.99.1}"
+rust_version="${RODER_HARBOR_RUST_VERSION:-1.100.0}"
 platforms="${RODER_HARBOR_BUILDER_PLATFORMS:-linux/amd64 linux/arm64}"
 
 for platform in $platforms; do

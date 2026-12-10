@@ -27,6 +27,9 @@ where
                 // Empty: nothing left to drain. Closed: producer gone.
                 Err(_) => break,
             };
+            if self.remote_panel.is_attached() && !self.owns_native_event(&envelope.event) {
+                continue;
+            }
             let now = clock.now();
             self.last_event_at = now;
             self.observe_prompt_admission(&envelope.event);
@@ -232,6 +235,9 @@ where
                 {
                     self.record_tool_completed(&ev.tool_id, !ev.approved, None);
                 }
+                if ev.thread_id == self.thread_id && self.remote_panel.is_attached() {
+                    self.refresh_thread_state().await;
+                }
             }
             RoderEvent::BackendUiUpdated(update) => self.apply_backend_ui(update),
             RoderEvent::BackendQueueUpdated(update) => self.apply_backend_queue(update),
@@ -288,6 +294,9 @@ where
                 {
                     self.active_turn_timer.resume(now);
                     self.progress.set(TerminalProgress::Working);
+                }
+                if ev.thread_id == self.thread_id && self.remote_panel.is_attached() {
+                    self.refresh_thread_state().await;
                 }
             }
             RoderEvent::ToolCallCompleted(ev) => {

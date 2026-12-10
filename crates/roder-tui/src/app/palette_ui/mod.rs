@@ -287,12 +287,137 @@ where
         f.render_stateful_widget(list, palette_area, &mut self.palette_state);
     }
 
-    fn palette_matches(&self) -> Vec<PaletteMatch<'_>> {
+    pub(super) fn palette_matches(&self) -> Vec<PaletteMatch<'_>> {
         search_palette(
             &self.palette_entries,
             &self.palette_query,
             self.palette_source_filter.as_deref(),
         )
+    }
+
+    pub(super) async fn handle_native_command(&mut self, command: NativeInput) {
+        if self.confirm_dialog.is_some()
+            || self.user_input_dialog.is_some()
+            || self.tool_detail_modal.is_some()
+        {
+            return;
+        }
+        match command {
+            NativeInput::QueueComposer => {
+                self.queue_or_start_current_prompt().await;
+            }
+            NativeInput::MoreHistory => self.load_older_resume_history_if_needed(),
+            NativeInput::OpenTool(id) => {
+                if let Some(detail) = self.timeline.detail_for_tool_id(&id) {
+                    self.tool_detail_modal =
+                        Some(super::ToolDetailModal::new(detail, self.scroll_settings));
+                }
+            }
+            NativeInput::TeamMember(id) => {
+                self.save_focused_team_timeline();
+                self.team_ui.focus_member(&id);
+                self.load_focused_team_timeline();
+                self.timeline.focus_composer();
+            }
+            NativeInput::Mention(id) => {
+                if let Some((_, items, _)) = self.mention_matches()
+                    && let Some(i) = items.iter().position(|m| m.insert == id)
+                    && let Some(p) = &mut self.mention.popup
+                {
+                    p.selection = i;
+                    self.accept_mention();
+                }
+            }
+            NativeInput::Queue(id, action) if self.remote_panel.is_attached() => {
+                self.change_desktop_queue(id, action).await
+            }
+            NativeInput::Queue(id, action) => {
+                let index = self
+                    .visible_queued_prompts()
+                    .find(|(_, p)| p.client_id == id)
+                    .map(|(i, _)| i);
+                if let Some(i) = index {
+                    match action {
+                        super::NativeQueueAction::Edit => self.edit_queued_prompt_by_index(i),
+                        super::NativeQueueAction::Remove => self.delete_queued_prompt(i),
+                        super::NativeQueueAction::Steer => self.steer_queued_prompt(i),
+                    };
+                }
+            }
+            NativeInput::AttachImages(paths) => {
+                for path in paths {
+                    if !super::prompt_queue::is_image_path(&path) {
+                        self.record_error(format!("Unsupported image: {}", path.display()));
+                        continue;
+                    }
+                    let image = super::ImageAttachment::new(path);
+                    if !self.image_attachments.contains(&image) {
+                        self.image_attachments.push(image);
+                    }
+                }
+            }
+            NativeInput::RemoveImage(i, name)
+                if self
+                    .image_attachments
+                    .get(i)
+                    .is_some_and(|a| a.label() == name) =>
+            {
+                self.image_attachments.remove(i);
+            }
+            NativeInput::SelectComposer if self.native_panel().is_none() && !self.show_palette => {
+                self.composer.select_all()
+            }
+            NativeInput::PositionComposer {
+                thread,
+                line,
+                column,
+                extend,
+            } if thread == self.focused_thread_id()
+                && self.native_panel().is_none()
+                && !self.show_palette =>
+            {
+                if extend {
+                    if self.composer.selection_range().is_none() {
+                        self.composer.start_selection();
+                    }
+                } else {
+                    self.composer.cancel_selection();
+                }
+                self.composer.move_cursor(tui_textarea::CursorMove::Jump(
+                    line.min(u16::MAX as usize) as u16,
+                    column.min(u16::MAX as usize) as u16,
+                ));
+            }
+            NativeInput::Suggestion(name)
+                if self
+                    .slash_command_matches()
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|c| c.name == name) =>
+            {
+                self.composer = composer_textarea(self.theme);
+                self.composer.insert_str(format!("/{name} "));
+            }
+            NativeInput::Threads => self.open_resume_palette().await,
+            NativeInput::Commands => self.open_palette().await,
+            NativeInput::Filter(source) if self.show_palette => {
+                self.palette_source_filter = source;
+                self.palette_state.select(Some(0));
+                self.clamp_palette_selection();
+            }
+            NativeInput::Select { source, id } if self.show_palette => {
+                let action = self
+                    .palette_matches()
+                    .into_iter()
+                    .find(|m| m.entry.source_id == source && m.entry.item.id == id)
+                    .map(|m| m.entry.action.clone());
+                if let Some(action) = action {
+                    self.show_palette = false;
+                    self.execute_palette_action(action).await;
+                }
+            }
+            _ => {}
+        }
     }
 
     fn move_palette_selection(&mut self, delta: isize) {

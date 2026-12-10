@@ -10,8 +10,8 @@ use super::Theme;
 
 #[derive(Debug, Clone)]
 pub(super) struct SubagentTraceRow {
-    summary: SubagentTraceSummary,
-    items: Vec<String>,
+    pub(super) summary: SubagentTraceSummary,
+    pub(super) items: Vec<String>,
 }
 
 impl PartialEq for SubagentTraceRow {

@@ -1,0 +1,23 @@
+[package]
+name = "roder-gpui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+description = "Native GPU-rendered workspace for Roder threads"
+
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+roder = { version = "0.4.51", path = "../roder-cli" }
+roder-tui.workspace = true
+roder-config.workspace = true
+ratatui.workspace = true
+crossterm.workspace = true
+tokio.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tempfile.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false }

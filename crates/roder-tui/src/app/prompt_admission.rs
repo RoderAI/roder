@@ -405,6 +405,9 @@ impl<C: AppClient> TuiApp<C> {
     }
 
     pub(super) async fn submit_next_queued_prompt(&mut self) -> bool {
+        if self.remote_panel.is_attached() {
+            return self.sync_desktop_queue().await;
+        }
         if !self.can_dispatch_prompt() {
             return false;
         }

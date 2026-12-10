@@ -93,8 +93,27 @@ where
     C: AppClient,
 {
     pub(in crate::app) async fn refresh_thread_state(&mut self) {
-        match thread_state(&self.client).await {
+        match thread_state(&self.client, &self.thread_id).await {
             Ok(state) => {
+                if self.confirm_dialog.is_none()
+                    && let Some(ev) = state.pending_approvals.first()
+                {
+                    self.confirm_dialog =
+                        Some(ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+                            approval_id: ev.approval_id.clone(),
+                            tool_name: ev.tool_name.clone(),
+                            reason: ev.reason.clone(),
+                        }));
+                }
+                if self.user_input_dialog.is_none()
+                    && let Some(ev) = state.pending_user_inputs.first()
+                {
+                    self.user_input_dialog = UserInputDialogState::from_event(
+                        ev.request_id.clone(),
+                        ev.turn_id.clone(),
+                        &ev.questions,
+                    );
+                }
                 self.policy_mode = state.mode;
                 self.pending_plan_exit = state.pending_plan_exit;
             }
@@ -135,7 +154,7 @@ where
 
     pub(in crate::app) async fn set_policy_mode(&mut self, mode: PolicyMode, reason: &str) {
         let params = ThreadSetModeParams {
-            thread_id: None,
+            thread_id: Some(self.thread_id.clone()),
             mode,
             reason: Some(reason.to_string()),
         };

@@ -361,6 +361,14 @@ impl InferenceEngine for FakeInferenceEngine {
         _ctx: InferenceTurnContext<'_>,
         request: AgentInferenceRequest,
     ) -> anyhow::Result<InferenceEventStream> {
+        // Optional latency lets clients exercise interruption and queued turns
+        // against this local test provider without a network dependency.
+        if let Some(ms) = std::env::var("RODER_MOCK_RESPONSE_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        }
         // Demo/regression hook: when a user message contains the sentinel and the
         // survey has not been answered yet, drive the interactive
         // `request_user_input` tool so the TUI selection dialog can be exercised
@@ -384,7 +392,7 @@ impl InferenceEngine for FakeInferenceEngine {
                     })
                     .to_string(),
                 }),
-            )])));
+            ), Ok(InferenceEvent::Completed(CompletionMetadata { stop_reason: Some("tool_calls".into()), provider_response_id: None }))])));
         }
         Ok(Box::pin(stream::iter(vec![
             Ok(InferenceEvent::MessageDelta(MessageDelta {

@@ -16,6 +16,26 @@ pub(super) struct PlanPanelState {
 }
 
 impl PlanPanelState {
+    pub(super) fn native_steps(&self) -> Vec<String> {
+        if !self.is_visible() {
+            return Vec::new();
+        }
+        self.items
+            .iter()
+            .map(|i| {
+                format!(
+                    "{}  {}",
+                    match i.status {
+                        PlanStatus::Completed => "✓",
+                        PlanStatus::Pending => "○",
+                        PlanStatus::Blocked => "×",
+                        PlanStatus::InProgress => "●",
+                    },
+                    i.step
+                )
+            })
+            .collect()
+    }
     pub(super) fn is_empty(&self) -> bool {
         self.items.is_empty()
     }

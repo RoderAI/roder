@@ -167,8 +167,21 @@ fn candidates(paths: &SessionPaths) -> Vec<(PathBuf, i64)> {
     files
 }
 
-fn discovered_paths(files: &[(PathBuf, i64)]) -> HashSet<&Path> {
-    files.iter().map(|(path, _)| path.as_path()).collect()
+fn discovered_paths(files: &[(PathBuf, i64)]) -> HashSet<PathBuf> {
+    // Pi may record a canonical directory (on macOS /private/var) while
+    // discovery started from its /var alias. Index both spellings using
+    // only directories we discovered ourselves.
+    let mut paths = HashSet::new();
+    for (path, _) in files {
+        paths.insert(path.clone());
+        if let Some(parent) = path.parent()
+            && let Ok(real) = parent.canonicalize()
+            && let Some(name) = path.file_name()
+        {
+            paths.insert(real.join(name));
+        }
+    }
+    paths
 }
 
 fn read_header(reader: &mut impl BufRead) -> std::io::Result<Option<Value>> {
@@ -177,10 +190,10 @@ fn read_header(reader: &mut impl BufRead) -> std::io::Result<Option<Value>> {
     Ok(serde_json::from_slice(&line).ok())
 }
 
-fn parent_session_id(header: &Value, discovered: &HashSet<&Path>) -> Option<String> {
+fn parent_session_id(header: &Value, discovered: &HashSet<PathBuf>) -> Option<String> {
     // The parent reference comes from a file. Read only headers of sessions
     // discovered independently; never follow a path supplied by the reference.
-    let parent = *discovered.get(Path::new(header["parentSession"].as_str()?))?;
+    let parent = discovered.get(Path::new(header["parentSession"].as_str()?))?;
     let metadata = read_header(&mut BufReader::new(File::open(parent).ok()?)).ok()??;
     (metadata["type"] == "session" && metadata["cwd"].is_string())
         .then(|| metadata["id"].as_str())
@@ -193,7 +206,7 @@ fn read_session(
     path: &Path,
     updated: i64,
     wanted: Option<&str>,
-    discovered: &HashSet<&Path>,
+    discovered: &HashSet<PathBuf>,
 ) -> anyhow::Result<Option<SavedSession>> {
     let Ok(file) = File::open(path) else {
         return Ok(None);

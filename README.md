@@ -4,6 +4,8 @@ Roder is a coding agent you can run in your terminal and a Rust runtime you can 
 
 Roder is in alpha. The protocol and extension APIs can change between releases.
 
+The [native GPUI workspace](crates/roder-gpui/README.md) opens Roder in a desktop window. Run `roder desktop` in your project with Roder.app or `roder-gpui` installed. Its app-server keeps running when you close the window.
+
 ## Quick start
 
 **Apple Silicon macOS** · Install with Homebrew.

@@ -13,12 +13,12 @@ use super::{
     UserInputQuestion, centered_rect,
 };
 
-struct DialogCopy {
-    title: String,
-    context: String,
-    heading: String,
-    detail: String,
-    confirm_label: String,
+pub(super) struct DialogCopy {
+    pub(super) title: String,
+    pub(super) context: String,
+    pub(super) heading: String,
+    pub(super) detail: String,
+    pub(super) confirm_label: String,
 }
 
 pub(super) fn render_confirm_dialog(
@@ -137,7 +137,7 @@ fn key_hint(label: &'static str, theme: Theme) -> Span<'static> {
     Span::styled(label.to_string(), theme.dialog_key())
 }
 
-fn dialog_copy(dialog: &ConfirmDialog) -> DialogCopy {
+pub(super) fn dialog_copy(dialog: &ConfirmDialog) -> DialogCopy {
     match dialog {
         ConfirmDialog::ReplaceGoal { objective } => DialogCopy {
             title: "Replace goal".to_string(),

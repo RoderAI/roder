@@ -48,6 +48,24 @@ pub(super) struct Menu {
 }
 
 impl Menu {
+    pub(super) fn native(&self) -> NativePanel {
+        let description = self
+            .frame
+            .as_ref()
+            .map(|f| panel_lines(f, self.command).join("\n"))
+            .unwrap_or_else(|| "Opening Claude Code…".into());
+        NativePanel::new(
+            format!("Claude Code · {}", self.command.slash_command()),
+            description,
+            [],
+            usize::MAX,
+        )
+        .keys(&[
+            ("Previous", KeyCode::Up),
+            ("Next", KeyCode::Down),
+            ("Open selected", KeyCode::Enter),
+        ])
+    }
     pub(super) fn render(&self, f: &mut Frame<'_>, area: Rect, theme: Theme) {
         let title = match self.command {
             BackendTerminalCommand::Workflows => " Claude Code workflows ",

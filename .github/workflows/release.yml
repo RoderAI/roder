@@ -126,12 +126,12 @@ jobs:
         shell: bash
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "1.99.1"
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "1.100.0"
             export PATH="${HOME}/.cargo/bin:${PATH}"
             echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
           fi
-          rustup toolchain install "1.99.1" --profile minimal
-          rustup default "1.99.1"
+          rustup toolchain install "1.100.0" --profile minimal
+          rustup default "1.100.0"
           rustup target add "${{ matrix.target }}"
 
       - name: Build Roder CLI
@@ -175,6 +175,21 @@ jobs:
           quill sign-and-notarize \
             --entitlements .github/roder-darwin-signing-entitlements.plist \
             "$binary"
+
+      - name: Build and notarize Roder Desktop
+        if: runner.os == 'macOS'
+        env:
+          QUILL_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          QUILL_SIGN_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          QUILL_NOTARY_KEY: ${{ secrets.APPLE_NOTARIZE_KEY_BASE64 }}
+          QUILL_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARIZE_KEY_ID }}
+          QUILL_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARIZE_ISSUER_ID }}
+        run: |
+          cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
+          python3 scripts/package-gpui-macos.py "target/${{ matrix.target }}/release/roder-gpui" "$RUNNER_TEMP/Roder.app"
+          quill sign-and-notarize --entitlements .github/roder-darwin-signing-entitlements.plist "$RUNNER_TEMP/Roder.app"
+          mkdir -p dist/release
+          ditto -c -k --keepParent "$RUNNER_TEMP/Roder.app" "dist/release/Roder-${{ matrix.target }}.zip"
 
       - name: Package binary archive
         shell: bash

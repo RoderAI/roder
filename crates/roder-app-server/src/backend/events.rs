@@ -36,7 +36,7 @@ pub(super) async fn emit_event(
     usage: &mut Option<TokenUsage>,
     thread: &Arc<RwLock<Thread>>,
     runtime: &SessionEventSink<'_>,
-    routes: &Arc<RwLock<HashMap<String, String>>>,
+    routes: &Arc<crate::backend::RequestRoutes>,
 ) {
     let now = OffsetDateTime::now_utc();
     if let BackendEvent::QueueChanged(pending) = event {
@@ -274,11 +274,7 @@ pub(super) async fn emit_event(
             request_id,
             description,
         } => {
-            routes
-                .write()
-                .await
-                .insert(request_id.clone(), thread_id.into());
-            RoderEvent::ApprovalRequested(ApprovalRequested {
+            let request = ApprovalRequested {
                 thread_id: thread_id.into(),
                 turn_id: id,
                 approval_id: request_id.clone(),
@@ -286,16 +282,17 @@ pub(super) async fn emit_event(
                 tool_name: "Agent tool".into(),
                 reason: Some(description),
                 timestamp: now,
-            })
+            };
+            routes.write().await.insert(
+                request.approval_id.clone(),
+                crate::backend::PendingRequest::Approval(request.clone()),
+            );
+            RoderEvent::ApprovalRequested(request)
         }
         BackendEvent::Question {
             request_id,
             questions,
         } => {
-            routes
-                .write()
-                .await
-                .insert(request_id.clone(), thread_id.into());
             let questions = questions.into_iter().map(|q| {
                 let mut question = json!({
                     "id":q.id,"header":"Agent","question":q.text,
@@ -306,19 +303,24 @@ pub(super) async fn emit_event(
                 }
                 question
             }).collect::<Vec<_>>();
-            RoderEvent::UserInputRequested(UserInputRequested {
+            let request = UserInputRequested {
                 thread_id: thread_id.into(),
                 turn_id: id,
                 request_id,
                 questions: json!(questions),
                 timestamp: now,
-            })
+            };
+            routes.write().await.insert(
+                request.request_id.clone(),
+                crate::backend::PendingRequest::Question(request.clone()),
+            );
+            RoderEvent::UserInputRequested(request)
         }
         BackendEvent::QuestionExpired { request_id } => {
             let mut routes = routes.write().await;
             if routes
                 .get(&request_id)
-                .is_none_or(|owner| owner != thread_id)
+                .is_none_or(|owner| owner.thread_id() != thread_id)
             {
                 return;
             }

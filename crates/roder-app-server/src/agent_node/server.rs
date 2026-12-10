@@ -58,6 +58,17 @@ pub struct AgentNodeOptions {
     pub workspace: Option<String>,
 }
 
+/// Optional control methods restricted to one pinned local controller.
+#[async_trait::async_trait]
+pub trait NodeLocalControl: Send + Sync {
+    async fn request(&self, request: JsonRpcRequest) -> roder_protocol::JsonRpcResponse;
+}
+#[derive(Clone)]
+pub struct PinnedLocalControl {
+    pub fingerprint: String,
+    pub handler: Arc<dyn NodeLocalControl>,
+}
+
 pub struct AgentNodeHandle {
     pub listen_addr: SocketAddr,
     pub node_id: String,
@@ -121,6 +132,14 @@ pub async fn serve_agent_node(
     app_server: Arc<AppServer>,
     options: AgentNodeOptions,
 ) -> anyhow::Result<AgentNodeController> {
+    serve_agent_node_with_control(app_server, options, None).await
+}
+
+pub async fn serve_agent_node_with_control(
+    app_server: Arc<AppServer>,
+    options: AgentNodeOptions,
+    control: Option<PinnedLocalControl>,
+) -> anyhow::Result<AgentNodeController> {
     let identity = load_or_generate_identity(&options.state_dir, &options.node_name)?;
     let trust = Arc::new(ControllerTrust::open(&options.state_dir)?);
     let tokens = Arc::new(PairingTokens::default());
@@ -178,6 +197,7 @@ pub async fn serve_agent_node(
             let Ok((stream, peer_addr)) = accepted else {
                 break;
             };
+            let control = control.clone();
             let acceptor = acceptor.clone();
             let app_server = app_server.clone();
             let trust = trust.clone();
@@ -194,6 +214,7 @@ pub async fn serve_agent_node(
                     node_metadata,
                     tls_stream,
                     peer_addr,
+                    control,
                 )
                 .await;
             });
@@ -225,6 +246,7 @@ async fn serve_connection(
     node_metadata: serde_json::Value,
     tls_stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
     peer_addr: SocketAddr,
+    control: Option<PinnedLocalControl>,
 ) {
     let remote_addr = peer_addr.to_string();
     let client_fingerprint = tls_stream
@@ -293,6 +315,9 @@ async fn serve_connection(
     let Ok(websocket) = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await else {
         return;
     };
+    let local_control = control.filter(|local| {
+        peer_addr.ip().is_loopback() && Some(&local.fingerprint) == client_fingerprint.as_ref()
+    });
     let auth_mode = authorized_mode.lock().unwrap().unwrap_or("mtls");
 
     app_server
@@ -321,7 +346,12 @@ async fn serve_connection(
     let mut notifications = app_server.subscribe_notifications();
     let notification_tx = outbound_tx.clone();
     subtasks.spawn(async move {
-        while let Ok(notification) = notifications.recv().await {
+        loop {
+            let notification = match notifications.recv().await {
+                Ok(value) => value,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
             let Ok(text) = serde_json::to_string(&notification) else {
                 continue;
             };
@@ -333,7 +363,12 @@ async fn serve_connection(
     let mut events = app_server.subscribe_events();
     let event_tx = outbound_tx.clone();
     subtasks.spawn(async move {
-        while let Ok(envelope) = events.recv().await {
+        loop {
+            let envelope = match events.recv().await {
+                Ok(value) => value,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
             let Ok(params) = serde_json::to_value(&envelope) else {
                 continue;
             };
@@ -362,7 +397,13 @@ async fn serve_connection(
         let response = match serde_json::from_str::<JsonRpcRequest>(&text) {
             Ok(request) => {
                 let method = request.method.clone();
-                let mut response = app_server.handle_request(request).await;
+                let mut response = if method.starts_with("desktop/")
+                    && let Some(local) = &local_control
+                {
+                    local.handler.request(request).await
+                } else {
+                    app_server.handle_request(request).await
+                };
                 if method == "initialize"
                     && let Some(result) = response.result.as_mut()
                     && let Some(object) = result.as_object_mut()

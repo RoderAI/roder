@@ -1,0 +1,70 @@
+use super::{TimelineItemKind, TimelineState};
+use crate::app::NativeMessage;
+impl TimelineState {
+    pub(in crate::app) fn native_messages(&self, hide_reasoning: bool) -> Vec<NativeMessage> {
+        use TimelineItemKind::*;
+        self.items
+            .iter()
+            .filter_map(|item| {
+                let (role, text, detail) = match &item.kind {
+                    User(t) => ("You", t.clone(), None),
+                    Assistant(m) => ("Roder", m.text.clone(), None),
+                    Reasoning(_) if hide_reasoning => return None,
+                    Reasoning(m) => ("Reasoning", m.text.clone(), None),
+                    Error(t) => ("Error", t.clone(), None),
+                    Shell(t) => ("Shell", t.clone(), None),
+                    ShellOutput(t) => ("Output", t.clone(), None),
+                    System(t) => ("System", t.clone(), None),
+                    Tool(t) => (
+                        "Tool",
+                        format!("{} · {:?}", t.entry.label(), t.status),
+                        Some(format!(
+                            "{}\n\n{}",
+                            t.entry.arguments,
+                            t.output.as_deref().unwrap_or_default()
+                        )),
+                    ),
+                    TurnCompleted(t) => (
+                        "Turn",
+                        format!(
+                            "Completed in {:.1}s · {} input · {} output tokens",
+                            t.elapsed.as_secs_f32(),
+                            t.input_tokens,
+                            t.output_tokens
+                        ),
+                        None,
+                    ),
+                    SubagentTrace(t) => {
+                        ("Agent", t.summary.title.clone(), Some(t.items.join("\n")))
+                    }
+                    PlanReview(t) => (
+                        "Plan",
+                        t.review.title.clone(),
+                        Some(t.review.markdown.clone()),
+                    ),
+                };
+                let images = match &item.kind {
+                    Tool(t) if matches!(t.status, super::ToolTimelineStatus::Completed) => {
+                        super::tool_image_paths(
+                            &self.image_origin,
+                            &t.entry.name,
+                            &t.entry.arguments,
+                            t.output.as_deref(),
+                        )
+                    }
+                    _ => Vec::new(),
+                };
+                Some(NativeMessage {
+                    tool_id: match &item.kind {
+                        Tool(t) => Some(t.tool_id.clone()),
+                        _ => None,
+                    },
+                    role,
+                    text,
+                    detail,
+                    images,
+                })
+            })
+            .collect()
+    }
+}

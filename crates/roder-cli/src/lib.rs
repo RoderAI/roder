@@ -38,3 +38,17 @@ pub fn run_distribution(options: DistributionOptions) -> anyhow::Result<()> {
     }
     run()
 }
+
+/// Apply process-wide options once, before the native host starts worker threads.
+#[cfg(not(test))]
+pub fn prepare_native_args(raw: &[String]) -> anyhow::Result<Vec<String>> {
+    let (args, config_dir) = extract_global_config_dir(raw)?;
+    if let Some(path) = config_dir {
+        apply_config_dir_override(&path)?;
+    }
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    packages::apply_ephemeral_package_args(&args)
+}
+
+#[cfg(not(test))]
+pub use desktop_daemon::{attach_desktop_tab, desktop_workspace_dir};

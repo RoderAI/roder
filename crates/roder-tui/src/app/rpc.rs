@@ -64,7 +64,10 @@ where
     Ok((result.workspace.id, root_id))
 }
 
-pub(in crate::app) async fn thread_state<C>(client: &C) -> anyhow::Result<ThreadStateResult>
+pub(in crate::app) async fn thread_state<C>(
+    client: &C,
+    thread_id: &str,
+) -> anyhow::Result<ThreadStateResult>
 where
     C: AppClient,
 {
@@ -73,7 +76,7 @@ where
             jsonrpc: "2.0".to_string(),
             id: Some(serde_json::json!("thread/state")),
             method: "thread/state".to_string(),
-            params: None,
+            params: Some(serde_json::json!({"threadId":thread_id})),
         })
         .await;
     decode_response(res)

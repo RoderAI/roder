@@ -85,7 +85,7 @@ impl AgentBackendBridge {
             .read()
             .await
             .get(id)
-            .cloned()
+            .map(|request| request.thread_id().to_owned())
             .ok_or_else(|| anyhow::anyhow!("approval request expired"))?;
         let approved = params["approved"].as_bool().unwrap_or(false);
         self.command(&thread_id, |tx| {
@@ -104,7 +104,7 @@ impl AgentBackendBridge {
             .read()
             .await
             .get(id)
-            .cloned()
+            .map(|request| request.thread_id().to_owned())
             .ok_or_else(|| anyhow::anyhow!("question request expired"))?;
         let answers = params["answers"]
             .as_object()

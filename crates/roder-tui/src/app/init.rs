@@ -23,7 +23,7 @@ where
         client: C,
         model: String,
         startup: TuiStartup,
-        remote_panel_server: Arc<AppServer>,
+        remote_panel_server: impl Into<Option<Arc<AppServer>>>,
     ) -> anyhow::Result<Self> {
         // Pi emits extension UI updates during thread/start and thread/resume.
         // Keep the subscription alive until the event loop starts.
@@ -233,7 +233,7 @@ where
 
     pub(in crate::app) async fn from_thread_parts(
         client: C,
-        remote_panel_server: Arc<AppServer>,
+        remote_panel_server: impl Into<Option<Arc<AppServer>>>,
         parts: ThreadParts,
     ) -> anyhow::Result<Self> {
         let ThreadParts {
@@ -267,7 +267,7 @@ where
                     .map(|e| e.id.clone())
             }
         };
-        let policy_state = thread_state(&client).await.ok();
+        let policy_state = thread_state(&client, &thread_id).await.ok();
         let settings_state = settings_get(&client).await.ok();
         let shell_settings = settings_state
             .as_ref()
@@ -418,8 +418,26 @@ where
             file_backed_dynamic_context: settings_state
                 .map(|settings| settings.file_backed_dynamic_context)
                 .unwrap_or(true),
-            confirm_dialog: None,
-            user_input_dialog: None,
+            confirm_dialog: policy_state
+                .as_ref()
+                .and_then(|s| s.pending_approvals.first())
+                .map(|ev| {
+                    ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+                        approval_id: ev.approval_id.clone(),
+                        tool_name: ev.tool_name.clone(),
+                        reason: ev.reason.clone(),
+                    })
+                }),
+            user_input_dialog: policy_state
+                .as_ref()
+                .and_then(|s| s.pending_user_inputs.first())
+                .and_then(|ev| {
+                    UserInputDialogState::from_event(
+                        ev.request_id.clone(),
+                        ev.turn_id.clone(),
+                        &ev.questions,
+                    )
+                }),
             tool_detail_modal: None,
             plugin_browser: None,
             chrome_panel: None,
@@ -434,6 +452,7 @@ where
             last_image_attachment_remove_buttons: Vec::new(),
             last_queued_prompt_buttons: Vec::new(),
             hovered_queued_prompt_button: None,
+            desktop_queue: Default::default(),
             queued_prompts: PromptQueue::default(),
             agent_backend,
             available_agent_backends: AgentBackendChoice::ALL.to_vec(),
@@ -463,5 +482,11 @@ where
             active_theme_id,
             theme_preview_baseline: None,
         })
+    }
+}
+
+impl TuiApp<roder_app_server::RemoteAppClient> {
+    pub async fn attach_desktop_pairing(&mut self) -> anyhow::Result<()> {
+        self.remote_panel.attach(self.client.clone()).await
     }
 }

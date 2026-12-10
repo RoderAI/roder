@@ -61,6 +61,44 @@ pub(super) struct ReviewPanelState {
 }
 
 impl ReviewPanelState {
+    pub(super) fn native(&self) -> super::NativePanel {
+        let detail = self
+            .selected_finding()
+            .map(|f| format!("{}\n{}", location_label(f), f.body))
+            .unwrap_or_default();
+        let status = match &self.status {
+            ReviewPanelStatus::Ready => "",
+            ReviewPanelStatus::Empty => "No findings",
+            ReviewPanelStatus::Published(m) | ReviewPanelStatus::Error(m) => m,
+        };
+        super::NativePanel::new(
+            "Review findings",
+            format!("{status}\n{detail}"),
+            self.output
+                .findings
+                .iter()
+                .zip(&self.kept)
+                .map(|(f, kept)| {
+                    format!(
+                        "{}  {} · {}",
+                        if *kept { "✓" } else { "−" },
+                        f.priority.as_str(),
+                        f.display_title()
+                    )
+                }),
+            self.selected().unwrap_or(usize::MAX),
+        )
+        .keys(&[
+            ("Keep or drop selected", KeyCode::Char(' ')),
+            ("Keep all", KeyCode::Char('a')),
+            ("Drop all", KeyCode::Char('d')),
+            ("Publish kept findings", KeyCode::Char('p')),
+        ])
+    }
+    pub(super) fn select_native(&mut self, index: usize) {
+        self.list_state.select(Some(index));
+    }
+
     pub(super) fn new(review_id: String, output: ReviewOutput) -> Self {
         let count = output.findings.len();
         let mut list_state = ListState::default();

@@ -6,7 +6,7 @@ use roder_protocol::{SettingsSetModelContextWindowParams, SettingsSetModelContex
 #[derive(Debug, Default)]
 pub(super) struct ContextSettings {
     pub saved: Option<u32>,
-    input: String,
+    pub(super) input: String,
     error: Option<String>,
 }
 

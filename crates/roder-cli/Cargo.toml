@@ -13,6 +13,8 @@ name = "roder"
 path = "src/main.rs"
 
 [dependencies]
+sha2.workspace = true
+tempfile.workspace = true
 rustls.workspace = true
 agent-client-protocol-schema.workspace = true
 anyhow.workspace = true
@@ -108,5 +110,4 @@ mysql-session = ["dep:roder-ext-mysql-session", "roder-extension-host/mysql-sess
 postgres-session = ["dep:roder-ext-postgres-session", "roder-extension-host/postgres-session"]
 
 [dev-dependencies]
-tempfile.workspace = true
 time.workspace = true

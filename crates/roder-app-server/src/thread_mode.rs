@@ -35,7 +35,16 @@ impl AppServer {
                 requested_at: pending.requested_at,
                 expires_at: pending.expires_at,
             });
+        let (pending_approvals, pending_user_inputs) = match &params.thread_id {
+            Some(id) if let Some(backend) = &self.agent_backend => {
+                backend.pending_prompts(id).await
+            }
+            Some(id) => self.runtime.pending_prompts(id).await,
+            None => Default::default(),
+        };
         Ok(serde_json::to_value(ThreadStateResult {
+            pending_approvals,
+            pending_user_inputs,
             mode,
             pending_plan_exit: pending,
         })
@@ -72,6 +81,11 @@ impl AppServer {
     }
 
     async fn require_policy_thread(&self, id: &str) -> Result<(), JsonRpcError> {
+        if let Some(backend) = &self.agent_backend
+            && backend.has_thread(id).await
+        {
+            return Ok(());
+        }
         if self.protocol_threads.read().await.contains_key(id)
             || self
                 .runtime

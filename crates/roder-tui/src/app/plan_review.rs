@@ -8,7 +8,7 @@ use super::Theme;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) struct PlanReviewRow {
-    review: PlanReview,
+    pub(super) review: PlanReview,
 }
 
 impl PlanReviewRow {

@@ -117,6 +117,7 @@ where
     pub(in crate::app) last_image_attachment_remove_buttons: Vec<ImageAttachmentRemoveButton>,
     pub(in crate::app) last_queued_prompt_buttons: Vec<QueuedPromptButton>,
     pub(in crate::app) hovered_queued_prompt_button: Option<(usize, QueuedPromptAction)>,
+    pub(in crate::app) desktop_queue: super::desktop_queue::DesktopQueue,
     pub(in crate::app) queued_prompts: PromptQueue,
     pub(in crate::app) agent_backend: AgentBackendChoice,
     /// Backends this binary can relaunch into; build features decide the set.

@@ -31,6 +31,27 @@ pub(super) struct ChromePanelState {
 }
 
 impl ChromePanelState {
+    pub(super) fn native(&self) -> super::NativePanel {
+        let mut lines = self
+            .status
+            .as_ref()
+            .map(render::chrome_status_summary)
+            .into_iter()
+            .collect::<Vec<_>>();
+        if let Some(tabs) = &self.tabs {
+            lines.extend(tabs.titles.clone());
+        }
+        lines.extend(self.last_error.clone());
+        super::NativePanel::new("Chrome", lines.join("\n"), [], usize::MAX).keys(&[
+            ("Pair browser", KeyCode::Char('p')),
+            ("Open pairing page", KeyCode::Char('o')),
+            ("Enable", KeyCode::Char('e')),
+            ("Disable", KeyCode::Char('d')),
+            ("Change permissions", KeyCode::Char('m')),
+            ("Reconnect", KeyCode::Char('r')),
+            ("List tabs", KeyCode::Char('t')),
+        ])
+    }
     pub(super) fn new(status: Option<ChromeStatus>, last_error: Option<String>) -> Self {
         Self {
             status,

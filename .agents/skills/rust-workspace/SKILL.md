@@ -7,7 +7,7 @@ description: Runs and extends the Roder Rust workspace using mise, lld, sccache,
 
 ## Environment
 
-Work from the repo root with **mise** active (`rust 1.99.1`, `uv`, `python`).
+Work from the repo root with **mise** active (`rust 1.100.0`, `uv`, `python`).
 
 ```sh
 cd /path/to/roder   # mise enter hook warns if Linux lld is missing

@@ -133,6 +133,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         last_image_attachment_remove_buttons: Vec::new(),
         last_queued_prompt_buttons: Vec::new(),
         hovered_queued_prompt_button: None,
+        desktop_queue: Default::default(),
         queued_prompts: PromptQueue::default(),
         agent_backend: AgentBackendChoice::default(),
         available_agent_backends: AgentBackendChoice::ALL.to_vec(),

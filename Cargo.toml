@@ -13,6 +13,8 @@ repository = "https://github.com/RoderAI/roder"
 readme = "README.md"
 
 [workspace.dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
 roder-ext-claude-code-backend = { path = "crates/roder-ext-claude-code-backend", version = "0.1.5" }
 roder-ext-codex-backend = { path = "crates/roder-ext-codex-backend", version = "0.3.7" }
 roder-ext-antigravity-backend = { path = "crates/roder-ext-antigravity-backend", version = "0.1.6" }

@@ -42,6 +42,7 @@ versioned_files = [
     "crates/roder-cli/Cargo.toml",
     "crates/roder-cli/npm/package.json",
     "Cargo.lock",
+    { path = "crates/roder-gpui/Cargo.toml", dependency = "roder" },
 ]
 changelog = "crates/roder-cli/CHANGELOG.md"
 
@@ -706,6 +707,13 @@ versioned_files = [
     { path = "Cargo.toml", dependency = "roder-extension-host" },
 ]
 changelog = "crates/roder-extension-host/CHANGELOG.md"
+
+[packages."roder-gpui"]
+versioned_files = [
+    "crates/roder-gpui/Cargo.toml",
+    "Cargo.lock",
+]
+changelog = "crates/roder-gpui/CHANGELOG.md"
 
 [packages."roder-http-kit"]
 versioned_files = [
