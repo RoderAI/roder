@@ -5,7 +5,6 @@ use crate::router::RpcRouter;
 mod auth;
 mod automations;
 mod commands;
-mod design;
 mod extensions;
 mod media_memory;
 mod plan_review;
@@ -47,8 +46,20 @@ pub(crate) fn build_router() -> RpcRouter {
     commands::register(&mut router);
     workflows::register(&mut router);
     media_memory::register(&mut router);
-    design::register(&mut router);
     extensions::register(&mut router);
     automations::register(&mut router);
     router
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn router_does_not_register_design_methods() {
+        assert!(
+            super::build_router()
+                .registered_methods()
+                .iter()
+                .all(|method| !method.starts_with("design/"))
+        );
+    }
 }

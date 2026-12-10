@@ -8,7 +8,6 @@ mod thread_terminal;
 pub mod agent_node;
 pub mod automation;
 pub mod chrome;
-pub mod design;
 pub mod extensions;
 pub mod external_tools;
 pub mod hosted;
@@ -35,7 +34,6 @@ mod tests;
 
 pub use automation::*;
 pub use chrome::*;
-pub use design::*;
 pub use extensions::*;
 pub use external_tools::*;
 pub use indexing::*;

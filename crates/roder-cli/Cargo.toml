@@ -61,7 +61,7 @@ tokio.workspace = true
 # released binary ships, `full` turns every extension on.
 default = ["base"]
 base = ["roder-extension-host/base", "roder-cloud"]
-full = ["roder-extension-host/full", "base", "antigravity", "hosted-runners", "anthropic", "bedrock", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "vertex", "opencode", "fireworks", "cursor", "xiaomi-mimo", "kimi-code", "synthetic", "deepseek", "hopper", "runner-blaxel", "runner-cloudflare", "runner-daytona", "runner-e2b", "runner-modal", "runner-runloop", "runner-sprites", "runner-vercel", "webwright", "chrome", "cua", "jev", "browser-use", "zerolang", "memory", "honcho", "knowledge", "design", "embeddings", "images", "speech", "firecrawl-search", "parallel-search", "perplexity-search", "synthetic-search", "mysql-session", "postgres-session"]
+full = ["roder-extension-host/full", "base", "antigravity", "hosted-runners", "anthropic", "bedrock", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "vertex", "opencode", "fireworks", "cursor", "xiaomi-mimo", "kimi-code", "synthetic", "deepseek", "hopper", "runner-blaxel", "runner-cloudflare", "runner-daytona", "runner-e2b", "runner-modal", "runner-runloop", "runner-sprites", "runner-vercel", "webwright", "chrome", "cua", "jev", "browser-use", "zerolang", "memory", "honcho", "knowledge", "embeddings", "images", "speech", "firecrawl-search", "parallel-search", "perplexity-search", "synthetic-search", "mysql-session", "postgres-session"]
 hosted-runners = ["roder-extension-host/hosted-runners"]
 # Antigravity sign-in and setup commands.
 antigravity = ["dep:roder-ext-antigravity-backend"]
@@ -99,7 +99,6 @@ zerolang = ["dep:roder-ext-zerolang", "roder-extension-host/zerolang", "roder-ev
 memory = ["roder-extension-host/memory"]
 honcho = ["roder-extension-host/honcho"]
 knowledge = ["roder-extension-host/knowledge"]
-design = ["roder-extension-host/design"]
 embeddings = ["roder-extension-host/embeddings"]
 images = ["roder-extension-host/images"]
 speech = ["roder-extension-host/speech"]

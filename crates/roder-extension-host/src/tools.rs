@@ -1,6 +1,4 @@
 use std::path::{Path, PathBuf};
-#[cfg(feature = "design")]
-use std::sync::Arc;
 
 use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
@@ -122,11 +120,6 @@ pub(crate) fn install_builtin_tools(
         path_scope,
         command_shell,
     })?;
-    #[cfg(feature = "design")]
-    builder.install(DesignToolsExtension {
-        workspace: workspace.to_path_buf(),
-        path_scope,
-    })?;
     Ok(())
 }
 
@@ -156,42 +149,6 @@ impl RoderExtension for EchoToolsExtension {
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
         registry.tool_contributor(roder_tools::echo_tool_contributor());
-        Ok(())
-    }
-}
-
-#[cfg(feature = "design")]
-struct DesignToolsExtension {
-    workspace: PathBuf,
-    path_scope: roder_tools::ToolPathScope,
-}
-
-#[cfg(feature = "design")]
-impl RoderExtension for DesignToolsExtension {
-    fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-builtin-design-tools".to_string(),
-            name: "Design Tools".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some("Tools that read and edit .design documents".to_string()),
-            provides: vec![ProvidedService::ToolProvider(
-                "builtin-design-tools".to_string(),
-            )],
-            required_capabilities: vec![
-                CapabilityRequest::new("fs.read.workspace"),
-                CapabilityRequest::new("fs.write.workspace"),
-            ],
-        }
-    }
-
-    fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
-        registry.tool_contributor(Arc::new(
-            roder_tools::DesignToolsContributor::new_with_path_scope(
-                self.workspace.clone(),
-                self.path_scope,
-            )?,
-        ));
         Ok(())
     }
 }

@@ -11,7 +11,6 @@ mod code_index;
 mod command;
 mod command_process;
 mod compaction;
-mod design;
 mod discovery;
 mod evals;
 mod forks;
