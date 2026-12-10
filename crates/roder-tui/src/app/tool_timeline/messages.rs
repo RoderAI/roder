@@ -78,7 +78,7 @@ impl TimelineState {
     pub fn push_user(&mut self, text: impl Into<String>) {
         self.auto_follow = true;
         self.selected = None;
-        self.push_item(TimelineItemKind::User(text.into()));
+        self.push_item(TimelineItemKind::User(text.into(), Vec::new()));
     }
 
     pub fn attach_images_to_last_item(
@@ -86,6 +86,10 @@ impl TimelineState {
         paths: impl IntoIterator<Item = std::path::PathBuf>,
     ) {
         if let Some(index) = self.items.len().checked_sub(1) {
+            let paths: Vec<_> = paths.into_iter().collect();
+            if let TimelineItemKind::User(_, originals) = &mut self.items[index].kind {
+                originals.clone_from(&paths);
+            }
             self.image_previews.attach(index, paths);
             self.invalidate_render_cache();
         }
@@ -129,8 +133,20 @@ impl TimelineState {
         }
     }
 
-    pub fn prepend_user(&mut self, text: impl Into<String>) {
-        self.prepend_item(TimelineItemKind::User(text.into()));
+    pub fn restore_user(
+        &mut self,
+        text: String,
+        images: &[roder_api::transcript::InputImage],
+        prepend: bool,
+    ) {
+        let paths = self.stored_images.paths(images);
+        if prepend {
+            self.prepend_item(TimelineItemKind::User(text, paths.clone()));
+            self.image_previews.attach(0, paths);
+        } else {
+            self.push_user(text);
+            self.attach_images_to_last_item(paths);
+        }
     }
 
     pub fn prepend_assistant(&mut self, text: impl Into<String>, phase: Option<String>) {
@@ -428,7 +444,7 @@ pub(in crate::app) fn reasoning_visible_body(text: &str) -> String {
 impl TimelineItem {
     pub(super) fn transcript_text(&self) -> Option<&str> {
         match &self.kind {
-            TimelineItemKind::User(text)
+            TimelineItemKind::User(text, _)
             | TimelineItemKind::System(text)
             | TimelineItemKind::Error(text)
             | TimelineItemKind::Shell(text)

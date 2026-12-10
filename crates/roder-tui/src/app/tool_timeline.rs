@@ -12,6 +12,8 @@ mod render;
 mod shell_summary;
 pub(super) use shell_summary::command_display_lines;
 mod source_copy;
+mod stored_images;
+pub(in crate::app) use stored_images::cache_attachment;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -97,7 +99,7 @@ pub(super) fn fallback_entry(name: impl Into<String>) -> ToolTimelineEntry {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 enum TimelineItemKind {
-    User(String),
+    User(String, Vec<std::path::PathBuf>),
     Assistant(AssistantMessage),
     Reasoning(AnimatedMessage),
     System(String),
@@ -335,6 +337,7 @@ pub(super) struct ToolDetail {
 #[derive(Debug, Default)]
 pub(super) struct TimelineState {
     items: Vec<TimelineItem>,
+    stored_images: stored_images::StoredImages,
     image_previews: ImagePreviews,
     image_origin: ImageOrigin,
     tool_indices: HashMap<String, usize>,

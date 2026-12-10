@@ -9,6 +9,8 @@ pub struct SavedTab {
     pub location: roder_tui::NativeTabLocation,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub draft: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<std::path::PathBuf>,
 }
 #[derive(Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedSession {

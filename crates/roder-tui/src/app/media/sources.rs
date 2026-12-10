@@ -2,8 +2,6 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-const MAX_LOCAL_ARTIFACTS: usize = 4;
-
 /// Filesystem identity of tool arguments, independent of the TUI process directory.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::app) enum ImageOrigin {
@@ -77,7 +75,7 @@ pub(in crate::app) fn tool_image_paths(
 }
 
 fn collect_artifact_paths(value: &Value, paths: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 6 || paths.len() >= MAX_LOCAL_ARTIFACTS {
+    if depth > 6 {
         return;
     }
     match value {
@@ -108,7 +106,7 @@ fn collect_artifact_paths(value: &Value, paths: &mut Vec<PathBuf>, depth: usize)
             }
         }
         Value::Array(values) => {
-            for value in values.iter().take(MAX_LOCAL_ARTIFACTS) {
+            for value in values {
                 collect_artifact_paths(value, paths, depth + 1);
             }
         }

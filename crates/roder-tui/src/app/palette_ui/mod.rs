@@ -306,7 +306,7 @@ where
             NativeInput::QueueComposer => {
                 self.queue_or_start_current_prompt().await;
             }
-            NativeInput::MoreHistory => self.load_older_resume_history_if_needed(),
+            NativeInput::MoreHistory => self.load_older_resume_history(),
             NativeInput::OpenTool(id) => {
                 if let Some(detail) = self.timeline.detail_for_tool_id(&id) {
                     self.tool_detail_modal =
@@ -350,6 +350,13 @@ where
                         self.record_error(format!("Unsupported image: {}", path.display()));
                         continue;
                     }
+                    let path = match super::tool_timeline::cache_attachment(&path) {
+                        Ok(path) => path,
+                        Err(error) => {
+                            self.record_error(format!("Attach {}: {error}", path.display()));
+                            continue;
+                        }
+                    };
                     let image = super::ImageAttachment::new(path);
                     if !self.image_attachments.contains(&image) {
                         self.image_attachments.push(image);
@@ -364,10 +371,16 @@ where
             {
                 self.image_attachments.remove(i);
             }
-            NativeInput::RestoreDraft { thread, text }
-                if thread == self.thread_id && self.composer.is_empty() =>
-            {
+            NativeInput::RestoreDraft {
+                thread,
+                text,
+                paths,
+            } if thread == self.thread_id && self.composer.is_empty() => {
                 self.composer.insert_str(text);
+                if self.image_attachments.is_empty() {
+                    self.image_attachments
+                        .extend(paths.into_iter().map(super::ImageAttachment::new));
+                }
             }
             NativeInput::SelectComposer if self.native_panel().is_none() && !self.show_palette => {
                 self.composer.select_all()

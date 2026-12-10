@@ -24,3 +24,16 @@ With a macOS desktop and `cua-driver` available, run
 The same test accepts `--pi` to exercise the Pi process adapter with the
 repository's external backend fixture, including selection, confirmation,
 cancellation, multiline editing and restoring a pending request.
+
+Drop image files into a conversation to attach them. Click a thumbnail for a
+full-size window, drag it to the composer to reuse it, or drag it to Finder to
+copy the original. Flash keeps dropped files under the configuration directory
+in `desktop/attachments` so a saved draft can reopen after its source moves.
+
+To stress paginated history and image restoration on macOS, run
+`python3 e2e/gpui_long_history.py /path/to/roder-gpui /path/to/roder --turns 8192 --hd --tool-gallery --finder`.
+The test seeds a temporary thread, uses the native UI to load older messages,
+drags high-resolution PNGs to and from Finder, kills and reopens Flash, and
+compares the submitted images with the originals. The Finder checks move the
+pointer and activate temporary windows. Pass `--evidence DIR` to save gallery
+and preview screenshots.

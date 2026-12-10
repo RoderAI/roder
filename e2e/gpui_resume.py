@@ -35,8 +35,9 @@ def wait_label(window, label):
     until(observe, label)
 
 def act(window, label, action, **params):
+    window = dict(window, session=f"flash-act-{window['pid']}")
     def find():
-        state = call("get_window_state", **window, max_elements=120)
+        state = call("get_window_state", **window, include_screenshot=False, max_elements=700)
         match = re.search(r'\[(\d+)\] AX\w+ "' + re.escape(label) + r'"', state["tree_markdown"])
         return f"{state['snapshot_id']}:{match[1]}" if match else None
     token = until(find, label)
