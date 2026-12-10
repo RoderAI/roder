@@ -80,7 +80,7 @@ pub use tools::{
     ImageGenerationConfig, ImageProviderConfig, MediaConfig, NotificationSinkConfig,
     NotificationsConfig, PolicyAutoApproveConfig, PolicyModesConfig, RODER_FORK_BASE_DIR_ENV,
     RODER_FORK_PROVIDER_ENV, RemoteRunnerDestinationConfig, RemoteRunnersConfig, ReviewConfig,
-    ToolsConfig, TuiConfig, TuiDiffConfig, TuiPaletteConfig, TuiStatusConfig, ZerolangConfig,
+    ToolsConfig, TuiConfig, TuiDiffConfig, TuiPaletteConfig, TuiStatusConfig,
     default_fork_provider,
 };
 pub use validation::validate_media_config;
@@ -117,7 +117,6 @@ pub struct Config {
     pub tui: Option<TuiConfig>,
     pub app_server: Option<AppServerConfig>,
     pub remote_runners: Option<RemoteRunnersConfig>,
-    pub zerolang: Option<ZerolangConfig>,
     /// browser-use browser provider (`[browser_use]`), off unless enabled.
     pub browser_use: Option<BrowserUseConfig>,
     /// Remote desktop computer use (`[cua]`), opt in.

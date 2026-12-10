@@ -12,7 +12,7 @@ What a Roder binary contains is decided at build time by Cargo features on `rode
 - `full` turns on every extension.
 - Each opt-in extension has its own feature:
   - Providers: `vertex`, `opencode`, `fireworks`, `cursor`, `xiaomi-mimo`, `kimi-code`, `synthetic`, `deepseek`, `hopper`, and (CLI only) `antigravity`.
-  - Tools: `zerolang`, `design`, `webwright`, `jev`, `chrome`, `browser-use`, `knowledge`, `memory`, `honcho`, `embeddings`, `images`, `speech`.
+  - Tools: `webwright`, `jev`, `chrome`, `browser-use`, `knowledge`, `memory`, `honcho`, `embeddings`, `images`, `speech`.
   - Search backends: `firecrawl-search`, `parallel-search`, `perplexity-search`, `synthetic-search`.
   - Runners: `runner-blaxel`, `runner-cloudflare`, `runner-daytona`, `runner-e2b`, `runner-modal`, `runner-runloop`, `runner-sprites`, `runner-vercel`, or all of them with `hosted-runners`.
   - Session stores: `mysql-session`, `postgres-session`.
@@ -22,11 +22,11 @@ Build the default, everything, or a hand-picked set:
 ```sh
 cargo build -p roder --release                                   # base
 cargo build -p roder --release --features full                   # everything
-cargo build -p roder --release --features zerolang,memory        # base plus two
+cargo build -p roder --release --features webwright,memory       # base plus two
 cargo build -p roder --release --no-default-features --features anthropic
 ```
 
-Configuration that names a feature this build leaves out fails with a "not built into this Roder distribution" error. This applies to the honcho memory backend, the MySQL and PostgreSQL session stores, an explicit `web_search.provider`, and the `roder zerolang` command. `--browser-use` prints a warning instead.
+Configuration that names a feature this build leaves out fails with a "not built into this Roder distribution" error. This applies to the honcho memory backend, the MySQL and PostgreSQL session stores, and an explicit `web_search.provider`. `--browser-use` prints a warning instead.
 
 `embeddings` builds in the OpenAI, Google, and ZeroEntropy embedding providers together; `images` and `speech` likewise each cover their OpenAI and Google providers.
 
@@ -42,8 +42,7 @@ Generated distribution crates depend on `roder` with `default-features = false` 
 - `research-headless`: no TUI; app server, OpenAI Responses, memory, subagents, process tasks, plan mode, and terminal notifications.
 - `remote-app-server`: no TUI; app server, OpenAI Responses, JSONL sessions, process tasks, plan mode, and subagents for sandbox-hosted Roder nodes.
 - `tavily`: OpenAI Responses plus the web-search router and Tavily-backed search enabled through `TAVILY_API_KEY`.
-- `zero-coder-edits`: no TUI; app server, OpenAI Responses, JSONL sessions, process tasks, plan mode, and the Zerolang checked graph-edit tool provider. Intended for Linux AMD64 RL coding environments that run Zero tasks.
-- `full`: all first-party extension metadata currently declared in the workspace, including the Webwright browser-agent extension documented in `docs/roder-webwright-browser-agent.md` and the Zerolang checked graph-edit tool provider documented in `docs/roder-zerolang-checked-graph-edits.md`.
+- `full`: all first-party extension metadata currently declared in the workspace, including the Webwright browser-agent extension documented in `docs/roder-webwright-browser-agent.md`.
 
 List profiles:
 
@@ -166,26 +165,6 @@ cargo run -p roder-configure -- generate --profile remote-app-server-profile.tom
 ```
 
 Publish the Linux build as `remote-roder-<target>` with a matching `.sha256`, for example `remote-roder-x86_64-unknown-linux-gnu`. The `.github/workflows/publish-latest-roder.yml` workflow builds and uploads these Linux remote distro artifacts alongside the default `roder-<target>` binaries on the `latest` GitHub release. Locally, run `RODER_PUBLISH_DRY_RUN=1 make publish` to build the artifacts without uploading. The local publish script sets `RUSTC="$(rustup which rustc)"` for `cargo zigbuild` when rustup is available, matching CI and avoiding Homebrew rustc cross-target failures. Sprites bootstraps download the remote artifact from `https://github.com/RoderAI/roder/releases/download/latest`, install it as `.roder/bin/roder`, and run `roder app-server --remote` as a managed background service.
-
-### Zero Coder Edits RL Build
-
-Use `zero-coder-edits` when the runtime should be headless and focused on Zero source tasks. It ships `zerolang_skills_get`, `zerolang_check`, `zerolang_graph_dump`, `zerolang_graph_view`, `zerolang_fix_plan`, `zerolang_edit`, and `zerolang_graph_roundtrip`.
-
-The generated config allowlists only those Zerolang tools, so generic file-editing tools such as `edit`, `multi_edit`, `write_file`, and `apply_patch` are not advertised to the model.
-
-```sh
-cargo run -p roder-configure -- profile show zero-coder-edits > zero-coder-edits-profile.toml
-cargo run -p roder-configure -- validate zero-coder-edits-profile.toml
-cargo run -p roder-configure -- generate --profile zero-coder-edits-profile.toml --out dist/zero-coder-roder
-```
-
-For a publishable Linux AMD64 artifact from macOS with Zig installed:
-
-```sh
-./scripts/build-zero-coder-roder-linux-amd64.sh
-```
-
-Set `OPENAI_API_KEY` at runtime and either put `zero` on `PATH` or set `RODER_ZERO_BIN=/path/to/zero`.
 
 ### Tavily-Enabled Web Search Build
 

@@ -40,8 +40,6 @@ mod tui_config;
 mod version;
 mod webwright;
 mod workflows;
-#[cfg(feature = "zerolang")]
-mod zerolang;
 
 pub(crate) use args::{
     CliOptions, apply_config_dir_override, decode_response, extract_global_config_dir,
@@ -108,12 +106,6 @@ async fn run_cli() -> anyhow::Result<()> {
         Some("skills" | "skill") => skills::run_skills_cli(&args[1..]).await,
         Some("tasks") => subcommands::tasks_ps::run_tasks_cli(&args[1..]).await,
         Some("webwright") => webwright::run_webwright_cli(&args[1..]).await,
-        Some("zerolang") => {
-            #[cfg(feature = "zerolang")]
-            return zerolang::run_zerolang_cli(&args[1..]).await;
-            #[cfg(not(feature = "zerolang"))]
-            anyhow::bail!("zerolang is not built into this Roder distribution")
-        }
         Some("ps") => subcommands::tasks_ps::run_ps_cli(&args[1..]).await,
         Some("automation" | "automations") => automations::run_automations_cli(&args[1..]).await,
         Some("eval") => evals::run_eval_cli(&args[1..]).await,

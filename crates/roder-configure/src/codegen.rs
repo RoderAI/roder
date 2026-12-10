@@ -273,7 +273,6 @@ fn build_feature(id: &str) -> Option<&'static str> {
         "webwright" => "webwright",
         "xai" => "xai",
         "xiaomi-mimo" => "xiaomi-mimo",
-        "zerolang" => "zerolang",
         _ => return None,
     })
 }

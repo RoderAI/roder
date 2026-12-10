@@ -105,32 +105,6 @@ fn codegen_renders_synthetic_search_enabled_distribution() {
 }
 
 #[test]
-fn codegen_renders_zero_coder_edits_distribution() {
-    let catalog = Catalog::from_workspace(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let profile = built_in_profile("zero-coder-edits").unwrap().unwrap();
-    profile.validate(&catalog).unwrap();
-
-    let files = render(&profile.manifest, &catalog).unwrap();
-    let cargo_toml = file(&files, "Cargo.toml");
-    assert!(cargo_toml.contains("roder-ext-zerolang"));
-    assert!(cargo_toml.contains("roder-ext-task-process"));
-    assert!(cargo_toml.contains("roder-app-server"));
-    assert!(!cargo_toml.contains("roder-tui"));
-
-    let config = file(&files, "config.toml");
-    toml::from_str::<toml::Value>(&config).unwrap();
-    assert!(config.contains("provider = \"openai\""));
-    assert!(config.contains("[zerolang]"));
-    assert!(config.contains("artifact_dir = \".zero/roder\""));
-    assert!(config.contains("[speed_policy]"));
-    assert!(config.contains("# - OPENAI_API_KEY"));
-
-    let readme = file(&files, "README.md");
-    assert!(readme.contains("zerolang"));
-    assert!(readme.contains("OPENAI_API_KEY"));
-}
-
-#[test]
 fn codegen_emit_writes_expected_files() {
     let catalog = Catalog::from_workspace(env!("CARGO_MANIFEST_DIR")).unwrap();
     let profile = built_in_profile("minimal").unwrap().unwrap();
@@ -160,7 +134,7 @@ fn file(files: &[roder_configure::codegen::GeneratedFile], path: &str) -> String
 #[test]
 fn codegen_builds_in_only_the_chosen_extensions() {
     let catalog = Catalog::from_workspace(env!("CARGO_MANIFEST_DIR")).unwrap();
-    let profile = built_in_profile("zero-coder-edits").unwrap().unwrap();
+    let profile = built_in_profile("anthropic-only").unwrap().unwrap();
 
     let files = render(&profile.manifest, &catalog).unwrap();
     let cargo_toml = file(&files, "Cargo.toml");
@@ -169,7 +143,7 @@ fn codegen_builds_in_only_the_chosen_extensions() {
         .find(|line| line.starts_with("roder = "))
         .expect("roder dependency");
     assert!(roder.contains("default-features = false"), "{roder}");
-    assert!(roder.contains("\"zerolang\""), "{roder}");
+    assert!(roder.contains("\"anthropic\""), "{roder}");
     assert!(!roder.contains("\"xiaomi-mimo\""), "{roder}");
 
     let minimal = built_in_profile("minimal").unwrap().unwrap();

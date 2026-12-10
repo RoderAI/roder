@@ -119,7 +119,6 @@ fn default_registry_with_keys_has_roder_provider_ids() {
         command_shell: "bash".to_string(),
         web_search: None,
         subagents: None,
-        zerolang: None,
         browser_use: None,
         cua: None,
         policy_mode: PolicyMode::Default,

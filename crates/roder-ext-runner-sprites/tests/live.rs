@@ -334,9 +334,7 @@ fn assert_tool_names(tools: &ToolsListResult) {
         "memory_save",
         "memory_read",
         "media_generate_image",
-        "design_read",
         "webwright.run_script",
-        "zerolang_edit",
     ] {
         assert!(
             names.contains(&expected),

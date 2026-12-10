@@ -254,29 +254,6 @@ fn memory_knowledge_and_code_index_can_be_left_out() {
     assert!(!data_dir.path().join("code-index").exists());
 }
 
-#[cfg(feature = "zerolang")]
-#[test]
-fn default_registry_installs_zerolang_tools_without_zero_binary() {
-    let registry = build_default_registry(DefaultRegistryConfig::default()).unwrap();
-
-    assert!(
-        registry
-            .provided_services()
-            .contains(&ProvidedService::ToolProvider("zerolang".to_string()))
-    );
-    let mut tool_registry = roder_api::tools::ToolRegistry::default();
-    for contributor in &registry.tools {
-        contributor.contribute(&mut tool_registry).unwrap();
-    }
-    let names = tool_registry
-        .specs()
-        .into_iter()
-        .map(|spec| spec.name)
-        .collect::<Vec<_>>();
-    assert!(names.contains(&"zerolang_edit".to_string()));
-    assert!(!names.contains(&"zeolang_edit".to_string()));
-}
-
 #[test]
 fn default_roder_home_dir_uses_home_roder() {
     if test_config::run_in_child(

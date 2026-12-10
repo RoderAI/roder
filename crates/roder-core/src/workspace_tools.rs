@@ -14,6 +14,5 @@ pub(crate) fn native_tool_uses_remote_workspace(name: &str) -> bool {
             | "write_stdin"
             | "unified_exec"
             | "view_image"
-    ) || name.starts_with("design_")
-        || name.starts_with("cua_")
+    ) || name.starts_with("cua_")
 }
