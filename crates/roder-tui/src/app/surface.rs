@@ -43,6 +43,7 @@ pub struct NativeViewState {
     pub widgets: Vec<String>,
     pub queued: Vec<(u64, String)>,
     pub older_history: bool,
+    pub loaded_history_items: usize,
     pub mentions: Vec<(String, String)>,
     pub voice: Option<String>,
     pub goal: Option<String>,
@@ -64,6 +65,7 @@ pub struct NativeViewState {
     pub palette: Option<NativePalette>,
 }
 
+#[derive(PartialEq, Eq)]
 pub struct NativeMessage {
     pub tool_id: Option<String>,
     pub images: Vec<std::path::PathBuf>,
@@ -166,6 +168,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
             team: self.team_ui.native_members(),
             voice: self.voice.footer_hint(self.composer.is_empty()),
             older_history: self.resume_history.has_older_items(),
+            loaded_history_items: self.resume_history.loaded_items,
             goal: self.current_goal.as_ref().map(|g| {
                 format!(
                     "{:?} goal · {} · {} tokens used",
@@ -240,6 +243,7 @@ pub enum NativeInput {
     Queue(u64, NativeQueueAction),
     QueueComposer,
     RestoreDraft {
+        paths: Vec<std::path::PathBuf>,
         thread: String,
         text: String,
     },

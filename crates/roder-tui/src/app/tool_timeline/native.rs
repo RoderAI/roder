@@ -8,7 +8,7 @@ impl TimelineState {
             .enumerate()
             .filter_map(|(index, item)| {
                 let (role, text, detail) = match &item.kind {
-                    User(t) => ("You", t.clone(), None),
+                    User(t, _) => ("You", t.clone(), None),
                     Assistant(m) => ("Roder", m.text.clone(), None),
                     Reasoning(_) if theme.hide_thinking => return None,
                     Reasoning(m) => ("Reasoning", m.text.clone(), None),
@@ -60,6 +60,7 @@ impl TimelineState {
                     ),
                 };
                 let images = match &item.kind {
+                    User(_, paths) => paths.clone(),
                     Tool(t) if matches!(t.status, super::ToolTimelineStatus::Completed) => {
                         super::tool_image_paths(
                             &self.image_origin,

@@ -13,7 +13,10 @@ pub struct Selection {
 }
 impl Selection {
     pub fn begin_frame(&self) {
-        self.blocks.borrow_mut().clear();
+        let selection = self.anchor.zip(self.head).filter(|(a, b)| a != b);
+        self.blocks.borrow_mut().retain(|id, _| {
+            selection.is_some_and(|(a, b)| a.0.min(b.0) <= *id && *id <= a.0.max(b.0))
+        });
     }
     pub fn clear(&mut self) {
         self.anchor = None;

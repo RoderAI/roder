@@ -210,7 +210,13 @@ where
     }
 
     pub(super) fn load_older_resume_history_if_needed(&mut self) {
-        if self.focused_thread_id() != self.thread_id || self.timeline.scroll_offset() > 0 {
+        if self.timeline.scroll_offset() == 0 {
+            self.load_older_resume_history();
+        }
+    }
+
+    pub(super) fn load_older_resume_history(&mut self) {
+        if self.focused_thread_id() != self.thread_id {
             return;
         }
 
@@ -293,15 +299,20 @@ where
         if batch.is_empty() {
             return;
         }
-        let before_height = self.timeline_rendered_height();
+        // GPUI maintains its own variable-height list. Only measure terminal cells
+        // when a terminal viewport has actually laid out this timeline.
+        let before_height =
+            (self.timeline.last_viewport_height() > 0).then(|| self.timeline_rendered_height());
         let before_scroll = self.timeline.scroll_offset();
         self.replay_older_resume_items(batch);
         self.resume_history.loaded_items += batch.len();
-        let after_height = self.timeline_rendered_height();
-        self.timeline.preserve_scroll_after_prepend(
-            before_scroll,
-            after_height.saturating_sub(before_height),
-        );
+        if let Some(before_height) = before_height {
+            let after_height = self.timeline_rendered_height();
+            self.timeline.preserve_scroll_after_prepend(
+                before_scroll,
+                after_height.saturating_sub(before_height),
+            );
+        }
     }
 
     fn replay_resume_items(&mut self, items: &[Item]) {
@@ -334,7 +345,7 @@ where
                     display.clone(),
                     images.clone(),
                 ));
-                self.timeline.push_user(display);
+                self.timeline.restore_user(display, images, false);
             }
             Item::AgentMessage { text, phase, .. } => {
                 self.timeline
@@ -395,8 +406,8 @@ where
 
     fn prepend_item(&mut self, item: &Item) {
         match item {
-            Item::UserMessage { text, .. } => {
-                self.timeline.prepend_user(text.clone());
+            Item::UserMessage { text, images, .. } => {
+                self.timeline.restore_user(text.clone(), images, true);
             }
             Item::AgentMessage { text, phase, .. } => {
                 self.timeline.prepend_assistant(text.clone(), phase.clone());

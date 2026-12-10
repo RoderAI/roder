@@ -42,7 +42,7 @@ impl TimelineItem {
         link_targets: &mut LinkTargets,
     ) {
         match &self.kind {
-            TimelineItemKind::User(text) => {
+            TimelineItemKind::User(text, _) => {
                 let folded = fold_message_body(text, expanded || !message_folding);
                 push_user_block_lines(lines, &folded.body, selected, theme, width);
                 push_fold_notice(lines, folded.hidden_lines, theme, message_folding);

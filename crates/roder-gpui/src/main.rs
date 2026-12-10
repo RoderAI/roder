@@ -1,5 +1,6 @@
 mod composer;
 mod conversation;
+mod images;
 mod input;
 mod markdown;
 mod palette;
@@ -7,6 +8,7 @@ mod selection;
 mod session;
 mod text_input;
 mod theme;
+mod thumbnails;
 mod workspace;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};

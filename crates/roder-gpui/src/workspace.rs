@@ -16,7 +16,7 @@ struct Tab {
     input: mpsc::Sender<NativeInput>,
     frame: Option<Arc<NativeViewState>>,
     error: Option<String>,
-    chat_scroll: ScrollHandle,
+    chat_scroll: ListState,
     saved: Option<SavedTab>,
     restoring_draft: bool,
 }
@@ -115,8 +115,10 @@ impl Workspace {
             input: port.input,
             frame: None,
             error: None,
-            chat_scroll: Default::default(),
-            restoring_draft: saved.as_ref().is_some_and(|s| !s.draft.is_empty()),
+            chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
+            restoring_draft: saved
+                .as_ref()
+                .is_some_and(|s| !s.draft.is_empty() || !s.images.is_empty()),
             saved: saved.clone(),
         });
         self.selection.clear();
@@ -169,6 +171,7 @@ impl Workspace {
                                     let _ = tab.input.send(NativeInput::RestoreDraft {
                                         thread: saved.thread.clone(),
                                         text: saved.draft.clone(),
+                                        paths: saved.images.clone(),
                                     });
                                 } else {
                                     tab.restoring_draft = false;
@@ -178,6 +181,17 @@ impl Workspace {
                                 backend: f.backend.clone(),
                                 location: f.location.clone(),
                                 thread: f.session_thread_id.clone(),
+                                images: if tab.restoring_draft {
+                                    tab.saved
+                                        .as_ref()
+                                        .map(|s| s.images.clone())
+                                        .unwrap_or_default()
+                                } else {
+                                    f.attachments
+                                        .iter()
+                                        .filter_map(|(_, p)| p.clone())
+                                        .collect()
+                                },
                                 draft: if tab.restoring_draft {
                                     tab.saved
                                         .as_ref()
@@ -191,11 +205,20 @@ impl Workspace {
                             if changed {
                                 tab.saved = save;
                             }
-                            let follow =
-                                (tab.chat_scroll.max_offset().y + tab.chat_scroll.offset().y).abs()
-                                    < px(4.);
-                            if follow {
-                                tab.chat_scroll.scroll_to_bottom();
+                            if let Some(next) = &frame {
+                                if app.active == id
+                                    && tab.frame.as_ref().is_some_and(|f| {
+                                        f.thread_id != next.thread_id
+                                            || next.loaded_history_items > f.loaded_history_items
+                                    })
+                                {
+                                    app.selection.clear();
+                                }
+                                crate::conversation::update_list(
+                                    &tab.chat_scroll,
+                                    tab.frame.as_deref(),
+                                    next,
+                                );
                             }
                             tab.frame = frame;
                             if changed {
@@ -405,7 +428,7 @@ impl Render for Workspace {
                         .into_any_element()
                 }
                 Some(f) => crate::conversation::conversation(
-                    f,
+                    f.clone(),
                     &t.chat_scroll,
                     &self.focus,
                     &self.project,
