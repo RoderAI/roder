@@ -17,9 +17,14 @@ turn or **Steer now** to send it into the current turn.
 **⌘K** opens the tab and SSH picker. Search for a tab, choose an SSH config
 alias, or enter `ssh://user@host:port/absolute/workspace`. Use the arrow keys
 and Return to select. The remote login needs a trusted host key, key or agent
-authentication, and a `roder` binary on its noninteractive PATH that supports
-`app-server --ssh-attach`. Flash starts or attaches to the host's persistent
-workspace daemon. **Threads** opens saved conversations on the active host.
+authentication, a writable home directory, gzip and either sha256sum or shasum.
+Flash uploads the bundled server for the host's architecture over SSH, verifies
+its SHA-256 and reuses the copy in `~/.local/share/roder/flash-server`.
+The bundled Linux builds require glibc 2.35 or newer and system CA certificates.
+The host can start without Roder installed. Opening a connection from an
+updated Flash stages its matching build. A managed workspace daemon switches
+builds once clients detach and active turns and queued work finish.
+An independently started daemon keeps serving until its normal restart. **Threads** opens saved conversations on the active host.
 **⌘T** inherits the active host. Choose **New local tab** in the picker to
 return to a local workspace. Successful destinations remain in the picker.
 
@@ -55,4 +60,11 @@ and preview screenshots.
 Validate the SSH flow on macOS with
 `python3 e2e/gpui_ssh.py /path/to/roder-gpui /path/to/roder`. This test starts
 a private loopback sshd with temporary keys and exercises the installed UI,
-including a dropped connection and reopening the remote thread.
+including first-use installation, a dropped connection, deferred update and
+reopening the remote thread. The test expects a packaged app.
+
+To include additional hosts in a local macOS app bundle, pass one
+`--server PLATFORM=/path/to/roder` argument per cross-built CLI to
+`scripts/package-gpui-macos.py`. The platform keys are `macos-aarch64`,
+`macos-x86_64`, `linux-aarch64` and `linux-x86_64`. The script includes
+the build machine's native CLI from beside the GPUI binary by default.

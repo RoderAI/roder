@@ -1,5 +1,7 @@
 //! A framed RPC stream inside an authenticated SSH process. Only the remote
 //! bridge owns the controller credentials for its workspace daemon.
+mod bootstrap;
+
 use crate::{
     AppClient, RemoteAppClient,
     agent_node::{NODE_EVENT_METHOD, frames::send_message},
@@ -22,12 +24,20 @@ const GREETING: &str = "roder-flash-ssh/1";
 #[derive(Clone)]
 pub struct SshCommand {
     pub arguments: Vec<String>,
+    pub workspace: Option<String>,
+    pub attach: String,
 }
 
 impl SshCommand {
     pub(crate) async fn open(&self) -> Result<Socket> {
+        let image = bootstrap::prepare(&self.arguments).await?;
+        let mut launch = image.launch(&self.attach);
+        if let Some(path) = &self.workspace {
+            launch = format!("cd '{}' && {launch}", path.replace('\'', "'\\''"));
+        }
         let mut child = tokio::process::Command::new("ssh")
             .args(&self.arguments)
+            .arg(bootstrap::shell(&launch))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

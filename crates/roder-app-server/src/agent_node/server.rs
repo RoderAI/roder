@@ -87,6 +87,14 @@ pub struct AgentNodeController {
 }
 
 impl AgentNodeController {
+    pub fn has_connections(&self) -> bool {
+        self.connections
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|task| !task.is_finished())
+    }
+
     /// Stops the listener and closes every active controller connection.
     pub async fn stop(mut self) -> anyhow::Result<()> {
         if let Some(shutdown) = self.shutdown.take() {

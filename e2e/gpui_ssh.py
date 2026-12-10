@@ -1,15 +1,19 @@
 """Drive Flash tabs and a real loopback OpenSSH session with isolated Roder daemons."""
 import argparse
+import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
 import tempfile
 
-from gpui_resume import act, call, key, until
+from gpui_resume import act as perform, call, key, until
 
 
 def run(binary, cli, root, keydir):
@@ -22,13 +26,30 @@ def run(binary, cli, root, keydir):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    for name in ("bin", "remote-bin", "remote workspace"):
+    for name in ("bin", "remote-home", "remote workspace", "older-assets"):
         (root/name).mkdir()
     remote = root/"remote workspace"
     config = root/"local-config"
     remote_config = root/"remote-config"
-    script(root/"remote-bin/roder", f'exec {shlex.quote(str(cli))} --config-dir {shlex.quote(str(remote_config))} "$@" --model roder/mock/mock')
-    script(root/"remote-command", f'export PATH={shlex.quote(str(root/"remote-bin"))}:/usr/bin:/bin\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"')
+    home = root/"remote-home"
+    store = home/".local/share/roder/flash-server"
+    second_config = root/"second-config"
+    native = "macos-aarch64" if platform.machine() == "arm64" else "macos-x86_64"
+    packaged = binary.parents[1]/"Resources/flash-servers"
+    current_hash = json.loads((packaged/"manifest.json").read_text())[native]["sha256"]
+    older = root/"previous-roder"
+    shutil.copy2(cli, older)
+    subprocess.run(["codesign", "--force", "--sign", "-", "--identifier", "sh.roder.test.previous", older], check=True)
+    with older.open("rb") as src:
+        old_hash = hashlib.file_digest(src, "sha256").hexdigest()
+    assert old_hash != current_hash
+    with older.open("rb") as src, gzip.open(root/"older-assets"/f"{native}.gz", "wb", compresslevel=1) as out:
+        shutil.copyfileobj(src, out)
+    (root/"older-assets/manifest.json").write_text(json.dumps({native: {"sha256": old_hash}}))
+    script(root/"remote-command", f"""export HOME={shlex.quote(str(home))}
+export PATH=/usr/bin:/bin RODER_CONFIG_DIR={shlex.quote(str(remote_config))}
+export RODER_MODEL=roder/mock/mock RODER_MOCK_RESPONSE_DELAY_MS=5000
+exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" """)
     (keydir/"authorized_keys").write_text(f'restrict,command="{root}/remote-command" ' + (root/"client.pub").read_text())
     (root/"sshd-config").write_text(f"""Port {port}
 ListenAddress 127.0.0.1
@@ -51,15 +72,37 @@ UsePAM no
     env = dict(os.environ, PATH=str(root/"bin") + os.pathsep + os.environ["PATH"])
     target = "flash-test:" + str(remote)
     processes = []
-    def start():
-        process = subprocess.Popen([binary, "--config-dir", config, "--model", "roder/mock/mock"], cwd=root, env=env)
+    def start(directory=config, old=True):
+        client_env = env.copy()
+        if old:
+            client_env["RODER_FLASH_SERVER_DIR"] = str(root/"older-assets")
+        process = subprocess.Popen([binary, "--config-dir", directory, "--model", "roder/mock/mock"], cwd=root, env=client_env)
         processes.append(process)
         win = until(lambda: call("list_windows", pid=process.pid)["windows"], "Flash window")[0]
-        return process, dict(pid=process.pid, window_id=win["window_id"])
+        window = dict(pid=process.pid, window_id=win["window_id"])
+        # Prime the native accessibility tree after the first window frame.
+        def accessible():
+            state = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
+            if 'AXButton "Switch tabs or connect over SSH"' in state:
+                return True
+            key(window, "Left")
+            return False
+        until(accessible, "first accessible Flash frame")
+        return process, window
     def tree():
         return call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
     def wait(text):
-        until(lambda: text in tree(), text)
+        def visible():
+            if text in tree():
+                return True
+            # AX updates on a new native frame. Left is inert in an empty
+            # composer and preserves text in the picker's search field.
+            key(window, "Left")
+            return False
+        until(visible, text)
+    def act(window, label, action, **params):
+        wait(f'"{label}"')
+        perform(window, label, action, **params)
     def saved():
         return json.loads(next(config.glob("desktop/*/tabs.json")).read_text())
     def verify_message(message):
@@ -70,6 +113,8 @@ UsePAM no
     server = subprocess.Popen(["/usr/sbin/sshd", "-D", "-e", "-f", root/"sshd-config"])
     try:
         until(lambda: (root/"sshd.pid").exists(), "private SSH server")
+        subprocess.run([root/"bin/ssh", "flash-test", "! command -v roder"], check=True)
+        assert not store.exists()
         existing = "Existing SSH workspace conversation"
         subprocess.run([cli, "--config-dir", remote_config, "exec", "--skip-git-repo-check",
                         "--model", "roder/mock/mock", existing], cwd=remote, check=True,
@@ -100,11 +145,16 @@ UsePAM no
         verify_message(message)
         endpoint = next(remote_config.glob("desktop/*/*/endpoint.json"))
         remote_pid = json.loads(endpoint.read_text())["pid"]
+        assert json.loads(endpoint.read_text())["build"] == old_hash
+        cached = store/f"roder-{old_hash}"
+        installed = cached.stat()
+        assert installed.st_mode & 0o777 == 0o700
         remote_thread = saved()["tabs"][saved()["active"]]["thread"]
         # Drop only this fixture's SSH subprocess, keeping both hosts and the UI alive.
         def ssh_children():
             result = subprocess.run(["pgrep", "-P", str(process.pid), "-x", "ssh"], capture_output=True, text=True)
-            return [int(line) for line in result.stdout.splitlines()]
+            return [int(pid) for pid in result.stdout.splitlines() if "app-server --ssh-attach" in
+                    subprocess.run(["ps", "-p", pid, "-o", "command="], capture_output=True, text=True).stdout]
         child, = ssh_children()
         os.kill(child, signal.SIGTERM)
         until(lambda: any(pid != child for pid in ssh_children()), "replacement SSH connection")
@@ -113,23 +163,62 @@ UsePAM no
         act(window, "Message", "type_text", text=second)
         key(window, "Return")
         verify_message(second)
+        assert cached.stat().st_mtime_ns == installed.st_mtime_ns
+        tabs_file = next(config.glob("desktop/*/tabs.json"))
+        other_tabs = second_config/tabs_file.relative_to(config)
+        other_tabs.parent.mkdir(parents=True)
+        shutil.copy2(tabs_file, other_tabs)
+        first_window = window
+        other, window = start(second_config, old=False)
+        wait(second)
+        until(lambda: (endpoint.parent/"server-update-deferred").exists(), "busy update deferred")
+        with (store/f"roder-{current_hash}").open("rb") as src:
+            assert hashlib.file_digest(src, "sha256").hexdigest() == current_hash
+        assert json.loads(endpoint.read_text())["build"] == old_hash
+        other.terminate()
+        other.wait(timeout=15)
+        window = first_window
+        pending = "Complete this turn while both Flash clients are closed"
+        wait('AXButton "Send"')
+        act(window, "Message", "click")
+        act(window, "Message", "type_text", text=pending)
+        key(window, "Return")
+        verify_message(pending)
+        history = remote_config/"threads"/remote_thread/"events.jsonl"
+        def turn_ids(kind):
+            events = map(json.loads, history.read_text().splitlines())
+            return [e["turn_id"] for e in events if e["kind"] == kind]
+        active_turn = turn_ids("turn.started")[-1]
+        assert active_turn not in turn_ids("turn.completed")
         process.terminate()
         process.wait(timeout=15)
-        process, window = start()
+        def upgraded():
+            try:
+                return json.loads(endpoint.read_text()).get("build") == current_hash
+            except FileNotFoundError:
+                return False
+        until(upgraded, "deferred daemon update activated")
+        assert active_turn in turn_ids("turn.completed")
+        process, window = start(old=False)
+        wait(pending)
         wait(second)
         assert saved()["tabs"][saved()["active"]]["thread"] == remote_thread
         assert json.loads(endpoint.read_text())["pid"] == remote_pid
+        after = "Verify the updated remote daemon accepts new turns"
+        act(window, "Message", "type_text", text=after)
+        key(window, "Return")
+        verify_message(after)
         key(window, "super+w")
         until(lambda: len(saved()["tabs"]) == 2, "close SSH tab")
         key(window, "super+k")
         wait("Connect to " + target)
-        print("Passed tab navigation, SSH-only prompt delivery, tunnel reconnection, remote thread restoration and recent hosts.")
+        print("Passed cold SSH install, cache reuse, tunnel reconnection, offline turn completion, daemon upgrade and thread restoration.")
     finally:
         for process in processes:
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=15)
-        for directory in (config, remote_config):
+        for directory in (config, second_config, remote_config):
             for endpoint in directory.glob("desktop/*/*/endpoint.json"):
                 os.kill(json.loads(endpoint.read_text())["pid"], signal.SIGINT)
                 until(lambda: not endpoint.exists(), "fixture daemon shutdown")

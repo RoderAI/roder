@@ -37,6 +37,24 @@ pub(crate) fn register(router: &mut RpcRouter) {
 }
 
 impl AppServer {
+    pub async fn idle_for_update(&self) -> bool {
+        if self.runtime.active_turn_count().await != 0
+            || !self.tasks.processes().list(false).await.is_empty()
+            || self.tasks.list().await.iter().any(|t| {
+                matches!(
+                    t.state,
+                    roder_api::tasks::TaskState::Queued | roder_api::tasks::TaskState::Running
+                )
+            })
+        {
+            return false;
+        }
+        if let Some(backend) = &self.agent_backend {
+            return !backend.has_work_for_update().await;
+        }
+        true
+    }
+
     async fn handle_node_status(&self) -> Result<serde_json::Value, JsonRpcError> {
         let result = roder_protocol::agent_node::NodeStatusResult {
             served: self.node_identity.get().is_some(),

@@ -57,21 +57,19 @@ pub(super) async fn connect_remote(
     if let Some(port) = port {
         arguments.extend(["-p".into(), port.to_string()]);
     }
-    let mut command = String::new();
-    if let Some(path) = path {
-        command = format!("cd '{}' && ", path.replace('\'', "'\\''"));
-    }
     anyhow::ensure!(
         backend
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-'),
         "Invalid backend"
     );
-    command.push_str(&format!(
-        "exec roder app-server --ssh-attach --backend {backend}"
-    ));
-    arguments.extend(["--".into(), host, command]);
-    let client = RemoteAppClient::connect_ssh(SshCommand { arguments }).await?;
+    arguments.extend(["--".into(), host]);
+    let client = RemoteAppClient::connect_ssh(SshCommand {
+        arguments,
+        workspace: path,
+        attach: format!("app-server --ssh-attach --backend {backend}"),
+    })
+    .await?;
     let response = client
         .request(JsonRpcRequest {
             jsonrpc: "2.0".into(),

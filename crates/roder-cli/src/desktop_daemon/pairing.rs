@@ -9,6 +9,17 @@ pub(super) struct DaemonPairing {
     queue: Arc<super::queue::Queue>,
 }
 impl DaemonPairing {
+    pub async fn can_restart(&self) -> bool {
+        self.queue.is_empty().await
+            && self
+                .panel
+                .lock()
+                .await
+                .listener_snapshot()
+                .connected_clients
+                == 0
+    }
+
     pub async fn new(server: Arc<AppServer>) -> anyhow::Result<Arc<Self>> {
         let mut panel = RemotePanelController::new(
             server.clone(),

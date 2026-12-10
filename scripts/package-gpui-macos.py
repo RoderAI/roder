@@ -1,5 +1,9 @@
 """Build a macOS application bundle from an already compiled roder-gpui binary."""
 import argparse
+import gzip
+import hashlib
+import json
+import platform
 from pathlib import Path
 import plistlib
 import shutil
@@ -8,13 +12,28 @@ import tempfile
 import tomllib
 
 
-def package(binary, bundle):
+def pack_servers(servers, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    manifest = {}
+    for target, binary in servers.items():
+        digest = hashlib.sha256()
+        with binary.open("rb") as src, (directory / f"{target}.gz").open("wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=3) as out:
+                while chunk := src.read(1024 * 1024):
+                    digest.update(chunk)
+                    out.write(chunk)
+        manifest[target] = {"sha256": digest.hexdigest()}
+    (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+def package(binary, bundle, servers):
     root = Path(__file__).resolve().parents[1]
     version = tomllib.loads((root / "crates/roder-gpui/Cargo.toml").read_text())["package"]["version"]
     contents = bundle / "Contents"
     for directory in ("MacOS", "Resources"):
         (contents / directory).mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary, contents / "MacOS/roder-gpui")
+    pack_servers(servers, contents / "Resources/flash-servers")
     with (contents / "Info.plist").open("wb") as file:
         plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder Flash", CFBundleDisplayName="Roder Flash",
                            CFBundleExecutable="roder-gpui", CFBundlePackageType="APPL",
@@ -38,5 +57,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("--server", action="append", default=[], metavar="PLATFORM=CLI",
+                        help="Include an SSH server built for linux/macos and aarch64/x86_64")
     options = parser.parse_args()
-    package(options.binary, options.bundle)
+    native = "macos-aarch64" if platform.machine() == "arm64" else "macos-x86_64"
+    servers = {native: options.binary.with_name("roder")}
+    for argument in options.server:
+        target, separator, filename = argument.partition("=")
+        if not separator or target not in {"macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"}:
+            parser.error("expected PLATFORM=CLI, for example linux-x86_64=target/x86_64-unknown-linux-gnu/release/roder")
+        servers[target] = Path(filename)
+    package(options.binary, options.bundle, servers)
