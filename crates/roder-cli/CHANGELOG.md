@@ -1,3 +1,11 @@
+## 0.7.0 (2026-12-10)
+
+### Breaking Changes
+
+#### Name the native GPUI workspace Roder Flash
+
+Open Roder Flash with `roder flash`. The macOS release includes Roder Flash.app.
+
 ## 0.6.1 (2026-12-10)
 
 ### Features
