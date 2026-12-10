@@ -364,6 +364,11 @@ where
             {
                 self.image_attachments.remove(i);
             }
+            NativeInput::RestoreDraft { thread, text }
+                if thread == self.thread_id && self.composer.is_empty() =>
+            {
+                self.composer.insert_str(text);
+            }
             NativeInput::SelectComposer if self.native_panel().is_none() && !self.show_palette => {
                 self.composer.select_all()
             }

@@ -1,7 +1,7 @@
 use super::{TimelineItemKind, TimelineState};
 use crate::app::NativeMessage;
 impl TimelineState {
-    pub(in crate::app) fn native_messages(&self, hide_reasoning: bool) -> Vec<NativeMessage> {
+    pub(in crate::app) fn native_messages(&self, theme: crate::app::Theme) -> Vec<NativeMessage> {
         use TimelineItemKind::*;
         self.items
             .iter()
@@ -10,7 +10,7 @@ impl TimelineState {
                 let (role, text, detail) = match &item.kind {
                     User(t) => ("You", t.clone(), None),
                     Assistant(m) => ("Roder", m.text.clone(), None),
-                    Reasoning(_) if hide_reasoning => return None,
+                    Reasoning(_) if theme.hide_thinking => return None,
                     Reasoning(m) => ("Reasoning", m.text.clone(), None),
                     Error(t) => ("Error", t.clone(), None),
                     Shell(t) => ("Shell", t.clone(), None),
@@ -74,6 +74,17 @@ impl TimelineState {
                     tool_id: match &item.kind {
                         Tool(t) => Some(t.tool_id.clone()),
                         _ => None,
+                    },
+                    color: match &item.kind {
+                        Error(_) => theme.error,
+                        Shell(_) | ShellOutput(_) => theme.shell,
+                        Reasoning(_) => theme.thinking,
+                        Tool(t) if matches!(t.status, super::ToolTimelineStatus::Running) => {
+                            theme.tool_running
+                        }
+                        Tool(_) => theme.tool,
+                        TurnCompleted(_) | System(_) => theme.muted,
+                        _ => theme.text,
                     },
                     role,
                     text,

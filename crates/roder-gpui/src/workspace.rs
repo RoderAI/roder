@@ -1,3 +1,4 @@
+mod keyboard;
 use crate::session::{SavedSession, SavedTab};
 use crate::{
     input,
@@ -17,6 +18,7 @@ struct Tab {
     error: Option<String>,
     chat_scroll: ScrollHandle,
     saved: Option<SavedTab>,
+    restoring_draft: bool,
 }
 
 pub struct Workspace {
@@ -32,6 +34,7 @@ pub struct Workspace {
     pub(crate) composition: Option<crate::text_input::Composition>,
     pub(crate) layout: std::cell::RefCell<Option<TextLayout>>,
     scroll: UniformListScrollHandle,
+    pub(crate) selection: crate::selection::Selection,
 }
 
 impl Workspace {
@@ -62,6 +65,7 @@ impl Workspace {
             composition: None,
             layout: Default::default(),
             scroll: Default::default(),
+            selection: Default::default(),
         };
         if saved.tabs.is_empty() || app.args.iter().any(|arg| arg == "resume") {
             app.add(None, window, cx);
@@ -112,8 +116,10 @@ impl Workspace {
             frame: None,
             error: None,
             chat_scroll: Default::default(),
+            restoring_draft: saved.as_ref().is_some_and(|s| !s.draft.is_empty()),
             saved: saved.clone(),
         });
+        self.selection.clear();
         self.composition = None;
         self.active = id;
         let args = self.args.clone();
@@ -151,9 +157,34 @@ impl Workspace {
                             {
                                 app.scroll.scroll_to_item(sel, ScrollStrategy::Center);
                             }
+                            // The first snapshot contains the server transcript. Restore the
+                            // local draft once the saved thread has actually attached.
+                            if tab.restoring_draft
+                                && let (Some(f), Some(saved)) = (&frame, &tab.saved)
+                            {
+                                if f.session_thread_id == saved.thread
+                                    && f.composer.is_empty()
+                                    && tab.frame.is_none()
+                                {
+                                    let _ = tab.input.send(NativeInput::RestoreDraft {
+                                        thread: saved.thread.clone(),
+                                        text: saved.draft.clone(),
+                                    });
+                                } else {
+                                    tab.restoring_draft = false;
+                                }
+                            }
                             let save = frame.as_ref().map(|f| SavedTab {
                                 backend: f.backend.clone(),
                                 thread: f.session_thread_id.clone(),
+                                draft: if tab.restoring_draft {
+                                    tab.saved
+                                        .as_ref()
+                                        .map(|s| s.draft.clone())
+                                        .unwrap_or_default()
+                                } else {
+                                    f.composer.clone()
+                                },
                             });
                             let changed = tab.saved != save;
                             if changed {
@@ -198,6 +229,7 @@ impl Workspace {
 
     fn remove(&mut self, id: usize) {
         if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+            self.selection.clear();
             self.composition = None;
             self.tabs.remove(i);
             if self.active == id {
@@ -259,70 +291,6 @@ impl Workspace {
         })
         .detach_and_log_err(cx);
     }
-    fn key_down(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        let k = &e.keystroke;
-        if k.modifiers.platform {
-            match k.key.as_str() {
-                "o" => {
-                    self.open_folder(cx);
-                    return;
-                }
-                "a" => {
-                    self.send(NativeInput::SelectComposer);
-                    return;
-                }
-                "c" | "x" => {
-                    if let Some(f) = self
-                        .tabs
-                        .iter()
-                        .find(|t| t.id == self.active)
-                        .and_then(|t| t.frame.as_deref())
-                        && f.panel.is_none()
-                        && f.palette.is_none()
-                        && let Some((a, b)) = f.selection
-                    {
-                        let text = &f.composer[crate::composer::byte_offset(&f.composer, a)
-                            ..crate::composer::byte_offset(&f.composer, b)];
-                        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-                        if k.key == "x" {
-                            self.event(Event::Key(crossterm::event::KeyEvent::new(
-                                crossterm::event::KeyCode::Backspace,
-                                crossterm::event::KeyModifiers::NONE,
-                            )));
-                        }
-                    }
-                    return;
-                }
-                "t" => {
-                    self.add(None, w, cx);
-                    return;
-                }
-                "w" => {
-                    self.remove(self.active);
-                    cx.notify();
-                    return;
-                }
-                "v" if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) => {
-                    self.event(Event::Paste(text));
-                    return;
-                }
-                _ => {}
-            }
-        }
-        if let Some(event) = input::key(k, KeyEventKind::Press) {
-            if matches!(&event, Event::Key(e) if matches!(e.code,crossterm::event::KeyCode::Char(_)))
-                && !k.modifiers.control
-                && !k.modifiers.platform
-                && !k.modifiers.alt
-            {
-                return;
-            }
-            self.event(event);
-            cx.stop_propagation();
-            w.prevent_default();
-        }
-    }
-
     fn toolbar(&self, colors: crate::theme::ChromeColors, cx: &Context<Self>) -> Div {
         let mut tabs = div()
             .id("tabs")
@@ -344,6 +312,7 @@ impl Workspace {
                         d.bg(colors.selected).text_color(colors.selected_ink)
                     })
                     .on_click(cx.listener(move |app, _, w, cx| {
+                        app.selection.clear();
                         app.composition = None;
                         app.active = id;
                         app.persist();
@@ -411,11 +380,12 @@ pub(crate) fn control(id: impl Into<ElementId>, label: impl Into<SharedString>) 
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.selection.begin_frame();
         let tab = self.tabs.iter().find(|t| t.id == self.active);
         let colors = crate::theme::ChromeColors::new(tab.and_then(|t| t.frame.as_deref()));
         let field_focused = tab
             .and_then(|t| t.frame.as_ref())
-            .is_some_and(|f| f.panel.is_none());
+            .is_some_and(|f| f.panel.as_ref().is_none_or(|p| p.field.is_some()));
         let view = match tab {
             None => {
                 window.remove_window();
@@ -427,7 +397,7 @@ impl Render for Workspace {
                 .into_any_element(),
             Some(t) => match &t.frame {
                 Some(f) if f.panel.is_some() => {
-                    crate::conversation::panel(f, cx).into_any_element()
+                    crate::conversation::panel(f, &self.focus, cx).into_any_element()
                 }
                 Some(f) if f.palette.is_some() => {
                     crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx)

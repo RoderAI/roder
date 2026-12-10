@@ -28,7 +28,13 @@ impl Block {
         }
     }
 }
-pub fn render(message: usize, source: &str, accent: Rgba) -> Div {
+pub fn render(
+    message: usize,
+    source: &str,
+    accent: Rgba,
+    selection: &crate::selection::Selection,
+    cx: &Context<crate::workspace::Workspace>,
+) -> Div {
     let mut blocks = Vec::new();
     let mut block = Block::default();
     let (mut bold, mut italic, mut strike) = (0usize, 0usize, 0usize);
@@ -133,8 +139,9 @@ pub fn render(message: usize, source: &str, accent: Rgba) -> Div {
         .gap_2();
     for (i, b) in blocks.into_iter().enumerate() {
         let styled = StyledText::new(b.text.clone())
-            .with_highlights(b.runs)
+            .with_highlights(selection.highlights((message, i), &b.text, b.runs, accent))
             .with_font_family_overrides(b.fonts);
+        let layout = styled.layout().clone();
         let (ranges, urls): (Vec<_>, Vec<_>) = b.links.into_iter().unzip();
         let content =
             InteractiveText::new(("block", i), styled).on_click(ranges, move |index, _, cx| {
@@ -143,9 +150,10 @@ pub fn render(message: usize, source: &str, accent: Rgba) -> Div {
                     cx.open_url(url);
                 }
             });
-        let mut row = div().when(b.heading, |d| {
-            d.text_size(px(18.)).font_weight(FontWeight::SEMIBOLD)
-        });
+        let mut row = crate::selection::selectable((message, i), b.text.len(), layout, cx)
+            .when(b.heading, |d| {
+                d.text_size(px(18.)).font_weight(FontWeight::SEMIBOLD)
+            });
         if b.code {
             row = row
                 .font_family("monospace")

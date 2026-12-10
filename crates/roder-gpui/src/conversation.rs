@@ -107,6 +107,9 @@ pub fn conversation(
             .flex()
             .flex_col()
             .gap_1()
+            .font_family("monospace")
+            .text_size(px(14.))
+            .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
             .rounded_lg()
             .px_3()
             .py_2()
@@ -115,11 +118,18 @@ pub fn conversation(
             })
             .when(!compact, |d| d.child(heading))
             .child(if matches!(m.role, "Roder" | "Reasoning" | "Plan") {
-                crate::markdown::render(i, &m.text, accent).into_any_element()
+                crate::markdown::render(i, &m.text, accent, &editor.selection, cx)
+                    .into_any_element()
             } else {
-                label(("message", i), m.text.clone())
+                let text = StyledText::new(m.text.clone())
+                    .with_highlights(editor.selection.highlights((i, 0), &m.text, vec![], accent));
+                crate::selection::selectable((i, 0), m.text.len(), text.layout().clone(), cx)
+                    .id(("message", i))
+                    .role(Role::Label)
+                    .aria_label(m.text.clone())
+                    .child(text)
                     .text_size(px(if compact { 12. } else { 15. }))
-                    .text_color(if compact { muted } else { ink })
+                    .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
                     .into_any_element()
             })
             .when_some(m.tool_id.clone(), |d, id| {
@@ -283,7 +293,7 @@ pub fn conversation(
     for event in s.events.iter().rev().take(5) {
         footer = footer.child(event.clone());
     }
-    let status = if s.working { "Working" } else { "Ready" };
+
     div()
         .flex()
         .flex_col()
@@ -311,7 +321,7 @@ pub fn conversation(
                         }),
                 )
                 .child(
-                    label("status", status.into())
+                    label("status", s.status.clone())
                         .text_size(px(12.))
                         .text_color(muted),
                 ),
@@ -327,7 +337,7 @@ pub fn conversation(
         ))
 }
 
-pub fn panel(s: &NativeViewState, cx: &Context<Workspace>) -> Div {
+pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) -> Div {
     let colors = theme::ChromeColors::new(Some(s));
     let p = s.panel.as_ref().expect("active panel");
     let mut body = div()
@@ -353,6 +363,32 @@ pub fn panel(s: &NativeViewState, cx: &Context<Workspace>) -> Div {
         );
     if !p.description.is_empty() {
         body = body.child(label("description", p.description.clone()));
+    }
+    if let Some((name, value)) = &p.field {
+        body = body.child(
+            div()
+                .id("panel-input")
+                .track_focus(focus)
+                .role(Role::TextInput)
+                .aria_label(name.clone())
+                .aria_value(value.clone())
+                .p_2()
+                .rounded_md()
+                .border_1()
+                .border_color(colors.border)
+                .cursor_text()
+                .font_family("monospace")
+                .text_color(if value.is_empty() {
+                    colors.muted
+                } else {
+                    colors.ink
+                })
+                .child(if value.is_empty() {
+                    name.clone()
+                } else {
+                    value.clone()
+                }),
+        );
     }
     for (i, opt) in p.options.iter().enumerate() {
         let request_id = p.request_id.clone();

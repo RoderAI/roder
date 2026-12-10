@@ -102,14 +102,14 @@ pub(super) struct AgentActivityState {
 }
 
 impl AgentActivityState {
-    pub(super) fn native(&self, hide_reasoning: bool) -> Option<NativePanel> {
+    pub(super) fn native(&self, theme: super::Theme) -> Option<NativePanel> {
         if !self.open {
             return None;
         }
         if let Some(agent) = self.inspecting.as_ref().and_then(|id| self.agents.get(id)) {
             let transcript = agent
                 .timeline
-                .native_messages(hide_reasoning)
+                .native_messages(theme)
                 .into_iter()
                 .map(|m| format!("{}  {}\n{}", m.role, m.text, m.detail.unwrap_or_default()))
                 .collect::<Vec<_>>()

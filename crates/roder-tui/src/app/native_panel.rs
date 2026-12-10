@@ -3,6 +3,7 @@ use super::*;
 pub struct NativePanel {
     pub request_id: Option<String>,
     pub title: String,
+    pub field: Option<(String, String)>,
     pub description: String,
     pub options: Vec<NativeOption>,
     pub selected: usize,
@@ -36,6 +37,7 @@ impl NativePanel {
     ) -> Self {
         Self {
             request_id: None,
+            field: None,
             title: title.into(),
             description: description.into(),
             options: labels
@@ -67,19 +69,32 @@ impl<C: AppClient> TuiApp<C> {
                     body.push_str(&format!("\n{} · {}", o.label, o.description));
                 }
             }
-            if let Some(editor) = &dialog.editor {
-                body.push('\n');
-                body.push_str(&editor.lines().join("\n"));
+            let mut panel = NativePanel::new(
+                q.header.clone(),
+                body,
+                q.options.iter().map(|o| o.label.clone()),
+                dialog.selected,
+            )
+            .for_request(format!("{}:{}", dialog.request_id, q.id));
+            if let (Some(editor), Some(input)) = (&dialog.editor, &q.text_input) {
+                panel.field = Some((
+                    if input.placeholder.is_empty() {
+                        "Answer".into()
+                    } else {
+                        input.placeholder.clone()
+                    },
+                    editor.lines().join("\n"),
+                ));
+                panel = panel.keys(&[(
+                    "Submit answer",
+                    if input.multiline {
+                        KeyCode::F(2)
+                    } else {
+                        KeyCode::Enter
+                    },
+                )]);
             }
-            return Some(
-                NativePanel::new(
-                    q.header.clone(),
-                    body,
-                    q.options.iter().map(|o| o.label.clone()),
-                    dialog.selected,
-                )
-                .for_request(format!("{}:{}", dialog.request_id, q.id)),
-            );
+            return Some(panel);
         }
         if let Some(state) = &self.confirm_dialog {
             let copy = dialog::dialog_copy(&state.dialog);
@@ -97,7 +112,7 @@ impl<C: AppClient> TuiApp<C> {
         if let Some(panel) = self.native_copy_panel() {
             return Some(panel);
         }
-        if let Some(panel) = self.agent_activity.native(self.theme.hide_thinking) {
+        if let Some(panel) = self.agent_activity.native(self.theme) {
             return Some(panel);
         }
         if self.show_shortcuts_dialog {
@@ -128,6 +143,7 @@ impl<C: AppClient> TuiApp<C> {
                     [],
                     usize::MAX,
                 )
+                .for_request(plan.request_id.clone())
                 .keys(&[
                     ("Approve", KeyCode::Char('y')),
                     ("Decline", KeyCode::Char('n')),
@@ -144,7 +160,16 @@ impl<C: AppClient> TuiApp<C> {
             return Some(NativePanel {
                 request_id: None,
                 title: self.provider_popup_title().trim().to_string(),
-                description,
+                field: Some((
+                    (match self.provider_popup_screen {
+                        ProviderPopupScreen::ApiKey => "API key",
+                        ProviderPopupScreen::ContextWindow => "Context window",
+                        _ => "Filter settings",
+                    })
+                    .into(),
+                    description,
+                )),
+                description: String::new(),
                 options: self
                     .filtered_provider_menu_items()
                     .iter()

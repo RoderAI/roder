@@ -69,11 +69,15 @@ pub fn field(
     let thread = state.thread_id.clone();
     div()
         .relative()
+        .font_family("monospace")
+        .text_size(px(14.))
         .min_h(px(44.))
         .text_color(if placeholder { muted } else { ink })
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |app, e: &MouseDownEvent, _, _| {
+            cx.listener(move |app, e: &MouseDownEvent, _, cx| {
+                app.selection.clear();
+                cx.notify();
                 let byte = hit
                     .index_for_position(e.position)
                     .unwrap_or_else(|closest| closest)

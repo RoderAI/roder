@@ -131,6 +131,8 @@ def run(binary, root):
         act(window, "Message", "type_text", text="Queued follow-up")
         act(window, "Queue", "click")
         wait_label(window, 'AXStaticText "Queued · Queued follow-up"')
+        act(window, "Message", "type_text", text="Unsent local draft")
+        until(lambda: any(t.get("draft") == "Unsent local draft" for t in json.loads(session.read_text())["tabs"]), "saved native draft")
         newest = json.loads(session.read_text())
         queued_thread = newest["tabs"][newest["active"]]["thread"]
         proc.terminate()
@@ -146,6 +148,8 @@ def run(binary, root):
         assert any("gpui" in r.get("features", []) for r in trace), "native recording header"
         assert any(r.get("request", {}).get("method") == "turn/start" for r in trace), "recorded RPC"
         assert any(r.get("artifact", {}).get("mediaType") == "application/json" for r in trace), "recorded view"
+        wait_label(window, "Unsent local draft")
+        key(window, "super+a")
         act(window, "Message", "type_text", text="Continue while attaching")
         key(window, "Return")
         wait_label(window, 'AXButton "Queue"')

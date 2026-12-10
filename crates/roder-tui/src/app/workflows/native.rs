@@ -20,13 +20,15 @@ impl WorkflowUiState {
                 &a.prompt
             };
             return Some(
-                NativePanel::new(&a.run.script.name, description, [], usize::MAX).keys(&[
-                    ("Run once", KeyCode::Char('y')),
-                    ("Always allow this script", KeyCode::Char('a')),
-                    ("View script", KeyCode::Char('v')),
-                    ("Edit prompt", KeyCode::Char('e')),
-                    ("Deny", KeyCode::Char('n')),
-                ]),
+                NativePanel::new(&a.run.script.name, description, [], usize::MAX)
+                    .for_request(a.approval_id.clone())
+                    .keys(&[
+                        ("Run once", KeyCode::Char('y')),
+                        ("Always allow this script", KeyCode::Char('a')),
+                        ("View script", KeyCode::Char('v')),
+                        ("Edit prompt", KeyCode::Char('e')),
+                        ("Deny", KeyCode::Char('n')),
+                    ]),
             );
         }
         let panel = match &self.panel {

@@ -17,6 +17,7 @@ pub struct NativeViewState {
     pub selection: Option<((usize, usize), (usize, usize))>,
     pub cursor: (usize, usize),
     pub working: bool,
+    pub status: String,
     pub reasoning: String,
     pub mode: String,
     pub tokens: u64,
@@ -51,6 +52,7 @@ pub struct NativeViewState {
 pub struct NativeMessage {
     pub tool_id: Option<String>,
     pub images: Vec<std::path::PathBuf>,
+    pub color: ratatui::style::Color,
     pub role: &'static str,
     pub text: String,
     pub detail: Option<String>,
@@ -92,10 +94,27 @@ impl<C: super::AppClient> super::TuiApp<C> {
             thread_id: self.focused_thread_id().into(),
             session_thread_id: self.thread_id.clone(),
             backend: self.agent_backend.id().into(),
-            messages: self.timeline.native_messages(self.theme.hide_thinking),
+            messages: self.timeline.native_messages(self.theme),
             composer: super::composer_text(&self.composer),
             selection: self.composer.selection_range(),
             cursor: self.composer.cursor(),
+            status: if self.compaction_active {
+                "Compacting context".into()
+            } else if let Some(label) = &self.working_status_override {
+                label.clone()
+            } else {
+                match self.progress.desired() {
+                    super::TerminalProgress::Paused(super::WaitKind::Question) => "Awaiting answer",
+                    super::TerminalProgress::Paused(super::WaitKind::Permission) => {
+                        "Awaiting approval"
+                    }
+                    super::TerminalProgress::Error => "Turn failed",
+                    super::TerminalProgress::Working => "Working",
+                    _ if !self.pending_turn_requests.is_empty() => "Starting",
+                    _ => "Ready",
+                }
+                .into()
+            },
             working: self.active_turn_id.is_some() || !self.pending_turn_requests.is_empty(),
             reasoning: self.reasoning_effort.clone(),
             mode: super::pretty_policy_mode_label(self.policy_mode).into(),
@@ -198,6 +217,10 @@ pub enum NativeInput {
     Mention(String),
     Queue(u64, NativeQueueAction),
     QueueComposer,
+    RestoreDraft {
+        thread: String,
+        text: String,
+    },
     SelectComposer,
     AttachImages(Vec<std::path::PathBuf>),
     RemoveImage(usize, String),

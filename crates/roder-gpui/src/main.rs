@@ -3,6 +3,7 @@ mod conversation;
 mod input;
 mod markdown;
 mod palette;
+mod selection;
 mod session;
 mod text_input;
 mod theme;
