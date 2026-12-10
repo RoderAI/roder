@@ -1,3 +1,4 @@
+mod app_menu;
 mod composer;
 mod conversation;
 mod images;
@@ -37,6 +38,7 @@ fn main() -> anyhow::Result<()> {
             std::env::set_current_dir(path)?;
         } else {
             gpui_platform::application().run(|cx| {
+                app_menu::install(cx);
                 cx.activate(true);
                 let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
                     files: false,
@@ -76,6 +78,7 @@ fn main() -> anyhow::Result<()> {
         .build()?;
     let handle = runtime.handle().clone();
     gpui_platform::application().run(move |cx: &mut App| {
+        app_menu::install(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
