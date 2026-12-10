@@ -6,10 +6,10 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use gpui::{prelude::*, *};
 use roder_tui::{NativeInput, NativeViewState};
 
-fn key(code: KeyCode, mods: KeyModifiers) -> Event {
+pub(crate) fn key(code: KeyCode, mods: KeyModifiers) -> Event {
     Event::Key(KeyEvent::new(code, mods))
 }
-fn label(id: impl Into<ElementId>, text: String) -> Stateful<Div> {
+pub(crate) fn label(id: impl Into<ElementId>, text: String) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Label)
@@ -26,12 +26,17 @@ pub fn conversation(
     cx: &Context<Workspace>,
 ) -> Div {
     let s = &*frame;
-    let accent = rgb(theme::color(s.accent, 0xf38ace));
+    let colors = theme::ChromeColors::new(Some(s));
+    let accent = if s.custom_theme {
+        rgb(theme::color(s.accent, 0xf38ace))
+    } else {
+        colors.ink
+    };
     let bg = rgb(s
         .background
         .map_or(theme::GROUND, |c| theme::color(c, theme::GROUND)));
-    let ink = rgb(theme::color(s.text, 0xe2e3e7));
-    let muted = rgb(theme::color(s.muted, 0xa4a5ac));
+    let ink = colors.ink;
+    let muted = colors.muted;
     let mut timeline = div()
         .id("conversation")
         .min_h_0()
@@ -74,14 +79,7 @@ pub fn conversation(
                 .gap_3()
                 .child(
                     div()
-                        .text_color(accent)
-                        .font_family("monospace")
-                        .text_size(px(32.))
-                        .child("❯_"),
-                )
-                .child(
-                    div()
-                        .text_size(px(23.))
+                        .text_size(px(28.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(format!("Work in {project}")),
                 )
@@ -116,16 +114,20 @@ pub fn conversation(
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .font_family("monospace")
                             .text_size(px(14.))
                             .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
                             .rounded_lg()
                             .px_3()
                             .py_2()
                             .when(user, |d| {
-                                d.bg(rgb(theme::color(s.user_background, 0x28252d)))
+                                d.bg(if s.custom_theme {
+                                    rgb(theme::color(s.user_background, 0x28252d))
+                                } else {
+                                    colors.selected
+                                })
+                                .rounded(px(16.))
                             })
-                            .when(!compact, |d| d.child(heading))
+                            .when(!compact && !user && m.role != "Roder", |d| d.child(heading))
                             .child(if matches!(m.role, "Roder" | "Reasoning" | "Plan") {
                                 crate::markdown::render(i, &m.text, accent, &app.selection, cx)
                                     .into_any_element()
@@ -158,7 +160,7 @@ pub fn conversation(
                                 )
                             })
                     };
-                    row.when(!m.images.is_empty(), |row| {
+                    let bubble = row.when(!m.images.is_empty(), |row| {
                         row.child(div().w_full().flex().flex_wrap().gap_2().children(
                             m.images.iter().enumerate().map(|(j, path)| {
                                 let gallery = m.images.len() > 1;
@@ -170,8 +172,13 @@ pub fn conversation(
                                 .when(gallery, |d| d.w(px(140.)))
                             }),
                         ))
-                    })
-                    .into_any_element()
+                    });
+                    div()
+                        .w_full()
+                        .flex()
+                        .when(m.role == "You", |d| d.justify_end())
+                        .child(bubble.max_w_full())
+                        .into_any_element()
                 }),
             )
             .flex_1()
@@ -182,49 +189,55 @@ pub fn conversation(
     let mut input = div()
         .id("composer")
         .on_drop(cx.listener(|app, path: &std::path::PathBuf, _, _| {
-            app.send(NativeInput::AttachImages(vec![path.clone()]));
+            app.send(NativeInput::AttachFiles(vec![path.clone()]));
         }))
-        .track_focus(focus)
+        .when(s.palette.is_none(), |d| d.track_focus(focus))
         .role(Role::TextInput)
         .aria_label("Message")
         .aria_value(s.composer.clone())
         .cursor_text()
         .flex()
         .flex_col()
-        .rounded_lg()
+        .rounded(px(19.))
         .border_1()
-        .border_color(rgb(0x46404c))
-        .bg(bg)
+        .border_color(colors.border)
+        .bg(colors.selected)
         .p_3()
         .gap_3();
-    input = input.child(crate::composer::field(s, ink, muted, accent, editor, cx));
+
     let tools = div()
         .flex()
         .items_center()
         .gap_2()
         .child(
-            control("attach", "Attach image")
-                .on_click(cx.listener(|app, _, _, cx| app.attach_images(cx))),
+            control("attach", "＋")
+                .aria_label("Add files")
+                .text_size(px(19.))
+                .on_click(cx.listener(|app, _, _, cx| app.attach_files(cx))),
         )
-        .child(control("model", s.model.clone()).on_click(
-            cx.listener(|app, _, _, _| app.event(key(KeyCode::Char('p'), KeyModifiers::CONTROL))),
-        ))
         .child(control("policy", s.mode.clone()).on_click(
             cx.listener(|app, _, _, _| app.event(key(KeyCode::BackTab, KeyModifiers::SHIFT))),
         ))
         .child(div().flex_1())
-        .when(s.working, |d| {
+        .child(
+            control("model", format!("{}  {}  ⌄", s.model, s.reasoning))
+                .aria_label(s.model.clone())
+                .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Models))),
+        )
+        .when_some(s.active_turn.clone(), |d, turn| {
             d.child(control("steer", "Steer now").on_click(
-                cx.listener(|app, _, _, _| app.event(key(KeyCode::Enter, KeyModifiers::NONE))),
+                cx.listener(move |app, _, _, _| app.send(NativeInput::SteerComposer(turn.clone()))),
             ))
             .child(control("interrupt", "Interrupt").on_click(
                 cx.listener(|app, _, _, _| app.event(key(KeyCode::Esc, KeyModifiers::NONE))),
             ))
         })
         .child(
-            control("send", if s.working { "Queue" } else { "Send  ↑" })
+            control("send", if s.working { "Queue" } else { "↑" })
+                .aria_label(if s.working { "Queue" } else { "Send" })
+                .rounded_full()
                 .bg(accent)
-                .text_color(rgb(0x1a1820))
+                .text_color(bg)
                 .on_click(cx.listener({
                     let working = s.working;
                     move |app, _, _, _| {
@@ -260,7 +273,7 @@ pub fn conversation(
         .overflow_y_scroll()
         .flex()
         .flex_col();
-    for (i, (name, path)) in s.attachments.iter().enumerate() {
+    for (i, (name, path, image)) in s.attachments.iter().enumerate() {
         let label = name.clone();
         strip = strip.child(
             div()
@@ -268,18 +281,19 @@ pub fn conversation(
                 .flex()
                 .items_center()
                 .gap_2()
-                .when_some(path.clone(), |d, p| {
+                .when_some(path.clone().filter(|_| *image), |d, p| {
                     d.child(crate::images::thumbnail(("attachment", i), p, 42.).w(px(42.)))
                 })
                 .child(name.clone())
                 .child(control(("remove-image", i), "Remove").on_click(cx.listener(
-                    move |app, _, _, _| app.send(NativeInput::RemoveImage(i, label.clone())),
+                    move |app, _, _, _| app.send(NativeInput::RemoveAttachment(i, label.clone())),
                 ))),
         );
     }
     if !s.attachments.is_empty() {
-        footer = footer.child(strip);
+        input = input.child(strip);
     }
+    input = input.child(crate::composer::field(s, ink, muted, accent, editor, cx));
     if s.plan_count > 0 {
         footer = footer.child(
             control("toggle-plan", format!("Plan · {} steps", s.plan_count)).on_click(cx.listener(
@@ -309,6 +323,13 @@ pub fn conversation(
     if let Some(voice) = &s.voice {
         footer = footer.child(voice.clone());
     }
+    let mut queue = div()
+        .id("queued-followups")
+        .max_h(px(116.))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap_1();
     for (i, (id, queued)) in s.queued.iter().enumerate() {
         let mut row = div().flex().items_center().gap_1().child(
             div()
@@ -326,7 +347,10 @@ pub fn conversation(
                 cx.listener(move |app, _, _, _| app.send(NativeInput::Queue(id, action))),
             ));
         }
-        footer = footer.child(row);
+        queue = queue.child(row);
+    }
+    if !s.queued.is_empty() {
+        footer = footer.child(queue);
     }
     for event in s.events.iter().rev().take(5) {
         footer = footer.child(event.clone());
@@ -334,7 +358,7 @@ pub fn conversation(
 
     div()
         .on_drop(cx.listener(|app, paths: &ExternalPaths, _, _| {
-            app.send(NativeInput::AttachImages(paths.paths().to_vec()));
+            app.send(NativeInput::AttachFiles(paths.paths().to_vec()));
         }))
         .flex()
         .flex_col()
@@ -367,99 +391,30 @@ pub fn conversation(
                         .text_color(muted),
                 ),
         )
-        .child(timeline)
-        .child(footer.child(input.child(tools)).child(
-            div().text_size(px(11.)).text_color(muted).child(format!(
-                "{}  ·  {} tokens  ·  {}",
-                s.reasoning,
-                s.tokens,
-                s.thread_id.get(..8).unwrap_or(&s.thread_id)
-            )),
-        ))
-}
-
-pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) -> Div {
-    let colors = theme::ChromeColors::new(Some(s));
-    let p = s.panel.as_ref().expect("active panel");
-    let mut body = div()
-        .id("panel")
-        .overflow_y_scroll()
-        .flex_1()
-        .p_5()
-        .flex()
-        .flex_col()
-        .gap_2()
         .child(
             div()
+                .w_full()
+                .max_w(px(846.))
+                .mx_auto()
+                .flex_1()
+                .min_h_0()
                 .flex()
-                .items_center()
+                .flex_col()
+                .child(timeline),
+        )
+        .child(
+            footer
+                .max_w(px(846.))
+                .mx_auto()
+                .w_full()
+                .child(input.child(tools))
                 .child(
-                    label("panel-title", p.title.clone())
-                        .flex_1()
-                        .text_size(px(20.)),
-                )
-                .child(control("back", "Back").on_click(
-                    cx.listener(|app, _, _, _| app.event(key(KeyCode::Esc, KeyModifiers::NONE))),
-                )),
-        );
-    if !p.description.is_empty() {
-        body = body.child(label("description", p.description.clone()));
-    }
-    if let Some((name, value)) = &p.field {
-        body = body.child(
-            div()
-                .id("panel-input")
-                .track_focus(focus)
-                .role(Role::TextInput)
-                .aria_label(name.clone())
-                .aria_value(value.clone())
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(colors.border)
-                .cursor_text()
-                .font_family("monospace")
-                .text_color(if value.is_empty() {
-                    colors.muted
-                } else {
-                    colors.ink
-                })
-                .child(if value.is_empty() {
-                    name.clone()
-                } else {
-                    value.clone()
-                }),
-        );
-    }
-    for (i, opt) in p.options.iter().enumerate() {
-        let request_id = p.request_id.clone();
-        let title = p.title.clone();
-        let name = opt.label.clone();
-        body = body.child(
-            control(("option", i), name.clone())
-                .when(i == p.selected, |d| {
-                    d.bg(colors.selected).text_color(colors.selected_ink)
-                })
-                .when(opt.enabled, |d| {
-                    d.on_click(cx.listener(move |app, _, _, _| {
-                        app.send(NativeInput::PanelAction {
-                            request_id: request_id.clone(),
-                            title: title.clone(),
-                            index: i,
-                            label: name.clone(),
-                        })
-                    }))
-                }),
-        );
-    }
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .bg(colors.panel)
-        .text_color(colors.ink)
-        .child(body)
+                    div()
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .child(format!("{} tokens", s.tokens)),
+                ),
+        )
 }
 
 pub fn update_list(list: &ListState, previous: Option<&NativeViewState>, next: &NativeViewState) {

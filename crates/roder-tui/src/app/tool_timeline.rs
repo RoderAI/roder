@@ -13,7 +13,7 @@ mod shell_summary;
 pub(super) use shell_summary::command_display_lines;
 mod source_copy;
 mod stored_images;
-pub(in crate::app) use stored_images::cache_attachment;
+pub(in crate::app) use stored_images::{cache_attachment, cache_inline};
 #[cfg(test)]
 mod tests;
 mod tools;

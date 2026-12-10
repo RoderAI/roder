@@ -34,7 +34,7 @@ pub fn field(
     let placeholder = value.is_empty();
     // A final space gives the empty line after a trailing newline a layout box.
     let display = if placeholder {
-        "Ask Roder to work on this repo".to_owned()
+        "Ask Roder anything".to_owned()
     } else {
         format!("{value} ")
     };
@@ -69,7 +69,6 @@ pub fn field(
     let thread = state.thread_id.clone();
     div()
         .relative()
-        .font_family("monospace")
         .text_size(px(14.))
         .min_h(px(44.))
         .text_color(if placeholder { muted } else { ink })

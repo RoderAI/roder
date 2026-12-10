@@ -35,7 +35,7 @@ fn image_attachment_remove_buttons_track_visible_rows() {
 fn image_attachment_bar_renders_remove_button() {
     let mut app = test_app();
     app.image_attachments
-        .push(ImageAttachment::new(PathBuf::from("/tmp/one.png")));
+        .push(PromptAttachment::new(PathBuf::from("/tmp/one.png")));
     let backend = TestBackend::new(100, 20);
     let mut terminal = Terminal::new(backend).unwrap();
 
@@ -59,8 +59,8 @@ fn image_attachment_bar_renders_remove_button() {
 fn clicking_image_attachment_remove_button_detaches_that_image() {
     let mut app = test_app();
     app.image_attachments = vec![
-        ImageAttachment::new(PathBuf::from("/tmp/one.png")),
-        ImageAttachment::new(PathBuf::from("/tmp/two.png")),
+        PromptAttachment::new(PathBuf::from("/tmp/one.png")),
+        PromptAttachment::new(PathBuf::from("/tmp/two.png")),
     ];
     app.last_image_attachment_remove_buttons = vec![ImageAttachmentRemoveButton {
         index: 0,
@@ -362,7 +362,7 @@ fn prompt_images_are_encoded_as_data_urls() {
         std::process::id()
     ));
     std::fs::write(&path, b"abc").unwrap();
-    let attachments = vec![ImageAttachment::new(path.clone())];
+    let attachments = vec![PromptAttachment::new(path.clone())];
 
     let images = image_inputs_from_attachments(&attachments).unwrap();
     assert_eq!(images.len(), 1);

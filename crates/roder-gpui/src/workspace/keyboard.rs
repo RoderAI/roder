@@ -2,6 +2,17 @@ use super::*;
 impl Workspace {
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if k.key == "enter"
+            && k.modifiers == Modifiers::default()
+            && self
+                .editor()
+                .is_some_and(|f| f.working && f.suggestions.is_empty() && f.mentions.is_empty())
+        {
+            self.send(NativeInput::QueueComposer);
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
         if k.modifiers.platform {
             match k.key.as_str() {
                 digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {

@@ -1,6 +1,5 @@
 use ratatui::style::Color;
-pub const BAR: f32 = 44.;
-pub const GROUND: u32 = 0x15161a;
+pub const GROUND: u32 = 0x1a1917;
 const ANSI: [u32; 16] = [
     0x181a20, 0xd96c78, 0x93be88, 0xe6bd78, 0x729ad3, 0xb189c9, 0x79bcba, 0xc4c8cf, 0x686f7b,
     0xff8793, 0xa8de98, 0xffd690, 0x9dbdf2, 0xd9a5ee, 0x9addda, 0xf3f5f7,
@@ -54,6 +53,16 @@ pub struct ChromeColors {
 }
 impl ChromeColors {
     pub fn new(frame: Option<&roder_tui::NativeViewState>) -> Self {
+        if frame.is_none_or(|f| !f.custom_theme) {
+            return Self {
+                panel: gpui::rgb(0x252422),
+                border: gpui::rgb(0x403e3a),
+                selected: gpui::rgb(0x343330),
+                selected_ink: gpui::rgb(0xf4f3ef),
+                ink: gpui::rgb(0xefeeeb),
+                muted: gpui::rgb(0xaaa8a2),
+            };
+        }
         let resolve = |token: fn(&roder_tui::NativeViewState) -> Color, fallback| {
             gpui::rgb(frame.map_or(fallback, |f| color(token(f), fallback)))
         };

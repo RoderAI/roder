@@ -76,6 +76,17 @@ def run(binary, root, pi=False):
         proc, window = open_client()
         wait_label(window, 'AXTextField "Message"')
         if pi:
+            snapshot = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
+            model = next(label for label in re.findall(r'AXButton "([^"]+)"', snapshot) if label in ("initial","example/initial","pi/example/initial"))
+            act(window, model, "click")
+            act(window, "Search models", "type_text", text="xhigh")
+            state = until(lambda: (matches[0] if (matches := re.findall(
+                r'AXButton "([^"]*Reasoning[^"]*xhigh)"',
+                call("get_window_state", **window, include_screenshot=False)["tree_markdown"], re.I)) else None),
+                "Pi reasoning model with xhigh effort")
+            act(window, state, "click")
+            wait_label(window, 'AXButton "reasoning"')
+            print("Switched the running Pi thread to its reasoning model with xhigh effort.", flush=True)
             for mode in ["Bypass", "Approve", "Accept All", "Plan"]:
                 act(window, mode, "click")
             wait_label(window, 'AXButton "Bypass"')
@@ -102,8 +113,8 @@ def run(binary, root, pi=False):
             print("Passed. Restored an external Pi session and answered its native dialogs.")
             return
         act(window, "mock", "click")
-        wait_label(window, 'AXButton "Back"')
-        act(window, "Back", "click")
+        wait_label(window, 'AXTextField "Search models"')
+        act(window, "Close models", "click")
         key(window, "super+t")
         wait_label(window, 'AXTextField "Message"')
         session = until(lambda: next(config.glob("desktop/*/tabs.json"), None), "saved session")

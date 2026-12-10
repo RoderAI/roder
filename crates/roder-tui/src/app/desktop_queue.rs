@@ -66,6 +66,12 @@ impl<C: AppClient> TuiApp<C> {
         }
     }
     pub(super) async fn change_desktop_queue(&mut self, id: u64, action: NativeQueueAction) {
+        if matches!(action, NativeQueueAction::Edit) && self.has_prepared_prompt() {
+            self.record_error(
+                "Send or clear the current draft before editing a queued message.".into(),
+            );
+            return;
+        }
         let steer = matches!(action, NativeQueueAction::Steer);
         let params = serde_json::json!({"action":if steer{"steer"}else{"take"},"threadId":self.focused_thread_id(),"id":id,"turnId":self.active_turn_id});
         match self.desktop_queue_call::<Vec<TurnInputItem>>(params).await {
@@ -74,11 +80,22 @@ impl<C: AppClient> TuiApp<C> {
                     self.composer = composer_textarea(self.theme);
                     for part in input {
                         if let Some(text) = part.text {
-                            self.composer.insert_str(text);
+                            match super::file_context::edit(&text) {
+                                Ok((prompt, attachments)) => {
+                                    self.composer.insert_str(prompt);
+                                    self.image_attachments.extend(attachments);
+                                }
+                                Err(_) => {
+                                    self.composer.insert_str(text);
+                                }
+                            }
                         }
                         if let Some(image_url) = part.image_url {
-                            self.image_attachments
-                                .push(ImageAttachment::Inline(InputImage { image_url }));
+                            let image = InputImage { image_url };
+                            let attachment = super::tool_timeline::cache_inline(&image)
+                                .map(PromptAttachment::new)
+                                .unwrap_or_else(|| PromptAttachment::Inline(image));
+                            self.image_attachments.push(attachment);
                         }
                     }
                 }

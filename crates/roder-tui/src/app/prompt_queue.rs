@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in crate::app) fn image_attachments_from_paste(text: &str) -> Option<Vec<ImageAttachment>> {
+pub(in crate::app) fn image_attachments_from_paste(text: &str) -> Option<Vec<PromptAttachment>> {
     let tokens = shell_like_tokens(text);
     if tokens.is_empty() {
         return None;
@@ -10,9 +10,9 @@ pub(in crate::app) fn image_attachments_from_paste(text: &str) -> Option<Vec<Ima
         let path = image_path_from_token(&token)?;
         if !attachments
             .iter()
-            .any(|existing: &ImageAttachment| existing.path() == Some(path.as_path()))
+            .any(|existing: &PromptAttachment| existing.path() == Some(path.as_path()))
         {
-            attachments.push(ImageAttachment::new(path));
+            attachments.push(PromptAttachment::new(path));
         }
     }
     (!attachments.is_empty()).then_some(attachments)
@@ -144,14 +144,15 @@ pub(in crate::app) fn expand_home_path(value: &str) -> PathBuf {
 }
 
 pub(in crate::app) fn image_inputs_from_attachments(
-    attachments: &[ImageAttachment],
+    attachments: &[PromptAttachment],
 ) -> anyhow::Result<Vec<InputImage>> {
     attachments
         .iter()
+        .filter(|a| a.is_image())
         .map(|attachment| {
             let path = match attachment {
-                ImageAttachment::File(path) => path,
-                ImageAttachment::Inline(image) => return Ok(image.clone()),
+                PromptAttachment::File(path) => path,
+                PromptAttachment::Inline(image) => return Ok(image.clone()),
             };
             let bytes =
                 std::fs::read(path).map_err(|err| anyhow::anyhow!("{}: {err}", path.display()))?;
@@ -186,26 +187,26 @@ pub(in crate::app) fn mime_type_for_image_path(path: &Path) -> &'static str {
 
 pub(in crate::app) fn transcript_message_with_image_attachments(
     text: &str,
-    attachments: &[ImageAttachment],
+    attachments: &[PromptAttachment],
 ) -> String {
     if attachments.is_empty() {
         return text.to_string();
     }
-    let image_labels = attachments
+    let labels = attachments
         .iter()
-        .map(ImageAttachment::label)
+        .map(PromptAttachment::label)
         .collect::<Vec<_>>()
         .join(", ");
-    if text.is_empty() {
-        format!(
-            "attached image{}: {image_labels}",
-            plural_s(attachments.len())
-        )
+    let kind = if attachments.iter().all(PromptAttachment::is_image) {
+        "image"
     } else {
-        format!(
-            "{text}\nattached image{}: {image_labels}",
-            plural_s(attachments.len())
-        )
+        "file"
+    };
+    let line = format!("attached {kind}{}: {labels}", plural_s(attachments.len()));
+    if text.is_empty() {
+        line
+    } else {
+        format!("{text}\n{line}")
     }
 }
 
@@ -292,6 +293,13 @@ where
                 return None;
             }
         };
+        let message = match super::file_context::with_files(&text, &self.image_attachments) {
+            Ok(message) => message,
+            Err(err) => {
+                self.record_error(format!("File attachment failed: {err}"));
+                return None;
+            }
+        };
         let attachments = std::mem::take(&mut self.image_attachments);
         self.composer = composer_textarea(self.theme);
         self.slash_command_selection = 0;
@@ -300,14 +308,15 @@ where
         let message = self
             .roadmap_mode
             .as_ref()
-            .map(|roadmap| roadmap.prompt_context(&text))
-            .unwrap_or(text);
+            .map(|roadmap| roadmap.prompt_context(&message))
+            .unwrap_or(message);
         // When persistent swarm mode is on, the swarm reminder is injected
         // server-side (see Runtime::set_agent_swarm_mode), so the displayed
         // prompt and the sent message stay identical here.
         let mut pending = PendingPrompt::with_images(display, message, images);
         pending.preview_paths = attachments
             .iter()
+            .filter(|a| a.is_image())
             .filter_map(|attachment| attachment.path().map(Path::to_owned))
             .collect();
         Some(pending)

@@ -11,7 +11,7 @@ use roder_protocol::{
 
 use crate::palette::{PaletteAction, PaletteEntry, PaletteItem};
 
-use super::{AgentBackendChoice, ImageAttachment, TuiApp, decode_response, truncate};
+use super::{AgentBackendChoice, PromptAttachment, TuiApp, decode_response, truncate};
 
 impl<C> TuiApp<C>
 where
@@ -83,7 +83,7 @@ where
                     self.composer.insert_str(prompt);
                 }
                 self.image_attachments
-                    .extend(branch.images.into_iter().map(ImageAttachment::Inline));
+                    .extend(branch.images.into_iter().map(PromptAttachment::Inline));
                 self.timeline.push_system(summary);
                 self.refresh_command_catalog().await;
             }

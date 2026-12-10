@@ -49,14 +49,14 @@ pub(in crate::app) fn cache_attachment(source: &std::path::Path) -> anyhow::Resu
     use std::io::Read;
     let name = source
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Missing image filename"))?;
+        .ok_or_else(|| anyhow::anyhow!("Missing attachment filename"))?;
     let root = roder_config::config_dir()
         .join("desktop")
         .join("attachments");
     std::fs::create_dir_all(&root)?;
     anyhow::ensure!(
         std::fs::metadata(source)?.is_file(),
-        "Expected an image file"
+        "Expected a regular file"
     );
     let mut input = std::fs::File::open(source)?;
     let mut copy = tempfile::NamedTempFile::new_in(&root)?;
@@ -79,4 +79,9 @@ pub(in crate::app) fn cache_attachment(source: &std::path::Path) -> anyhow::Resu
         return Err(e.error.into());
     }
     Ok(path)
+}
+
+pub(in crate::app) fn cache_inline(image: &InputImage) -> Option<PathBuf> {
+    let mut images = StoredImages::default();
+    cache_attachment(&images.materialize(&image.image_url)?).ok()
 }

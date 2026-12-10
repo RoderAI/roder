@@ -42,6 +42,16 @@ where
             } => {
                 self.branch_pi_thread(thread_id, from_turn_id).await;
             }
+            PaletteAction::SelectModelRoute(option_id) => {
+                self.select_model_params(
+                    ModelSelectParams {
+                        selection: ModelSelectChoice::Auto { option_id },
+                        thread_id: Some(self.focused_thread_id().to_owned()),
+                    },
+                    true,
+                )
+                .await;
+            }
             PaletteAction::SwitchModel {
                 provider,
                 model,
@@ -67,7 +77,9 @@ where
                                 .model_options
                                 .iter()
                                 .find(|option| {
-                                    option.provider_id == provider && option.model_id == model
+                                    option.routing_option_id.is_none()
+                                        && option.provider_id == provider
+                                        && option.model_id == model
                                 })
                                 .cloned()
                             {

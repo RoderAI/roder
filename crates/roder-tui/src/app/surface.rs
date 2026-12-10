@@ -32,6 +32,7 @@ pub struct NativeViewState {
     pub selection: Option<((usize, usize), (usize, usize))>,
     pub cursor: (usize, usize),
     pub working: bool,
+    pub active_turn: Option<String>,
     pub status: String,
     pub reasoning: String,
     pub mode: String,
@@ -51,13 +52,14 @@ pub struct NativeViewState {
     pub events: Vec<String>,
     pub panel: Option<super::native_panel::NativePanel>,
     pub text: ratatui::style::Color,
-    pub attachments: Vec<(String, Option<std::path::PathBuf>)>,
+    pub attachments: Vec<(String, Option<std::path::PathBuf>, bool)>,
     pub dialog_bg: ratatui::style::Color,
     pub border: ratatui::style::Color,
     pub selection_bg: ratatui::style::Color,
     pub selection_fg: ratatui::style::Color,
     pub muted: ratatui::style::Color,
     pub user_background: ratatui::style::Color,
+    pub custom_theme: bool,
     pub title: String,
     pub model: String,
     pub accent: ratatui::style::Color,
@@ -152,6 +154,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
                 }
                 .into()
             },
+            active_turn: self.active_turn_id.clone(),
             working: self.active_turn_id.is_some() || !self.pending_turn_requests.is_empty(),
             reasoning: self.reasoning_effort.clone(),
             mode: super::pretty_policy_mode_label(self.policy_mode).into(),
@@ -202,7 +205,13 @@ impl<C: super::AppClient> super::TuiApp<C> {
             attachments: self
                 .image_attachments
                 .iter()
-                .map(|a| (a.label(), a.path().map(std::path::Path::to_path_buf)))
+                .map(|a| {
+                    (
+                        a.label(),
+                        a.path().map(std::path::Path::to_path_buf),
+                        a.is_image(),
+                    )
+                })
                 .collect(),
             dialog_bg: self.theme.dialog_bg,
             border: self.theme.border,
@@ -210,6 +219,10 @@ impl<C: super::AppClient> super::TuiApp<C> {
             selection_fg: self.theme.selection_fg,
             muted: self.theme.muted,
             user_background: self.theme.user_message_bg,
+            custom_theme: self
+                .active_theme_id
+                .as_deref()
+                .is_some_and(|id| id != "default"),
             title: self
                 .thread_title
                 .clone()
@@ -254,6 +267,9 @@ pub enum NativeInput {
     OpenTool(String),
     Mention(String),
     Queue(u64, NativeQueueAction),
+    Models,
+    CloseModels,
+    SteerComposer(String),
     QueueComposer,
     RestoreDraft {
         paths: Vec<std::path::PathBuf>,
@@ -261,8 +277,8 @@ pub enum NativeInput {
         text: String,
     },
     SelectComposer,
-    AttachImages(Vec<std::path::PathBuf>),
-    RemoveImage(usize, String),
+    AttachFiles(Vec<std::path::PathBuf>),
+    RemoveAttachment(usize, String),
     Suggestion(String),
     Threads,
     Commands,

@@ -15,6 +15,13 @@ pub fn panel(
 ) -> Div {
     let colors = theme::ChromeColors::new(Some(&frame));
     let palette = frame.palette.as_ref().expect("open palette");
+    let models = palette.filter.as_deref() == Some("models")
+        && palette.sources.iter().all(|(id, _)| id == "models");
+    let placeholder = if models {
+        "Search models"
+    } else {
+        "Search commands and threads"
+    };
     let accent = rgb(theme::color(frame.accent, 0xf38ace));
     let mut filters = div()
         .id("sources")
@@ -46,7 +53,7 @@ pub fn panel(
         );
     }
     let query = if palette.query.is_empty() {
-        "Search commands and threads".into()
+        placeholder.into()
     } else {
         palette.query.clone()
     };
@@ -131,7 +138,7 @@ pub fn panel(
                         .id("command-search")
                         .track_focus(focus)
                         .role(Role::TextInput)
-                        .aria_label("Search commands and threads")
+                        .aria_label(placeholder)
                         .aria_value(typed_query)
                         .flex_1()
                         .text_size(px(18.))
@@ -140,7 +147,11 @@ pub fn panel(
                 )
                 .child(
                     control("dismiss", "Esc")
-                        .aria_label("Close commands")
+                        .aria_label(if models {
+                            "Close models"
+                        } else {
+                            "Close commands"
+                        })
                         .on_click(cx.listener(|app, _, _, _| {
                             app.event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
                         })),
@@ -153,7 +164,7 @@ pub fn panel(
                 .min_h_0()
                 .gap_2()
                 .pt_2()
-                .child(filters)
+                .when(!models, |d| d.child(filters))
                 .child(
                     div()
                         .flex()

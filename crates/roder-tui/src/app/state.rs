@@ -113,7 +113,7 @@ where
     /// Persistent ultra mode: when on, the runtime injects proactive multi-agent
     /// policy for any model (not only Codex Sol/Terra Ultra effort).
     pub(in crate::app) ultra_mode: bool,
-    pub(in crate::app) image_attachments: Vec<ImageAttachment>,
+    pub(in crate::app) image_attachments: Vec<PromptAttachment>,
     pub(in crate::app) last_image_attachment_remove_buttons: Vec<ImageAttachmentRemoveButton>,
     pub(in crate::app) last_queued_prompt_buttons: Vec<QueuedPromptButton>,
     pub(in crate::app) hovered_queued_prompt_button: Option<(usize, QueuedPromptAction)>,

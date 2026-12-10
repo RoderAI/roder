@@ -303,6 +303,11 @@ where
             return;
         }
         match command {
+            NativeInput::SteerComposer(turn) if self.active_turn_id.as_ref() == Some(&turn) => {
+                if let Some(pending) = self.take_prepared_prompt() {
+                    self.steer_prepared_prompt(pending);
+                }
+            }
             NativeInput::QueueComposer => {
                 self.queue_or_start_current_prompt().await;
             }
@@ -344,12 +349,8 @@ where
                     };
                 }
             }
-            NativeInput::AttachImages(paths) => {
+            NativeInput::AttachFiles(paths) => {
                 for path in paths {
-                    if !super::prompt_queue::is_image_path(&path) {
-                        self.record_error(format!("Unsupported image: {}", path.display()));
-                        continue;
-                    }
                     let path = match super::tool_timeline::cache_attachment(&path) {
                         Ok(path) => path,
                         Err(error) => {
@@ -357,13 +358,13 @@ where
                             continue;
                         }
                     };
-                    let image = super::ImageAttachment::new(path);
+                    let image = super::PromptAttachment::new(path);
                     if !self.image_attachments.contains(&image) {
                         self.image_attachments.push(image);
                     }
                 }
             }
-            NativeInput::RemoveImage(i, name)
+            NativeInput::RemoveAttachment(i, name)
                 if self
                     .image_attachments
                     .get(i)
@@ -379,7 +380,7 @@ where
                 self.composer.insert_str(text);
                 if self.image_attachments.is_empty() {
                     self.image_attachments
-                        .extend(paths.into_iter().map(super::ImageAttachment::new));
+                        .extend(paths.into_iter().map(super::PromptAttachment::new));
                 }
             }
             NativeInput::SelectComposer if self.native_panel().is_none() && !self.show_palette => {
@@ -417,6 +418,22 @@ where
                 self.composer.insert_str(format!("/{name} "));
             }
             NativeInput::Threads => self.open_resume_palette().await,
+            NativeInput::CloseModels
+                if self.show_palette && self.palette_source_filter.as_deref() == Some("models") =>
+            {
+                self.show_palette = false
+            }
+            NativeInput::Models => match self.providers_list().await {
+                Ok(providers) => {
+                    self.palette_query.clear();
+                    self.palette_source_filter = Some("models".into());
+                    self.palette_entries = collect_entries(&[model_source(&providers)]);
+                    self.palette_state
+                        .select((!self.palette_entries.is_empty()).then_some(0));
+                    self.show_palette = true;
+                }
+                Err(error) => self.record_error(format!("Could not load models: {error}")),
+            },
             NativeInput::Commands => self.open_palette().await,
             NativeInput::Filter(source) if self.show_palette => {
                 self.palette_source_filter = source;
