@@ -1,3 +1,18 @@
+## 0.1.7 (2026-12-10)
+
+### Fixes
+
+- Give Roder Flash its own brand-orange lightning bolt on a warm beige tile in Finder and the Dock.
+- Open the Flash model picker while models load, switch models without redundant catalog lookups, and add 120 ms transitions to the model, command, and tab pickers.
+
+#### Install and update Flash remote servers over SSH
+
+Flash supplies a verified app-server on first connection and stages updates for managed remote workspaces. Active clients, turns and queued work can finish before the daemon switches builds.
+
+#### Switch between local and SSH threads in Roder Flash
+
+Flash has numbered horizontal tabs, keyboard navigation, and a Command-K picker for open tabs, recent remote workspaces, and SSH host aliases. Remote tabs attach to persistent Roder daemons using OpenSSH and restore their conversations when reopened.
+
 ## 0.1.6 (2026-12-10)
 
 ### Fixes
