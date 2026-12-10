@@ -133,6 +133,17 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
             until(lambda: tree(win) != snapshot, "earlier page")
         else:
             raise AssertionError("History pagination did not reach the beginning")
+        if page == 0:
+            # A short thread fits in one history page but still spans many screens.
+            def scroll_to_first():
+                if "userMessage-00000" in tree(win):
+                    return True
+                scoped = dict(win, session="flash-scroll-to-first")
+                snap = call("get_window_state", **scoped, include_accessibility_tree=False,
+                            screenshot_out_file=str(root/"scroll.png"))
+                call("scroll", **scoped, x=snap["screenshot_width"]//2,
+                     y=snap["screenshot_height"]//3, direction="up", amount=90)
+            until(scroll_to_first, "first message on the only history page")
         until(lambda: "userMessage-00000" in tree(win), "earliest turn")
         print(f"Reached oldest turn in {page} page clicks and {time.monotonic()-paging:.2f}s.", flush=True)
         edit = time.monotonic()
