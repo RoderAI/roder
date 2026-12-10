@@ -176,7 +176,6 @@ roder-ext-webwright = { path = "crates/roder-ext-webwright", version = "0.3.1" }
 roder-ext-web-search = { path = "crates/roder-ext-web-search", version = "0.3.2" }
 roder-ext-xai = { path = "crates/roder-ext-xai", version = "0.3.1" }
 roder-ext-xiaomi-mimo = { path = "crates/roder-ext-xiaomi-mimo", version = "0.3.3" }
-roder-ext-zerolang = { path = "crates/roder-ext-zerolang", version = "0.3.1" }
 roder-extension-host = { path = "crates/roder-extension-host", version = "0.8.0", default-features = false }
 roder-http-kit = { path = "crates/roder-http-kit", version = "0.1.2" }
 roder-evals = { path = "crates/roder-evals", version = "0.4.6" }

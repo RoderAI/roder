@@ -123,41 +123,6 @@ impl InferenceEngine for FakeInferenceEngine {
             ))]);
             return Ok(tool_stream::completed(stream));
         }
-        if should_zerolang_graph_dump(&request) {
-            let stream = stream::iter(vec![Ok(InferenceEvent::ToolCallCompleted(
-                ToolCallCompleted {
-                    id: "fake-zerolang-graph-dump".to_string(),
-                    name: "zerolang_graph_dump".to_string(),
-                    arguments: serde_json::json!({
-                        "input": "src/main.0"
-                    })
-                    .to_string(),
-                },
-            ))]);
-            return Ok(tool_stream::completed(stream));
-        }
-        if should_zerolang_edit(&request) {
-            let stream = stream::iter(vec![Ok(InferenceEvent::ToolCallCompleted(
-                ToolCallCompleted {
-                    id: "fake-zerolang-edit".to_string(),
-                    name: "zerolang_edit".to_string(),
-                    arguments: serde_json::json!({
-                        "input": "src/main.0",
-                        "graphHash": "graph:f76987e99677f1b3",
-                        "operations": [{
-                            "op": "set",
-                            "node": "#610c78bf",
-                            "field": "value",
-                            "expect": "hello from zero\n",
-                            "value": "hello from roder\n"
-                        }],
-                        "validate": true
-                    })
-                    .to_string(),
-                },
-            ))]);
-            return Ok(tool_stream::completed(stream));
-        }
         if should_discovery_read(&request) {
             let stream = stream::iter(vec![Ok(InferenceEvent::ToolCallCompleted(
                 ToolCallCompleted {

@@ -104,8 +104,6 @@ pub struct DefaultRegistryConfig {
     pub command_shell: String,
     pub web_search: Option<DefaultWebSearchConfig>,
     pub subagents: Option<DefaultSubagentsConfig>,
-    /// `[zerolang]` settings; used only when the `zerolang` feature is built in.
-    pub zerolang: Option<roder_config::ZerolangConfig>,
     /// `[browser_use]` settings; the provider is installed only when enabled.
     /// Its LLM keys come from `openai_api_key` / `anthropic_api_key`.
     pub browser_use: Option<roder_config::BrowserUseConfig>,
@@ -259,7 +257,6 @@ impl Default for DefaultRegistryConfig {
             command_shell: roder_api::command_shell::default_command_shell(),
             web_search: None,
             subagents: None,
-            zerolang: None,
             browser_use: None,
             cua: None,
             policy_mode: PolicyMode::Default,

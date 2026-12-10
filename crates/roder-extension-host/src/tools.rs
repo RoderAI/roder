@@ -13,8 +13,6 @@ use roder_ext_chrome::ChromeExtension;
 use roder_ext_jev::JevExtension;
 #[cfg(feature = "webwright")]
 use roder_ext_webwright::WebwrightExtension;
-#[cfg(feature = "zerolang")]
-use roder_ext_zerolang::{ZerolangConfig, ZerolangExtension};
 use semver::Version;
 
 use crate::config::DefaultRegistryConfig;
@@ -86,14 +84,6 @@ pub(crate) fn install_feature_tools(
             config.anthropic_api_key.clone(),
         )))?;
     }
-    #[cfg(feature = "zerolang")]
-    builder.install(ZerolangExtension::new(
-        config
-            .zerolang
-            .as_ref()
-            .map(zerolang_config)
-            .unwrap_or_default(),
-    ))?;
     if config.notifications.enabled && config.notifications.terminal {
         builder.install(roder_ext_notify_terminal::TerminalNotifyExtension::new(
             config.notifications.enabled_kinds.clone(),
@@ -121,15 +111,6 @@ pub(crate) fn install_builtin_tools(
         command_shell,
     })?;
     Ok(())
-}
-
-#[cfg(feature = "zerolang")]
-fn zerolang_config(config: &roder_config::ZerolangConfig) -> ZerolangConfig {
-    ZerolangConfig {
-        binary: config.binary.clone(),
-        timeout_seconds: config.timeout_seconds,
-        artifact_dir: config.artifact_dir.clone(),
-    }
 }
 
 struct EchoToolsExtension;

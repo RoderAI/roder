@@ -241,8 +241,6 @@ fn offers_claude_code_one_copy_of_each_needed_tool() {
         "chrome_click",
         "jev_browse",
         "browser_use_navigate",
-        "zerolang_edit",
-        "design_patch",
         "knowledge_search",
         "webwright.run_script",
         "memory_query",

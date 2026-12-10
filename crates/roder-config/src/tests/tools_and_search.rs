@@ -53,7 +53,7 @@ fn deserializes_tools_shell_and_env_override() {
         [tools]
         path_scope = "workspace"
         shell = "zsh"
-        allowlist = ["zerolang_check", "zerolang_edit"]
+        allowlist = ["read_file", "apply_patch"]
         "#,
     )
     .unwrap();
@@ -61,7 +61,7 @@ fn deserializes_tools_shell_and_env_override() {
     let tools = config.tools.unwrap();
     assert_eq!(tools.path_scope, "workspace");
     assert_eq!(tools.shell.as_deref(), Some("zsh"));
-    assert_eq!(tools.allowlist, ["zerolang_check", "zerolang_edit"]);
+    assert_eq!(tools.allowlist, ["read_file", "apply_patch"]);
 
     let mut config = Config::default();
     apply_env_overrides_with(&mut config, |key| match key {
@@ -343,28 +343,4 @@ fn deserializes_browser_use_config() {
     );
     let minimal: Config = toml::from_str("[browser_use]\nenabled = true\n").unwrap();
     assert!(!minimal.browser_use.unwrap().headless);
-}
-
-#[test]
-fn deserializes_zerolang_config() {
-    let config: Config = toml::from_str(
-        r#"
-        [zerolang]
-        binary = "/opt/zero/bin/zero"
-        timeout_seconds = 45
-        artifact_dir = ".zero/roder"
-        "#,
-    )
-    .unwrap();
-
-    let zerolang = config.zerolang.unwrap();
-    assert_eq!(
-        zerolang.binary.as_deref(),
-        Some(Path::new("/opt/zero/bin/zero"))
-    );
-    assert_eq!(zerolang.timeout_seconds, Some(45));
-    assert_eq!(
-        zerolang.artifact_dir.as_deref(),
-        Some(Path::new(".zero/roder"))
-    );
 }

@@ -699,14 +699,6 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-zeroentropy-embeddings/CHANGELOG.md"
 
-[packages."roder-ext-zerolang"]
-versioned_files = [
-    "crates/roder-ext-zerolang/Cargo.toml",
-    "Cargo.lock",
-    { path = "Cargo.toml", dependency = "roder-ext-zerolang" },
-]
-changelog = "crates/roder-ext-zerolang/CHANGELOG.md"
-
 [packages."roder-extension-host"]
 versioned_files = [
     "crates/roder-extension-host/Cargo.toml",

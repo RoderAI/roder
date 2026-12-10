@@ -312,13 +312,6 @@ pub struct BrowserUseConfig {
     pub uvx: Option<PathBuf>,
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ZerolangConfig {
-    pub binary: Option<PathBuf>,
-    pub timeout_seconds: Option<u64>,
-    pub artifact_dir: Option<PathBuf>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MediaConfig {
     pub artifacts_dir: Option<PathBuf>,

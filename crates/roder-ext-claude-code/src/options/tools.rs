@@ -27,12 +27,10 @@ const TOOLS_HIDDEN_FROM_CLAUDE: [&str; 5] = [
 /// Claude Code already has its own browser through Claude-in-Chrome, so the
 /// Roder browser stacks (`chrome_*`, `jev_*`, `browser_use_*`, `webwright.*`)
 /// would be extra copies. The other families are specialist tools.
-const TOOL_PREFIXES_HIDDEN_FROM_CLAUDE: [&str; 9] = [
+const TOOL_PREFIXES_HIDDEN_FROM_CLAUDE: [&str; 7] = [
     "chrome_",
     "jev_",
     "browser_use_",
-    "zerolang_",
-    "design_",
     "knowledge_",
     "webwright.",
     "memory_",

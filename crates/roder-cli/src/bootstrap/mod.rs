@@ -56,7 +56,6 @@ pub(crate) async fn build_runtime_with_config(
     let config_dir = roder_config::config_dir();
     let keys = provider_keys(&cfg);
     let web_search = resolve_web_search_config(cfg.web_search.as_ref())?;
-    let zerolang = cfg.zerolang.clone();
     let policy_mode = resolve_policy_mode(&options, &cfg)?;
     let runtime_profile = resolve_runtime_profile(&options, &cfg)?;
     let speed_policy = resolve_speed_policy_config(cfg.speed_policy.as_ref());
@@ -256,7 +255,6 @@ pub(crate) async fn build_runtime_with_config(
         command_shell: command_shell.clone(),
         web_search: web_search.external,
         subagents,
-        zerolang,
         browser_use,
         cua: cfg.cua.clone(),
         policy_mode,

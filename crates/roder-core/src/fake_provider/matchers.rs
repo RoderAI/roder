@@ -65,17 +65,6 @@ pub(super) fn should_grep(request: &AgentInferenceRequest) -> bool {
         })
 }
 
-pub(super) fn should_zerolang_graph_dump(request: &AgentInferenceRequest) -> bool {
-    prompt_contains(request, "FAKE_ZEROLANG_GRAPH_EDIT")
-        && !has_tool_result(request, "zerolang_graph_dump")
-}
-
-pub(super) fn should_zerolang_edit(request: &AgentInferenceRequest) -> bool {
-    prompt_contains(request, "FAKE_ZEROLANG_GRAPH_EDIT")
-        && has_tool_result(request, "zerolang_graph_dump")
-        && !has_tool_result(request, "zerolang_edit")
-}
-
 pub(super) fn should_discovery_search(request: &AgentInferenceRequest) -> bool {
     prompt_contains(request, "FAKE_DISCOVERY_SEARCH")
         && !request.transcript.iter().any(|item| {
