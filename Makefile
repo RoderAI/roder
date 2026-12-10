@@ -29,7 +29,7 @@ else
   ENSURE_SCCACHE = sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 endif
 
-.PHONY: fmt fmt-check clippy check-distributions build install run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
+.PHONY: fmt fmt-check clippy check-distributions build flash install run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
 
 # Wipe the cargo target dir. Incremental builds accumulate session artifacts
 # unboundedly (cargo does not GC them on stable); once target/ grows to hundreds
@@ -96,6 +96,11 @@ build: ensure-sccache prune-incremental
 	@if [ "$$(uname)" = "Darwin" ]; then \
 		codesign -f -s - "$(BINARY)" 2>/dev/null || true; \
 	fi
+
+# Package the local macOS GUI with app-servers for all supported SSH hosts.
+flash:
+	@test "$$(uname -s)" = Darwin || { echo 'make flash requires macOS' >&2; exit 1; }
+	mise exec zig@0.14.1 -- bash scripts/build-flash.sh "$(CARGO_TARGET_DIR)"
 
 install:
 	$(MBX) build --release --target-dir "$(CARGO_TARGET_DIR)" -p roder --bin roder
