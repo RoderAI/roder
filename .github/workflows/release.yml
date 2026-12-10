@@ -176,7 +176,7 @@ jobs:
             --entitlements .github/roder-darwin-signing-entitlements.plist \
             "$binary"
 
-      - name: Build and notarize Roder Desktop
+      - name: Build and notarize Roder Flash
         if: runner.os == 'macOS'
         env:
           SIGN_P12: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
@@ -186,7 +186,7 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.APPLE_NOTARIZE_ISSUER_ID }}
         run: |
           cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
-          python3 scripts/package-gpui-macos.py "target/${{ matrix.target }}/release/roder-gpui" "$RUNNER_TEMP/Roder.app"
+          python3 scripts/package-gpui-macos.py "target/${{ matrix.target }}/release/roder-gpui" "$RUNNER_TEMP/Roder Flash.app"
           signing_dir="$(mktemp -d)"
           trap 'rm -rf "$signing_dir"' EXIT
           umask 077
@@ -199,7 +199,7 @@ jobs:
             -o "$signing_dir/$archive"
           (cd "$signing_dir" && echo "d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d  $archive" | shasum -a 256 -c -)
           tar -xzf "$signing_dir/$archive" -C "$signing_dir"
-          bundle="$RUNNER_TEMP/Roder.app"
+          bundle="$RUNNER_TEMP/Roder Flash.app"
           "$signing_dir/${archive%.tar.gz}/rcodesign" sign --for-notarization \
             --p12-file "$signing_dir/cert.p12" --p12-password-file "$signing_dir/password" "$bundle"
           codesign --verify --deep --strict "$bundle"
@@ -209,7 +209,7 @@ jobs:
           xcrun stapler staple "$bundle"
           xcrun stapler validate "$bundle"
           mkdir -p dist/release
-          ditto -c -k --keepParent "$bundle" "dist/release/Roder-${{ matrix.target }}.zip"
+          ditto -c -k --keepParent "$bundle" "dist/release/Roder-Flash-${{ matrix.target }}.zip"
 
       - name: Package binary archive
         shell: bash

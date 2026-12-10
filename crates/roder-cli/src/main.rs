@@ -95,7 +95,7 @@ async fn run_cli() -> anyhow::Result<()> {
     }
     match args.first().map(String::as_str) {
         Some("auth") => subcommands::auth::run_auth(&args[1..]).await,
-        Some("desktop") => desktop_daemon::open_window(&args[1..]),
+        Some("flash") => desktop_daemon::open_window(&args[1..]),
         Some("app-server") => {
             subcommands::app_server::run_app_server_on_large_stack(args[1..].to_vec())
         }

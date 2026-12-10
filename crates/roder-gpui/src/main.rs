@@ -36,7 +36,7 @@ fn main() -> anyhow::Result<()> {
                     files: false,
                     directories: true,
                     multiple: false,
-                    prompt: Some("Open Roder workspace".into()),
+                    prompt: Some("Open workspace in Roder Flash".into()),
                 });
                 cx.spawn(async move |cx| {
                     if let Ok(Ok(Some(paths))) = paths.await
@@ -81,7 +81,7 @@ fn main() -> anyhow::Result<()> {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Roder".into()),
+                    title: Some("Roder Flash".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

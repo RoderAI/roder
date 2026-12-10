@@ -1,6 +1,6 @@
-# Roder Desktop
+# Roder Flash
 
-A native GPUI workspace for [Roder](https://roder.sh). From the project directory,
+A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app in Applications and run `roder flash` from your project. From a source checkout,
 run `cargo run -p roder-gpui`. Use **New tab** to start another thread and
 **Threads** to open saved conversations. **Commands** opens the command palette.
 

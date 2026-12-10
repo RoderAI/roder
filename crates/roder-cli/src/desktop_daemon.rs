@@ -91,12 +91,12 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     }
     let server = Arc::new(server);
     let identity =
-        agent_node::load_or_generate_identity(&dir.join("client"), "Roder desktop client")?;
+        agent_node::load_or_generate_identity(&dir.join("client"), "Roder Flash client")?;
     let controller = agent_node::server::serve_agent_node_with_control(
         server.clone(),
         AgentNodeOptions {
             listen: "127.0.0.1:0".into(),
-            node_name: "Roder Desktop".into(),
+            node_name: "Roder Flash".into(),
             state_dir: dir.join("server"),
             workspace: Some(std::env::current_dir()?.display().to_string()),
         },
@@ -132,7 +132,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
 async fn connect(dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
     let info: Endpoint = serde_json::from_slice(&fs::read(dir.join("endpoint.json"))?)?;
     let identity =
-        agent_node::load_or_generate_identity(&dir.join("client"), "Roder desktop client")?;
+        agent_node::load_or_generate_identity(&dir.join("client"), "Roder Flash client")?;
     let client = RemoteAppClient::connect(RemoteNodeConnection {
         address: format!("127.0.0.1:{}", info.port),
         server_fingerprint: info.fingerprint.clone(),
@@ -304,7 +304,7 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
     let mut paths = vec![sibling];
     #[cfg(target_os = "macos")]
     paths.push(PathBuf::from(
-        "/Applications/Roder.app/Contents/MacOS/roder-gpui",
+        "/Applications/Roder Flash.app/Contents/MacOS/roder-gpui",
     ));
     paths.push(PathBuf::from("roder-gpui"));
     for path in paths {
@@ -314,5 +314,7 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
-    anyhow::bail!("Install Roder.app or place roder-gpui on PATH to open the native workspace")
+    anyhow::bail!(
+        "Install Roder Flash.app or place roder-gpui on PATH to open the native workspace"
+    )
 }
