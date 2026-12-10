@@ -179,17 +179,38 @@ jobs:
       - name: Build and notarize Roder Desktop
         if: runner.os == 'macOS'
         env:
-          QUILL_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
-          QUILL_SIGN_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          QUILL_NOTARY_KEY: ${{ secrets.APPLE_NOTARIZE_KEY_BASE64 }}
-          QUILL_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARIZE_KEY_ID }}
-          QUILL_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARIZE_ISSUER_ID }}
+          SIGN_P12: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          SIGN_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARIZE_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARIZE_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARIZE_ISSUER_ID }}
         run: |
           cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
           python3 scripts/package-gpui-macos.py "target/${{ matrix.target }}/release/roder-gpui" "$RUNNER_TEMP/Roder.app"
-          quill sign-and-notarize --entitlements .github/roder-darwin-signing-entitlements.plist "$RUNNER_TEMP/Roder.app"
+          signing_dir="$(mktemp -d)"
+          keychain="$signing_dir/release.keychain-db"
+          trap 'security delete-keychain "$keychain" || true; rm -rf "$signing_dir"' EXIT
+          umask 077
+          printf '%s' "$SIGN_P12" | base64 -D > "$signing_dir/cert.p12"
+          printf '%s' "$NOTARY_KEY" | base64 -D > "$signing_dir/notary.p8"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$signing_dir/cert.p12" -k "$keychain" -P "$SIGN_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')"
+          test -n "$identity"
+          bundle="$RUNNER_TEMP/Roder.app"
+          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" \
+            --entitlements .github/roder-darwin-signing-entitlements.plist "$bundle"
+          codesign --verify --deep --strict "$bundle"
+          ditto -c -k --keepParent "$bundle" "$signing_dir/submission.zip"
+          xcrun notarytool submit "$signing_dir/submission.zip" --wait \
+            --key "$signing_dir/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+          xcrun stapler staple "$bundle"
+          xcrun stapler validate "$bundle"
           mkdir -p dist/release
-          ditto -c -k --keepParent "$RUNNER_TEMP/Roder.app" "dist/release/Roder-${{ matrix.target }}.zip"
+          ditto -c -k --keepParent "$bundle" "dist/release/Roder-${{ matrix.target }}.zip"
 
       - name: Package binary archive
         shell: bash
