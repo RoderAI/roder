@@ -144,6 +144,15 @@ pub trait InferenceEngine: Send + Sync + 'static {
         false
     }
 
+    /// Conservative prompt-cache lifetime for this mapped request. Engines with
+    /// opaque eviction policies leave idle compaction unscheduled.
+    fn prompt_cache_lifetime(
+        &self,
+        _request: &AgentInferenceRequest,
+    ) -> Option<std::time::Duration> {
+        None
+    }
+
     /// Whether compaction must remain provider-owned, without local pruning or
     /// text-summary fallback. Native failures propagate to the caller.
     fn requires_native_compaction(&self) -> bool {

@@ -195,11 +195,15 @@ impl Runtime {
     }
 
     pub async fn archive_thread(&self, thread_id: &str) -> anyhow::Result<bool> {
+        let id = thread_id.to_owned();
+        let admission = self.thread_admission(&id).await;
+        self.cancel_idle_compaction(&id).await;
         let archived = if let Some(store) = &self.thread_store {
             store.archive_thread(&thread_id.to_string()).await?
         } else {
             false
         };
+        drop(admission);
         if archived {
             self.thread_events.remove_thread(thread_id).await;
             let workspace = self.config.read().await.workspace.clone();

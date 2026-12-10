@@ -31,6 +31,7 @@ pub(crate) struct CompactionOptions {
     pub allow_repeat: bool,
     /// Manual `/compact` or emergency paths bypass threshold and hysteresis guards.
     pub force: bool,
+    pub cache_expiry: Option<tokio::time::Instant>,
     /// Token estimate at the last compaction trigger for hysteresis coalescing.
     pub hysteresis_baseline: Option<u32>,
     /// Optional user hint from `/compact <hint>`.

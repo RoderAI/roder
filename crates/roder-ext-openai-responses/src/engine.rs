@@ -294,6 +294,13 @@ impl InferenceEngine for OpenAiResponsesEngine {
         Ok(models_for_provider(&self.provider_id, false))
     }
 
+    fn prompt_cache_lifetime(
+        &self,
+        request: &AgentInferenceRequest,
+    ) -> Option<std::time::Duration> {
+        crate::prompt_cache_lifetime(&self.provider_id, request)
+    }
+
     fn requires_native_compaction(&self) -> bool {
         self.provider_id == PROVIDER_OPENAI || self.provider_id == PROVIDER_CODEX
     }

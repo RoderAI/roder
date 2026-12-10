@@ -54,6 +54,7 @@ impl Runtime {
         CompactionOptions {
             allow_repeat,
             force: false,
+            cache_expiry: None,
             hysteresis_baseline: self.compaction_hysteresis_baseline(thread_id),
             preserve_hint: None,
         }
@@ -66,6 +67,7 @@ impl Runtime {
         preserve_hint: Option<String>,
     ) -> anyhow::Result<ForceCompactOutcome> {
         let _thread_admission = self.thread_admission(thread_id).await;
+        self.cancel_idle_compaction(thread_id).await;
         let cfg = self.status().await;
         let selection = self
             .parent_model_selection_for_subagents(thread_id, turn_id)
@@ -111,6 +113,7 @@ impl Runtime {
                 CompactionOptions {
                     allow_repeat: true,
                     force: true,
+                    cache_expiry: None,
                     hysteresis_baseline: None,
                     preserve_hint: preserve_hint.filter(|text| !text.trim().is_empty()),
                 },

@@ -10,6 +10,7 @@ pub(crate) struct CompactionSummaryContext<'a> {
     pub turn_id: &'a TurnId,
     pub provider: &'a str,
     pub model: &'a str,
+    pub cache_expiry: Option<tokio::time::Instant>,
 }
 impl Runtime {
     pub(crate) async fn build_compaction_summary(
@@ -25,9 +26,16 @@ impl Runtime {
             turn_id,
             provider,
             model,
+            cache_expiry,
         } = context;
         let mut used_llm = false;
-        let mut summary = if head.is_empty() {
+        let mut summary = if let Some(expires) = cache_expiry {
+            let summary = self
+                .summarize_cached_transcript(&context, full_transcript, expires)
+                .await?;
+            used_llm = true;
+            format_llm_compaction_summary(&summary)
+        } else if head.is_empty() {
             summarize_transcript(full_transcript)
         } else if let Some(llm_summary) = self
             .summarize_compaction_head(thread_id, turn_id, provider, model, head, preserve_hint)

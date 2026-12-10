@@ -89,7 +89,7 @@ impl Runtime {
 
         let mut working = transcript;
         // Give the native provider the full window on the first attempt.
-        let prune_result = if requires_native_compaction {
+        let prune_result = if requires_native_compaction || options.cache_expiry.is_some() {
             crate::compaction::ToolOutputPruneResult {
                 items: working.clone(),
                 pruned_tool_count: 0,
@@ -159,14 +159,7 @@ impl Runtime {
         .await;
 
         match self
-            .compact_with_provider(
-                thread_id,
-                turn_id,
-                provider,
-                model,
-                &working,
-                options.preserve_hint.as_deref(),
-            )
+            .compact_with_provider(thread_id, turn_id, provider, model, &working, &options)
             .await?
         {
             crate::provider_compaction::NativeCompactionOutcome::Preempted(window) => {
@@ -225,6 +218,7 @@ impl Runtime {
                     turn_id,
                     provider,
                     model,
+                    cache_expiry: options.cache_expiry,
                 },
                 &summary_head,
                 &working,

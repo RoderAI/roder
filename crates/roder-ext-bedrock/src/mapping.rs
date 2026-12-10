@@ -21,7 +21,16 @@ pub fn build_converse_request(request: &AgentInferenceRequest) -> (Value, ToolNa
     }
 
     let is_anthropic = bedrock_is_anthropic_model(&request.model.model);
-    let wire_messages = build_messages(request, &mapper);
+    let mut wire_messages = build_messages(request, &mapper);
+    // Include conversation history in the cached prefix. System and tool
+    // checkpoints alone only discount the fixed request overhead.
+    if is_anthropic
+        && let Some(content) = wire_messages
+            .last_mut()
+            .and_then(|message| message["content"].as_array_mut())
+    {
+        content.push(json!({ "cachePoint": { "type": "default" } }));
+    }
     let has_tool_blocks = wire_messages.iter().any(|msg| {
         msg.get("content")
             .and_then(Value::as_array)
@@ -118,7 +127,7 @@ fn sanitize_bedrock_tool_name(name: &str) -> String {
     sanitized
 }
 
-fn bedrock_is_anthropic_model(model: &str) -> bool {
+pub(crate) fn bedrock_is_anthropic_model(model: &str) -> bool {
     model.to_ascii_lowercase().contains("anthropic.")
 }
 
@@ -381,6 +390,10 @@ mod tests {
         assert_eq!(msgs[2]["content"].as_array().unwrap().len(), 2);
         assert_eq!(msgs[2]["content"][0]["toolResult"]["toolUseId"], "call_1");
         assert_eq!(msgs[3]["role"], "assistant");
+        assert_eq!(
+            msgs[3]["content"].as_array().unwrap().last().unwrap()["cachePoint"]["type"],
+            "default"
+        );
 
         let sys = body["system"].as_array().unwrap();
         assert_eq!(sys[0]["text"], "You are careful.");

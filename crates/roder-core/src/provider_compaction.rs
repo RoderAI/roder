@@ -47,7 +47,7 @@ impl Runtime {
         provider: &str,
         model: &str,
         transcript: &[TranscriptItem],
-        preserve_hint: Option<&str>,
+        options: &crate::compaction::CompactionOptions,
     ) -> anyhow::Result<NativeCompactionOutcome> {
         let engine = self.engine_for(provider)?;
         let cfg = self.status().await;
@@ -63,15 +63,25 @@ impl Runtime {
         request.runtime.prompt_cache_key = Some(thread_id.clone());
         request.runtime.parallel_tool_calls = Some(true);
         request.runtime.reliability = Some(cfg.reliability.clone().into());
-        if let Some(hint) = preserve_hint {
+        if let Some(hint) = &options.preserve_hint {
             let developer = request.instructions.developer.get_or_insert_default();
             developer.push_str(&format!("\nCompaction must preserve: {hint}"));
         }
         let mut steering = self.compaction_steering(turn_id).await;
-        let attempts = cfg.reliability.provider_retry_max_attempts.max(1);
+        let attempts = if options.cache_expiry.is_some() {
+            1
+        } else {
+            cfg.reliability.provider_retry_max_attempts.max(1)
+        };
         let mut spent = 0u32;
         let mut reduced_tool_count = 0;
         while spent < attempts {
+            anyhow::ensure!(
+                options
+                    .cache_expiry
+                    .is_none_or(|expires| tokio::time::Instant::now() < expires),
+                "prompt cache window elapsed"
+            );
             request
                 .runtime
                 .reliability
@@ -218,6 +228,7 @@ impl Runtime {
                 Ok(None) => return Ok(NativeCompactionOutcome::Unsupported),
                 Err(error)
                     if engine.requires_native_compaction()
+                        && options.cache_expiry.is_none()
                         && reduced_tool_count == 0
                         && crate::compaction::is_context_overflow_failure(&error) =>
                 {
