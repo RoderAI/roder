@@ -1,7 +1,6 @@
 mod artifacts;
 mod backend;
 mod command_shell;
-mod design;
 mod discovery;
 mod echo;
 mod edit;
@@ -119,35 +118,6 @@ impl ToolContributor for BuiltinCodingToolsContributor {
         view_image::register(&mut registrar, self.workspace.clone(), self.backend.clone())?;
         artifacts::register(&mut registrar)?;
         discovery::register(&mut registrar)
-    }
-}
-
-/// The `design_*` tools for Roder's `.design` documents. Not part of the
-/// built-in coding tools: a distribution opts in to them.
-#[derive(Clone)]
-pub struct DesignToolsContributor {
-    workspace: Workspace,
-}
-
-impl DesignToolsContributor {
-    pub fn new_with_path_scope(
-        workspace: impl Into<PathBuf>,
-        path_scope: ToolPathScope,
-    ) -> anyhow::Result<Self> {
-        Ok(Self {
-            workspace: Workspace::new_with_scope(workspace.into(), path_scope)?,
-        })
-    }
-}
-
-impl ToolContributor for DesignToolsContributor {
-    fn id(&self) -> ToolProviderId {
-        "builtin-design-tools".to_string()
-    }
-
-    fn contribute(&self, registry: &mut ToolRegistry) -> anyhow::Result<()> {
-        let mut registrar = ToolRegistrar::new(registry);
-        design::register(&mut registrar, self.workspace.clone())
     }
 }
 
