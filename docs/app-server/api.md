@@ -2160,8 +2160,9 @@ Response:
 ### `thread/set_mode`
 
 Purpose: Set the live runtime default, or persist one thread's mode when
-`threadId` is supplied. The thread override survives unload and process restart
-without changing other threads. Team policy restrictions still take precedence.
+`threadId` is supplied. Roder-managed threads keep their override across unload and process restart.
+An attached external backend keeps a per-thread override for the lifetime of
+its loaded session, including while desktop windows are closed. Team policy restrictions still take precedence.
 Stored policy errors fail closed; scoped reads return an error rather than
 reporting a successful mode selection.
 

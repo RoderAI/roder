@@ -3,6 +3,7 @@ import json
 import os
 import re
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -24,41 +25,78 @@ def until(predicate, description):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
-def run(binary, root):
+def wait_label(window, label):
+    def observe():
+        state = call("get_window_state", **window, max_elements=120)
+        return label in state["tree_markdown"]
+    until(observe, label)
+
+def act(window, label, action, **params):
+    def find():
+        state = call("get_window_state", **window, max_elements=120)
+        match = re.search(r'\[(\d+)\] AX\w+ "' + re.escape(label) + r'"', state["tree_markdown"])
+        return f"{state['snapshot_id']}:{match[1]}" if match else None
+    token = until(find, label)
+    result = call("run_steps", **window, steps=[{action: dict(element_token=token, **params)}], observe={})
+    assert result["steps"][0]["ok"], result["steps"][0]
+
+def key(window, text):
+    call("press_key", **window, key=text)
+
+
+def run(binary, root, pi=False):
     config = root / "config"
     processes = []
     env = dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="4500")
 
+    options = ["--model", "roder/mock/mock"]
+    if pi:
+        options = ["--backend", "pi", "--mode", "bypass"]
+        fixture = Path(__file__).resolve().parents[1] / "crates/roder-cli/tests/pi_backend_process/fake_pi.py"
+        shutil.copyfile(fixture, root / "pi")
+        (root / "pi").chmod(0o700)
+        (root / "workspace-marker").touch()
+        env.update(PATH=str(root)+os.pathsep+env["PATH"], PI_CODING_AGENT_DIR=str(root/"pi-agent"),
+                   PI_CODING_AGENT_SESSION_DIR=str(root/"pi-sessions"), RODER_DATA_DIR=str(root/"data"))
+
     def open_client():
         trace = root / f"client-{len(processes)}.jsonl"
         proc = subprocess.Popen([binary, "--config-dir", str(config), "--record-api-transcript", str(trace), "--record-ui-frames",
-                                 "--model", "roder/mock/mock"], cwd=root, env=env)
+                                 *options], cwd=root, env=env)
         processes.append(proc)
         window = until(lambda: call("list_windows", pid=proc.pid)["windows"], "window")[0]
         return proc, {"pid": proc.pid, "window_id": window["window_id"]}
-
-    def wait_label(window, label):
-        def observe():
-            state = call("get_window_state", **window, max_elements=120)
-            return label in state["tree_markdown"]
-        until(observe, label)
-
-    def act(window, label, action, **params):
-        def find():
-            state = call("get_window_state", **window, max_elements=120)
-            match = re.search(r'\[(\d+)\] AX\w+ "' + re.escape(label) + r'"', state["tree_markdown"])
-            return f"{state['snapshot_id']}:{match[1]}" if match else None
-        token = until(find, label)
-        result = call("run_steps", **window, steps=[{action: dict(element_token=token, **params)}], observe={})
-        assert result["steps"][0]["ok"], result["steps"][0]
-
-    def key(window, text):
-        call("press_key", **window, key=text)
 
     endpoint = None
     try:
         proc, window = open_client()
         wait_label(window, 'AXTextField "Message"')
+        if pi:
+            for mode in ["Bypass", "Approve", "Accept All", "Plan"]:
+                act(window, mode, "click")
+            wait_label(window, 'AXButton "Bypass"')
+            act(window, "Message", "type_text", text="/dialogs", delay_ms=10)
+            key(window, "Return")
+            wait_label(window, 'AXButton "B"')
+            endpoint = next(config.glob("desktop/*/*/endpoint.json"))
+            original = json.loads(endpoint.read_text())
+            proc.terminate()
+            proc.wait(timeout=15)
+            proc, window = open_client()
+            act(window, "B", "click")
+            wait_label(window, "Are you sure?")
+            act(window, "No", "click")
+            wait_label(window, 'AXTextField "name"')
+            key(window, "Escape")
+            wait_label(window, "Submit answer")
+            key(window, "End")
+            key(window, "Backspace")
+            key(window, "shift+b")
+            act(window, "Submit answer", "click")
+            wait_label(window, 'AXTextField "Message"')
+            assert json.loads(endpoint.read_text()) == original
+            print("Passed. Restored an external Pi session and answered its native dialogs.")
+            return
         act(window, "mock", "click")
         wait_label(window, 'AXButton "Back"')
         act(window, "Back", "click")
@@ -171,4 +209,4 @@ def run(binary, root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="roder-gpui-cua-") as tmp:
-        run(Path(sys.argv[1]).resolve(), Path(tmp))
+        run(Path(sys.argv[1]).resolve(), Path(tmp), pi="--pi" in sys.argv[2:])

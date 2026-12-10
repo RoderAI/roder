@@ -44,9 +44,12 @@ impl AgentBackendBridge {
         // A branch reads the source from disk. Serialize prompt submission so
         // it cannot race the branch's idle-state check.
         let _lifecycle = self.terminal_lifecycle.lock().await;
+        let policy_mode = params
+            .policy_mode
+            .or(self.thread_mode(&params.thread_id).await);
         let turn_id = self
             .command(&params.thread_id, |tx| {
-                Command::Send(message, params.policy_mode, model, reasoning, tx)
+                Command::Send(message, policy_mode, model, reasoning, tx)
             })
             .await?;
         Ok(serde_json::to_value(TurnStartResult { turn_id })?)

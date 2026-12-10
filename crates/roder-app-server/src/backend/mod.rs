@@ -28,6 +28,7 @@ pub(super) struct ThreadHandle {
     thread: Arc<RwLock<Thread>>,
     commands: mpsc::Sender<Command>,
     ephemeral: bool,
+    policy_mode: Option<PolicyMode>,
 }
 
 pub(super) enum Command {
@@ -132,6 +133,21 @@ impl AgentBackendBridge {
         }
     }
 
+    pub(crate) async fn thread_mode(&self, id: &str) -> Option<PolicyMode> {
+        self.threads
+            .read()
+            .await
+            .get(id)
+            .and_then(|thread| thread.policy_mode)
+    }
+    pub(crate) async fn set_thread_mode(&self, id: &str, mode: PolicyMode) -> bool {
+        let mut threads = self.threads.write().await;
+        let Some(thread) = threads.get_mut(id) else {
+            return false;
+        };
+        thread.policy_mode = Some(mode);
+        true
+    }
     pub(crate) async fn has_thread(&self, id: &str) -> bool {
         self.threads.read().await.contains_key(id)
     }
