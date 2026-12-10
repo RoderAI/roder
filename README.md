@@ -62,15 +62,16 @@ make install
 ```
 
 On macOS, run `make flash` to build the signed local app bundle with SSH helpers
-for Mac and Linux on ARM64 and x86-64. The builder uses the repo’s mise toolchain,
-Xcode command line tools, and cargo-zigbuild (`cargo install --locked cargo-zigbuild`).
+for Mac and Linux on ARM64 and x86-64. Install mise and the Xcode command line
+tools first. Mise provides the pinned Rust, Python, Mr. Boxington, Zig, and
+cargo-zigbuild versions.
 Launch it with `open "bin/Roder Flash.app"`.
 
 For development, run `mise install` to set up the toolchain and `mise run rust:test` to run the Rust tests. [Release and contribution workflow](docs/releases.md)
 
 To build the CLI with Mr. Boxington instead of sccache, run
 `mise exec -- env -u RUSTC_WRAPPER mbx build -p roder --bin roder`.
-This is opt-in: normal Cargo and Make builds keep their existing cache setup.
+`make flash` and `make install` use Mr. Boxington; `make build` uses sccache.
 
 ## License
 
