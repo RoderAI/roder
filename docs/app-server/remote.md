@@ -72,7 +72,7 @@ Use `/remote` or `Ctrl+P -> Remote control` to open the remote pairing workflow.
 ## Desktop daemon
 
 Run `roder app-server --daemon` in the project directory to prestart the server.
-Roder Desktop also starts it on first attach. Each workspace and backend has a
+Roder Flash also starts it on first attach. Each workspace and backend has a
 loopback agent-node endpoint with a pinned server certificate and an enrolled
 desktop client certificate. The endpoint is discovered in
 `<config-dir>/desktop/<workspace hash>/<backend>/endpoint.json`. The daemon

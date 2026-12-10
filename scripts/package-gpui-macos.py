@@ -16,7 +16,7 @@ def package(binary, bundle):
         (contents / directory).mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary, contents / "MacOS/roder-gpui")
     with (contents / "Info.plist").open("wb") as file:
-        plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder",
+        plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder Flash", CFBundleDisplayName="Roder Flash",
                            CFBundleExecutable="roder-gpui", CFBundlePackageType="APPL",
                            CFBundleIconFile="Roder.icns", CFBundleShortVersionString=version,
                            CFBundleVersion=version, NSHighResolutionCapable=True,

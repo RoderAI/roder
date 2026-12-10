@@ -275,7 +275,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open Roder workspace".into()),
+            prompt: Some("Open workspace in Roder Flash".into()),
         });
         let args = std::env::args().skip(1).collect::<Vec<_>>();
         cx.spawn(async move |_, _| {

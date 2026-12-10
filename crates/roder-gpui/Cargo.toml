@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
-description = "Native GPU-rendered workspace for Roder threads"
+description = "Roder Flash, the native GPUI workspace for Roder threads"
 
 [dependencies]
 anyhow.workspace = true
