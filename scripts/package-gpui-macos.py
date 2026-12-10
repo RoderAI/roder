@@ -37,20 +37,20 @@ def package(binary, bundle, servers):
     with (contents / "Info.plist").open("wb") as file:
         plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder Flash", CFBundleDisplayName="Roder Flash",
                            CFBundleExecutable="roder-gpui", CFBundlePackageType="APPL",
-                           CFBundleIconFile="Roder.icns", CFBundleShortVersionString=version,
+                           CFBundleIconFile="RoderFlash.icns", CFBundleShortVersionString=version,
                            CFBundleVersion=version, NSHighResolutionCapable=True,
                            NSMicrophoneUsageDescription="Record voice input for your Roder thread."), file)
     with tempfile.TemporaryDirectory() as tmp:
-        icons = Path(tmp) / "Roder.iconset"
+        icons = Path(tmp) / "RoderFlash.iconset"
         icons.mkdir()
         for size in (16, 32, 128, 256, 512):
             for scale, suffix in [(1, ""), (2, "@2x")]:
                 pixels = str(size * scale)
-                subprocess.run(["sips", "-z", pixels, pixels, str(root / "docs/images/roder-app-icon.png"),
+                subprocess.run(["sips", "-z", pixels, pixels, str(root / "docs/images/roder-flash-icon.png"),
                                 "--out", str(icons / f"icon_{size}x{size}{suffix}.png")],
                                check=True, stdout=subprocess.DEVNULL)
         subprocess.run(["iconutil", "-c", "icns", str(icons), "-o",
-                        str(contents / "Resources/Roder.icns")], check=True)
+                        str(contents / "Resources/RoderFlash.icns")], check=True)
 
 
 if __name__ == "__main__":
