@@ -1,7 +1,7 @@
 # Roder Flash
 
 A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app in Applications and run `roder flash` from your project. From a source checkout,
-run `cargo run -p roder-gpui`. Use **New tab** to start another thread and
+run `cargo run -p roder-gpui`. Use **New thread** in the sidebar to start another thread and
 **Threads** to open saved conversations. **Commands** opens the command palette.
 
 The first tab starts a local app-server daemon for the workspace and selected
@@ -25,7 +25,7 @@ The same test accepts `--pi` to exercise the Pi process adapter with the
 repository's external backend fixture, including selection, confirmation,
 cancellation, multiline editing and restoring a pending request.
 
-Drop image files into a conversation to attach them. Click a thumbnail for a
+Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. The model control opens a searchable picker with the backend’s available models and reasoning levels. During a turn, **Return** queues a follow-up. Use **Edit**, **Remove**, or **Steer** on a queued item. Click a thumbnail for a
 full-size window, drag it to the composer to reuse it, or drag it to Finder to
 copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.

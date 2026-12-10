@@ -101,7 +101,7 @@ pub(in crate::app) fn should_handle_key_event(key: KeyEvent) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::app) enum ImageAttachment {
+pub(in crate::app) enum PromptAttachment {
     File(PathBuf),
     Inline(InputImage),
 }
@@ -156,7 +156,7 @@ pub(in crate::app) struct SelectableLine {
     pub(in crate::app) text: String,
 }
 
-impl ImageAttachment {
+impl PromptAttachment {
     pub(in crate::app) fn new(path: PathBuf) -> Self {
         Self::File(path)
     }
@@ -166,6 +166,10 @@ impl ImageAttachment {
             Self::File(path) => Some(path),
             Self::Inline(_) => None,
         }
+    }
+
+    pub(in crate::app) fn is_image(&self) -> bool {
+        self.path().is_none_or(super::prompt_queue::is_image_path)
     }
 
     pub(in crate::app) fn label(&self) -> String {

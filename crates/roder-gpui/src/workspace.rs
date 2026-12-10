@@ -1,10 +1,8 @@
 mod disclosures;
 mod keyboard;
+mod sidebar;
 use crate::session::{SavedSession, SavedTab};
-use crate::{
-    input,
-    theme::{BAR, GROUND},
-};
+use crate::{input, theme::GROUND};
 use crossterm::event::{Event, KeyEventKind};
 use gpui::{prelude::*, *};
 use roder_tui::{NativeInput, NativeSurface, NativeViewState};
@@ -192,7 +190,7 @@ impl Workspace {
                                 } else {
                                     f.attachments
                                         .iter()
-                                        .filter_map(|(_, p)| p.clone())
+                                        .filter_map(|(_, p, _)| p.clone())
                                         .collect()
                                 },
                                 draft: if tab.restoring_draft {
@@ -281,7 +279,7 @@ impl Workspace {
         self.send(NativeInput::Event(event));
     }
 
-    pub(crate) fn attach_images(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn attach_files(&mut self, cx: &mut Context<Self>) {
         let Some(port) = self
             .tabs
             .iter()
@@ -294,11 +292,11 @@ impl Workspace {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Attach images".into()),
+            prompt: Some("Add files".into()),
         });
         cx.spawn(async move |_, _| {
             if let Ok(Ok(Some(paths))) = paths.await {
-                let _ = port.send(NativeInput::AttachImages(paths));
+                let _ = port.send(NativeInput::AttachFiles(paths));
             }
         })
         .detach();
@@ -324,75 +322,6 @@ impl Workspace {
             anyhow::Ok(())
         })
         .detach_and_log_err(cx);
-    }
-    fn toolbar(&self, colors: crate::theme::ChromeColors, cx: &Context<Self>) -> Div {
-        let mut tabs = div()
-            .id("tabs")
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .overflow_x_scroll()
-            .gap_1();
-        for tab in &self.tabs {
-            let id = tab.id;
-            let label = tab
-                .frame
-                .as_ref()
-                .map_or_else(|| format!("Thread {id}"), |f| f.title.clone());
-            tabs = tabs.child(
-                control(("tab", id), label)
-                    .role(Role::Tab)
-                    .when(id == self.active, |d| {
-                        d.bg(colors.selected).text_color(colors.selected_ink)
-                    })
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.selection.clear();
-                        app.composition = None;
-                        app.active = id;
-                        app.persist();
-                        w.focus(&app.focus, cx);
-                        cx.notify();
-                    })),
-            );
-        }
-        div()
-            .h(px(BAR))
-            .px(px(18.))
-            .gap_1()
-            .flex()
-            .items_center()
-            .flex_none()
-            .bg(colors.panel)
-            .border_b_1()
-            .border_color(colors.border)
-            .child(
-                control("workspace-folder", self.project.clone())
-                    .aria_label("Open workspace folder")
-                    .text_color(colors.muted)
-                    .on_click(cx.listener(|app, _, _, cx| app.open_folder(cx))),
-            )
-            .child(div().h(px(16.)).w(px(1.)).bg(colors.border).mx_1())
-            .child(tabs)
-            .child(
-                control("new-tab", "+  New tab")
-                    .on_click(cx.listener(|app, _, w, cx| app.add(None, w, cx))),
-            )
-            .child(
-                control("threads", "Threads")
-                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Threads))),
-            )
-            .child(
-                control("commands", "Commands")
-                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
-            )
-            .child(
-                control("close", "×")
-                    .aria_label("Close tab")
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.remove(app.active);
-                        cx.notify();
-                    })),
-            )
     }
 }
 
@@ -431,7 +360,60 @@ impl Render for Workspace {
                 .into_any_element(),
             Some(t) => match &t.frame {
                 Some(f) if f.panel.is_some() => {
-                    crate::conversation::panel(f, &self.focus, cx).into_any_element()
+                    crate::panels::panel(f, &self.focus, cx).into_any_element()
+                }
+                Some(f)
+                    if f.palette.as_ref().is_some_and(|p| {
+                        p.filter.as_deref() == Some("models")
+                            && p.sources.iter().all(|(id, _)| id == "models")
+                    }) =>
+                {
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(crate::conversation::conversation(
+                            f.clone(),
+                            &t.chat_scroll,
+                            &self.focus,
+                            &self.project,
+                            self,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .occlude()
+                                .id("dismiss-models")
+                                .on_click(
+                                    cx.listener(|app, _, _, _| app.send(NativeInput::CloseModels)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .occlude()
+                                .right_5()
+                                .bottom(px(92.))
+                                .max_w_full()
+                                .w(px(370.))
+                                .h(px(320.))
+                                .rounded_xl()
+                                .overflow_hidden()
+                                .shadow_lg()
+                                .border_1()
+                                .border_color(colors.border)
+                                .child(crate::palette::panel(
+                                    f.clone(),
+                                    &self.scroll,
+                                    &self.focus,
+                                    cx,
+                                )),
+                        )
+                        .into_any_element()
                 }
                 Some(f) if f.palette.is_some() => {
                     crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx)
@@ -466,7 +448,6 @@ impl Render for Workspace {
             .id("workspace")
             .size_full()
             .flex()
-            .flex_col()
             .bg(rgb(GROUND))
             .text_color(colors.ink)
             .when(!field_focused, |d| d.track_focus(&self.focus))
@@ -476,8 +457,16 @@ impl Render for Workspace {
                     app.event(event);
                 }
             }))
-            .child(self.toolbar(colors, cx))
-            .child(view)
+            .child(self.sidebar(colors, window.viewport_size().width < px(820.), cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(view),
+            )
             .child(input)
     }
 }

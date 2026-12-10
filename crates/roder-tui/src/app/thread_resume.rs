@@ -339,10 +339,10 @@ where
     fn push_item(&mut self, item: &Item) {
         match item {
             Item::UserMessage { text, images, .. } => {
-                let display = text.clone();
+                let display = super::file_context::display(text);
                 self.last_user_prompt = Some(PendingPrompt::with_images(
                     display.clone(),
-                    display.clone(),
+                    text.clone(),
                     images.clone(),
                 ));
                 self.timeline.restore_user(display, images, false);
@@ -407,7 +407,8 @@ where
     fn prepend_item(&mut self, item: &Item) {
         match item {
             Item::UserMessage { text, images, .. } => {
-                self.timeline.restore_user(text.clone(), images, true);
+                self.timeline
+                    .restore_user(super::file_context::display(text), images, true);
             }
             Item::AgentMessage { text, phase, .. } => {
                 self.timeline.prepend_assistant(text.clone(), phase.clone());

@@ -4,6 +4,7 @@ mod images;
 mod input;
 mod markdown;
 mod palette;
+mod panels;
 mod selection;
 mod session;
 mod text_input;

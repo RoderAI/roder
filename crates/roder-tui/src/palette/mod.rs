@@ -27,6 +27,7 @@ pub enum PaletteAction {
         thread_id: ThreadId,
         from_turn_id: Option<String>,
     },
+    SelectModelRoute(String),
     SwitchModel {
         provider: String,
         model: String,

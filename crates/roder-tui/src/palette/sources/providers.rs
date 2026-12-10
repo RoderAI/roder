@@ -37,7 +37,25 @@ fn picker_providers(providers: &ProvidersListResult) -> Vec<&roder_protocol::Pro
 
 pub fn model_source(providers: &ProvidersListResult) -> StaticPaletteSource {
     let backend_id = providers.active_backend.as_str();
-    let mut entries = Vec::new();
+    let mut entries: Vec<_> = providers
+        .routing_options
+        .iter()
+        .map(|route| {
+            (
+                PaletteItem {
+                    id: format!("route:{}", route.id),
+                    title: route.label.clone(),
+                    subtitle: Some(format!(
+                        "{}/{}",
+                        route.baseline.provider, route.baseline.model
+                    )),
+                    keywords: vec!["auto".into(), "routing".into()],
+                    icon: Some('*'),
+                },
+                PaletteAction::SelectModelRoute(route.id.clone()),
+            )
+        })
+        .collect();
     for provider in picker_providers(providers) {
         if provider.models.is_empty() {
             let model = providers.active_model.clone();
