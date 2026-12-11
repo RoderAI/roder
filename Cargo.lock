@@ -6584,7 +6584,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.12"
+version = "0.7.13"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -6660,7 +6660,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.8.5"
+version = "0.8.6"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -6833,7 +6833,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.6.12"
+version = "0.6.13"
 dependencies = [
  "anyhow",
  "async-trait",
