@@ -1,3 +1,9 @@
+## 0.8.6 (2026-12-11)
+
+### Fixes
+
+- Include OpenAI and Google image providers in the base CLI. Require an explicit or configured provider instead of silently returning a transparent test pixel.
+
 ## 0.8.5 (2026-12-11)
 
 ### Fixes
