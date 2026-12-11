@@ -1,11 +1,8 @@
----
-roder-app-client: minor
-roder-app-server: patch
-roder-tui: minor
-roder: patch
----
+## 0.1.1 (2026-12-11)
 
-# Build the TUI independently of the app server
+### Features
+
+#### Build the TUI independently of the app server
 
 Move the shared client into `roder-app-client` so server-only changes no
 longer require recompiling the TUI. Use `make install-fast` for incremental
