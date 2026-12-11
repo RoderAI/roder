@@ -9,10 +9,13 @@ The configurator binary is `roder-configure`.
 What a Roder binary contains is decided at build time by Cargo features on `roder` (the CLI crate) and `roder-extension-host`. A feature that is off leaves its extension out of the build, so its tools, providers, and commands never appear.
 
 - `base` (the default) is what the released `roder` binary, npm package, and Homebrew formula ship: Anthropic, Amazon Bedrock, Claude Code, Gemini, xAI, OpenRouter, and roder.cloud, the Docker runner, and the cua desktop tools (enabled through `[cua] enabled = true`). Every build also includes OpenAI Responses and the Codex, Claude Code, and Pi agent backends, custom OpenAI-compatible providers, git, plan mode, the task ledger, verification, subagents, process tasks, process-hosted extensions, the local runner, MCP, the inference router, terminal and desktop notifications, GitHub review, fork rift, JSONL sessions, and web search through Tavily.
+- The base CLI also enables `images` (OpenAI and Google). Custom builds without
+  `base` can enable `images` separately. Generation requires a requested or
+  configured provider; see [image configuration](roder-image-generation-providers.md).
 - `full` turns on every extension.
 - Each opt-in extension has its own feature:
   - Providers: `vertex`, `opencode`, `fireworks`, `cursor`, `xiaomi-mimo`, `kimi-code`, `synthetic`, `deepseek`, `hopper`, and (CLI only) `antigravity`.
-  - Tools: `webwright`, `jev`, `chrome`, `browser-use`, `knowledge`, `memory`, `honcho`, `embeddings`, `images`, `speech`.
+  - Tools: `webwright`, `jev`, `chrome`, `browser-use`, `knowledge`, `memory`, `honcho`, `embeddings`, `speech`.
   - Search backends: `firecrawl-search`, `parallel-search`, `perplexity-search`, `synthetic-search`.
   - Runners: `runner-blaxel`, `runner-cloudflare`, `runner-daytona`, `runner-e2b`, `runner-modal`, `runner-runloop`, `runner-sprites`, `runner-vercel`, or all of them with `hosted-runners`.
   - Session stores: `mysql-session`, `postgres-session`.
