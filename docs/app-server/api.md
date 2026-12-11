@@ -4831,7 +4831,7 @@ Response:
 
 ```json
 {
-  "defaultProvider": "fake",
+  "defaultProvider": "",
   "providers": [
     {
       "id": "openai",
@@ -4922,8 +4922,9 @@ Behavior:
   inline images before the provider call), `count`, `aspectRatio`, `size`,
   `imageSize`, `quality`, `outputFormat`, `background`, `outputCompression`,
   `moderation`, and bounded `providerOptions`.
-- Defaults come from `[media.image_generation]`; without configuration the
-  offline `fake` provider is used so the method works with no network access.
+- `defaultProvider` is empty unless `[media.image_generation] default_provider`
+  is set. Without a default, generation requires an explicit `provider`.
+  Select `fake` only for offline tests; it returns a transparent pixel.
 - Each generated output is written to the media artifact store first, then
   `media/artifactCreated` and `media/previewReady` notifications are emitted
   (with `threadId` from params, or empty for unscoped generations; `turnId` is
