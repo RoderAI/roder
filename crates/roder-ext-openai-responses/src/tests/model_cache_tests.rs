@@ -1,10 +1,11 @@
 use std::fs;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use roder_api::catalog::PROVIDER_OPENROUTER;
 use roder_api::inference::{InferenceEngine, InferenceProviderContext, ModelDescriptor};
 
 use crate::engine::OpenAiResponsesEngine;
-use crate::model_cache::{discover_models, save_cached_models};
+use crate::model_cache::{discover_models, discover_models_for_provider, save_cached_models};
 
 #[tokio::test]
 async fn model_discovery_reads_models_endpoint() {
@@ -20,6 +21,23 @@ async fn model_discovery_reads_models_endpoint() {
     assert_eq!(models.len(), 1);
     assert_eq!(models[0].id, "custom-alpha");
     assert_eq!(models[0].name, "Custom Alpha");
+}
+
+#[tokio::test]
+async fn openrouter_discovery_omits_retired_astra_routes() {
+    let base_url = super::spawn_models_server(vec![(
+        "/models",
+        200,
+        r#"{"data":[{"id":"openai/gpt-6-astra"},{"id":"openai/gpt-6.2-astra-pro:batch"},{"id":"openai/gpt-6.3-astra"}]}"#,
+    )])
+    .await;
+
+    let models = discover_models_for_provider(PROVIDER_OPENROUTER, &base_url, None)
+        .await
+        .unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "openai/gpt-6.3-astra");
+    assert_eq!(models[0].context_window, Some(1_050_000));
 }
 
 #[tokio::test]

@@ -57,10 +57,9 @@ async fn providers_list_exposes_current_codex_subscription_roster_and_ultra_sele
             .map(|model| model.id.as_str())
             .collect::<Vec<_>>(),
         vec![
-            "gpt-6.2-astra",
+            "gpt-6.3-astra",
             "gpt-6.2-sol",
             "gpt-6.1-terra",
-            "gpt-6-astra",
             "gpt-6.1-sol",
             "gpt-6-luna",
         ]

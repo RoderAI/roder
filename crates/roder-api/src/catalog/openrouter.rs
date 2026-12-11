@@ -236,10 +236,10 @@ pub(super) const OPENAI_GPT_6_LUNA: ModelCatalogEntry = openrouter_model(
     EDIT_TOOL_PATCH,
 );
 
-pub(super) const OPENAI_GPT_6_ASTRA: ModelCatalogEntry = openrouter_model(
-    "openai/gpt-6-astra",
-    "GPT-6 Astra",
-    "OpenRouter route for GPT-6 Astra (openai): 1M-token context, up to 128K output tokens, tool use, image input, reasoning.",
+pub(super) const OPENAI_GPT_63_ASTRA: ModelCatalogEntry = openrouter_model(
+    "openai/gpt-6.3-astra",
+    "GPT-6.3 Astra",
+    "OpenRouter route for GPT-6.3 Astra: 1.05M-token context, up to 128K output tokens, tool use, image input, reasoning.",
     1_050_000,
     REASONING_MEDIUM,
     OPENROUTER_REASONING,

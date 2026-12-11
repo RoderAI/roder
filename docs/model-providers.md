@@ -2,7 +2,7 @@
 
 Roder model references use canonical `<backend>/<provider>/<model_id>` format,
 for example `roder/openai/gpt-6-sol`, `roder/synthetic/syn:large:text`,
-`codex/openai/gpt-6.2-astra`, `claude-code/anthropic/sonnet`, or
+`codex/openai/gpt-6.3-astra`, `claude-code/anthropic/sonnet`, or
 `pi/anthropic/claude-sonnet-4-5`. Select a model from the TUI picker (`Ctrl+P`),
 switch live or across backends with `/model <backend>/<provider>/<model_id>` or
 `/backend`, launch directly with `roder --model <backend>/<provider>/<model_id>`,

@@ -131,7 +131,7 @@ read line
 read line
 printf '%s\n' '{"id":2,"result":{"config":{"model":"gpt-6.2-sol","model_reasoning_effort":"high"}}}'
 read line
-printf '%s\n' '{"id":3,"result":{"data":[{"model":"gpt-6.2-sol","displayName":"GPT-6.2 Sol","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"medium"},{"reasoningEffort":"high"}]},{"model":"custom-model","modelProvider":"azure","displayName":"Custom"}]}}'
+printf '%s\n' '{"id":3,"result":{"data":[{"model":"gpt-6.2-sol","displayName":"GPT-6.2 Sol","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"medium"},{"reasoningEffort":"high"}]},{"model":"gpt-6.2-astra"},{"model":"custom-model","modelProvider":"azure","displayName":"Custom"}]}}'
 "##;
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();

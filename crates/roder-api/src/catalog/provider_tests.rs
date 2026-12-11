@@ -52,10 +52,9 @@ fn catalog_contains_roder_visible_models() {
     assert_eq!(
         ids,
         vec![
-            "gpt-6.2-astra",
+            "gpt-6.3-astra",
             "gpt-6.2-sol",
             "gpt-6.1-terra",
-            "gpt-6-astra",
             "gpt-6.1-sol",
             "gpt-6-luna",
             "claude-fable-5-2",
@@ -131,7 +130,7 @@ fn catalog_contains_roder_visible_models() {
             "openai/gpt-6.1-terra",
             "openai/gpt-6.1-sol",
             "openai/gpt-6-luna",
-            "openai/gpt-6-astra",
+            "openai/gpt-6.3-astra",
             "google/gemini-3.8-flash",
             "google/gemini-3.7-flash",
             "deepseek/deepseek-v4-pro-0813",

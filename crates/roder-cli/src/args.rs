@@ -205,7 +205,7 @@ pub(crate) fn parse_backend(value: &str) -> anyhow::Result<Backend> {
 pub(crate) fn parse_model_ref_arg(value: &str) -> anyhow::Result<(Backend, ModelRef)> {
     let model_ref = ModelRef::parse_or_auto(value).map_err(|_| {
         anyhow::anyhow!(
-            "invalid --model {value:?}; expected 'auto' or canonical '<backend>/<provider>/<model_id>' (for example roder/anthropic/claude-sonnet-5 or codex/openai/gpt-6.2-astra)"
+            "invalid --model {value:?}; expected 'auto' or canonical '<backend>/<provider>/<model_id>' (for example roder/anthropic/claude-sonnet-5 or codex/openai/gpt-6.3-astra)"
         )
     })?;
     let backend = parse_backend(&model_ref.backend)?;

@@ -31,6 +31,24 @@ pub fn models_for_codex(include_hidden: bool) -> Vec<ModelDescriptor> {
         .collect()
 }
 
+/// Older Astra models that upstream discovery must not add back to the picker.
+pub fn is_retired_astra_model(provider: &str, model: &str) -> bool {
+    let id = match provider {
+        PROVIDER_OPENAI | PROVIDER_CODEX => model,
+        PROVIDER_OPENROUTER => {
+            let Some(route) = model.strip_prefix("openai/") else {
+                return false;
+            };
+            route.split_once(':').map_or(route, |(id, _)| id)
+        }
+        _ => return false,
+    };
+    matches!(
+        id,
+        "gpt-6-astra" | "gpt-6-astra-pro" | "gpt-6.2-astra" | "gpt-6.2-astra-pro"
+    )
+}
+
 /// Strictly resolve a native `roder` catalog entry by canonical `(provider, model_id)`.
 ///
 /// Unlike legacy id-only lookups, unknown or mismatched providers never fall

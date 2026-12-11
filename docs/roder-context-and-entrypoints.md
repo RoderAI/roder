@@ -13,7 +13,7 @@ Roder treats context as a measured runtime resource. Context assembly emits trac
 ## OpenAI and Codex Context Windows
 
 The OpenAI and Codex model pickers include `gpt-6.2-sol` (GPT-6.2 Sol) and
-`gpt-6.2-astra` (GPT-6.2 Astra). Native GPT-6 and GPT-5.6 models default to a
+`gpt-6.3-astra` (GPT-6.3 Astra). Native GPT-6 and GPT-5.6 models default to a
 500,000-token context window and support a configured window up to 872,000
 tokens. These defaults match the local Codex model catalog; they are not a
 guarantee that an account has access to a particular model.

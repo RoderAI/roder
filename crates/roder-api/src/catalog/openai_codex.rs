@@ -55,29 +55,6 @@ const GPT_56_LUNA_REASONING: &[ReasoningOption] = &[
     },
 ];
 
-const GPT_6_REASONING: &[ReasoningOption] = &[
-    ReasoningOption {
-        effort: REASONING_LOW,
-        description: "Fast responses with lighter reasoning",
-    },
-    ReasoningOption {
-        effort: REASONING_MEDIUM,
-        description: "Balances speed and reasoning depth for everyday tasks",
-    },
-    ReasoningOption {
-        effort: REASONING_HIGH,
-        description: "Greater reasoning depth for complex problems",
-    },
-    ReasoningOption {
-        effort: REASONING_XHIGH,
-        description: "Extra high reasoning depth for complex problems",
-    },
-    ReasoningOption {
-        effort: REASONING_MAX,
-        description: "Maximum reasoning depth for the hardest problems",
-    },
-];
-
 const GPT_6_SOL_LUNA_REASONING: &[ReasoningOption] = &[
     ReasoningOption {
         effort: REASONING_NONE,
@@ -105,11 +82,11 @@ const GPT_6_SOL_LUNA_REASONING: &[ReasoningOption] = &[
     },
 ];
 
-pub(super) const GPT_62_ASTRA: ModelCatalogEntry = openai_codex_model(
-    "gpt-6.2-astra",
-    "GPT-6.2 Astra",
+pub(super) const GPT_63_ASTRA: ModelCatalogEntry = openai_codex_model(
+    "gpt-6.3-astra",
+    "GPT-6.3 Astra",
     "OpenAI's most capable model for complex reasoning and coding.",
-    REASONING_LOW,
+    REASONING_MEDIUM,
     GPT_56_REASONING,
     500_000,
     872_000,
@@ -121,16 +98,6 @@ pub(super) const GPT_62_SOL: ModelCatalogEntry = openai_codex_model(
     "Everyday coding and agentic work balancing intelligence and cost.",
     REASONING_LOW,
     GPT_56_REASONING,
-    500_000,
-    872_000,
-);
-
-pub(super) const GPT_6_ASTRA: ModelCatalogEntry = openai_codex_model(
-    "gpt-6-astra",
-    "GPT-6-Astra",
-    "OpenAI's most capable model, built for the hardest end-to-end work.",
-    REASONING_HIGH,
-    GPT_6_REASONING,
     500_000,
     872_000,
 );
@@ -252,9 +219,9 @@ mod tests {
     use crate::{PROVIDER_CODEX, lookup_provider_model, models_for_codex, models_for_provider};
 
     #[test]
-    fn gpt_62_models_are_selectable_with_reasoning_and_context_metadata() {
+    fn current_astra_and_sol_are_selectable_with_reasoning_and_context_metadata() {
         for (id, name, default_reasoning) in [
-            ("gpt-6.2-astra", "GPT-6.2 Astra", REASONING_LOW),
+            ("gpt-6.3-astra", "GPT-6.3 Astra", REASONING_MEDIUM),
             ("gpt-6.2-sol", "GPT-6.2 Sol", REASONING_LOW),
         ] {
             for provider in [PROVIDER_OPENAI, PROVIDER_CODEX] {

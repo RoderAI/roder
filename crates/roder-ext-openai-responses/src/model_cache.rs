@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use roder_api::catalog::{
     OPENROUTER_REASONING, PROVIDER_FIREWORKS, PROVIDER_OPENAI, PROVIDER_OPENROUTER, PROVIDER_XAI,
-    REASONING_MEDIUM, lookup_provider_model,
+    REASONING_MEDIUM, is_retired_astra_model, lookup_provider_model,
 };
 use roder_api::inference::{ModelDescriptor, ReasoningEffortDescriptor};
 use serde::{Deserialize, Serialize};
@@ -122,7 +122,7 @@ fn models_from_response(provider_id: &str, body: ModelsResponse) -> Vec<ModelDes
         .into_iter()
         .filter_map(|model| {
             let id = model.id.trim();
-            if id.is_empty() {
+            if id.is_empty() || is_retired_astra_model(provider_id, id) {
                 return None;
             }
             // Prefer built-in catalog metadata (context window + reasoning
@@ -162,12 +162,16 @@ fn models_from_response(provider_id: &str, body: ModelsResponse) -> Vec<ModelDes
 
 pub fn cached_models(provider_id: &str, base_url: &str) -> anyhow::Result<CachedProviderModels> {
     let cache: ModelsCacheFile = serde_json::from_str(&fs::read_to_string(cache_path())?)?;
-    cache
+    let mut entry = cache
         .providers
         .get(provider_id)
         .filter(|entry| entry.base_url.trim_end_matches('/') == base_url.trim_end_matches('/'))
         .cloned()
-        .ok_or_else(|| anyhow::anyhow!("no cached models for {provider_id}"))
+        .ok_or_else(|| anyhow::anyhow!("no cached models for {provider_id}"))?;
+    entry
+        .models
+        .retain(|model| !is_retired_astra_model(provider_id, &model.id));
+    Ok(entry)
 }
 
 pub fn save_cached_models(

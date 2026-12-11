@@ -12,9 +12,10 @@ per-request `service_tier_override` takes precedence. Leave the config field
 unset to use OpenAI's default behavior.
 
 [OpenAI Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode)
-is available for supported models including `gpt-6-astra` and `gpt-6.1-sol`,
-with separate pricing and rate limits. The config does not change the selected
-model. The tier actually served remains recorded in `TokenUsage.service_tier`.
+is available for supported models such as `gpt-6.1-sol`, with separate pricing
+and rate limits. GPT-6.3 Astra does not support Ultrafast. The config does not
+change the selected model. The tier actually served remains recorded in
+`TokenUsage.service_tier`.
 
 This setting applies to the `openai` API provider. OpenRouter has its own
 `[providers.openrouter] service_tier` setting; Codex subscription requests do not

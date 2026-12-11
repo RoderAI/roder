@@ -69,8 +69,8 @@ fn gemini_38_flash_is_offered_on_both_google_providers() {
 
 #[test]
 fn provider_model_lists_match_roder_catalog() {
-    assert_eq!(models_for_provider(PROVIDER_OPENAI, false).len(), 6);
-    assert_eq!(models_for_codex(false).len(), 6);
+    assert_eq!(models_for_provider(PROVIDER_OPENAI, false).len(), 5);
+    assert_eq!(models_for_codex(false).len(), 5);
     assert_eq!(models_for_provider(PROVIDER_ANTHROPIC, false).len(), 11);
     assert_eq!(models_for_provider(PROVIDER_CLAUDE_CODE, false).len(), 13);
     assert_eq!(models_for_provider(PROVIDER_GEMINI, false).len(), 7);
