@@ -18,8 +18,22 @@ fn request(prompt: &str) -> MediaGenerationRequest {
 }
 
 #[tokio::test]
-async fn fake_image_generation_persists_artifacts_in_store() {
+async fn unconfigured_generation_never_creates_a_placeholder() {
     let (config, dir) = temp_config();
+    let service = MediaGenerationService::new(Vec::new(), config);
+    assert_eq!(service.default_provider_id(), None);
+    let error = service
+        .generate_image(request("cover art"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("roder media providers"));
+    assert!(!dir.exists());
+}
+
+#[tokio::test]
+async fn fake_image_generation_persists_artifacts_in_store() {
+    let (mut config, dir) = temp_config();
+    config.default_provider = Some(FAKE_MEDIA_PROVIDER_ID.to_owned());
     let service = MediaGenerationService::new(Vec::new(), config);
 
     let response = service
@@ -201,7 +215,7 @@ async fn media_generate_image_tool_returns_canonical_payload() {
             ToolCall {
                 id: "call".to_string(),
                 name: "media_generate_image".to_string(),
-                arguments: json!({ "prompt": "tiny" }),
+                arguments: json!({ "prompt": "tiny", "provider": "fake" }),
                 raw_arguments: "{}".to_string(),
                 thread_id: "thread".to_string(),
                 turn_id: "turn".to_string(),

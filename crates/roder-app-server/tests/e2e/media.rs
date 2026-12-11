@@ -112,7 +112,7 @@ async fn media_image_generation_lists_providers_generates_reads_and_attaches() {
     // first-party providers (unconfigured without keys).
     let providers: MediaImageProvidersListResult =
         request(&client, "media/image/providers/list", None).await;
-    assert_eq!(providers.default_provider, "fake");
+    assert!(providers.default_provider.is_empty());
     let ids: Vec<&str> = providers
         .providers
         .iter()
