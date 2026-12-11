@@ -75,11 +75,8 @@ impl MediaGenerationService {
             .collect()
     }
 
-    pub fn default_provider_id(&self) -> String {
-        self.config
-            .default_provider
-            .clone()
-            .unwrap_or_else(|| FAKE_MEDIA_PROVIDER_ID.to_string())
+    pub fn default_provider_id(&self) -> Option<&str> {
+        self.config.default_provider.as_deref()
     }
 
     pub fn store(&self) -> anyhow::Result<MediaArtifactStore> {
@@ -126,8 +123,15 @@ impl MediaGenerationService {
 
         let provider_id = request
             .provider
-            .clone()
-            .unwrap_or_else(|| self.default_provider_id());
+            .as_deref()
+            .or_else(|| self.default_provider_id())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "No default image provider. Run `roder media providers` and select a live \
+                     provider explicitly or set [media.image_generation] default_provider in \
+                     config.toml. The fake provider only produces a transparent test pixel."
+                )
+            })?;
         let provider = self
             .providers
             .iter()
@@ -139,13 +143,13 @@ impl MediaGenerationService {
                 )
             })?;
 
-        if request.model.is_none() && provider_id == self.default_provider_id() {
+        if request.model.is_none() && Some(provider_id) == self.default_provider_id() {
             request.model = self.config.default_model.clone();
         }
 
+        request.provider = Some(provider_id.to_owned());
         let store = self.store()?;
         self.resolve_input_artifacts(&store, &mut request)?;
-        request.provider = Some(provider_id);
 
         let prompt = request.prompt.clone();
         let batch = provider.generate_image(request).await?;
@@ -346,7 +350,7 @@ impl ToolExecutor for MediaGenerateImageTool {
                 "type": "object",
                 "properties": {
                     "prompt": { "type": "string", "description": "Text description of the image(s) to generate." },
-                    "provider": { "type": "string", "description": "Image provider id (e.g. openai, google, fake). Defaults to the configured provider." },
+                    "provider": { "type": "string", "description": "Image provider id (openai or google). Required unless a default is configured. Use fake only for explicit offline tests; it returns a transparent pixel." },
                     "model": { "type": "string", "description": "Image model id, e.g. gpt-image-2 or gemini-3.1-flash-image." },
                     "action": { "type": "string", "enum": ["auto", "generate", "edit"] },
                     "inputArtifacts": { "type": "array", "items": { "type": "string" }, "description": "Roder media artifact ids used as reference/edit inputs." },

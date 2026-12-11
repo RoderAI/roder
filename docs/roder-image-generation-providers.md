@@ -64,8 +64,11 @@ api_key_env = "GEMINI_API_KEY"
 default_model = "gemini-3.1-flash-image"
 ```
 
-- Without configuration, the deterministic offline `fake` provider is the
-  default, so image generation works in tests and offline profiles.
+- The base CLI includes OpenAI and Google image providers. Run `roder media
+  providers` to check availability. Without a configured default, the provider
+  listing reports an empty `defaultProvider` and generation requires an explicit
+  provider. Use `--provider fake` only for offline tests: it returns a transparent
+  pixel, not artwork.
 - API keys are resolved from `api_key_env` (when set), the standard provider
   keys (`OPENAI_API_KEY`; `GEMINI_API_KEY`, `GEMINI_API_TOKEN`, or
   `GOOGLE_API_KEY`), and the provider menu. Keys are never written to

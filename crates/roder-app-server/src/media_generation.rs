@@ -14,7 +14,7 @@ impl AppServer {
     ) -> Result<serde_json::Value, JsonRpcError> {
         let service = self.runtime.media_generation();
         Ok(serde_json::to_value(MediaImageProvidersListResult {
-            default_provider: service.default_provider_id(),
+            default_provider: service.default_provider_id().unwrap_or_default().to_owned(),
             providers: service.provider_descriptors(),
         })
         .unwrap())

@@ -9,7 +9,7 @@ Roder models generated images and videos as provider-neutral media artifacts. Pr
 - `media_describe`: inspect artifact metadata without reading bytes.
 - `media_attach`: convert artifact bytes into an attachment payload.
 
-`media_generate_image` routes through first-class image generation providers (`openai`, `google`) registered as extension-host media generators, falling back to the deterministic offline `fake` provider when nothing is configured. Live image generation requires per-provider API keys (`OPENAI_API_KEY`; `GEMINI_API_KEY` or `GEMINI_API_TOKEN`), and live tests stay opt-in behind `RODER_OPENAI_IMAGE_LIVE=1` / `RODER_GEMINI_IMAGE_LIVE=1`.
+`media_generate_image` uses the requested provider or `[media.image_generation] default_provider`. Without either it reports a configuration error. Select `fake` explicitly for offline tests only. The base CLI includes `openai` and `google`. Live image generation requires per-provider API keys (`OPENAI_API_KEY`; `GEMINI_API_KEY` or `GEMINI_API_TOKEN`), and live tests stay opt-in behind `RODER_OPENAI_IMAGE_LIVE=1` / `RODER_GEMINI_IMAGE_LIVE=1`.
 
 ## Storage
 
