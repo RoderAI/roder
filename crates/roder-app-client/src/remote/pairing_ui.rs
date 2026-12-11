@@ -4,7 +4,7 @@ use qrcode::QrCode;
 use qrcode::render::unicode;
 use serde::{Deserialize, Serialize};
 
-use super::auth::base64_url_no_pad;
+use super::token::base64_url_no_pad;
 use super::{REMOTE_PROTOCOL, RemoteServerHandle};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

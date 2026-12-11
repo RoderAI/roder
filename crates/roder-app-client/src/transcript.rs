@@ -12,7 +12,7 @@ use roder_protocol::{JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use serde_json::Value;
 use tokio::sync::broadcast;
 
-use crate::client::{AppClient, AppEventReceiver, AppNotificationReceiver};
+use crate::{AppClient, AppEventReceiver, AppNotificationReceiver};
 
 /**
  * Redacts recorded API traffic before it reaches the transcript: default

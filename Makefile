@@ -13,7 +13,6 @@ VERSION ?=
 # Respect CARGO_TARGET_DIR when set (e.g. ~/.cargo-target.noindex); default to ./target.
 CARGO_TARGET_DIR ?= target
 CARGO_DEBUG_BIN := $(CARGO_TARGET_DIR)/debug/roder
-CARGO_RELEASE_BIN := $(CARGO_TARGET_DIR)/release/roder
 # Do not share the default sccache port (4226). A mismatched server makes every
 # compile warn, fall back to a local compile, and can write empty object files.
 export SCCACHE_SERVER_PORT ?= 4228
@@ -22,14 +21,16 @@ export SCCACHE_SERVER_PORT ?= 4228
 ifeq ($(shell command -v mise >/dev/null 2>&1 && echo yes),yes)
   CARGO = mise -C "$(CURDIR)" exec -- cargo
   MBX = mise -C "$(CURDIR)" exec -- env -u RUSTC_WRAPPER mbx
+  LOCAL_CARGO = mise -C "$(CURDIR)" exec -- env -u RUSTC_WRAPPER cargo
   ENSURE_SCCACHE = mise -C "$(CURDIR)" exec -- sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 else
   CARGO = cargo
   MBX = env -u RUSTC_WRAPPER mbx
+  LOCAL_CARGO = env -u RUSTC_WRAPPER cargo
   ENSURE_SCCACHE = sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 endif
 
-.PHONY: fmt fmt-check clippy check-distributions build flash install run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
+.PHONY: fmt fmt-check clippy check-distributions build flash install install-fast run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
 
 # Wipe the cargo target dir. Incremental builds accumulate session artifacts
 # unboundedly (cargo does not GC them on stable); once target/ grows to hundreds
@@ -103,10 +104,16 @@ flash:
 	mise -C "$(CURDIR)" exec zig@0.14.1 aqua:rust-cross/cargo-zigbuild@0.23.3 -- \
 		env -u RUSTC_WRAPPER bash scripts/build-flash.sh "$(CARGO_TARGET_DIR)"
 
-install:
-	$(MBX) build --release --target-dir "$(CARGO_TARGET_DIR)" -p roder --bin roder
+# Use install-fast for repeated local installs: less optimization, incremental rebuilds.
+install: INSTALL_PROFILE := release
+install: INSTALL_BUILDER := $(MBX)
+# mbx disables Cargo incremental compilation, even for the local profile.
+install-fast: INSTALL_PROFILE := local
+install-fast: INSTALL_BUILDER := $(LOCAL_CARGO)
+install install-fast:
+	$(INSTALL_BUILDER) build --profile $(INSTALL_PROFILE) --target-dir "$(CARGO_TARGET_DIR)" -p roder --bin roder
 	$(INSTALL) -d "$(BINDIR)"
-	$(INSTALL) -m 0755 "$(CARGO_RELEASE_BIN)" "$(BINDIR)/$(INSTALL_BIN)"
+	$(INSTALL) -m 0755 "$(CARGO_TARGET_DIR)/$(INSTALL_PROFILE)/roder" "$(BINDIR)/$(INSTALL_BIN)"
 	@if [ "$(LEGACY_INSTALL_BIN)" != "$(INSTALL_BIN)" ] && [ -e "$(BINDIR)/$(LEGACY_INSTALL_BIN)" ]; then \
 		rm -f "$(BINDIR)/$(LEGACY_INSTALL_BIN)"; \
 	fi

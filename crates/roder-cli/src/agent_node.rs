@@ -302,7 +302,7 @@ async fn connect(args: &[String]) -> anyhow::Result<()> {
         client,
         model,
         roder_tui::TuiStartup::NewThread,
-        panel_server,
+        Some(panel_server),
     )
     .await?;
     tui.announce_remote_node().await;

@@ -28,8 +28,8 @@ use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
+use crate::agent_node::NODE_EVENT_METHOD;
 use crate::agent_node::frames::send_message;
-use crate::agent_node::server::NODE_EVENT_METHOD;
 use crate::agent_node::tls::{TlsIdentity, client_tls_config};
 use crate::client::AppClient;
 

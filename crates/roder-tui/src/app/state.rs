@@ -1,6 +1,6 @@
 use super::*;
 
-pub struct TuiApp<C = LocalAppClient>
+pub struct TuiApp<C>
 where
     C: AppClient,
 {

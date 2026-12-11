@@ -37,9 +37,9 @@ impl Drop for PairingFile {
 
 fn controller(listen: &str) -> RemotePanelController {
     RemotePanelController::with_listen(
-        Arc::new(AppServer::new(Arc::new(
+        Some(Arc::new(AppServer::new(Arc::new(
             roder_core::Runtime::fake().expect("fake runtime"),
-        ))),
+        )))),
         listen.to_string(),
         None,
     )

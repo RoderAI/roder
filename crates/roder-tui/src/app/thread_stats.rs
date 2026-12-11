@@ -1,5 +1,5 @@
 use roder_api::backend::BackendSessionStats;
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 use roder_protocol::{JsonRpcRequest, ThreadStatsParams, ThreadStatsResult};
 
 use super::{TuiApp, decode_response};

@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use roder_api::events::EventEnvelope;
-use roder_app_server::AppServer;
-use roder_app_server::remote::{
-    RemoteServerController, RemoteServerHandle, RemoteServerOptions, RemoteToken,
-    listen_remote_websocket_controller, pairing, render_pairing_qr,
+use roder_app_client::remote::{
+    RemoteHost, RemoteServerController, RemoteServerHandle, RemoteServerOptions, RemoteToken,
+    pairing, render_pairing_qr,
 };
+#[cfg(test)]
+use roder_app_server::AppServer;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,8 +22,8 @@ pub struct RemotePanelSnapshot {
 }
 
 pub struct RemotePanelController {
-    app_server: Option<Arc<AppServer>>,
-    attached: Option<(roder_app_server::RemoteAppClient, RemotePanelSnapshot)>,
+    app_server: Option<Arc<dyn RemoteHost>>,
+    attached: Option<(roder_app_client::RemoteAppClient, RemotePanelSnapshot)>,
     listen: String,
     workspace: Option<String>,
     server: Option<RemoteServerController>,
@@ -33,17 +34,17 @@ pub struct RemotePanelController {
 }
 
 impl RemotePanelController {
-    pub fn new(app_server: impl Into<Option<Arc<AppServer>>>, workspace: Option<String>) -> Self {
+    pub fn new(app_server: Option<Arc<dyn RemoteHost>>, workspace: Option<String>) -> Self {
         Self::with_listen(app_server, "ws://0.0.0.0:0".to_string(), workspace)
     }
 
     pub fn with_listen(
-        app_server: impl Into<Option<Arc<AppServer>>>,
+        app_server: Option<Arc<dyn RemoteHost>>,
         listen: String,
         workspace: Option<String>,
     ) -> Self {
         Self {
-            app_server: app_server.into(),
+            app_server,
             attached: None,
             listen,
             workspace,
@@ -63,7 +64,7 @@ impl RemotePanelController {
 
     pub(super) async fn attach(
         &mut self,
-        client: roder_app_server::RemoteAppClient,
+        client: roder_app_client::RemoteAppClient,
     ) -> anyhow::Result<()> {
         self.attached = Some((client, RemotePanelSnapshot::stopped()));
         self.update_attached("status").await
@@ -218,20 +219,19 @@ impl RemotePanelController {
         if self.server.is_some() {
             self.stop().await?;
         }
-        let server = listen_remote_websocket_controller(
-            self.app_server
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("Remote pairing is owned by the attached daemon"))?,
-            RemoteServerOptions {
+        let server = self
+            .app_server
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Remote pairing is owned by the attached daemon"))?
+            .listen(RemoteServerOptions {
                 listen: self.listen.clone(),
                 token: token.clone(),
                 token_ttl: None,
                 allowed_origins: Vec::new(),
                 print_qr: true,
                 workspace: self.workspace.clone(),
-            },
-        )
-        .await?;
+            })
+            .await?;
         self.server = Some(server);
         self.token = Some(token);
         self.connected_clients = 0;
@@ -446,7 +446,7 @@ mod tests {
     #[tokio::test]
     async fn remote_panel_controller_starts_stops_regenerates_and_copies_pairing_values() {
         let mut controller = RemotePanelController::with_listen(
-            app_server(),
+            Some(app_server()),
             "ws://127.0.0.1:0".to_string(),
             Some("/tmp/roder".to_string()),
         );

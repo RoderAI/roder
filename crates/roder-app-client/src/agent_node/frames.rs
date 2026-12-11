@@ -7,7 +7,7 @@ use tokio_tungstenite::tungstenite::{Bytes, Message};
 // fitting into a single JSON-RPC message. Fragment on the wire in both directions.
 const FRAME_BYTES: usize = 1024 * 1024;
 
-pub(crate) async fn send_message<S: Sink<Message> + Unpin>(
+pub async fn send_message<S: Sink<Message> + Unpin>(
     writer: &mut S,
     message: Message,
 ) -> Result<(), S::Error> {

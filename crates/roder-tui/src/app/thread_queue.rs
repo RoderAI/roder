@@ -1,5 +1,5 @@
 use roder_api::backend::{BackendQueueMode, BackendQueueModesUpdate, BackendQueuedText};
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 use roder_protocol::{
     JsonRpcRequest, ThreadQueueModesParams, ThreadQueueModesResult, ThreadSetQueueModesParams,
     TurnClearQueueParams, TurnClearQueueResult,

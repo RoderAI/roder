@@ -1,17 +1,17 @@
 mod thread_parts;
 use super::*;
 
-impl TuiApp<LocalAppClient> {
-    pub async fn new(client: LocalAppClient, model: String) -> anyhow::Result<Self> {
+impl<C: LocalClient> TuiApp<C> {
+    pub async fn new(client: C, model: String) -> anyhow::Result<Self> {
         Self::new_with_startup(client, model, TuiStartup::NewThread).await
     }
 
     pub async fn new_with_startup(
-        client: LocalAppClient,
+        client: C,
         model: String,
         startup: TuiStartup,
     ) -> anyhow::Result<Self> {
-        let remote_panel_server = client.app_server();
+        let remote_panel_server = Some(client.remote_host());
         TuiApp::new_with_startup_and_remote(client, model, startup, remote_panel_server).await
     }
 }
@@ -24,7 +24,7 @@ where
         client: C,
         model: String,
         startup: TuiStartup,
-        remote_panel_server: impl Into<Option<Arc<AppServer>>>,
+        remote_panel_server: Option<Arc<dyn RemoteHost>>,
     ) -> anyhow::Result<Self> {
         Self::new_in_workspace(client, model, startup, remote_panel_server, None).await
     }
@@ -33,7 +33,7 @@ where
         client: C,
         model: String,
         startup: TuiStartup,
-        remote_panel_server: impl Into<Option<Arc<AppServer>>>,
+        remote_panel_server: Option<Arc<dyn RemoteHost>>,
         workspace: Option<&str>,
     ) -> anyhow::Result<Self> {
         // Pi emits extension UI updates during thread/start and thread/resume.
@@ -264,7 +264,7 @@ where
 impl<C: AppClient> TuiApp<C> {
     pub async fn attach_desktop_pairing(
         &mut self,
-        client: roder_app_server::RemoteAppClient,
+        client: roder_app_client::RemoteAppClient,
     ) -> anyhow::Result<()> {
         self.remote_panel.attach(client).await
     }

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 use roder_protocol::{JsonRpcRequest, ThreadExportParams, ThreadExportResult};
 use tokio::io::AsyncWriteExt;
 

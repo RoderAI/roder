@@ -6,7 +6,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 
 use super::{
     TimelineFocus, TuiApp, composer_text, format_working_elapsed, goals, padded_spinner_frame,

@@ -106,7 +106,7 @@ async fn pi_backend_ui_receives_resume_events_before_the_event_loop() {
         client,
         String::new(),
         TuiStartup::ResumeThread("pi-saved".into()),
-        server,
+        Some(server),
     )
     .await
     .unwrap()

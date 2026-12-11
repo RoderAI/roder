@@ -22,7 +22,7 @@ impl DaemonPairing {
 
     pub async fn new(server: Arc<AppServer>) -> anyhow::Result<Arc<Self>> {
         let mut panel = RemotePanelController::new(
-            server.clone(),
+            Some(server.clone()),
             Some(std::env::current_dir()?.display().to_string()),
         );
         if roder_app_server::remote::pairing::exists()

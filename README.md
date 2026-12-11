@@ -61,6 +61,10 @@ cd roder
 make install
 ```
 
+For repeated local installs, use `make install-fast`. It installs to the same
+location but uses a separate incremental build with less optimization. The
+first build populates its own cache. Use `make install` for a release build.
+
 On macOS, run `make flash` to build the signed local app bundle with SSH helpers
 for Mac and Linux on ARM64 and x86-64. Install mise and the Xcode command line
 tools first. Mise provides the pinned Rust, Python, Mr. Boxington, Zig, and

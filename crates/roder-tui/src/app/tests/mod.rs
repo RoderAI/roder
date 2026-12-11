@@ -22,7 +22,7 @@ mod shortcuts_and_queue;
 mod theme_and_config;
 mod turn_lifecycle;
 
-pub(in crate::app) fn test_app() -> TuiApp {
+pub(in crate::app) fn test_app() -> TuiApp<LocalAppClient> {
     let server = Arc::new(AppServer::new(Arc::new(
         Runtime::fake().expect("fake runtime"),
     )));
@@ -124,7 +124,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         review_publisher: None,
         review_label: None,
         remote_panel: RemotePanelController::with_listen(
-            server,
+            Some(server),
             "ws://127.0.0.1:0".to_string(),
             Some("/tmp/roder".to_string()),
         ),
@@ -368,7 +368,7 @@ pub(in crate::app) fn temp_roadmap_workspace() -> PathBuf {
     path
 }
 
-pub(in crate::app) async fn start_test_thread(app: &TuiApp) -> ThreadStartResult {
+pub(in crate::app) async fn start_test_thread(app: &TuiApp<LocalAppClient>) -> ThreadStartResult {
     let cwd = std::env::current_dir().unwrap().display().to_string();
     let (workspace_id, root_id) = create_single_root_workspace(&app.client, &cwd)
         .await

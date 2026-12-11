@@ -7,7 +7,7 @@
 //! into the timeline and opens the review panel.
 
 use roder_api::review::{ReviewDelivery, ReviewTarget};
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 use roder_protocol::{JsonRpcRequest, ReviewStartParams, ReviewStartResult};
 
 use super::{TuiApp, decode_response, slash_command_suffix};
