@@ -65,7 +65,10 @@ mod tests {
     use super::*;
     use crate::app::tests::test_app;
 
-    fn draw(app: &mut crate::app::TuiApp, terminal: &mut Terminal<TestBackend>) -> String {
+    fn draw(
+        app: &mut crate::app::TuiApp<roder_app_server::LocalAppClient>,
+        terminal: &mut Terminal<TestBackend>,
+    ) -> String {
         terminal.draw(|f| app.render(f)).unwrap();
         terminal
             .backend()

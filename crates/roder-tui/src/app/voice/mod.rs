@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 use roder_protocol::{
     JsonRpcRequest, SpeechAudioPayload, SpeechTranscribeParams, SpeechTranscribeResult,
 };

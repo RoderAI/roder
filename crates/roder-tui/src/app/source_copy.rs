@@ -283,7 +283,7 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
     use roder_core::Runtime;
 
-    fn app() -> TuiApp {
+    fn app() -> TuiApp<LocalAppClient> {
         let server = Arc::new(AppServer::new(Arc::new(Runtime::fake().expect("runtime"))));
         super::super::tests::test_app_with_client(LocalAppClient::new(server.clone()), server)
     }

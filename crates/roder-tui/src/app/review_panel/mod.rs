@@ -23,7 +23,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
 };
 use roder_api::review::{ReviewFinding, ReviewOutput, ReviewPriority};
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 use roder_protocol::{JsonRpcRequest, ReviewPublishParams, ReviewPublishResult};
 
 use super::{Theme, TuiApp, decode_response, truncate};

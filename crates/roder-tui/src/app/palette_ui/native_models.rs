@@ -92,7 +92,7 @@ impl<C: AppClient> TuiApp<C> {
 mod tests {
     use super::*;
 
-    async fn finish_catalog(app: &mut TuiApp) {
+    async fn finish_catalog(app: &mut TuiApp<roder_app_server::LocalAppClient>) {
         tokio::time::timeout(Duration::from_secs(2), async {
             while app.native_models.loading {
                 app.poll_native_models().await;

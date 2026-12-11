@@ -4,7 +4,7 @@ use roder_app_server::{AppServer, LocalAppClient};
 use roder_core::Runtime;
 use std::sync::Arc;
 
-async fn paused_app() -> (TuiApp, Arc<Runtime>) {
+async fn paused_app() -> (TuiApp<LocalAppClient>, Arc<Runtime>) {
     let runtime = Arc::new(Runtime::fake().unwrap());
     runtime
         .thread_goal_set(

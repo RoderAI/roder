@@ -156,9 +156,11 @@ use roder_api::policy_mode::{PolicyDecision, PolicyMode};
 use roder_api::skills::{SkillActivationState, SkillDescriptor};
 use roder_api::transcript::InputImage;
 use roder_api_transcript::ApiTranscriptRecord;
-use roder_app_server::{
-    AppClient, AppEventReceiver, AppServer, LocalAppClient, transcript::TranscriptRecorder,
+use roder_app_client::{
+    AppClient, AppEventReceiver, LocalClient, remote::RemoteHost, transcript::TranscriptRecorder,
 };
+#[cfg(test)]
+use roder_app_server::{AppServer, LocalAppClient};
 use roder_protocol::{
     AgentsListResult, CommandDescriptor, CommandsExpandParams, CommandsExpandResult,
     CommandsListResult, Item, JsonRpcRequest, JsonRpcResponse, ModelSelectChoice,

@@ -62,7 +62,7 @@ where
     pub(in crate::app) async fn resume_browser_pairing(&mut self) {
         if self.remote_panel.is_attached()
             || self.remote_panel.is_running()
-            || !roder_app_server::remote::pairing::exists()
+            || !roder_app_client::remote::pairing::exists()
         {
             return;
         }

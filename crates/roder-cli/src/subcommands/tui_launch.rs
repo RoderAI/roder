@@ -88,7 +88,7 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
             recording_client,
             default_model,
             startup,
-            app_server.clone(),
+            Some(app_server.clone()),
         )
         .await?
         .with_agent_backend(tui_backend)

@@ -6659,6 +6659,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "roder-app-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.23.1",
+ "futures",
+ "qrcode",
+ "rand 0.10.3",
+ "roder-api",
+ "roder-api-transcript",
+ "roder-config",
+ "roder-protocol",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "roder-app-server"
 version = "0.8.6"
 dependencies = [
@@ -6671,12 +6697,11 @@ dependencies = [
  "httparse",
  "if-addrs",
  "ignore",
- "qrcode",
  "rand 0.10.3",
  "rcgen",
  "reqwest",
  "roder-api",
- "roder-api-transcript",
+ "roder-app-client",
  "roder-automations",
  "roder-code-index",
  "roder-codex-auth",
@@ -6713,7 +6738,6 @@ dependencies = [
  "roder-tools",
  "roder-usage-analytics",
  "rustls",
- "rustls-pemfile",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -8323,6 +8347,7 @@ dependencies = [
  "ratatui-image",
  "roder-api",
  "roder-api-transcript",
+ "roder-app-client",
  "roder-app-server",
  "roder-config",
  "roder-core",

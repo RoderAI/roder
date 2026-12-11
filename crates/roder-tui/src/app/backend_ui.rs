@@ -8,7 +8,7 @@ use roder_api::backend::{
     BackendWidgetPlacement,
 };
 use roder_api::events::BackendModelUpdated;
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 
 use super::{AgentBackendChoice, Theme, TuiApp, composer_textarea};
 

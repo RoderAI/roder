@@ -10,7 +10,6 @@ authors = ["Pandelis Zembashis"]
 description = "Agentic software development tools and SDKs for Roder."
 license = "MIT"
 repository = "https://github.com/RoderAI/roder"
-readme = "README.md"
 
 [workspace.dependencies]
 gpui = "0.3.0"
@@ -54,7 +53,6 @@ rusqlite = { version = "0.41.0", features = ["bundled"] }
 semver = "1.0.28"
 serde = "1.0.229"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-sqlite-vec = "0.1.9"
 sqlx-core = { version = "0.9.0", default-features = false, features = ["json", "time", "uuid", "_rt-tokio", "_tls-rustls-ring-webpki"] }
 sqlx-mysql = { version = "0.9.0", default-features = false, features = ["json", "time", "uuid"] }
 sqlx-postgres = { version = "0.9.0", default-features = false, features = ["json", "time", "uuid"] }
@@ -99,13 +97,13 @@ zstd = "0.13"
 roder-api = { path = "crates/roder-api", version = "0.5.7" }
 roder-api-transcript = { path = "crates/roder-api-transcript", version = "0.1.0" }
 roder-automations = { path = "crates/roder-automations", version = "0.3.0" }
+roder-app-client = { path = "crates/roder-app-client", version = "0.1.0" }
 roder-app-server = { path = "crates/roder-app-server", version = "0.8.6" }
 roder-codex-auth = { path = "crates/roder-codex-auth", version = "0.2.2" }
 roder-commands = { path = "crates/roder-commands", version = "0.3.1" }
 roder-config = { path = "crates/roder-config", version = "0.6.0" }
 roder-context = { path = "crates/roder-context", version = "0.3.2" }
 roder-core = { path = "crates/roder-core", version = "0.6.13" }
-roder-dist-hosted = { path = "crates/roder-dist-hosted", version = "0.4.5" }
 roder-code-index = { path = "crates/roder-code-index", version = "0.3.2" }
 roder-dynamic-workflows = { path = "crates/roder-dynamic-workflows", version = "0.3.0" }
 roder-edit-core = { path = "crates/roder-edit-core", version = "0.2.3" }
@@ -220,3 +218,10 @@ opt-level = 0
 # session/worker task takes down the whole process instead of being isolated, so
 # revisit this if per-session panic isolation becomes a requirement.
 panic = "abort"
+
+[profile.local]
+inherits = "release"
+opt-level = 1
+incremental = true
+codegen-units = 256
+lto = false

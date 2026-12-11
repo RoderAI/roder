@@ -1,4 +1,4 @@
-use roder_app_server::AppClient;
+use roder_app_client::AppClient;
 use roder_protocol::{JsonRpcRequest, ThreadRenameParams, ThreadRenameResult};
 
 use super::{TuiApp, decode_response};

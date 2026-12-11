@@ -204,7 +204,9 @@ mod tests {
         }
     }
 
-    fn draw<const WIDTH: u16>(app: &mut crate::app::TuiApp) -> Buffer {
+    fn draw<const WIDTH: u16>(
+        app: &mut crate::app::TuiApp<roder_app_server::LocalAppClient>,
+    ) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(WIDTH, 24)).unwrap();
         terminal.draw(|frame| app.render(frame)).unwrap();
         terminal.backend().buffer().clone()

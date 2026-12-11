@@ -1,15 +1,10 @@
 mod auth;
 mod network;
-pub mod pairing;
-mod pairing_ui;
 #[cfg(test)]
 mod tests;
 
-pub use auth::{RemoteAuth, RemoteToken, generate_remote_token, generate_remote_token_from_os};
-pub use pairing_ui::{
-    RemotePairingPayload, pairing_deep_link, pairing_payload, pairing_web_url, render_pairing_qr,
-    render_terminal_pairing,
-};
+pub use auth::RemoteAuth;
+pub use roder_app_client::remote::*;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -33,49 +28,13 @@ use crate::AppServer;
 use auth::{RemoteAuthBackoff, request_supports_remote_protocol};
 use network::connect_urls;
 
-pub const REMOTE_PROTOCOL: &str = "roder.remote.v1";
-
-#[derive(Debug, Clone)]
-pub struct RemoteServerOptions {
-    pub listen: String,
-    pub token: RemoteToken,
-    pub token_ttl: Option<time::Duration>,
-    pub allowed_origins: Vec<String>,
-    pub print_qr: bool,
-    pub workspace: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct RemoteServerHandle {
-    pub listen_addr: SocketAddr,
-    pub connect_urls: Vec<String>,
-    pub token_preview: String,
-    pub pairing_url: String,
-    pub pair_url: String,
-}
-
-#[derive(Debug)]
-pub struct RemoteServerController {
-    handle: RemoteServerHandle,
-    shutdown: Option<oneshot::Sender<()>>,
-    task: JoinHandle<()>,
-    clients: Arc<std::sync::atomic::AtomicUsize>,
-}
-
-impl RemoteServerController {
-    pub fn connected_clients(&self) -> usize {
-        self.clients.load(std::sync::atomic::Ordering::Relaxed)
-    }
-    pub fn handle(&self) -> &RemoteServerHandle {
-        &self.handle
-    }
-
-    pub async fn stop(mut self) -> anyhow::Result<()> {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        self.task.await?;
-        Ok(())
+#[async_trait::async_trait]
+impl RemoteHost for AppServer {
+    async fn listen(
+        self: Arc<Self>,
+        options: RemoteServerOptions,
+    ) -> anyhow::Result<RemoteServerController> {
+        listen_remote_websocket_controller(self, options).await
     }
 }
 
@@ -98,12 +57,7 @@ pub async fn listen_remote_websocket_controller(
     let (handle, task) =
         spawn_remote_websocket(app_server, options, Some(shutdown_rx), Arc::clone(&clients))
             .await?;
-    Ok(RemoteServerController {
-        handle,
-        clients,
-        shutdown: Some(shutdown),
-        task,
-    })
+    Ok(RemoteServerController::new(handle, shutdown, task, clients))
 }
 
 async fn spawn_remote_websocket(

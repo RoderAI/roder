@@ -3,7 +3,7 @@ use super::*;
 impl<C: AppClient> TuiApp<C> {
     pub(in crate::app) async fn from_thread_parts(
         client: C,
-        remote_panel_server: impl Into<Option<Arc<AppServer>>>,
+        remote_panel_server: Option<Arc<dyn RemoteHost>>,
         workspace: Option<&str>,
         parts: ThreadParts,
     ) -> anyhow::Result<Self> {

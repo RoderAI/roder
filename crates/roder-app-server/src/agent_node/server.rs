@@ -38,13 +38,12 @@ use tokio_tungstenite::tungstenite::http::StatusCode;
 
 use crate::AppServer;
 use crate::agent_node::auth::{ControllerTrust, PairingTokens};
-use crate::agent_node::frames::send_message;
 use crate::agent_node::tls::{TlsIdentity, fingerprint_der, generate_identity, server_tls_config};
+pub use roder_app_client::agent_node::NODE_EVENT_METHOD;
+use roder_app_client::agent_node::frames::send_message;
 
 /// Agent-node protocol identifier surfaced in `initialize` metadata.
 pub const AGENT_NODE_PROTOCOL: &str = "roder.agent-node.v1";
-/// Notification method used to push runtime event envelopes.
-pub const NODE_EVENT_METHOD: &str = "node/event";
 
 #[derive(Debug, Clone)]
 pub struct AgentNodeOptions {
