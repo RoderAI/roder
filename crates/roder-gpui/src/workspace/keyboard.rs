@@ -76,10 +76,6 @@ impl Workspace {
         }
         if k.modifiers.platform {
             match k.key.as_str() {
-                "o" => {
-                    self.open_folder(cx);
-                    return;
-                }
                 "a" => {
                     self.send(NativeInput::SelectComposer);
                     return;

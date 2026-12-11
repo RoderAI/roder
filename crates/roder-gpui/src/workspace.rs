@@ -352,27 +352,37 @@ impl Workspace {
         })
         .detach();
     }
-    fn open_folder(&self, cx: &mut Context<Self>) {
+    fn open_folder(&self, window: &Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
             prompt: Some("Open workspace in Roder Flash".into()),
         });
-        let args = std::env::args().skip(1).collect::<Vec<_>>();
-        cx.spawn(async move |_, _| {
-            if let Ok(Ok(Some(paths))) = paths.await
-                && let Some(path) = paths.first()
-            {
-                let exe = std::env::current_exe()?;
-                std::process::Command::new(exe)
-                    .args(args)
-                    .current_dir(path)
-                    .spawn()?;
-            }
-            anyhow::Ok(())
-        })
-        .detach_and_log_err(cx);
+        window
+            .spawn(cx, async move |cx| {
+                let result = async {
+                    if let Some(path) = paths.await??.and_then(|paths| paths.into_iter().next()) {
+                        std::process::Command::new(std::env::current_exe()?)
+                            .args(std::env::args_os().skip(1))
+                            .current_dir(path)
+                            .spawn()?;
+                    }
+                    anyhow::Ok(())
+                }
+                .await;
+                if let Err(error) = result {
+                    let _ = cx
+                        .prompt(
+                            PromptLevel::Warning,
+                            "Could not open folder",
+                            Some(&format!("{error:#}")),
+                            &[PromptButton::ok("OK")],
+                        )
+                        .await;
+                }
+            })
+            .detach();
     }
 }
 
