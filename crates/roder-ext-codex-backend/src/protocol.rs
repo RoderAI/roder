@@ -7,6 +7,7 @@ use roder_api::backend::{
     AgentBackend, AgentBackendSession, BackendEvent, BackendModel, BackendQuestion, BackendStart,
     BackendThreadSnapshot, BackendThreadSummary,
 };
+use roder_api::catalog::is_retired_astra_model;
 use roder_api::policy_mode::PolicyMode;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -130,6 +131,9 @@ impl AgentBackend for CodexBackend {
                     .filter(|value| !value.is_empty())
                     .unwrap_or("openai")
                     .to_owned();
+                if is_retired_astra_model(&provider, &id) {
+                    return None;
+                }
                 Some(BackendModel {
                     provider,
                     id: id.clone(),

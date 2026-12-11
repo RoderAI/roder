@@ -89,7 +89,7 @@ mod tests {
         cfg.model_context_window = None;
         cfg.auto_compact_token_limit = None;
         assert_eq!(
-            model_context_budgets(&cfg, "codex", "gpt-6.2-astra"),
+            model_context_budgets(&cfg, "codex", "gpt-6.3-astra"),
             Some((500_000, 450_000))
         );
     }

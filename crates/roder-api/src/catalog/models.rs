@@ -1,10 +1,9 @@
 use super::*;
 
 pub const BUILT_IN_MODELS: &[ModelCatalogEntry] = &[
-    openai_codex::GPT_62_ASTRA,
+    openai_codex::GPT_63_ASTRA,
     openai_codex::GPT_62_SOL,
     openai_codex::GPT_61_TERRA,
-    openai_codex::GPT_6_ASTRA,
     retired(openai_codex::GPT_6_SOL),
     openai_codex::GPT_61_SOL,
     openai_codex::GPT_6_LUNA,
@@ -151,7 +150,7 @@ pub const BUILT_IN_MODELS: &[ModelCatalogEntry] = &[
     openrouter::OPENAI_GPT_6_1_SOL,
     retired(openrouter::OPENAI_GPT_6_SOL),
     openrouter::OPENAI_GPT_6_LUNA,
-    openrouter::OPENAI_GPT_6_ASTRA,
+    openrouter::OPENAI_GPT_63_ASTRA,
     openrouter::GOOGLE_GEMINI_3_8_FLASH,
     openrouter::GOOGLE_GEMINI_3_7_FLASH,
     openrouter::DEEPSEEK_DEEPSEEK_V4_PRO_0813,

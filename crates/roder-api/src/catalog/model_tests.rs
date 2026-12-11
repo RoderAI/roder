@@ -79,14 +79,36 @@ fn codex_model_list_matches_current_subscription_roster() {
     assert_eq!(
         ids,
         vec![
-            "gpt-6.2-astra",
+            "gpt-6.3-astra",
             "gpt-6.2-sol",
             "gpt-6.1-terra",
-            "gpt-6-astra",
             "gpt-6.1-sol",
             "gpt-6-luna",
         ]
     );
+}
+
+#[test]
+fn older_astra_versions_are_not_in_the_built_in_catalog() {
+    for provider in [PROVIDER_OPENAI, PROVIDER_CODEX] {
+        for id in ["gpt-6-astra", "gpt-6.2-astra"] {
+            assert!(lookup_provider_model(provider, id).is_none());
+            assert!(is_retired_astra_model(provider, id));
+        }
+        assert!(!is_retired_astra_model(provider, "gpt-6.3-astra"));
+    }
+    for id in ["openai/gpt-6-astra", "openai/gpt-6.2-astra"] {
+        assert!(lookup_provider_model(PROVIDER_OPENROUTER, id).is_none());
+    }
+    assert!(is_retired_astra_model(
+        PROVIDER_OPENROUTER,
+        "openai/gpt-6.2-astra-pro:batch"
+    ));
+    assert!(!is_retired_astra_model(
+        PROVIDER_OPENROUTER,
+        "openai/gpt-6.3-astra:batch"
+    ));
+    assert!(!is_retired_astra_model("azure", "gpt-6.2-astra"));
 }
 
 #[test]
@@ -129,28 +151,10 @@ fn new_codex_models_match_current_subscription_metadata() {
         assert!(model.supports_compaction, "{id} compaction support");
         assert!(model.supports_images, "{id} image support");
         assert!(model.supports_tools, "{id} tool support");
-        let offered = matches!(
-            id,
-            "gpt-6-astra" | "gpt-6-luna" | "gpt-6.1-sol" | "gpt-6.1-terra"
-        );
+        let offered = matches!(id, "gpt-6-luna" | "gpt-6.1-sol" | "gpt-6.1-terra");
         assert_eq!(model.hidden, !offered, "{id} visibility");
     };
 
-    assert_model(
-        "gpt-6-astra",
-        "GPT-6-Astra",
-        "OpenAI's most capable model, built for the hardest end-to-end work.",
-        REASONING_HIGH,
-        &[
-            REASONING_LOW,
-            REASONING_MEDIUM,
-            REASONING_HIGH,
-            REASONING_XHIGH,
-            REASONING_MAX,
-        ],
-        500_000,
-        872_000,
-    );
     assert_model(
         "gpt-6-sol",
         "GPT-6 Sol",

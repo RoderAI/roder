@@ -61,7 +61,7 @@ reasoning = "medium"
 
 [inference_router.extension.tiers.strong]
 provider = "codex"
-model = "gpt-6-astra"
+model = "gpt-6.3-astra"
 reasoning = "high"
 
 [inference_router.extension.profiles.coding]
@@ -92,10 +92,10 @@ input_per_million = 2.00
 cached_input_per_million = 0.10
 output_per_million = 10.00
 
-[inference_router.extension.prices."codex/gpt-6-astra"]
-input_per_million = 10.00
-cached_input_per_million = 1.00
-output_per_million = 50.00
+[inference_router.extension.prices."codex/gpt-6.3-astra"]
+input_per_million = 8.00
+cached_input_per_million = 0.40
+output_per_million = 40.00
 ```
 
 Profiles can encode different business use cases. For example, an eval profile
@@ -214,6 +214,6 @@ variables when setting up the lab:
 RODER_ROUTING_PROVIDER=codex \
 RODER_ROUTING_SIMPLE_MODEL=gpt-6-luna \
 RODER_ROUTING_STANDARD_MODEL=gpt-6.1-sol \
-RODER_ROUTING_STRONG_MODEL=gpt-6-astra \
+RODER_ROUTING_STRONG_MODEL=gpt-6.3-astra \
 scripts/roder-inference-routing-lab-setup.sh /tmp/my-routing-lab
 ```

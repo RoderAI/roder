@@ -301,7 +301,7 @@ mod tests {
             Some(537_321)
         );
         assert_eq!(
-            settings.effective_window("codex", "gpt-6.2-astra", None),
+            settings.effective_window("codex", "gpt-6.3-astra", None),
             Some(537_321)
         );
         assert_eq!(

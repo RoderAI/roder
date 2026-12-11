@@ -34,7 +34,7 @@ fn maps_openai_provider_native_tool_search_body() {
 #[test]
 fn gpt_6_supports_provider_native_tool_search() {
     for model in [
-        "gpt-6-astra",
+        "gpt-6.3-astra",
         "gpt-6-sol",
         "gpt-6-luna",
         "gpt-6.1-terra",

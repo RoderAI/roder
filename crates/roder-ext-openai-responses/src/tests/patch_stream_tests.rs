@@ -20,7 +20,7 @@ fn patch_grammar_is_identical_for_openai_and_codex_coding_models() {
             "gpt-5.4",
             "gpt-5.5",
             "gpt-5.6-sol",
-            "gpt-6-astra",
+            "gpt-6.3-astra",
             "gpt-6-sol",
             "gpt-6-luna",
         ] {

@@ -10,7 +10,7 @@ the Roder protocol.
 ## Switching backends in the TUI
 
 Models across all backends use canonical `<backend>/<provider>/<model_id>`
-references (for example `roder/openai/gpt-6.2-astra`, `codex/openai/gpt-6.2-astra`,
+references (for example `roder/openai/gpt-6.3-astra`, `codex/openai/gpt-6.3-astra`,
 `claude-code/anthropic/sonnet`, `pi/anthropic/claude-sonnet-4-5`, or
 `antigravity/google/<model_id>`).
 

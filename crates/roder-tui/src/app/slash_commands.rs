@@ -191,7 +191,7 @@ where
             Ok(model_ref) => model_ref,
             Err(_) => {
                 self.timeline.push_error(format!(
-                    "invalid model reference {model:?}; expected canonical <backend>/<provider>/<model_id> format (e.g. /model roder/anthropic/claude-sonnet-5 or /model codex/openai/gpt-6.2-astra)"
+                    "invalid model reference {model:?}; expected canonical <backend>/<provider>/<model_id> format (e.g. /model roder/anthropic/claude-sonnet-5 or /model codex/openai/gpt-6.3-astra)"
                 ));
                 return;
             }
