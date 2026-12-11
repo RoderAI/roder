@@ -144,6 +144,10 @@ impl Workspace {
             )
             .child(strip)
             .child(
+                control("open-folder", "Open Folder")
+                    .on_click(cx.listener(|app, _, window, cx| app.open_folder(window, cx))),
+            )
+            .child(
                 control("new-tab", "＋")
                     .aria_label("New thread")
                     .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),

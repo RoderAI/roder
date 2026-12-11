@@ -132,6 +132,11 @@ impl Render for Workspace {
             .when(!field_focused && self.switcher.is_none(), |d| {
                 d.track_focus(&self.focus)
             })
+            .on_action(
+                cx.listener(|app, _: &crate::app_menu::OpenFolder, window, cx| {
+                    app.open_folder(window, cx);
+                }),
+            )
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(|app, e: &KeyUpEvent, _, _| {
                 if app.switcher.is_none()

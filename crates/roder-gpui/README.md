@@ -9,10 +9,12 @@ backend. Each tab attaches over an authenticated loopback connection. Closing
 the window detaches the client. Reopen in the same directory with the same
 configuration to restore tabs and reconnect to running turns.
 
-Press **⌘T** for a new tab, **⌘W** to close the active tab and **⌘O** to
-choose a workspace on macOS. The packaged app remembers the last workspace
-when opened from Finder. Use **Queue** to run a follow-up after the current
-turn or **Steer now** to send it into the current turn.
+Click **Open Folder** in the title bar or choose **File > Open Folder** (**⌘O**
+on macOS) to open another workspace in a separate window. Press **⌘T** or use
+the title bar **＋** for a new thread in the current workspace. **⌘W** closes
+the active tab. The packaged app remembers the last workspace when opened
+from Finder. Use **Queue** to run a follow-up after the current turn or
+**Steer now** to send it into the current turn.
 
 **⌘K** opens the tab and SSH picker. Search for a tab, choose an SSH config
 alias, or enter `ssh://user@host:port/absolute/workspace`. Use the arrow keys
