@@ -83,6 +83,7 @@ fn tenant_settlement_is_atomic_and_retryable() {
     let receipt = run.invoke(&args, Value::Null).unwrap();
     assert_eq!(receipt["transitions"], 1);
     assert_eq!(receipt["micro_usd"], status["cpu_ns"]);
+    assert_eq!(receipt["transition_only_ns"], status["cpu_ns"]);
     assert_eq!(run.invoke(&args, Value::Null).unwrap(), receipt);
     assert!(
         run.invoke(&["settle-cpu", "default", "a", "1"], Value::Null)
@@ -103,6 +104,8 @@ fn cold_resume_orders_tools_and_persists_final_usage_once() {
     run.complete(
         &first,
         json!({"inference":[
+            {"MessageDelta":{"text":"looking ","phase":"commentary"}},
+            {"MessageDelta":{"text":"up"}},
             {"ToolCallCompleted":{"id":"a","name":"lookup","arguments":"{}"}},
             {"ToolCallCompleted":{"id":"b","name":"lookup","arguments":"{}"}},
             {"Completed":{"stop_reason":"tool_calls"}}
@@ -124,8 +127,12 @@ fn cold_resume_orders_tools_and_persists_final_usage_once() {
     }
     let last = run.claim();
     let transcript = last["effect"]["Infer"]["transcript"].as_array().unwrap();
-    assert_eq!(transcript.len(), 5);
-    assert_eq!(transcript[4]["ToolResult"]["result"], "b");
+    assert_eq!(transcript.len(), 6);
+    assert_eq!(transcript[1]["AssistantMessage"]["text"], "looking up");
+    assert_eq!(transcript[1]["AssistantMessage"]["phase"], "commentary");
+    assert_eq!(transcript[2]["ToolCall"]["id"], "a");
+    assert_eq!(transcript[3]["ToolCall"]["id"], "b");
+    assert_eq!(transcript[5]["ToolResult"]["result"], "b");
     let status = run.complete(&last, finish()).unwrap();
     assert_eq!(status["state"]["outcome"]["Completed"]["text"], "done");
     assert_eq!(status["revision"], 4);
@@ -141,6 +148,30 @@ fn cold_resume_orders_tools_and_persists_final_usage_once() {
         )
         .unwrap();
     assert_eq!(total, 4);
+    let items: String = run
+        .db()
+        .query_row("SELECT items FROM transitions WHERE revision=3", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&items).unwrap(),
+        json!([{"AssistantMessage":{"text":"done"}}])
+    );
+    // Mimic a mixed settlement across the original and narrower meter scopes.
+    run.db()
+        .execute(
+            "UPDATE transitions SET meter_version=1, cpu_ns=42 WHERE revision=0",
+            [],
+        )
+        .unwrap();
+    let receipt = run
+        .invoke(&["settle-cpu", "default", "mixed", "1"], Value::Null)
+        .unwrap();
+    assert_eq!(
+        receipt["cpu_ns"].as_i64().unwrap() - receipt["transition_only_ns"].as_i64().unwrap(),
+        42
+    );
 }
 
 #[test]

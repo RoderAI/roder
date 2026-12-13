@@ -1,4 +1,5 @@
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 use anyhow::{Result, bail, ensure};
 use roder_api::inference::{
@@ -19,15 +20,15 @@ pub enum Event {
     Failed(String),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct State {
     pub round: u32,
     pub pending: VecDeque<ToolCallCompleted>,
     pub outcome: Option<Outcome>,
-    pub(crate) allowed: HashSet<String>,
+    pub(crate) allowed: Arc<HashSet<String>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Outcome {
     Completed { text: String, reason: String },
     Failed(String),
@@ -37,6 +38,32 @@ pub enum Outcome {
 pub(crate) struct Delta {
     pub items: Vec<TranscriptItem>,
     pub usage: Option<TokenUsage>,
+    record_calls: bool,
+    final_phase: Option<String>,
+}
+
+impl Delta {
+    // Duplicate fields required by the replay format are persistence overhead.
+    pub(crate) fn materialize(&mut self, state: &State) {
+        if self.record_calls {
+            self.items.extend(state.pending.iter().map(|call| {
+                TranscriptItem::ToolCall(ToolCallRecord {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    arguments: call.arguments.clone(),
+                })
+            }));
+        }
+        if let Some(Outcome::Completed { text, .. }) = &state.outcome
+            && !text.is_empty()
+        {
+            self.items
+                .push(TranscriptItem::AssistantMessage(AssistantMessage {
+                    text: text.clone(),
+                    phase: self.final_phase.take(),
+                }));
+        }
+    }
 }
 
 impl State {
@@ -79,7 +106,11 @@ impl State {
                 for event in events {
                     match event {
                         InferenceEvent::MessageDelta(d) => {
-                            text.push_str(&d.text);
+                            if text.is_empty() {
+                                text = d.text;
+                            } else {
+                                text.push_str(&d.text);
+                            }
                             phase = d.phase.or(phase);
                         }
                         InferenceEvent::Usage(u) => delta.usage = Some(u),
@@ -157,32 +188,29 @@ impl State {
                         }
                     }
                 }
-                if !text.is_empty() {
-                    delta
-                        .items
-                        .push(TranscriptItem::AssistantMessage(AssistantMessage {
-                            text: text.clone(),
-                            phase,
-                        }));
-                }
                 if self.pending.is_empty() {
                     ensure!(reason != "toolUse", "missing completed tool calls");
+                    delta.final_phase = phase;
                     self.outcome = Some(Outcome::Completed { text, reason });
-                } else if self.round >= 32 {
-                    self.pending.clear();
-                    self.outcome = Some(Outcome::Failed("round limit".into()));
                 } else {
+                    if !text.is_empty() {
+                        delta
+                            .items
+                            .push(TranscriptItem::AssistantMessage(AssistantMessage {
+                                text,
+                                phase,
+                            }));
+                    }
+                    if self.round >= 32 {
+                        self.pending.clear();
+                        self.outcome = Some(Outcome::Failed("round limit".into()));
+                        return Ok(delta);
+                    }
                     ensure!(
                         matches!(reason.as_str(), "stop" | "toolUse" | "completed"),
                         "incomplete tool round"
                     );
-                    for c in &self.pending {
-                        delta.items.push(TranscriptItem::ToolCall(ToolCallRecord {
-                            id: c.id.clone(),
-                            name: c.name.clone(),
-                            arguments: c.arguments.clone(),
-                        }));
-                    }
+                    delta.record_calls = true;
                 }
             }
         }

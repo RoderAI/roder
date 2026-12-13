@@ -20,17 +20,18 @@ pub(crate) struct Metered {
     pub finished: bool,
 }
 
-// No awaits, database calls or thread changes in the metered region.
-pub(crate) fn meter(raw: &str, event: Event) -> Result<Metered> {
+pub(crate) fn meter(mut state: State, event: Event) -> Result<Metered> {
+    // Two OS thread-clock reads. No checkpoint work, awaits or thread changes
+    // inside the billable interval. Failed transitions never reach the ledger.
     let before = cpu_ns()?;
-    let mut state: State = serde_json::from_str(raw)?;
-    let delta = state.advance(event)?;
-    let checkpoint = serde_json::to_string(&state)?;
-    let items = serde_json::to_string(&delta.items)?;
-    let usage = delta.usage.map(|u| serde_json::to_string(&u)).transpose()?;
+    let mut delta = state.advance(event)?;
     let elapsed = cpu_ns()?
         .checked_sub(before)
         .ok_or_else(|| anyhow::anyhow!("CPU clock regressed"))?;
+    delta.materialize(&state);
+    let checkpoint = serde_json::to_string(&state)?;
+    let items = serde_json::to_string(&delta.items)?;
+    let usage = delta.usage.map(|u| serde_json::to_string(&u)).transpose()?;
     Ok(Metered {
         checkpoint,
         items,
@@ -54,12 +55,12 @@ pub(crate) fn initial_state(request: &AgentInferenceRequest) -> Result<State> {
             _ => true,
         })
         .map(|tool| tool.name.clone())
-        .collect();
+        .collect::<std::collections::HashSet<_>>();
     Ok(State {
         round: 0,
         pending: Default::default(),
         outcome: None,
-        allowed,
+        allowed: allowed.into(),
     })
 }
 
@@ -75,7 +76,7 @@ impl Store {
         let mut db = Connection::open(path)?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         ensure!(
-            matches!(version, 0..=3),
+            matches!(version, 0..=4),
             "unsupported checkpoint schema {version}"
         );
         db.execute_batch(
@@ -83,7 +84,7 @@ impl Store {
              PRAGMA synchronous=FULL;
              PRAGMA foreign_keys=ON;",
         )?;
-        if version == 3 {
+        if version == 4 {
             return Ok(Self(db));
         }
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -111,6 +112,12 @@ impl Store {
             tx.execute_batch(
                 "ALTER TABLE runs ADD COLUMN reserved_revision INTEGER NOT NULL DEFAULT -1;
                               PRAGMA user_version=3;",
+            )?;
+        }
+        if version < 4 {
+            tx.execute_batch(
+                "ALTER TABLE transitions ADD COLUMN meter_version INTEGER NOT NULL DEFAULT 1;
+                              PRAGMA user_version=4;",
             )?;
         }
         tx.commit()?;
@@ -232,7 +239,7 @@ impl Store {
             usage,
             cpu_ns,
             finished,
-        } = meter(&raw, event)?;
+        } = meter(serde_json::from_str(&raw)?, event)?;
 
         // The row is both checkpoint and outbox. NULL ready_at closes the run.
         let tx = self
@@ -246,7 +253,7 @@ impl Store {
         )?;
         ensure!(changed == 1, "stale lease");
         tx.execute(
-            "INSERT INTO transitions(run,revision,items,cpu_ns,usage) VALUES(?,?,?,?,?)",
+            "INSERT INTO transitions(run,revision,items,cpu_ns,usage,meter_version) VALUES(?,?,?,?,?,2)",
             params![lease.run, lease.revision, items, cpu_ns, usage],
         )?;
         tx.commit()?;

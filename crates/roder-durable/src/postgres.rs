@@ -47,6 +47,7 @@ impl PostgresStore {
                 revision BIGINT NOT NULL, items TEXT NOT NULL,
                 cpu_ns BIGINT NOT NULL CHECK (cpu_ns >= 0), usage TEXT, bill_id TEXT,
                 PRIMARY KEY(run,revision));
+             ALTER TABLE roder_durable_transitions ADD COLUMN IF NOT EXISTS meter_version SMALLINT NOT NULL DEFAULT 1;
              CREATE INDEX IF NOT EXISTS roder_durable_tenant ON roder_durable_runs(tenant);
              CREATE INDEX IF NOT EXISTS roder_durable_unbilled ON roder_durable_transitions(run)
                 WHERE bill_id IS NULL;",
@@ -159,15 +160,21 @@ impl PostgresStore {
 
     fn decode_job(row: PgRow) -> Result<Job> {
         let raw: &str = row.try_get("state")?;
-        let lease = Lease {
+        let mut lease = Lease {
             run: row.try_get("id")?,
             revision: row.try_get("revision")?,
             token: row.try_get("token")?,
-            // Don't pin large pending tool arguments across a network wait.
-            checkpoint: (raw.len() <= 4096).then(|| raw.into()),
+            checkpoint: None,
         };
         let mut state: State = serde_json::from_str(raw)?;
-        let effect = if let Some(call) = state.pending.pop_front() {
+        // Reuse the decoded allowlist without pinning large tool payloads.
+        let cache = raw.len() <= 4096 && state.allowed.len() <= 64;
+        let call = if cache {
+            state.pending.front().cloned()
+        } else {
+            state.pending.pop_front()
+        };
+        let effect = if let Some(call) = call {
             Effect::Tool(call)
         } else {
             let mut request: AgentInferenceRequest = serde_json::from_str(row.try_get("request")?)?;
@@ -181,6 +188,9 @@ impl PostgresStore {
             }
             Effect::Infer(Box::new(request))
         };
+        if cache {
+            lease.checkpoint = Some(Box::new(state));
+        }
         Ok(Job { lease, effect })
     }
 
@@ -233,8 +243,8 @@ impl PostgresStore {
     }
 
     async fn prepare(&self, lease: &Lease, event: Event) -> Result<Metered> {
-        if let Some(raw) = lease.checkpoint.as_deref() {
-            meter(raw, event)
+        if let Some(state) = lease.checkpoint.as_deref() {
+            meter(state.clone(), event)
         } else {
             let row = query(
                 "SELECT state FROM roder_durable_runs
@@ -246,7 +256,7 @@ impl PostgresStore {
             .fetch_optional(&self.pool)
             .await?
             .ok_or_else(|| anyhow!("stale lease"))?;
-            meter(row.try_get("state")?, event)
+            meter(serde_json::from_str(row.try_get("state")?)?, event)
         }
     }
 
@@ -291,8 +301,8 @@ impl PostgresStore {
                     AND r.ready_at>clock_timestamp()
                 RETURNING r.id,b.revision,b.items,b.cpu_ns,b.usage
              )
-             INSERT INTO roder_durable_transitions(run,revision,items,cpu_ns,usage)
-             SELECT * FROM advanced",
+             INSERT INTO roder_durable_transitions(run,revision,items,cpu_ns,usage,meter_version)
+             SELECT *,2 FROM advanced",
         )
         .bind(runs)
         .bind(revisions)
@@ -323,8 +333,8 @@ impl PostgresStore {
                 WHERE id=$1 AND revision=$2 AND token=$3 AND ready_at>clock_timestamp()
                 RETURNING id
              )
-             INSERT INTO roder_durable_transitions(run,revision,items,cpu_ns,usage)
-             SELECT id,$2,$6,$7,$8 FROM advanced",
+             INSERT INTO roder_durable_transitions(run,revision,items,cpu_ns,usage,meter_version)
+             SELECT id,$2,$6,$7,$8,2 FROM advanced",
         )
         .bind(&lease.run)
         .bind(lease.revision)

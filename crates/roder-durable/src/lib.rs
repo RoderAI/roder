@@ -22,7 +22,7 @@ pub struct Lease {
     token: String,
     // Optional, trusted in-process hint only. Never accept state from a wire lease.
     #[serde(skip)]
-    checkpoint: Option<Box<str>>,
+    checkpoint: Option<Box<State>>,
 }
 
 impl std::fmt::Debug for Lease {
@@ -53,6 +53,23 @@ pub enum Effect {
     Tool(ToolCallCompleted),
 }
 
+// Count encoded bytes without allocating and immediately discarding each event.
+struct StreamBudget(usize);
+
+impl std::io::Write for StreamBudget {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(bytes.len())
+            .ok_or_else(|| std::io::Error::other("round too large"))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Effect {
     /// For stream providers and policy-aware tool executors. The caller must
     /// reconcile ambiguous external side effects before retrying a lease.
@@ -70,13 +87,10 @@ impl Effect {
                 );
                 let mut stream = engine.stream_turn(context, *request).await?;
                 let mut events = Vec::new();
-                let mut bytes = 0;
+                let mut budget = StreamBudget(4 * 1024 * 1024);
                 while let Some(event) = stream.try_next().await? {
-                    bytes += serde_json::to_vec(&event)?.len();
-                    ensure!(
-                        bytes <= 4 * 1024 * 1024 && events.len() < 65536,
-                        "round too large"
-                    );
+                    ensure!(events.len() < 65536, "round too large");
+                    serde_json::to_writer(&mut budget, &event)?;
                     events.push(event);
                 }
                 Ok(Event::Inference(events))
@@ -110,4 +124,21 @@ fn cpu_ns() -> Result<u64> {
 #[cfg(not(unix))]
 fn cpu_ns() -> Result<u64> {
     anyhow::bail!("thread CPU accounting requires Unix")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_budget_matches_wire_size_across_events() {
+        let text = "escaped\n\"\\\u{0001}\u{2603}";
+        let size = serde_json::to_vec(text).unwrap().len();
+        let mut budget = StreamBudget(2 * size);
+        serde_json::to_writer(&mut budget, text).unwrap();
+        assert_eq!(budget.0, size);
+        serde_json::to_writer(&mut budget, text).unwrap();
+        assert_eq!(budget.0, 0);
+        assert!(serde_json::to_writer(&mut budget, text).is_err());
+    }
 }

@@ -22,6 +22,9 @@ pub struct Receipt {
     pub batch_id: String,
     pub transitions: i64,
     pub cpu_ns: i64,
+    /// Subset of cpu_ns from the transition-only meter. Earlier rows included codecs.
+    #[serde(default)]
+    pub transition_only_ns: i64,
     pub micro_usd_per_cpu_second: i64,
     pub micro_usd: i64,
     pub remainder_before: i64,
@@ -46,10 +49,18 @@ fn existing(data: &str, rate: i64) -> Result<Receipt> {
     Ok(receipt)
 }
 
-fn price(tenant: &str, id: &str, rate: i64, carry: i64, count: i64, ns: i64) -> Result<Receipt> {
+fn price(
+    tenant: &str,
+    id: &str,
+    rate: i64,
+    carry: i64,
+    count: i64,
+    ns: i64,
+    transition_only_ns: i64,
+) -> Result<Receipt> {
     const SECOND: i128 = 1_000_000_000;
     ensure!(
-        ns >= 0 && (0..SECOND).contains(&i128::from(carry)),
+        (0..=ns).contains(&transition_only_ns) && (0..SECOND).contains(&i128::from(carry)),
         "invalid meter"
     );
     let total = i128::from(ns) * i128::from(rate) + i128::from(carry);
@@ -58,6 +69,7 @@ fn price(tenant: &str, id: &str, rate: i64, carry: i64, count: i64, ns: i64) -> 
         batch_id: id.into(),
         transitions: count,
         cpu_ns: ns,
+        transition_only_ns,
         micro_usd_per_cpu_second: rate,
         micro_usd: i64::try_from(total / SECOND)?,
         remainder_before: carry,
@@ -89,13 +101,14 @@ impl Store {
             )
             .optional()?
             .unwrap_or(0);
-        let (count, ns) = tx.query_row(
-            "SELECT count(*),coalesce(sum(cpu_ns),0) FROM transitions t
+        let (count, ns, transition_only_ns) = tx.query_row(
+            "SELECT count(*),coalesce(sum(cpu_ns),0),
+                    coalesce(sum(cpu_ns) FILTER (WHERE meter_version=2),0) FROM transitions t
              JOIN runs r ON r.id=t.run WHERE r.tenant=? AND t.bill_id IS NULL",
             [tenant],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        let bill = price(tenant, id, rate, carry, count, ns)?;
+        let bill = price(tenant, id, rate, carry, count, ns, transition_only_ns)?;
         tx.execute(
             "UPDATE transitions SET bill_id=? WHERE bill_id IS NULL
                     AND run IN (SELECT id FROM runs WHERE tenant=?)",
@@ -142,8 +155,10 @@ impl PostgresStore {
             "WITH tagged AS (
                 UPDATE roder_durable_transitions t SET bill_id=$2
                 FROM roder_durable_runs r
-                WHERE t.run=r.id AND r.tenant=$1 AND t.bill_id IS NULL RETURNING t.cpu_ns
-             ) SELECT count(*) AS entries,coalesce(sum(cpu_ns),0)::bigint AS ns FROM tagged",
+                WHERE t.run=r.id AND r.tenant=$1 AND t.bill_id IS NULL RETURNING t.cpu_ns,t.meter_version
+             ) SELECT count(*) AS entries,coalesce(sum(cpu_ns),0)::bigint AS ns,
+                 coalesce(sum(cpu_ns) FILTER (WHERE meter_version=2),0)::bigint AS transition_only_ns
+               FROM tagged",
         )
         .bind(tenant)
         .bind(id)
@@ -156,6 +171,7 @@ impl PostgresStore {
             carry,
             totals.try_get("entries")?,
             totals.try_get("ns")?,
+            totals.try_get("transition_only_ns")?,
         )?;
         query("UPDATE roder_cpu_accounts SET remainder=$2 WHERE tenant=$1")
             .bind(tenant)
@@ -179,10 +195,10 @@ mod tests {
 
     #[test]
     fn subunit_charges_survive_rate_changes() {
-        let a = price("a", "1", 3, 0, 1, 250_000_000).unwrap();
+        let a = price("a", "1", 3, 0, 1, 250_000_000, 0).unwrap();
         assert_eq!(a.micro_usd, 0);
-        let b = price("a", "2", 1, a.remainder_after, 1, 250_000_000).unwrap();
+        let b = price("a", "2", 1, a.remainder_after, 1, 250_000_000, 250_000_000).unwrap();
         assert_eq!((b.micro_usd, b.remainder_after), (1, 0));
-        assert!(price("a", "3", i64::MAX, 0, 1, i64::MAX).is_err());
+        assert!(price("a", "3", i64::MAX, 0, 1, i64::MAX, 0).is_err());
     }
 }

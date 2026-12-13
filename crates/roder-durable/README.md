@@ -69,10 +69,18 @@ provider metadata at the round boundary. Hosted tools, mid-stream recovery,
 compaction, multi-agent routing and the full `roder-core` policy loop are not
 implemented. Use providers compatible with this event subset.
 
-`status.cpu_ns` sums calling-thread CPU for committed checkpoint decoding,
-transition computation and delta encoding only. It excludes request assembly,
-stream handling, tool execution, external waits, database work and failed
-attempts. This is a kernel metric, **not** whole-service or invoice-ready CPU.
+For new turns `status.cpu_ns` sums OS thread CPU spent in committed
+`State::advance` calls. The host reads `CLOCK_THREAD_CPUTIME_ID` at entry
+and exit, with no polling, per-token clocks, or wall-time estimates.
+This includes user and system CPU attributed to the thread during the call,
+not just user-mode instructions. Clock resolution and read overhead matter
+for very short transitions; no estimated overhead is subtracted.
+
+Checkpoint decoding, replay duplication, encoding, database work, provider
+stream handling, tool execution, waits and settlement run outside the interval.
+Uncommitted attempts have no ledger entry. The OS maintains CPU counters;
+the Rust host still owns attribution and persistence. The process-wide
+benchmark counters are diagnostic and are never used for settlement.
 The `transitions` table stores the last reported token snapshot per round
 separately. SQLite WAL serializes writes.
 
@@ -90,7 +98,12 @@ Both stores implement `settle_cpu(tenant, batch_id, micro_usd_per_cpu_second)`
 Each call tags all unbilled committed transitions for the tenant, including
 those from unfinished runs, and records a receipt in the same transaction.
 The rate is a positive integer in millionths of a US dollar per CPU second;
-the example is illustrative. Arithmetic uses integer nanoseconds and carries
+the example is illustrative. Ledger rows use `meter_version=2` for the
+transition-only scope. Older rows (`1`) retain their original measurements
+including checkpoint codecs. `cpu_ns` includes both; `transition_only_ns`
+is the version 2 subtotal, **not** an additional charge. Settle outstanding
+work before switching scopes if separate pricing is required.
+Arithmetic uses integer nanoseconds and carries
 fractional micro-USD to the next batch. Repeating a tenant/batch returns the
 original receipt even after more work arrives; a different rate is rejected.
 Empty batches are final too. Retry uncertain commits with the same ID. Settle

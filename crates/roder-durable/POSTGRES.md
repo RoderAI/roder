@@ -20,7 +20,7 @@ is for billing, not authorization: this is a trusted internal queue, and
 3. Submit the result with `complete(&lease, event)`. One SQL statement
    advances the checkpoint and records the transcript delta, CPU and token
    usage. Terminal runs have no next claim. `status(run_id)` reads the
-   committed revision, checkpoint and accumulated kernel CPU.
+   committed revision, checkpoint and accumulated metered CPU.
 
 PostgreSQL time determines expiry. A crash leaves the same revision eligible
 after its deadline. Old tokens cannot complete a reclaimed revision. Delivery
@@ -32,8 +32,9 @@ Accounting covers committed transitions, not abandoned computation or waits.
 
 Claim returns the lease, checkpoint and, for inference only, the immutable
 request and ordered transcript prefix in one statement. In-process leases
-retain at most 4 KiB of checkpoint data to skip a read on completion. Larger
-or deserialized leases read state from the database. The final SQL update
+cache decoded state for checkpoints of at most 4 KiB serialized and at most
+64 allowed tools, avoiding a second JSON parse. Decoded heap size may exceed
+the wire size. Larger or deserialized leases read state from the database. The final SQL update
 always checks the run, revision, token and expiration regardless of caching.
 
 For bursts of independent jobs, use `start_batch_for(tenant, turns)`,

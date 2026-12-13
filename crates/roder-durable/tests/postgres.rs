@@ -144,7 +144,7 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
     let row = query(
         "SELECT count(*) AS entries, count(usage) AS usage_entries, sum(cpu_ns)::bigint AS cpu
          FROM roder_durable_transitions t JOIN roder_durable_runs r ON r.id=t.run
-         WHERE t.run=$1 AND r.tenant=$1",
+         WHERE t.run=$1 AND r.tenant=$1 AND t.meter_version=2",
     )
     .bind(&first)
     .fetch_one(&db)
@@ -158,6 +158,7 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
     )?;
     assert_eq!(x.transitions + y.transitions, 3);
     assert_eq!(x.micro_usd + y.micro_usd, status.cpu_ns);
+    assert_eq!(x.transition_only_ns + y.transition_only_ns, status.cpu_ns);
     assert_eq!(x, reopened.settle_cpu(&first, "a", 1_000_000_000).await?);
     assert!(a.settle_cpu(&first, "a", 42).await.is_err());
     assert!(a.claim_batch(30, 65).await.is_err());

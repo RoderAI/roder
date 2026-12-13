@@ -18,7 +18,7 @@ The benchmark enqueues 2,048 turns, then processes three waves: simulated
 inference requesting a tool (1 s), tool result (100 ms), and final inference
 (1 s). Each wave claims all turns with 120-second leases, discards the
 requests, and synchronizes **2,048 async timer futures** at a barrier. Only
-leases (including up to 4 KiB of cached checkpoint each) are needed to resume.
+leases (including decoded state for small checkpoints) are needed to resume.
 The program submits completions after
 all timers finish. It limits database operations to 16 in flight through
 one five-connection pool. There are no live provider or tool calls.
@@ -28,6 +28,32 @@ It includes real PostgreSQL claims, transcript replay, state transitions,
 checkpoints and ledger writes. The example checks unique leases per wave,
 tool dispatch and replay, then independently reads every status outside the
 timed interval to verify revision 3, two inference rounds and final text.
+
+## Transition-only meter: release comparison
+
+Run `cargo run --release -p roder-durable --example load -- 32` with the
+database variable above. Medians of three alternating before/after runs on
+macOS arm64, local PostgreSQL 17 in Docker, fresh database per run. Each
+run completed 6,144 transitions. The baseline is PR commit `5eada4e5`.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Rust process CPU | 103.624 ms | 94.326 ms |
+| Ledger CPU | 7.646 ms | 2.567 ms |
+| Wall time | 2.541 s | 2.520 s |
+
+The ledger **changes scope**: the earlier meter included decoding, encoding
+and replay bookkeeping; the new one times only the synchronous state change.
+The ledger decrease is not a measure of work eliminated. The Rust process
+CPU medians were about 9% lower, but the ranges overlap (94.0-106.6 ms vs
+93.6-98.9 ms). Do not extrapolate this small sample to production costs.
+
+`process_user` and `process_system` come from two process-wide `getrusage`
+snapshots for the benchmark only. Their sum approximates `process_cpu`,
+not `customer_cpu`. Customer time includes both CPU modes inside the
+transition and is a subset of total process CPU. Neither measure includes
+the separate PostgreSQL server. Previous dev results below predate the scope
+change; "kernel" there means the Rust execution kernel, not OS system time.
 
 ## PostgreSQL round-trip comparison
 
