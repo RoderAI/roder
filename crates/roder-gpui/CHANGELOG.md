@@ -1,3 +1,11 @@
+## 0.1.15 (2026-12-13)
+
+### Fixes
+
+#### Simplify model selection in Roder Flash
+
+Scan model names and logos in a compact list. Search still matches provider names and model IDs. Standard effort levels use a solid blue slider with stops, and Ultra has a flowing gradient with drifting sparks.
+
 ## 0.1.14 (2026-12-13)
 
 ### Features
