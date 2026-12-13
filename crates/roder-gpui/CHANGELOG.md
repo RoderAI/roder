@@ -1,3 +1,11 @@
+## 0.1.13 (2026-12-13)
+
+### Fixes
+
+#### Slim down the Flash composer
+
+Give the transcript more space, add native icon buttons with tooltips, and start or stop dictation from the composer. Keep the model and permission labels visible alongside the controls.
+
 ## 0.1.12 (2026-12-13)
 
 ### Fixes
