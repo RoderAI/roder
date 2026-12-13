@@ -10,7 +10,7 @@ use std::sync::Arc;
 mod rail;
 mod scrollbar;
 
-const ESTIMATED_ROW_HEIGHT: f32 = 86.;
+const ESTIMATED_ROW_HEIGHT: f32 = 74.;
 
 pub(super) fn viewport(
     list: impl IntoElement,
@@ -184,35 +184,19 @@ pub fn update_list(
     if Arc::ptr_eq(&previous.messages, new) {
         return 0;
     }
-    let paged = previous.older_history && next.loaded_history_items > previous.loaded_history_items;
-    update_rows(list, &previous.messages, new, paged, Arc::ptr_eq)
+    let added = next.prepended_rows.saturating_sub(previous.prepended_rows);
+    update_rows(list, &previous.messages, new, added, Arc::ptr_eq)
 }
 
 fn update_rows<T: PartialEq>(
     list: &ListState,
     old: &[T],
     new: &[T],
-    paged: bool,
+    added: usize,
     identical: impl Fn(&T, &T) -> bool,
 ) -> usize {
-    // A coalesced frame may contain both a history prepend and new live
-    // replies. The second existing row survives a merged first tool group.
     let delta = new.len().saturating_sub(old.len());
-    let added = if paged && !old.is_empty() && new.len() >= old.len() {
-        let anchor = usize::from(old.len() > 1);
-        let candidates = (0..=delta).rev();
-        candidates
-            .clone()
-            .find(|&i| identical(&new[i + anchor], &old[anchor]))
-            .or_else(|| {
-                candidates
-                    .into_iter()
-                    .find(|&i| new[i + anchor] == old[anchor])
-            })
-            .unwrap_or(delta)
-    } else {
-        0
-    };
+    let added = added.min(new.len());
     if added > 0 {
         // GPUI advances the logical anchor and preserves the intra-row offset.
         list.splice(0..0, added);
@@ -240,8 +224,8 @@ fn update_rows<T: PartialEq>(
 
 #[cfg(test)]
 mod tests {
-    fn update_rows<T: PartialEq>(list: &ListState, old: &[T], new: &[T], paged: bool) {
-        super::update_rows(list, old, new, paged, PartialEq::eq);
+    fn update_rows<T: PartialEq>(list: &ListState, old: &[T], new: &[T], added: usize) {
+        super::update_rows(list, old, new, added, PartialEq::eq);
     }
 
     #[test]
@@ -253,7 +237,7 @@ mod tests {
         new.push(Arc::new("same"));
         let list = ListState::new(3, ListAlignment::Top, px(250.));
         list.scroll_to(ListOffset::default());
-        assert_eq!(super::update_rows(&list, &old, &new, true, Arc::ptr_eq), 1);
+        assert_eq!(super::update_rows(&list, &old, &new, 1, Arc::ptr_eq), 1);
         assert_eq!(list.logical_scroll_top().item_ix, 1);
     }
 
@@ -262,13 +246,14 @@ mod tests {
         let old = (200..50200).collect::<Vec<_>>();
         let mut new = (0..50201).collect::<Vec<_>>();
         new[200] = 0;
+        new[201] = 0;
         new[50199] = 0;
         let list = ListState::new(old.len(), ListAlignment::Top, px(250.));
         list.scroll_to(ListOffset {
             item_ix: 30789,
             offset_in_item: px(13.),
         });
-        update_rows(&list, &old, &new, true);
+        update_rows(&list, &old, &new, 200);
         assert_eq!(list.item_count(), new.len());
         assert_eq!(
             list.logical_scroll_top(),
@@ -277,7 +262,7 @@ mod tests {
                 offset_in_item: px(13.)
             }
         );
-        assert!(list.max_offset_for_scrollbar().y > px(4_000_000.));
+        assert!(list.max_offset_for_scrollbar().y > px(50_000. * super::ESTIMATED_ROW_HEIGHT));
     }
     use gpui::{FollowMode, ListAlignment, ListOffset, ListState, px};
 
@@ -288,7 +273,7 @@ mod tests {
             item_ix: 1,
             offset_in_item: px(18.),
         });
-        update_rows(&list, &[3, 4, 5], &[1, 2, 3, 4, 5], true);
+        update_rows(&list, &[3, 4, 5], &[1, 2, 3, 4, 5], 2);
         assert_eq!(
             list.logical_scroll_top(),
             ListOffset {
@@ -304,7 +289,7 @@ mod tests {
         let list = ListState::new(2, ListAlignment::Top, px(250.));
         list.set_follow_mode(FollowMode::Tail);
         // The new page also extended the first row's group of tools.
-        update_rows(&list, &[2, 3], &[1, 22, 3], true);
+        update_rows(&list, &[2, 3], &[1, 22, 3], 1);
         assert!(list.is_following_tail());
     }
 }

@@ -60,6 +60,53 @@ async fn all_knowledge_tools_are_registered() {
 }
 
 #[tokio::test]
+async fn implicit_scope_uses_the_turn_workspace_for_writes_and_queries() {
+    let registry = registry();
+    let workspace = context().with_workspace_handle(Arc::new(
+        roder_api::tools::LocalWorkspaceHandle::new("/tmp/flash-workspace"),
+    ));
+    for (name, arguments) in [
+        (
+            "knowledge_save",
+            json!({"kind":"decision","title":"Osprey project","body":"osprey"}),
+        ),
+        ("knowledge_list", json!({})),
+        (
+            "knowledge_search",
+            json!({"query":"osprey", "scope":"project"}),
+        ),
+    ] {
+        let result = registry
+            .get(name)
+            .unwrap()
+            .execute(workspace.clone(), call(name, arguments))
+            .await
+            .unwrap();
+        if name != "knowledge_save" {
+            assert!(
+                result.text.contains("Osprey project"),
+                "{name}: {}",
+                result.text
+            );
+        }
+    }
+    let documents = execute(
+        &registry,
+        "knowledge_list",
+        json!({"scope":"project:flash-workspace"}),
+    )
+    .await;
+    assert!(documents.text.contains("Osprey project"));
+    let other = execute(
+        &registry,
+        "knowledge_list",
+        json!({"scope":"project:another"}),
+    )
+    .await;
+    assert!(!other.text.contains("Osprey project"));
+}
+
+#[tokio::test]
 async fn save_list_search_read_round_trip_through_tools() {
     let registry = registry();
 

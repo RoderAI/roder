@@ -101,6 +101,7 @@ build: ensure-sccache prune-incremental
 # Package the local macOS GUI with app-servers for all supported SSH hosts.
 flash:
 	@test "$$(uname -s)" = Darwin || { echo 'make flash requires macOS' >&2; exit 1; }
+	python3 -B scripts/test_finish_flash_build.py
 	mise -C "$(CURDIR)" exec zig@0.14.1 aqua:rust-cross/cargo-zigbuild@0.23.3 -- \
 		env -u RUSTC_WRAPPER bash scripts/build-flash.sh "$(CARGO_TARGET_DIR)"
 

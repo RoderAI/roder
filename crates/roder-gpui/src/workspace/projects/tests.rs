@@ -135,7 +135,7 @@ fn closed_bookmark_keeps_drafts_in_the_window_and_only_an_address_in_the_library
     let other = Project::new(3, local.clone(), false);
     let session = SavedSession {
         tabs: other.snapshot(&[attached(3, &other)]),
-        sidebar_hidden: true,
+        open_sidebars: vec![ssh.clone()],
         closed: project.snapshot(&tabs),
         ..Default::default()
     };
@@ -146,7 +146,7 @@ fn closed_bookmark_keeps_drafts_in_the_window_and_only_an_address_in_the_library
     let bookmarks = session::bookmarks(dir.path()).unwrap();
     assert_eq!(bookmarks, [ssh.clone(), local.clone()]);
     let restored = SavedSession::read(&window).unwrap();
-    assert!(restored.sidebar_hidden);
+    assert_eq!(restored.open_sidebars, std::slice::from_ref(&ssh));
     assert_eq!(restored.tabs[0].target(&ssh), local);
     let draft = restored
         .closed

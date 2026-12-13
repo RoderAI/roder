@@ -16,8 +16,8 @@ struct Track {
 impl Track {
     fn new(height: f32, turns: usize) -> Self {
         let usable = (height - 12.).max(0.);
-        let ticks = turns.min(1 + (usable / 10.) as usize);
-        let span = usable.min(turns.saturating_sub(1) as f32 * 12.);
+        let ticks = turns.min(1 + (usable / 8.) as usize);
+        let span = usable.min(turns.saturating_sub(1) as f32 * 8.);
         Self {
             first: (height - span) * 0.5,
             span,
@@ -61,8 +61,7 @@ pub(super) fn current(turns: &[usize], scroll: &ListState) -> usize {
 struct Hover {
     bounds: Cell<Bounds<Pixels>>,
     turn: Option<usize>,
-    count: usize,
-    loaded: usize,
+    prepended: usize,
     wheel: f32,
 }
 
@@ -72,23 +71,24 @@ impl Hover {
         Track::new(b.size.height.into(), count).at((y - b.top()).into())
     }
 
-    fn selected(&self, count: usize, loaded: usize) -> Option<usize> {
-        // If a background fetch prepended turns, keep the preview attached
-        // to the message the user was about to click.
-        let prepended = if loaded > self.loaded {
-            count.saturating_sub(self.count)
-        } else {
-            0
-        };
-        self.turn.map(|i| i + prepended).filter(|&i| i < count)
+    fn selected(&self, count: usize, prepended: usize) -> Option<usize> {
+        // A page and a new user turn may arrive together. Only the inserted
+        // prompts above the old first row affect the hovered turn.
+        let shift = prepended.checked_sub(self.prepended)?;
+        self.turn.map(|i| i + shift).filter(|&i| i < count)
     }
 
-    fn select(&mut self, turn: Option<usize>, count: usize, loaded: usize, cx: &mut Context<Self>) {
-        if self.selected(count, loaded) != turn {
+    fn select(
+        &mut self,
+        turn: Option<usize>,
+        count: usize,
+        prepended: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected(count, prepended) != turn {
             cx.notify();
         }
-        self.count = count;
-        self.loaded = loaded;
+        self.prepended = prepended;
         self.turn = turn;
     }
 }
@@ -109,8 +109,8 @@ pub(super) fn view(
     }
     let key = SharedString::from(format!("turn-rail-{}", frame.thread_id));
     let state = window.use_keyed_state(key, cx, |_, _| Hover::default());
-    let loaded = frame.loaded_history_items;
-    let hovered = state.read(cx).selected(count, loaded);
+    let prepended = history.prepended_turns;
+    let hovered = state.read(cx).selected(count, prepended);
     let target = history.targeted_turn();
     let active = target.unwrap_or_else(|| current(&turns, scroll));
     let selected = hovered.unwrap_or(active);
@@ -137,12 +137,25 @@ pub(super) fn view(
     let wheel = state.clone();
     let list = scroll.clone();
     let starts = turns.clone();
+    let adjust = |direction: isize| {
+        let owner = cx.weak_entity();
+        let turns = turns.clone();
+        let state = state.clone();
+        move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
+            let index = selected.saturating_add_signed(direction).min(count - 1);
+            state.update(cx, |state, cx| state.select(None, count, prepended, cx));
+            let _ = owner.update(cx, |app, cx| app.jump_to_message(turns[index], cx));
+        }
+    };
     parent.child(
         div()
             .id("turn-rail")
             .role(Role::Slider)
             .aria_label("Jump to turn")
             .aria_description("Hover to preview, scroll to move by turn, click to jump")
+            .aria_orientation(Orientation::Vertical)
+            .on_a11y_action(AccessibleAction::Increment, adjust(1))
+            .on_a11y_action(AccessibleAction::Decrement, adjust(-1))
             .aria_value(caption)
             .aria_numeric_value((selected + 1) as f64)
             .aria_min_numeric_value(1.)
@@ -163,13 +176,13 @@ pub(super) fn view(
                         let highlight = hovered.map(|i| track.tick(i)).unwrap_or(here);
                         for i in 0..track.ticks {
                             let (width, strength) = if i == highlight {
-                                (19., 1.)
+                                (14., 1.)
                             } else if i == here {
-                                (15., 0.72)
+                                (11., 0.72)
                             } else if i.abs_diff(highlight) <= 2 {
-                                (11., 0.32)
+                                (8., 0.32)
                             } else {
-                                (6., 0.22)
+                                (4., 0.25)
                             };
                             let origin = bounds.origin + point(px(0.), px(track.y(i).round() - 1.));
                             let bar = Bounds::new(origin, size(px(width), px(2.)));
@@ -185,12 +198,12 @@ pub(super) fn view(
                 let turn = pointer.read(cx).at(e.position.y, count);
                 pointer.update(cx, |state, cx| {
                     state.wheel = 0.;
-                    state.select(Some(turn), count, loaded, cx);
+                    state.select(Some(turn), count, prepended, cx);
                 });
             })
             .on_hover(move |inside, _, cx| {
                 if !*inside {
-                    leave.update(cx, |state, cx| state.select(None, count, loaded, cx));
+                    leave.update(cx, |state, cx| state.select(None, count, prepended, cx));
                 }
             })
             .on_scroll(move |e, _, cx| {
@@ -198,7 +211,7 @@ pub(super) fn view(
                 // Wheel steps let the pointer reach the turns between ticks.
                 wheel.update(cx, |state, cx| {
                     let turn = state
-                        .selected(count, loaded)
+                        .selected(count, prepended)
                         .unwrap_or_else(|| state.at(e.position.y, count));
                     state.wheel -= e.delta.pixel_delta(px(24.)).y / px(24.);
                     let step = state.wheel.trunc() as isize;
@@ -206,7 +219,7 @@ pub(super) fn view(
                     state.select(
                         Some(turn.saturating_add_signed(step).min(count - 1)),
                         count,
-                        loaded,
+                        prepended,
                         cx,
                     );
                 });
@@ -215,7 +228,7 @@ pub(super) fn view(
             .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
             .on_click(cx.listener(move |app, e: &ClickEvent, _, cx| {
                 let index = hovered.unwrap_or_else(|| state.read(cx).at(e.position().y, count));
-                state.update(cx, |state, cx| state.select(None, count, loaded, cx));
+                state.update(cx, |state, cx| state.select(None, count, prepended, cx));
                 app.jump_to_message(turns[index], cx);
                 cx.stop_propagation();
             })),
@@ -252,27 +265,28 @@ fn preview(
         .find(|m| m.role == "Roder" && !m.text.is_empty())
         .map(|m| brief(&m.text, true))
         .filter(|s| !s.is_empty());
-    let height = if reply.is_some() { 128. } else { 86. };
+    let height = if reply.is_some() { 88. } else { 54. };
     div()
         .absolute()
-        .left(px(35.))
+        .left(px(28.))
         .right(px(20.))
-        .max_w(px(322.))
+        .max_w(px(280.))
         .top(px(track.card_top(index, height)))
         .max_h_full()
         .overflow_hidden()
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .p(px(12.))
-        .rounded(px(14.))
+        .gap(px(3.))
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(10.))
         .border_1()
         .border_color(colors.border)
         .shadow_lg()
         .bg(colors.panel.blend(colors.ink.opacity(0.04)))
         .text_color(colors.ink)
-        .text_size(px(typography::PRIMARY))
-        .line_height(px(18.))
+        .text_size(px(typography::UI))
+        .line_height(px(16.))
         .child(
             div()
                 .text_size(px(typography::SMALL))
@@ -281,7 +295,7 @@ fn preview(
         )
         .child(
             div()
-                .line_clamp(2)
+                .truncate()
                 .font_weight(FontWeight::MEDIUM)
                 .child(prompt),
         )
@@ -327,14 +341,15 @@ mod tests {
     #[test]
     fn large_threads_sample_only_visible_ticks_and_reach_both_ends() {
         let dense = Track::new(512., 100_000);
-        assert_eq!(dense.ticks, 51);
+        assert_eq!(dense.ticks, 63);
         assert_eq!(dense.at(-10.), 0);
         assert_eq!(dense.at(520.), 99_999);
         assert_eq!(dense.tick(99_999), dense.ticks - 1);
-        assert_eq!(dense.card_top(0, 128.), 0.);
-        assert_eq!(dense.card_top(99_999, 128.), 384.);
+        assert_eq!(dense.card_top(0, 88.), 0.);
+        assert_eq!(dense.card_top(99_999, 88.), 424.);
         assert_eq!(Track::new(20., 2).card_top(1, 84.), 0.);
         let sparse = Track::new(512., 18);
+        assert_eq!(sparse.y(1) - sparse.y(0), 8.);
         for i in 0..18 {
             assert_eq!(sparse.at(sparse.y(sparse.tick(i))), i);
         }
@@ -358,11 +373,11 @@ mod tests {
     fn preview_survives_prepending_history_and_ignores_appended_turns() {
         let state = Hover {
             turn: Some(3),
-            count: 10,
-            loaded: 30,
+            prepended: 30,
             ..Default::default()
         };
-        assert_eq!(state.selected(30, 90), Some(23));
+        assert_eq!(state.selected(30, 50), Some(23));
+        assert_eq!(state.selected(31, 50), Some(23));
         assert_eq!(state.selected(11, 30), Some(3));
         assert_eq!(state.selected(2, 0), None);
     }

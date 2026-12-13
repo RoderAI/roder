@@ -67,8 +67,11 @@ impl NativeSurface {
         // A backend switch reuses the native surface with a different client.
         if results.borrow().is_some() {
             results.send_replace(None);
-            refresh.request();
         }
+        // The previous worker may have consumed the only pre-attach permit
+        // and been aborted before publishing a result. Notify coalesces any
+        // permit still pending for this client.
+        refresh.request();
         let client = app.client.clone();
         let project = app.project_cwd().map(str::to_owned);
         let backend = app.agent_backend.id();
@@ -176,6 +179,25 @@ mod tests {
             summary(thread, "roder").attention,
             Some(NativeAttention::Question)
         );
+    }
+
+    #[tokio::test]
+    async fn replacement_worker_refreshes_after_an_aborted_first_load() {
+        let mut app = test_app();
+        app.project = ProjectRoot::Local("/project".into());
+        let (surface, _port) = NativeSurface::new();
+        let (refresh, mut history) = surface.thread_history();
+        refresh.request();
+        // Simulate the old backend consuming its notification before cancellation.
+        refresh.0.notified().await;
+        let worker = surface.serve_thread_history(&app).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), history.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(&*history.borrow(), Some(Ok(_))));
+        drop(history);
+        worker.await.unwrap();
     }
 
     #[tokio::test]

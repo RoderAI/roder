@@ -313,7 +313,9 @@ where
                 self.confirm_dialog = Some(state);
             }
             ConfirmKeyAction::Confirm => {
-                self.confirm_dialog = None;
+                if !matches!(state.dialog, ConfirmDialog::ToolApproval { .. }) {
+                    self.confirm_dialog = None;
+                }
                 match state.dialog {
                     ConfirmDialog::ReplaceGoal { objective } => {
                         self.replace_goal_objective(&objective).await
@@ -329,7 +331,9 @@ where
                 }
             }
             ConfirmKeyAction::Cancel => {
-                self.confirm_dialog = None;
+                if !matches!(state.dialog, ConfirmDialog::ToolApproval { .. }) {
+                    self.confirm_dialog = None;
+                }
                 match state.dialog {
                     ConfirmDialog::ToolApproval { approval_id, .. } => {
                         self.resolve_tool_approval(approval_id, false).await;
@@ -391,23 +395,18 @@ where
                 }
                 self.user_input_dialog = Some(state);
             }
-            UserInputKeyAction::Confirm => {
-                if state.commit_current() {
-                    let answers = Value::Object(state.answers.clone());
-                    self.user_input_dialog = None;
-                    self.resolve_user_input(state.request_id.clone(), answers)
-                        .await;
-                } else {
+            UserInputKeyAction::Confirm | UserInputKeyAction::Cancel => {
+                if action == UserInputKeyAction::Confirm && !state.commit_current() {
                     self.user_input_dialog = Some(state);
+                    return;
                 }
-            }
-            UserInputKeyAction::Cancel => {
-                // Cancelling still resolves the blocked tool call (with whatever
-                // has been answered so far) so the turn never hangs.
+                // Keep the editor and earlier answers available for retry.
+                // A subsequent skip must omit the unconfirmed final answer.
                 let answers = Value::Object(state.answers.clone());
-                self.user_input_dialog = None;
-                self.resolve_user_input(state.request_id.clone(), answers)
-                    .await;
+                state.answers.remove(&state.questions[state.current].id);
+                let request_id = state.request_id.clone();
+                self.user_input_dialog = Some(state);
+                self.resolve_user_input(request_id, answers).await;
             }
             UserInputKeyAction::Ignore => self.user_input_dialog = Some(state),
         }
@@ -457,7 +456,17 @@ where
             Ok(_) => {
                 self.record_error(format!("user input not pending: {}", short_id(&request_id)))
             }
-            Err(err) => self.record_error(format!("thread/resolve_user_input failed: {err}")),
+            Err(err) => {
+                self.record_error(format!("thread/resolve_user_input failed: {err}"));
+                return;
+            }
+        }
+        if self
+            .user_input_dialog
+            .as_ref()
+            .is_some_and(|d| d.request_id == request_id)
+        {
+            self.user_input_dialog = None;
         }
         self.sync_active_turn_wait(Instant::now());
     }
@@ -483,8 +492,12 @@ where
         match decode_response::<ThreadResolveApprovalResult>(res) {
             Ok(result) if result.resolved => {}
             Ok(_) => self.record_error(format!("approval not pending: {}", short_id(&approval_id))),
-            Err(err) => self.record_error(format!("thread/resolve_approval failed: {err}")),
+            Err(err) => {
+                self.record_error(format!("thread/resolve_approval failed: {err}"));
+                return;
+            }
         }
+        self.clear_tool_approval_dialog(&approval_id);
         self.sync_active_turn_wait(Instant::now());
     }
 

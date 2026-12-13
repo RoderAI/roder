@@ -15,6 +15,9 @@ pub(super) struct Snapshot {
     // Source item index of each grouped, visible row before any pending prepend.
     starts: Vec<usize>,
     prepended: usize,
+    // Cumulative visible prefix length survives coalescing several published
+    // frames into one UI update. Source item counts include hidden rows.
+    prepended_rows: usize,
     dirty_from: Option<usize>,
 }
 
@@ -43,13 +46,17 @@ impl Snapshot {
 
 impl TimelineState {
     pub(in crate::app) fn native_messages(&self, theme: Theme) -> Rows {
+        self.native_frame(theme).0
+    }
+
+    pub(in crate::app) fn native_frame(&self, theme: Theme) -> (Rows, usize) {
         let mut cache = self.native_cache.lock().unwrap();
         let prior = cache.as_ref().filter(|s| s.theme == theme);
         if let Some(s) = prior
             && s.prepended == 0
             && s.dirty_from.is_none()
         {
-            return s.rows.clone();
+            return (s.rows.clone(), s.prepended_rows);
         }
         let mut starts = Vec::new();
         let mut rows = Vec::new();
@@ -70,6 +77,16 @@ impl TimelineState {
                 .map_or(self.items.len(), |i| *i + s.prepended);
         }
         self.build_native_rows(theme, suffix..self.items.len(), &mut starts, &mut rows);
+        // Locate the original first visible item in the newly grouped source
+        // ranges. A page can merge tools across the boundary while a live
+        // append changes every previous message in the same frame.
+        let prepended_rows = cache.as_ref().map_or(0, |s| {
+            let Some(first) = s.starts.first().filter(|_| s.prepended > 0) else {
+                return s.prepended_rows;
+            };
+            let boundary = first + s.prepended;
+            s.prepended_rows + starts.partition_point(|&i| i <= boundary).saturating_sub(1)
+        });
         let rows: Rows = rows.into();
         *cache = Some(Snapshot {
             theme,
@@ -77,8 +94,9 @@ impl TimelineState {
             starts,
             dirty_from: None,
             prepended: 0,
+            prepended_rows,
         });
-        rows
+        (rows, prepended_rows)
     }
 
     fn build_native_rows(

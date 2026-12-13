@@ -87,6 +87,10 @@ pub(super) fn shell_command_from_input(input: &str) -> Option<String> {
 pub(super) fn native_edit(composer: &mut TextArea<'_>, key: KeyEvent) -> bool {
     match (key.code, key.modifiers) {
         (KeyCode::Backspace, KeyModifiers::SUPER) => {
+            if composer.is_empty() {
+                // Let the usual backspace handler remove the last attachment.
+                return false;
+            }
             if composer.selection_range().is_some() || composer.cursor().1 != 0 {
                 composer.delete_line_by_head();
             }
@@ -203,6 +207,7 @@ mod tests {
         editor.move_cursor(CursorMove::Jump(1, 5));
         let cmd = KeyModifiers::SUPER;
         let delete = KeyEvent::new(KeyCode::Backspace, cmd);
+        assert!(!native_edit(&mut TextArea::default(), delete));
         assert!(native_edit(&mut editor, delete));
         assert_eq!(editor.lines(), ["keep", " here"]);
         native_edit(&mut editor, delete);

@@ -53,7 +53,9 @@ impl Workspace {
                 Choice::Theme(_) if current => Icon::Check,
                 Choice::Themes | Choice::Theme(_) => Icon::Theme,
                 Choice::Project(t) if self.bookmarks.contains(t) => Icon::Bookmark,
-                Choice::Tab(_) | Choice::History(_, _) | Choice::Draft(..) => Icon::Threads,
+                Choice::Tab(_) | Choice::History(_, _) | Choice::Draft(..) | Choice::Browse => {
+                    Icon::Threads
+                }
                 Choice::Bookmarks => Icon::Bookmarks,
                 Choice::Commands => Icon::Commands,
                 Choice::Connect | Choice::Ssh(_) => Icon::Commands,
@@ -69,6 +71,7 @@ impl Workspace {
                     .id(("switch", i))
                     .role(Role::Button)
                     .aria_label(title.clone())
+                    .when(!host.is_empty(), |d| d.aria_description(host.clone()))
                     .px_3()
                     .h(px(ROW))
                     .flex_none()

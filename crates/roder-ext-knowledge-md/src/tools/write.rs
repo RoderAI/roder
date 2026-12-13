@@ -88,14 +88,14 @@ impl ToolExecutor for KnowledgeSaveTool {
 
     async fn execute(
         &self,
-        _ctx: ToolExecutionContext,
+        ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> anyhow::Result<ToolResult> {
         let args = parse::<SaveArgs>(&call)?;
         let doc = self
             .store
             .save(KnowledgeSaveRequest {
-                scope: parse_scope(args.scope.as_deref()),
+                scope: parse_scope(args.scope.as_deref(), &ctx),
                 kind: KnowledgeKind::parse(&args.kind),
                 title: args.title,
                 tags: args.tags,

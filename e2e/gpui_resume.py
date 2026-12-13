@@ -168,6 +168,7 @@ def run(binary, root, pi=False):
         act(window, "Search commands and threads", "type_text", text="theme")
         wait_label(window, "theme")
         act(window, "Close commands", "click")
+        key(window, "super+b")
         act(window, "Browse threads", "click")
         wait_label(window, "Close commands")
         key(window, "Escape")

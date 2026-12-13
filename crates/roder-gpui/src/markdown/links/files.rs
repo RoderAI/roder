@@ -20,7 +20,7 @@ pub(super) fn parse(url: &str) -> Option<String> {
             path = file;
         }
     }
-    if path.is_empty() || path.contains(':') || path.starts_with("//") {
+    if path.is_empty() || path.starts_with("//") {
         return None;
     }
     let mut bytes = path.bytes();
@@ -34,9 +34,27 @@ pub(super) fn parse(url: &str) -> Option<String> {
             b
         });
     }
-    let path = String::from_utf8(decoded).ok()?;
-    (!path.chars().any(char::is_control) && !path.starts_with("//") && !path.contains(':'))
-        .then_some(path)
+    let mut path = String::from_utf8(decoded).ok()?;
+    if path.chars().any(char::is_control) || path.starts_with("//") {
+        return None;
+    }
+    // A URI scheme precedes the first slash. A Windows drive letter is the
+    // exception, with a leading slash in a file URI (file:///C:/src/lib.rs).
+    if let Some((prefix, tail)) = path.split_once(':') {
+        let drive = prefix.strip_prefix('/').unwrap_or(prefix);
+        if drive.len() == 1
+            && drive.as_bytes()[0].is_ascii_alphabetic()
+            && tail.starts_with(['/', '\\'])
+            && !tail.starts_with("//")
+        {
+            if prefix.starts_with('/') && url.starts_with("file://") {
+                path.remove(0);
+            }
+        } else if !prefix.contains(['/', '\\']) {
+            return None;
+        }
+    }
+    Some(path)
 }
 
 fn local_file(root: &Path, path: &str) -> Option<PathBuf> {
@@ -89,8 +107,19 @@ mod tests {
         );
         assert_eq!(parse("file:///tmp/test:12:1").as_deref(), Some("/tmp/test"));
         assert_eq!(parse("./README").as_deref(), Some("./README"));
+        assert_eq!(
+            parse("./reports/a:b.md:7").as_deref(),
+            Some("./reports/a:b.md")
+        );
+        assert_eq!(parse("src/a%3Ab.rs").as_deref(), Some("src/a:b.rs"));
+        assert_eq!(
+            parse("file:///C:/src/app.rs#L9").as_deref(),
+            Some("C:/src/app.rs")
+        );
         for invalid in [
             "custom:alert",
+            "custom%3Aalert",
+            "x://example.org",
             "mailto:dev@test",
             "file://elsewhere/README",
             "#local",

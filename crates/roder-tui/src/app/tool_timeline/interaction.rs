@@ -13,12 +13,12 @@ impl TimelineState {
             }
             KeyCode::Char('j') | KeyCode::Down => {
                 self.select_next();
-                self.invalidate_render_cache();
+                self.invalidate_terminal_cache();
                 true
             }
             KeyCode::Char('k') | KeyCode::Up => {
                 self.select_previous();
-                self.invalidate_render_cache();
+                self.invalidate_terminal_cache();
                 true
             }
             KeyCode::PageDown => {
@@ -36,7 +36,7 @@ impl TimelineState {
             KeyCode::End => {
                 self.auto_follow = true;
                 self.selected = self.selectable_indices().last().copied();
-                self.invalidate_render_cache();
+                self.invalidate_terminal_cache();
                 true
             }
             KeyCode::Enter => {
@@ -138,7 +138,7 @@ impl TimelineState {
         thread_id: impl Into<ThreadId>,
     ) -> anyhow::Result<()> {
         self.fold_state = TranscriptFoldStateCodec::thread(thread_id).decode(record)?;
-        self.invalidate_render_cache();
+        self.invalidate_terminal_cache();
         Ok(())
     }
 
@@ -338,7 +338,7 @@ impl TimelineState {
     pub(super) fn toggle_expansion(&mut self, index: usize) {
         if let Some(key) = self.fold_key_for_index(index) {
             self.fold_state.toggle(key);
-            self.invalidate_render_cache();
+            self.invalidate_terminal_cache();
         }
     }
 

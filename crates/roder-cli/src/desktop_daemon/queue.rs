@@ -290,16 +290,13 @@ impl Queue {
                         .as_str()
                         .context("Steering requires an active turn")?;
                     state.store.set_error(thread, id, Some(INTERRUPTED))?;
-                    if let Err(err) = self
-                        .rpc(
-                            "turn/steer",
-                            json!({"threadId":thread,"expectedTurnId":turn,"input":item.input}),
-                        )
-                        .await
-                    {
-                        state.store.set_error(thread, id, item.error.as_deref())?;
-                        return Err(err);
-                    }
+                    // An error does not prove the steer was never admitted.
+                    // Retain the marker so dispatch can't replay it as a new turn.
+                    self.rpc(
+                        "turn/steer",
+                        json!({"threadId":thread,"expectedTurnId":turn,"input":item.input}),
+                    )
+                    .await?;
                 }
                 state.store.remove(thread, id)?;
                 self.changed.notify_one();

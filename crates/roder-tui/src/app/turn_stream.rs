@@ -41,6 +41,14 @@ where
             self.last_event_at = now;
             self.observe_prompt_admission(&envelope.event);
             if self.route_background_agent_event(&envelope.event) {
+                // Delegated requests share our dialogs, but their terminal
+                // events never reach the foreground turn handler.
+                match &envelope.event {
+                    RoderEvent::TurnCompleted(ev) => self.clear_prompts_for_turn(&ev.turn_id),
+                    RoderEvent::TurnInterrupted(ev) => self.clear_prompts_for_turn(&ev.turn_id),
+                    RoderEvent::TurnFailed(ev) => self.clear_prompts_for_turn(&ev.turn_id),
+                    _ => {}
+                }
                 needs_redraw = true;
                 continue;
             }

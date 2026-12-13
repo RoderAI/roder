@@ -109,8 +109,9 @@ pub struct SavedSession {
     pub hosts: Vec<String>,
     pub tabs: Vec<SavedTab>,
     pub active: usize,
+    /// Project addresses stay stable across tab reordering and new daemon sessions.
     #[serde(default)]
-    pub sidebar_hidden: bool,
+    pub open_sidebars: Vec<Target>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub closed: Vec<SavedTab>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -11,7 +11,7 @@ impl TimelineState {
 
     pub fn set_settings(&mut self, settings: TimelineSettings) {
         self.settings = settings;
-        self.invalidate_render_cache();
+        self.invalidate_terminal_cache();
     }
 
     pub fn focus(&self) -> TimelineFocus {
@@ -32,7 +32,7 @@ impl TimelineState {
         self.auto_follow = self
             .selected
             .is_none_or(|index| index + 1 == self.items.len());
-        self.invalidate_render_cache();
+        self.invalidate_terminal_cache();
     }
 
     pub fn focus_composer(&mut self) {
@@ -104,7 +104,7 @@ impl TimelineState {
     pub fn update_image_previews(&mut self, width: u16) -> bool {
         let changed = self.image_previews.update(width);
         if changed {
-            self.invalidate_render_cache();
+            self.invalidate_terminal_cache();
         }
         changed
     }
@@ -114,7 +114,7 @@ impl TimelineState {
     pub fn set_image_previews_visible(&mut self, visible: bool) -> bool {
         let changed = self.image_previews.set_visible(visible);
         if changed {
-            self.invalidate_render_cache();
+            self.invalidate_terminal_cache();
         }
         changed
     }
@@ -318,7 +318,11 @@ impl TimelineState {
     }
 
     pub(super) fn invalidate_render_cache(&mut self) {
-        *self.native_cache.get_mut().unwrap() = None;
+        // Retain the source boundary and pending prepend offset even if an
+        // image change or item removal requires rebuilding every native row.
+        if let Some(snapshot) = self.native_cache.get_mut().unwrap() {
+            snapshot.invalidate_from(0);
+        }
         self.invalidate_terminal_cache();
     }
 

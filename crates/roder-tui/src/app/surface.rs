@@ -83,6 +83,8 @@ pub struct NativeViewState {
     pub queued_previews: std::collections::HashMap<u64, PathBuf>,
     pub older_history: bool,
     pub loaded_history_items: usize,
+    /// Cumulative new display rows at the head, after filtering and grouping.
+    pub prepended_rows: usize,
     pub history_loading: bool,
     pub history_error: Option<String>,
     /// Advances on every settled page, even if it contributed no visible rows.
@@ -233,6 +235,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
         let wait = self.pending_prompt_wait(None);
         let (status, status_running) = self.native_status(wait);
         let history = (self.focused_thread_id() == self.thread_id).then_some(&self.resume_history);
+        let (messages, prepended_rows) = self.timeline.native_frame(self.theme);
         NativeViewState {
             branch: None,
             remote_workspace: self.project.ssh_path().map(str::to_owned),
@@ -246,7 +249,8 @@ impl<C: super::AppClient> super::TuiApp<C> {
             thread_id: self.focused_thread_id().into(),
             session_thread_id: self.thread_id.clone(),
             backend: self.agent_backend.id().into(),
-            messages: self.timeline.native_messages(self.theme),
+            messages,
+            prepended_rows,
             composer: super::composer_text(&self.composer),
             selection: self.composer.selection_range(),
             cursor: self.composer.cursor(),

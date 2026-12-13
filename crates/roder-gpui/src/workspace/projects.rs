@@ -117,7 +117,7 @@ impl Workspace {
             tabs,
             active,
             hosts: self.hosts.clone(),
-            sidebar_hidden: !self.sidebar_docked,
+            open_sidebars: self.open_sidebars.clone(),
             closed: self.closed.clone(),
             drafts: self.drafts.clone(),
         };
@@ -207,6 +207,7 @@ impl Workspace {
     }
 
     pub(super) fn select_thread(&mut self, id: usize) {
+        let previous_project = self.active_project_id();
         self.prefix = None;
         self.sidebar_cursor = None;
         self.project_menu = None;
@@ -221,6 +222,10 @@ impl Workspace {
         self.layout.take();
         self.switcher = None;
         let project = self.active_project_id();
+        if previous_project != project {
+            self.sidebar_slide = None;
+            self.sidebar_visible = !self.sidebar_compact && self.sidebar_docked_for(project);
+        }
         if project != 0 {
             self.project_mut(project).selected = id;
             self.reveal_selection();
@@ -229,9 +234,9 @@ impl Workspace {
 
     pub(super) fn activate(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.iter().any(|t| t.id == id) {
-            let old = self.active_project_id();
+            let changed = self.active != id;
             self.select_thread(id);
-            if old != self.active_project_id() && self.sidebar_visible {
+            if changed && self.sidebar_visible {
                 self.refresh_history();
             }
             self.persist();
@@ -300,6 +305,7 @@ impl Workspace {
             self.detach_project(project_id);
             return;
         };
+        self.sidebar_cursor = None;
         let removed = self.tabs.remove(index);
         if let Some(mut saved) = removed.saved.filter(SavedTab::has_draft)
             && !self.tabs.iter().any(|t| {
@@ -360,6 +366,9 @@ impl Workspace {
                 .or(self.projects.last())
                 .map_or(0, |p| p.selected);
             self.select_thread(next);
+            if self.sidebar_visible {
+                self.refresh_history();
+            }
         }
         self.persist();
     }

@@ -26,15 +26,25 @@ pub(crate) fn label(id: impl Into<ElementId>, text: String) -> Stateful<Div> {
         .child(text)
 }
 
-pub fn conversation(
+pub(crate) struct Viewport<'a> {
+    pub scroll: &'a ListState,
+    pub history: &'a crate::workspace::History,
+    pub width: Pixels,
+}
+
+pub(crate) fn conversation(
     frame: std::sync::Arc<NativeViewState>,
-    scroll: &ListState,
-    history: &crate::workspace::History,
+    viewport: Viewport<'_>,
     focus: &FocusHandle,
     editor: &Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
+    let Viewport {
+        scroll,
+        history,
+        width,
+    } = viewport;
     let s = &*frame;
     let colors = theme::ChromeColors::new(Some(s));
     let accent = if s.custom_theme() {
@@ -63,7 +73,7 @@ pub fn conversation(
         .flex()
         .flex_col()
         .w_full()
-        .pt_3()
+        .pt(px(8.))
         .pb(px(if show_navigation || show_status {
             8.
         } else {
@@ -100,13 +110,7 @@ pub fn conversation(
     if !s.messages.is_empty() {
         let rows = frame.clone();
         let composer = focus.clone();
-        let previous_width = scroll.viewport_bounds().size.width;
-        let viewport = if previous_width > px(0.) {
-            previous_width
-        } else {
-            window.viewport_size().width
-        };
-        let media_width = (viewport - px(2. * GUTTER)).min(px(CONTENT_WIDTH)) - px(24.);
+        let media_width = (width - px(2. * GUTTER)).min(px(CONTENT_WIDTH)) - px(24.);
         let list = list(
             scroll.clone(),
             cx.processor(move |app, i: usize, window, cx| {
@@ -128,7 +132,7 @@ pub fn conversation(
                         .flex_none()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap(px(3.))
                         .text_size(px(typography::BODY))
                         .line_height(px(typography::BODY_LINE))
                         .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
@@ -137,11 +141,11 @@ pub fn conversation(
                         .when(!user, |d| d.w_full())
                         .px_3()
                         .py(px(if user {
-                            7.
-                        } else if compact {
-                            3.
-                        } else {
                             5.
+                        } else if compact {
+                            1.
+                        } else {
+                            3.
                         }))
                         .when(user, |d| {
                             d.bg(if s.custom_theme() {
@@ -149,7 +153,7 @@ pub fn conversation(
                             } else {
                                 colors.selected
                             })
-                            .rounded(px(16.))
+                            .rounded(px(14.))
                         })
                         .when(!compact && !user && m.role != "Roder", |d| d.child(heading))
                         .child(if matches!(m.role, "Roder" | "Plan") {
@@ -287,12 +291,14 @@ pub fn conversation(
         .overflow_y_scroll()
         .flex()
         .flex_col();
+    let mut image_index = 0;
     for (i, (name, path, image)) in s.attachments.iter().enumerate() {
         let label = name.clone();
-        let caption = path
-            .as_deref()
-            .filter(|_| *image)
-            .map_or_else(|| name.clone(), |path| crate::images::caption(path, i));
+        let caption = path.as_deref().filter(|_| *image).map_or_else(
+            || name.clone(),
+            |path| crate::images::caption(path, image_index),
+        );
+        image_index += usize::from(*image);
         strip = strip.child(
             div()
                 .flex_none()

@@ -30,10 +30,12 @@ impl<C: AppClient> TuiApp<C> {
 }
 
 pub(super) fn plugin_candidates(result: PluginListInstalledResult) -> Vec<MentionCandidate> {
+    let mut seen = HashSet::new();
     result
         .plugins
         .into_iter()
         .filter(|p| p.state == MarketplaceInstallState::Installed && !p.plugin_id.is_empty())
+        .filter(|p| seen.insert(p.plugin_id.clone()))
         .map(|p| MentionCandidate {
             insert: format!("@{}", p.plugin_id),
             haystacks: vec![p.plugin_id.to_ascii_lowercase()],

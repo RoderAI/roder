@@ -38,7 +38,15 @@ impl Workspace {
         if self.switcher.is_some() {
             return false;
         }
-        if self.compact_threads() {
+        if self.compact_threads() && key == "f6" {
+            self.toggle_sidebar(w, cx);
+            w.focus_next(cx);
+            return true;
+        }
+        if self.compact_threads()
+            && matches!(key, "escape" | "up" | "down" | "enter" | "space" | "tab")
+            && !m.control
+        {
             self.compact_thread_key(k, w, cx);
             return true;
         }
@@ -75,7 +83,10 @@ impl Workspace {
             self.adjacent(if m.shift { -1 } else { 1 }, w, cx);
         } else if m.platform {
             match key {
-                "t" => self.new_tab(w, cx),
+                "t" => {
+                    self.hide_compact_sidebar(w, cx);
+                    self.new_tab(w, cx);
+                }
                 "u" if m.shift => {
                     if let Some((tab, _)) = self.alert_target(None) {
                         self.open_thread_row(tab.id, w, cx);
@@ -121,7 +132,9 @@ impl Workspace {
     }
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if self.navigation(k, w, cx) {
+        // Workspace shortcuts work in the drawer. Other keys cannot reach the
+        // covered composer, even when no drawer action is bound to the key.
+        if self.navigation(k, w, cx) || self.compact_threads() {
             cx.stop_propagation();
             w.prevent_default();
             return;

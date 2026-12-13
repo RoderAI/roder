@@ -99,6 +99,7 @@ impl Workspace {
             });
             return;
         }
+        self.sidebar_cursor = None;
         p.rows.clear();
         if let Some(index) = self
             .thread_rows(p)

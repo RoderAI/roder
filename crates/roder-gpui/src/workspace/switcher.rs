@@ -37,6 +37,7 @@ enum Choice {
     Draft(usize, String, String),
     Bookmarks,
     Commands,
+    Browse,
     Project(Target),
     Folder,
     FolderPath,
@@ -121,7 +122,7 @@ impl Workspace {
             if self
                 .projects
                 .iter()
-                .any(|p| p.id == self.active_project_id() && p.history_owner == 0)
+                .any(|p| p.id == self.active_project_id() && p.history_owner != self.active)
             {
                 self.refresh_history();
             }
@@ -295,6 +296,11 @@ impl Workspace {
             }
             Choice::Tab(id) => self.open_thread_row(id, w, cx),
             Choice::Bookmarks => self.open_bookmarks(w, cx),
+            Choice::Browse => {
+                self.send(NativeInput::Threads);
+                w.focus(&self.focus, cx);
+                cx.notify();
+            }
             Choice::Commands => {
                 self.send(NativeInput::Commands);
                 w.focus(&self.focus, cx);
@@ -302,16 +308,12 @@ impl Workspace {
             }
             Choice::Draft(project, backend, thread) => {
                 if let Some(p) = self.projects.iter().find(|p| p.id == project)
-                    && let Some(draft) = self
-                        .drafts
-                        .iter()
-                        .find(|d| {
-                            d.belongs_to(&p.target) && d.backend == backend && d.thread == thread
-                        })
-                        .cloned()
+                    && let Some(draft) =
+                        projects::take_draft(&mut self.drafts, &p.target, &backend, &thread)
                 {
                     self.add(project, Some(draft), w, cx);
                     self.hide_attached_threads(project);
+                    self.persist();
                 }
             }
             Choice::History(project, thread) => {
@@ -432,6 +434,9 @@ impl Switcher {
             }
             if "commands".starts_with(q) {
                 rows.push((Choice::Commands, "Commands".into(), "⌃K".into()));
+            }
+            if "browse threads".starts_with(q) {
+                rows.push((Choice::Browse, "Browse threads".into(), "›".into()));
             }
             if [
                 "change theme",

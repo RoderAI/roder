@@ -16,6 +16,7 @@ enum Seek {
 #[derive(Default)]
 pub(crate) struct History {
     pub turns: Arc<[usize]>,
+    pub prepended_turns: usize,
     seek: Rc<Cell<Seek>>,
     // Several short turns can fit at the bottom. GPUI clamps their scroll
     // offsets to the same position, so keep the exact turn chosen by the user.
@@ -83,6 +84,9 @@ impl History {
                 .filter_map(|(i, m)| (m.role == "You").then_some(i));
             if !self.turns.iter().copied().eq(indices.clone()) {
                 self.turns = indices.collect();
+            }
+            if prepended > 0 {
+                self.prepended_turns += self.turns.partition_point(|&i| i < prepended);
             }
         }
         if new.history_error.is_some() && !self.pending(new.history_revision) {

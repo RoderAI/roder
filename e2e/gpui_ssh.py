@@ -137,6 +137,7 @@ UsePAM no
         until(lambda: saved()["active"] == 1, "Rex prefix previous project")
         key(window, "super+2")
         until(lambda: saved()["active"] == 2, "return to remote project")
+        key(window, "super+b")
         act(window, existing, "click")
         until(lambda: saved()["tabs"][saved()["active"]]["thread"] == existing_thread,
               "selected the existing remote CLI thread")

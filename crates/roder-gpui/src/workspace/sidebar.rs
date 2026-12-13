@@ -17,7 +17,7 @@ use crate::typography;
 use roder_tui::{NativeThread, NativeThreadHistory};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const ROW: f32 = 36.;
+const ROW: f32 = 30.;
 
 pub(super) fn compact(window: &Window) -> bool {
     window.viewport_size().width < px(776.)
@@ -30,6 +30,12 @@ pub(super) struct Sidebar {
 }
 
 impl Workspace {
+    pub(super) fn sidebar_docked_for(&self, id: usize) -> bool {
+        self.projects
+            .iter()
+            .any(|project| project.id == id && self.open_sidebars.contains(&project.target))
+    }
+
     fn slide_progress(&self) -> f32 {
         let target = if self.sidebar_visible { 1. } else { 0. };
         if let Some((start, from)) = self.sidebar_slide {
@@ -48,7 +54,7 @@ impl Workspace {
         let narrow = compact(window);
         if self.sidebar_compact != narrow {
             self.sidebar_compact = narrow;
-            self.sidebar_visible = self.sidebar_docked && (!narrow || self.switcher.is_none());
+            self.sidebar_visible = !narrow && self.sidebar_docked_for(self.active_project_id());
             self.prefix = None;
             self.sidebar_slide = None;
             self.sidebar_cursor = None;
@@ -92,8 +98,18 @@ impl Workspace {
         } else {
             w.focus(&self.focus, cx);
         }
-        if !self.sidebar_compact {
-            self.sidebar_docked = self.sidebar_visible;
+        // The narrow drawer and the hover preview are temporary.
+        if !self.sidebar_compact
+            && let Some(project) = self
+                .projects
+                .iter()
+                .find(|p| p.id == self.active_project_id())
+        {
+            self.open_sidebars
+                .retain(|target| target != &project.target);
+            if self.sidebar_visible {
+                self.open_sidebars.push(project.target.clone());
+            }
             self.persist();
         }
         cx.notify();
@@ -142,6 +158,7 @@ impl Workspace {
                             None => p.history = Default::default(),
                         }
                         if app.active_project_id() == project_id {
+                            app.sidebar_cursor = None;
                             cx.notify();
                         }
                     })
@@ -170,6 +187,9 @@ impl Workspace {
             && p.history.iter().any(is_open)
         {
             p.history = p.history.iter().filter(|t| !is_open(t)).cloned().collect();
+            if self.active_project_id() == project_id {
+                self.sidebar_cursor = None;
+            }
         }
     }
 
@@ -191,26 +211,25 @@ impl Workspace {
         }) {
             self.activate(t.id, w, cx);
         } else {
-            let host = match &self.project_mut(project).target {
+            let target = self.project_mut(project).target.clone();
+            let host = match &target {
                 Target::Ssh(host) => Some(host.clone()),
                 Target::Local(_) => None,
             };
-            self.add(
-                project,
-                Some(SavedTab {
-                    thread: thread.id.clone(),
-                    backend: thread.backend.clone(),
-                    completion: Default::default(),
-                    host,
-                    folder: None,
-                    selected: false,
-                    location: roder_tui::NativeTabLocation::Thread,
-                    draft: String::new(),
-                    images: Vec::new(),
-                }),
-                w,
-                cx,
-            );
+            let saved =
+                projects::take_draft(&mut self.drafts, &target, &thread.backend, &thread.id)
+                    .unwrap_or_else(|| SavedTab {
+                        thread: thread.id.clone(),
+                        backend: thread.backend.clone(),
+                        completion: Default::default(),
+                        host,
+                        folder: None,
+                        selected: false,
+                        location: roder_tui::NativeTabLocation::Thread,
+                        draft: String::new(),
+                        images: Vec::new(),
+                    });
+            self.add(project, Some(saved), w, cx);
             self.hide_attached_threads(project);
             self.persist();
         }

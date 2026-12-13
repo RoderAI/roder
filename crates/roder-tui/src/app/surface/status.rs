@@ -108,6 +108,15 @@ impl WorkingStatus {
 
     pub(in crate::app) fn resume(&mut self, thread: &Thread, lifecycle: &TurnLifecycleSnapshot) {
         let Some(active) = thread.status.active_turn_id.as_ref() else {
+            // A recovered turn no longer has an active id. Match the same
+            // unresolved records used by the thread-resume warning.
+            if let Some(record) = lifecycle
+                .records
+                .iter()
+                .find(|r| r.thread_id == thread.id && r.state == TurnLifecycleState::RecoveryNeeded)
+            {
+                self.lifecycle(record);
+            }
             return;
         };
         if let Some(record) = lifecycle
@@ -165,5 +174,33 @@ impl<C: AppClient> TuiApp<C> {
             ),
             _ => ("Ready", false),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{test_app, test_thread_with_items};
+
+    #[test]
+    fn idle_recovery_status_matches_the_resumed_thread_only() {
+        let mut app = test_app();
+        let lifecycle = TurnLifecycleSnapshot {
+            records: vec![TurnLifecycleRecord::new(
+                "a".into(),
+                "turn".into(),
+                TurnLifecycleState::RecoveryNeeded,
+                TurnCleanupState::Unknown,
+                None,
+                time::OffsetDateTime::UNIX_EPOCH,
+            )],
+            ..Default::default()
+        };
+        app.working_status
+            .resume(&test_thread_with_items("b", vec![]), &lifecycle);
+        assert_eq!(app.native_status(None), ("Ready", false));
+        app.working_status
+            .resume(&test_thread_with_items("a", vec![]), &lifecycle);
+        assert_eq!(app.native_status(None), ("Recovery needed", false));
     }
 }

@@ -50,7 +50,7 @@ def drag_first_below_second(win, root):
     check_queue_layout(rows, snap["elements"])
     start, end = map(point, rows)
     call("drag", **win, from_x=start[0], from_y=start[1], to_x=end[0], to_y=end[1],
-         duration_ms=650, steps=30)
+         duration_ms=205, steps=13)
 
 
 def run(binary, root, evidence):
@@ -77,7 +77,10 @@ def run(binary, root, evidence):
         dialog = dict(pid=win["pid"], window_id=panel["window_id"])
         act(dialog, "Downloads", "click")
         act(dialog, path.name, "click")
-        if not saved(path.name):
+        # A selection may already have dismissed the panel while the draft is saving.
+        if not saved(path.name) and any(
+                w["window_id"] == panel["window_id"]
+                for w in call("list_windows", pid=win["pid"])["windows"]):
             act(dialog, "Add files", "click")
         until(lambda: saved(path.name), "saved attachment " + path.name)
 
@@ -88,7 +91,8 @@ def run(binary, root, evidence):
         return False
 
     def rpc(trace, method, predicate):
-        records = [json.loads(line) for line in trace.read_text().splitlines()]
+        # The app can still be writing the last record during a poll.
+        records = [json.loads(line) for line in trace.read_bytes().split(b"\n")[:-1]]
         for req in records:
             request = req.get("request", {})
             if request.get("method") != method or not predicate(request.get("params", {})):
@@ -149,6 +153,7 @@ def run(binary, root, evidence):
               "queued file chip kept out of the ordinary saved draft")
         key(win, "super+a")
         act(win, "Message", "type_text", text="Revised follow-up")
+        until(lambda: "Revised follow-up" in tree(win), "replacement typed")
         act(win, "Save", "click")
         edit, updated = until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "saveEdit"),
                               "in-place queue edit")

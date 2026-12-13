@@ -65,7 +65,11 @@ fn cached_tool_groups_merge_across_both_ends_and_match_a_fresh_render() {
     }]);
     timeline.push_terminal_notice("configuration change");
     record_tool(&mut timeline, "third", "read_file", "{}");
-    let after = timeline.native_messages(theme);
+    let (after, cursor) = timeline.native_frame(theme);
+    assert_eq!(
+        cursor, 0,
+        "the prepended tool joined the existing first row"
+    );
     assert_eq!(after.len(), 3);
     assert_eq!(before[0].tools.len(), 1);
     assert_eq!(after[0].tools.len(), 2);
@@ -73,4 +77,37 @@ fn cached_tool_groups_merge_across_both_ends_and_match_a_fresh_render() {
     assert!(Arc::ptr_eq(&before[1], &after[1]));
     timeline.invalidate_render_cache();
     assert_eq!(after, timeline.native_messages(theme));
+}
+
+#[test]
+fn native_cursor_counts_only_visible_prepends_across_changed_tail_and_coalesced_frames() {
+    let mut timeline = TimelineState::default();
+    let theme = dark_theme();
+    timeline.push_user("current");
+    timeline.push_assistant_delta("partial", None);
+    let (old, cursor) = timeline.native_frame(theme);
+    assert_eq!(cursor, 0);
+    timeline.focus_latest();
+    assert!(Arc::ptr_eq(&old, &timeline.native_messages(theme)));
+    timeline.prepend_history(vec![
+        user(2),
+        Item::Reasoning {
+            id: "hidden".into(),
+            content: vec!["hidden".into()],
+            summary: vec![],
+            status: None,
+        },
+    ]);
+    timeline.push_assistant_delta(" more", None);
+    timeline.push_user("live");
+    timeline.invalidate_render_cache();
+    let (rows, cursor) = timeline.native_frame(theme);
+    assert_eq!(cursor, 1);
+    assert_eq!(rows[cursor].text, "current");
+    assert_eq!(rows[cursor + 1].text, "partial more");
+    assert_eq!(rows[cursor + 2].text, "live");
+    timeline.prepend_history(vec![user(1)]);
+    let (rows, cursor) = timeline.native_frame(theme);
+    assert_eq!(cursor, 2);
+    assert_eq!(rows[cursor].text, "current");
 }

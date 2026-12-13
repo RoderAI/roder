@@ -100,7 +100,7 @@ fn main() -> anyhow::Result<()> {
             app_menu::install(cx);
             shutdown::install(cx);
             let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
-            cx.open_window(
+            let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(titlebar::options()),
@@ -109,8 +109,14 @@ fn main() -> anyhow::Result<()> {
                 move |window, cx| {
                     cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
                 },
-            )
-            .detach_and_log_err(cx);
+            );
+            cx.spawn(async move |cx| {
+                if let Err(err) = opening.await {
+                    eprintln!("Could not open the Flash workspace: {err}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
             cx.activate(true);
         });
     Ok(())

@@ -7,7 +7,7 @@ impl<C: AppClient> TuiApp<C> {
             return false;
         }
         let input = composer_text(&self.composer);
-        if commands::slash_query(&input).is_some() {
+        if input.trim().is_empty() && key.code == KeyCode::Char('/') {
             self.refresh_command_catalog().await;
         }
         if self.image_attachments.is_empty() && key.code == KeyCode::Enter {
@@ -16,11 +16,13 @@ impl<C: AppClient> TuiApp<C> {
                 self.run_slash_command_invocation(name, args).await;
                 return true;
             }
-            if let Some((name, args)) = commands::selected_invocation(
-                &input,
-                &self.command_catalog,
-                self.slash_command_selection,
-            ) {
+            if commands::should_show_menu(&input)
+                && let Some((name, args)) = commands::selected_invocation(
+                    &input,
+                    &self.command_catalog,
+                    self.slash_command_selection,
+                )
+            {
                 self.run_slash_command_invocation(name, args).await;
                 return true;
             }
@@ -139,5 +141,19 @@ impl<C: AppClient> TuiApp<C> {
                 matching_skill_completions(&self.skill_completion_cache, query.term)
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hidden_slash_menu_never_discards_arguments_on_a_prefix() {
+        let mut app = crate::app::tests::test_app();
+        app.composer.insert_str("/re investigate");
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        assert!(!app.handle_slash_command_key(enter).await);
+        assert_eq!(composer_text(&app.composer), "/re investigate");
     }
 }

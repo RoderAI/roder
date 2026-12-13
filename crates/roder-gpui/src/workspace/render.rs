@@ -65,8 +65,16 @@ impl Render for Workspace {
                 Some(f) => {
                     let thread = crate::conversation::conversation(
                         f.clone(),
-                        &t.chat_scroll,
-                        &t.history,
+                        crate::conversation::Viewport {
+                            scroll: &t.chat_scroll,
+                            history: &t.history,
+                            width: window.viewport_size().width
+                                - if sidebar.overlay {
+                                    px(0.)
+                                } else {
+                                    sidebar.visible
+                                },
+                        },
                         &view_focus,
                         self,
                         window,

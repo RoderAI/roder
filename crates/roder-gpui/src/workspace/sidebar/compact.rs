@@ -18,11 +18,6 @@ impl Workspace {
             self.toggle_sidebar(window, cx);
             return;
         }
-        if key.modifiers.platform && key.key == "t" {
-            self.toggle_sidebar(window, cx);
-            self.new_tab(window, cx);
-            return;
-        }
         let Some(project) = self
             .projects
             .iter()

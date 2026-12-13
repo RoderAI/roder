@@ -25,7 +25,9 @@ impl Switcher {
             )
         };
         let exact = matches.first().is_some_and(|h| h.to_lowercase() == query);
-        if explicit && suggest && !exact && !typed.contains(char::is_whitespace) {
+        let address = typed.strip_prefix("ssh://").unwrap_or(typed);
+        let authority = address.split('/').next().unwrap_or_default();
+        if explicit && suggest && !exact && !authority.contains(char::is_whitespace) {
             rows.push(destination(typed));
         }
         rows.extend(matches.into_iter().map(|h| destination(h)));
@@ -35,6 +37,26 @@ impl Switcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_ssh_paths_preserve_spaces_but_hosts_cannot_contain_spaces() {
+        for typed in [
+            "ssh://host/Work Project",
+            "host:/Work Project",
+            "me@host/Work Project",
+        ] {
+            let mut switcher = Switcher::default();
+            switcher.replace(None, typed);
+            let mut rows = Vec::new();
+            switcher.add_actions(&typed.to_lowercase(), &mut rows, None);
+            assert!(matches!(&rows[0].0, Choice::Ssh(destination) if destination == typed));
+        }
+        let mut switcher = Switcher::default();
+        switcher.replace(None, "ssh://bad host/project");
+        let mut rows = Vec::new();
+        switcher.add_actions("ssh://bad host/project", &mut rows, None);
+        assert!(rows.is_empty());
+    }
 
     #[test]
     fn switcher_requires_ssh_intent_for_unknown_hosts_and_prioritizes_exact_aliases() {

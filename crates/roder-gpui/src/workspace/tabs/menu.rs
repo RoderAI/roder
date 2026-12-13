@@ -146,6 +146,14 @@ impl Workspace {
             move |app, event: &KeyDownEvent, w, cx| {
                 let m = event.keystroke.modifiers;
                 let key = event.keystroke.key.as_str();
+                if app.project_menu.is_none() {
+                    return;
+                }
+                if m.platform && (matches!(key, "q" | "o" | "k") || (m.shift && key == "f")) {
+                    app.project_menu = None;
+                    cx.notify();
+                    return;
+                }
                 match key {
                     "up" | "down" | "tab" => {
                         let reverse = key == "up" || (key == "tab" && m.shift);

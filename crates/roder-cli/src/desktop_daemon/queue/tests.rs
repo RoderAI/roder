@@ -215,6 +215,23 @@ async fn reopen_preserves_order_attachments_removals_and_thread_scope() -> Resul
 }
 
 #[tokio::test]
+async fn failed_steer_blocks_automatic_dispatch_of_a_fresh_prompt() -> Result<()> {
+    let queue = fixture().await?;
+    assert!(
+        queue
+            .request(json!({"action":"steer","threadId":"a","id":1,"turnId":"missing"}))
+            .await
+            .is_err()
+    );
+    let state = queue.state.lock().await;
+    let prompt = state.store.prompt("a", 1)?;
+    assert_eq!(prompt.error.as_deref(), Some(INTERRUPTED));
+    assert_eq!(prompt.input, input(1));
+    assert_eq!(state.store.ready_threads()?, ["b"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn interrupted_admission_is_never_automatically_replayed_or_skipped() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = dir.path().join("queue.sqlite3");

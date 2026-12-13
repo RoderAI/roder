@@ -8,7 +8,9 @@ impl<C: AppClient> TuiApp<C> {
     ) {
         // A theme change is independent of the focused dialog or running turn.
         if let NativeInput::SetTheme(id) = command {
-            self.load_session_theme(&id);
+            if !self.load_session_theme(&id) {
+                self.push_event(format!("theme: cannot load {id} (not found or bad CSS)"));
+            }
             return;
         }
         if matches!(command, NativeInput::CancelDictation) {

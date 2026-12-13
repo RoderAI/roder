@@ -63,7 +63,8 @@ def run(binary, root, replace_copy):
             if not path.exists():
                 return None
             state = json.loads(path.read_text())
-            if (state["active"] == active and state["sidebar_hidden"] == hidden
+            docked = {"Local": str(order[active])} in state["open_sidebars"]
+            if (state["active"] == active and docked != hidden
                     and [Path(tab["folder"]) for tab in state["tabs"]] == order):
                 return state["tabs"]
 
@@ -81,6 +82,7 @@ def run(binary, root, replace_copy):
     )
     try:
         window = until(lambda: windows(proc.pid, "Roder Flash"), "Flash window")[0]
+        window["session"] = f"folder-{proc.pid}"
         wait_label(window, 'AXTextField "Message"')
         act(window, "Message", "type_text", text="Keep this draft")
         if replace_copy:
@@ -93,7 +95,7 @@ def run(binary, root, replace_copy):
                           for w in call("list_windows", pid=proc.pid)["windows"]),
               "folder picker to close")
         wait_label(window, "Keep this draft")
-        original = wait_session([source], 0)[0]
+        original = wait_session([source], 0, hidden=True)[0]
         assert original["draft"] == "Keep this draft"
 
         act(window, "Open Folder", "click")
@@ -113,7 +115,7 @@ def run(binary, root, replace_copy):
             until(lambda: not windows(proc.pid, ""), "Go to Folder sheet to close")
             act(panel, "Open workspace in Roder Flash", "click")
 
-        opened = wait_session([source, target], 1)
+        opened = wait_session([source, target], 1, hidden=True)
         assert windows(proc.pid, "Roder Flash") == [window]
         assert list(workspace(target).glob("*/endpoint.json"))
         assert opened[1]["thread"] != original["thread"]
@@ -125,10 +127,11 @@ def run(binary, root, replace_copy):
         # A path goes to the existing project, even when the native panel is down.
         for folder, active, draft in [(source, 0, "Keep this draft"), (target, 1, "A different draft")]:
             key(window, "super+k")
-            call("type_text", **window, text=str(folder))
+            act(window, "Search projects, threads, commands, SSH hosts or paste a folder path",
+                "type_text", text=str(folder))
             wait_label(window, f'AXButton "Open {folder}"')
             key(window, "Return")
-            wait_session([source, target], active)
+            wait_session([source, target], active, hidden=True)
             wait_label(window, draft)
 
         key(window, "super+d")
@@ -136,7 +139,6 @@ def run(binary, root, replace_copy):
         until(lambda: bookmarks.exists() and json.loads(bookmarks.read_text()) == [
             {"Local": str(target)}
         ], "project bookmark")
-        key(window, "super+b")
         wait_session([source, target], 1, hidden=True)
 
         # With the sidebar hidden and an empty transcript, the project strip
@@ -146,6 +148,7 @@ def run(binary, root, replace_copy):
         wait_label(window, "Remove Bookmark")
         wait_label(window, "Move Tab Left")
         key(window, "Escape")
+        until(lambda: 'AXMenu "Project tab actions"' not in call("get_window_state", **window, include_screenshot=False)["tree_markdown"], "project menu dismissal")
         key(window, "shift+Left")
         moved = wait_session([target, source], 0, hidden=True)
         assert moved[0]["thread"] == opened[1]["thread"]
@@ -163,14 +166,14 @@ def run(binary, root, replace_copy):
         wait_session([target, source], 0)
 
         key(window, "super+2")
-        restored = wait_session([target, source], 1)
+        restored = wait_session([target, source], 1, hidden=True)
         assert restored[1]["thread"] == original["thread"]
         wait_label(window, "Keep this draft")
         key(window, "super+1")
         wait_session([target, source], 0)
         wait_label(window, "A different draft")
         key(window, "super+shift+w")
-        wait_session([source], 0)
+        wait_session([source], 0, hidden=True)
         act(window, "Bookmarks", "click")
         act(window, "different workspace", "click")
         reopened = wait_session([source, target], 1)
@@ -212,6 +215,20 @@ def run(binary, root, replace_copy):
         act(window, "Remove thread bookmark", "click")
         until(lambda: not saved_bookmark(), "thread bookmark removed")
         assert json.loads(bookmarks.read_text()) == [{"Local": str(target)}]
+        proc.terminate()
+        proc.wait(timeout=15)
+        proc = subprocess.Popen(
+            [binary, "--config-dir", str(config), "--model", "roder/mock/mock"], cwd=source
+        )
+        window = until(lambda: windows(proc.pid, "Roder Flash"), "restored window")[0]
+        wait_label(window, 'AXButton "Collapse threads"')
+        key(window, "super+1")
+        wait_session([source, target, target], 0, hidden=True)
+        wait_label(window, "Keep this draft")
+        assert 'AXGroup "Project threads"' not in call(
+            "get_window_state", **window, include_screenshot=False)["tree_markdown"]
+        key(window, "super+2")
+        wait_label(window, 'AXButton "Collapse threads"')
         print("Passed project and thread bookmarks, keyboard reordering, sidebar and drafts.")
     finally:
         if proc.poll() is None:

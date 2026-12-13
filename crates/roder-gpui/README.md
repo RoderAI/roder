@@ -57,7 +57,9 @@ Local projects have a folder icon and SSH projects have a terminal
 icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
 right-click any tab to bookmark, move or close it without switching to it.
 
-Use **⌘B** or the sidebar button to collapse the thread list. Hover over the
+New projects start with the thread list closed. Use **⌘B** or the sidebar
+button to toggle it. Flash remembers the choice for each project tab when
+you switch tabs, reorder them or restart the app. Hover over the
 button or the left edge of the window to open a floating list. Pick a thread
 to switch and dismiss the list, or click **Dock threads** to keep it open.
 Moving the pointer away or pressing **Escape** dismisses the floating list.
