@@ -6,6 +6,7 @@ mod toolbar;
 
 const CONTENT_WIDTH: f32 = 736.;
 const GUTTER: f32 = 30.;
+const TOP_INSET: f32 = 8.;
 use crate::{
     theme, typography,
     workspace::{Workspace, control},
@@ -66,6 +67,9 @@ pub(crate) fn conversation(
             .mx_auto()
             .px(px(GUTTER))
     };
+    // Keep the viewport flush with the tabs. Without a fixed header, the
+    // inset belongs to the first message so it scrolls away with that row.
+    let inset_timeline = s.messages.is_empty() || s.goal.is_some() || !s.team.is_empty();
     let mut timeline = div()
         .id("conversation")
         .min_h_0()
@@ -73,7 +77,7 @@ pub(crate) fn conversation(
         .flex()
         .flex_col()
         .w_full()
-        .pt(px(8.))
+        .when(inset_timeline, |d| d.pt(px(TOP_INSET)))
         .pb(px(if show_navigation || show_status {
             8.
         } else {
@@ -202,6 +206,9 @@ pub(crate) fn conversation(
                 });
                 div()
                     .w_full()
+                    .when(i == 0 && !s.older_history && !inset_timeline, |d| {
+                        d.pt(px(TOP_INSET))
+                    })
                     .px(px(GUTTER))
                     .child(
                         div()

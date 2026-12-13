@@ -179,6 +179,9 @@ def history_controls(win, root):
     scale = snap["screenshot_width"] / bounds["width"]
     frames = {e.get("label"): e["frame"] for e in snap["elements"] if e.get("frame")}
     bar, rail = frames["Conversation position"], frames["Jump to turn"]
+    # The fixture has no goal or team header. The scrollable viewport
+    # should start at the bottom of the 48 pt project bar.
+    assert abs(bar["y"] - bounds["y"] - 48) <= 1, bar
     assert rail["x"] + rail["w"] < bar["x"], (rail, bar)
 
     def point(frame, y):
