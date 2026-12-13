@@ -85,6 +85,8 @@ fn rejects_ambiguous_nodes_and_bindings() {
         json!([]),
         json!([{"id":"a","component":"Text"},{"id":"a","component":"Icon"}]),
         json!([{"id":"root","component":"Surface"}]),
+        json!([{"id":"root","component":"Button","onClick":{"event":{"name":"save"},"functionCall":{"@call":"setData"}}}]),
+        json!([{"id":"root","component":"Button","action":{"event":{"name":"save"},"functionCall":null}}]),
         json!([{"id":"root","component":"Text","text":{"path":"/x"}}]),
         json!([{"id":"root","component":"Text","text":{"call":"formatString","args":{}}}]),
         json!([{"id":"root","component":"Text","text":{"@path":"/x~2"}}]),

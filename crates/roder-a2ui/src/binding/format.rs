@@ -20,7 +20,7 @@ pub(super) fn number(args: &Value, money: bool) -> Option<String> {
             "CNY" => ("CN¥".to_owned(), 2),
             "CAD" => ("CA$".to_owned(), 2),
             "AUD" => ("A$".to_owned(), 2),
-            "BHD" | "JOD" | "KWD" | "OMR" | "TND" => (format!("{code} "), 3),
+            unit @ ("BHD" | "JOD" | "KWD" | "OMR" | "TND") => (format!("{unit} "), 3),
             other => (format!("{other} "), 2),
         }
     } else {

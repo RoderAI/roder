@@ -82,15 +82,21 @@ impl Surface {
         let bound = node[key]["@path"]
             .as_str()
             .map(|p| binding::pointer(scope, p));
-        if let Some(path) = &bound {
-            self.model.edit(path, value.clone())?;
-        }
-        let local = self
-            .local
-            .entry((id.to_owned(), scope.to_owned()))
-            .or_insert_with(|| json!({}));
-        if bound.is_none() {
-            local[key] = value;
+        let entry = (id.to_owned(), scope.to_owned());
+        if bound.is_none() || !self.local.contains_key(&entry) {
+            let mut local = self.local.get(&entry).cloned().unwrap_or_else(|| json!({}));
+            if bound.is_none() {
+                local[key] = value.clone();
+            }
+            let other = self.local.iter().filter(|(k, _)| **k != entry);
+            let bytes = local_bytes(other.chain(std::iter::once((&entry, &local))))?;
+            ensure!(bytes <= 1024 * 1024, "surface input too large");
+            if let Some(path) = bound {
+                self.model.edit(&path, value)?;
+            }
+            self.local.insert(entry, local);
+        } else if let Some(path) = bound {
+            self.model.edit(&path, value)?;
         }
         Ok(())
     }
@@ -168,6 +174,16 @@ impl Surface {
         }
         Ok(())
     }
+}
+
+fn local_bytes<'a>(
+    entries: impl Iterator<Item = (&'a (String, String), &'a Value)>,
+) -> Result<usize> {
+    let mut bytes = 0;
+    for ((id, scope), value) in entries {
+        bytes += id.len() + scope.len() + serde_json::to_vec(value)?.len();
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn list(v: &Value) -> &[Value] {
@@ -251,7 +267,7 @@ impl Document {
         for s in &self.surfaces {
             let size = serde_json::to_vec(s.data())?.len();
             ensure!(size <= 1024 * 1024, "surface data too large");
-            bytes += serde_json::to_vec(&s.components)?.len() + size;
+            bytes += serde_json::to_vec(&s.components)?.len() + size + local_bytes(s.local.iter())?;
             ensure!(bytes <= 4 * 1024 * 1024, "surface budget exceeded");
             s.validate()?;
         }
@@ -305,11 +321,22 @@ impl Document {
                             "standardUI buttons use onClick"
                         );
                     }
-                    if surface
-                        .component(key)
-                        .is_some_and(|prev| prev["component"] != kind)
-                    {
-                        surface.local.retain(|(k, _), _| k != key);
+                    if let Some(prev) = surface.components.get(key) {
+                        surface.local.retain(|(k, _), state| {
+                            if k != key {
+                                return true;
+                            }
+                            if prev["component"] != kind {
+                                return false;
+                            }
+                            if let Some(local) = state.as_object_mut() {
+                                local.retain(|name, _| {
+                                    node[name].get("@path").is_none()
+                                        && (node.get(name).is_some() || prev.get(name).is_none())
+                                });
+                            }
+                            true
+                        });
                     }
                     surface.components.insert(key.to_owned(), node);
                     ensure!(surface.components.len() <= 2048, "too many components");

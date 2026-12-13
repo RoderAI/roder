@@ -150,3 +150,30 @@ fn basic_button_uses_its_catalog_and_opted_in_model_snapshot() {
     assert_eq!(outgoing.data_model.unwrap(), json!({"name":"Updated"}));
     assert_eq!(s.data(), &json!({}));
 }
+
+#[test]
+fn local_edits_have_a_budget_and_respect_removed_properties() {
+    let mut doc = Document::default();
+    let input = json!({"id":"root","component":"TextField","value":"original"});
+    doc.apply(&json!([create("s"), components(json!([input]))]))
+        .unwrap();
+    let s = doc.surface_mut("s").unwrap();
+    s.edit("root", "", "value", json!("typed")).unwrap();
+    assert!(
+        s.edit("root", "", "value", json!("x".repeat(1024 * 1024)))
+            .is_err()
+    );
+    assert_eq!(s.props("root", "").unwrap()["value"], "typed");
+    doc.apply(&components(
+        json!([{"id":"root","component":"TextField","label":"New"}]),
+    ))
+    .unwrap();
+    assert!(
+        doc.surface("s")
+            .unwrap()
+            .props("root", "")
+            .unwrap()
+            .get("value")
+            .is_none()
+    );
+}

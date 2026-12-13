@@ -236,6 +236,19 @@ fn math(name: &str, values: &[f64]) -> Option<Value> {
     })
 }
 
+// A closing brace inside a string literal belongs to the expression.
+// Skip literals with the parser's own quote and escape rules.
+fn series_expression(source: &str) -> Option<(&str, &str)> {
+    let mut tail = source;
+    loop {
+        tail = &tail[tail.find(['}', '\'', '"'])?..];
+        if let Some(rest) = tail.strip_prefix('}') {
+            return Some((&source[..source.len() - tail.len()], rest));
+        }
+        quoted(&mut tail)?;
+    }
+}
+
 impl Resolver<'_> {
     pub(super) fn series(&mut self, args: &Value, depth: usize) -> Option<Value> {
         let count = number(&args["count"])?;
@@ -292,7 +305,7 @@ impl Resolver<'_> {
                 let mut remaining = template.as_str();
                 let mut out = String::new();
                 while let Some((prefix, tail)) = remaining.split_once("${") {
-                    let (expr, rest) = tail.split_once('}')?;
+                    let (expr, rest) = series_expression(tail)?;
                     let part = evaluate(expr, args, index, self)?;
                     if prefix.is_empty() && out.is_empty() && rest.is_empty() {
                         return Some(part);

@@ -1,4 +1,4 @@
-"""Run with python3 e2e/gpui_a2ui.py /path/to/roder-gpui on a Mac with cua-driver."""
+"""Run on a Mac with cua-driver. Pass --cli /path/to/roder for a packaged app."""
 import argparse
 import json
 import os
@@ -10,9 +10,9 @@ from gpui_long_history import seed, start, tree
 from gpui_resume import act, call, until
 
 
-def run(binary, root, screenshot):
+def run(binary, cli, root, screenshot):
     fixture = Path(__file__).resolve().parents[1] / "crates/roder-a2ui/examples/planner.jsonl"
-    thread = seed(root, binary.with_name("roder"), 1, 0)
+    thread = seed(root, cli, 1, 0)
     path = thread / "item_events.jsonl"
     rows = path.read_text().splitlines()
     # Keep the indexed event log byte offsets intact. Only rewrite
@@ -26,8 +26,9 @@ def run(binary, root, screenshot):
     )
     rows[-1] = json.dumps(last)
     path.write_text("\n".join(rows) + "\n")
-    proc, window = start(binary, root, thread)
+    proc = window = None
     try:
+        proc, window = start(binary, root, thread)
         # GPUI pauses the display link of entirely occluded windows.
         call("set_window_frame", **window, x=16, y=50, width=980, height=820)
         until(lambda: 'AXButton "Create estimate"' in tree(window), "interactive estimate")
@@ -51,21 +52,29 @@ def run(binary, root, screenshot):
         until(draft_ready, "action draft with live form values")
         print("Replayed a native A2UI card, changed its bound total and staged the action for review.")
     finally:
-        proc.terminate()
-        proc.wait()
-        call("end_session", session=window["session"])
-        for endpoint in (root / "config").glob("desktop/*/*/endpoint.json"):
-            os.kill(json.loads(endpoint.read_text())["pid"], signal.SIGINT)
-            until(lambda: not endpoint.exists(), "daemon shutdown")
+        try:
+            if proc is not None:
+                proc.terminate()
+                proc.wait()
+            if window is not None:
+                call("end_session", session=window["session"])
+        finally:
+            for endpoint in (root / "config").glob("desktop/*/*/endpoint.json"):
+                os.kill(json.loads(endpoint.read_text())["pid"], signal.SIGINT)
+                until(lambda: not endpoint.exists(), "daemon shutdown")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--cli", type=Path, help="Roder CLI for seeding the isolated session")
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="flash-a2ui-") as tmp:
         root = Path(tmp).resolve()
         os.environ["RODER_DATA_DIR"] = str(root / "config")
         os.environ["RODER_FLASH_BACKGROUND"] = "1"
-        run(args.binary.resolve(), root, args.screenshot)
+        cli = args.cli or args.binary.with_name("roder")
+        if not cli.is_file():
+            parser.error("provide --cli /path/to/roder to seed the saved thread")
+        run(args.binary.resolve(), cli.resolve(), root, args.screenshot)

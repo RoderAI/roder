@@ -30,7 +30,16 @@ fn action_arguments_wait_for_a_click() {
     let action = json!({"functionCall":{"@call":"setData","args":{
         "path":"/copy","value":{"@path":"/input"}
     }}});
-    assert_eq!(resolve(&action, &json!({"input":"initial"}), ""), action);
+    let node = json!({"component":"Button", "onClick":action});
+    assert_eq!(resolve(&node, &json!({"input":"initial"}), ""), node);
+    assert_eq!(
+        resolve(
+            &json!({"context":{"event":{"@path":"/input"}}}),
+            &json!({"input":"edited"}),
+            ""
+        ),
+        json!({"context":{"event":"edited"}})
+    );
     assert_eq!(
         resolve(
             &action["functionCall"]["args"],
@@ -93,13 +102,19 @@ fn checks_use_validation_codes_and_first_blocking_message() {
         &json!({"advice":{"valid":false,"severity":"warning"}}),
         "",
     );
-    assert_eq!(validation(&checks).as_deref(), Some("Too short"));
+    let notice = validation(&checks).unwrap();
+    assert!(notice.blocking);
+    assert_eq!(notice.message, "Too short");
     assert_eq!(checks[1]["condition"]["code"], "tooShort");
     assert_eq!(checks[2]["condition"]["code"], "tooLarge");
     assert_eq!(checks[3]["condition"]["code"], "required");
     assert_eq!(checks[4]["condition"]["valid"], true);
     assert_eq!(checks[5]["condition"]["code"], "pattern");
-    assert!(validation(&json!([{"condition":{"valid":false,"severity":"info"}}])).is_none());
+    let hint =
+        validation(&json!([{"condition":{"valid":false,"severity":"info","message":"Hint"}}]))
+            .unwrap();
+    assert!(!hint.blocking);
+    assert_eq!(hint.message, "Hint");
     assert_eq!(
         call(
             "and",
@@ -164,6 +179,16 @@ fn computed_series_preserve_value_types() {
         series,
         json!([{"label":"Month 3","cost":6,"flags":[false]},{"label":"Month 4","cost":8,"flags":[true]}])
     );
+}
+
+#[test]
+fn series_preserve_quoted_braces_and_escaped_quotes() {
+    let item = r#"Label ${i == 1 ? 'it\'s }' : "say \"}\""} ${i}"#;
+    assert_eq!(
+        call("series", json!({"count":2,"item":item})),
+        json!(["Label it's } 1", "Label say \"}\" 2"])
+    );
+    assert!(call("series", json!({"count":1,"item":"${'unfinished }"})).is_null());
 }
 
 #[test]

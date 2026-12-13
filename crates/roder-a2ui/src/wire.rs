@@ -256,11 +256,21 @@ fn components(id: &str, items: &Value) -> Result<Operation> {
             identifier(node, "component")? != "Surface",
             "Surface is reserved"
         );
-        if node["component"] == "Button" && node.get("action").is_some() {
-            ensure!(
-                node["action"]["event"].is_object() || node["action"]["functionCall"].is_object(),
-                "expected an A2UI 1.0 event or functionCall"
-            );
+        for handler in ["action", "onClick", "onSubmit"]
+            .into_iter()
+            .filter_map(|k| node.get(k))
+        {
+            let fields = handler.as_object().context("expected action object")?;
+            ensure!(fields.len() == 1, "expected a single action");
+            if let Some(event) = handler.get("event") {
+                identifier(event, "name")?;
+                ensure!(
+                    event.get("context").is_none_or(Value::is_object),
+                    "expected an action context object"
+                );
+            } else {
+                identifier(&handler["functionCall"], "@call")?;
+            }
         }
         for field in ["catalogId", "@catalogId"] {
             if node.get(field).is_some() {

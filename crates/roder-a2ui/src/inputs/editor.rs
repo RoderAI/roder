@@ -4,7 +4,7 @@ mod ime;
 
 use super::*;
 use std::ops::Range;
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 #[derive(Clone)]
 struct Config {
@@ -97,6 +97,32 @@ fn next(text: &str, at: usize) -> usize {
     at + text[at..].graphemes(true).next().map_or(0, str::len)
 }
 
+fn snap(text: &str, byte: usize) -> usize {
+    let at = text.floor_char_boundary(byte.min(text.len()));
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
+    if cursor.is_boundary(text, 0) == Ok(true) {
+        return at;
+    }
+    let left = cursor.prev_boundary(text, 0).ok().flatten().unwrap_or(0);
+    let right = next(text, left);
+    if at - left < right.saturating_sub(at) {
+        left
+    } else {
+        right
+    }
+}
+
+fn word_at(text: &str, at: usize) -> Range<usize> {
+    let at = if at == text.len() {
+        previous(text, at)
+    } else {
+        at
+    };
+    text.split_word_bound_indices()
+        .find(|(start, word)| start + word.len() > at)
+        .map_or(at..at, |(start, word)| start..start + word.len())
+}
+
 impl Editor {
     fn selection(&self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
@@ -119,14 +145,15 @@ impl Editor {
         let byte = layout
             .index_for_position(position)
             .unwrap_or_else(|nearest| nearest);
-        if self.password() {
+        let index = if self.password() {
             self.text
                 .char_indices()
                 .nth(byte / '•'.len_utf8())
                 .map_or(self.text.len(), |(i, _)| i)
         } else {
-            self.text.floor_char_boundary(byte.min(self.text.len()))
-        }
+            byte
+        };
+        snap(&self.text, index)
     }
 
     fn select(&mut self, index: usize, extend: bool, w: &Window, cx: &mut Context<Self>) {
@@ -168,9 +195,13 @@ impl Editor {
         }
         self.selecting = true;
         let i = self.index_at(e.position);
-        if e.click_count > 1 {
+        if e.click_count >= 3 || (e.click_count == 2 && self.password()) {
             self.anchor = 0;
             self.select(self.text.len(), true, w, cx);
+        } else if e.click_count == 2 {
+            let word = word_at(&self.text, i);
+            self.anchor = word.start;
+            self.select(word.end, true, w, cx);
         } else {
             self.select(i, e.modifiers.shift, w, cx)
         }
@@ -408,5 +439,23 @@ mod tests {
         assert_eq!(next(text, b), text.len());
         assert_eq!(previous(text, b), 1);
         assert_eq!(previous(text, text.len()), b);
+    }
+
+    #[test]
+    fn pointer_hits_stay_outside_composed_graphemes() {
+        let text = "a🧑‍💻e\u{301}";
+        let end = next(text, 1);
+        assert_eq!(snap(text, 5), 1);
+        assert_eq!(snap(text, 8), end);
+        assert_eq!(snap(text, end + 1), end);
+        assert_eq!(snap(text, usize::MAX), text.len());
+    }
+
+    #[test]
+    fn double_click_selects_unicode_words() {
+        let text = "one Cafe\u{301} 🧑‍💻";
+        assert_eq!(&text[word_at(text, 6)], "Cafe\u{301}");
+        assert_eq!(&text[word_at(text, text.len())], "🧑‍💻");
+        assert_eq!(word_at("", 0), 0..0);
     }
 }

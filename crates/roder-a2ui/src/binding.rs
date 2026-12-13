@@ -70,11 +70,12 @@ impl Resolver<'_> {
                 }
                 // Event arguments are read when activated, so they see the
                 // latest edits even when an older render started the click.
-                let event =
-                    map.len() == 1 && (v["event"].is_object() || v["functionCall"].is_object());
+                let component = depth == 0 && v["component"].is_string();
                 let mut out = serde_json::Map::new();
                 for (name, child) in map {
                     self.spend(name.len())?;
+                    let event =
+                        component && matches!(name.as_str(), "onClick" | "action" | "onSubmit");
                     let field =
                         self.walk(child, depth + 1, dynamic && !event, name == "condition")?;
                     out.insert(name.clone(), field);
@@ -231,22 +232,43 @@ fn validate(name: &str, args: &Value) -> Value {
     json!({"valid":true})
 }
 
-/// Return the first blocking message. Warnings and hints never disable a form.
-pub(crate) fn validation(checks: &Value) -> Option<String> {
-    checks.as_array()?.iter().find_map(|check| {
+#[derive(Debug, PartialEq)]
+pub(crate) struct Notice {
+    pub message: String,
+    pub blocking: bool,
+}
+
+/// Give the first error priority over non-blocking warnings and hints.
+pub(crate) fn validation(checks: &Value) -> Option<Notice> {
+    let mut advice = None;
+    for check in checks.as_array()? {
         let result = &check["condition"];
-        if result.as_bool().or_else(|| result["valid"].as_bool()) == Some(true)
-            || matches!(result["severity"].as_str(), Some("info" | "warning"))
-        {
-            return None;
+        if result.as_bool().or_else(|| result["valid"].as_bool()) == Some(true) {
+            continue;
         }
+        let severity = result["severity"]
+            .as_str()
+            .or_else(|| check["severity"].as_str());
+        let blocking = !matches!(severity, Some("info" | "warning"));
         let message = check["message"]
             .as_str()
             .filter(|s| !s.is_empty())
             .or_else(|| result["message"].as_str())
-            .unwrap_or("Invalid value");
-        Some(message.to_owned())
-    })
+            .unwrap_or(if blocking {
+                "Invalid value"
+            } else {
+                "Check this value"
+            });
+        let notice = Notice {
+            message: message.to_owned(),
+            blocking,
+        };
+        if blocking {
+            return Some(notice);
+        }
+        advice.get_or_insert(notice);
+    }
+    advice
 }
 
 #[cfg(test)]

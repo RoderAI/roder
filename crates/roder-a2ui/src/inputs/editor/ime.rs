@@ -19,6 +19,19 @@ fn units(text: &str, r: Range<usize>) -> Range<usize> {
     text[..r.start].encode_utf16().count()..text[..r.end].encode_utf16().count()
 }
 
+fn replacement(
+    text: &str,
+    marked: Option<Range<usize>>,
+    platform: Option<Range<usize>>,
+    selection: Range<usize>,
+) -> Range<usize> {
+    // A preedit already occupies bytes in the editor. Subsequent IME updates
+    // replace it, even if the platform supplies a separate UTF-16 range.
+    marked
+        .or_else(|| platform.map(|r| bytes(text, r)))
+        .unwrap_or(selection)
+}
+
 impl Editor {
     fn insert(
         &mut self,
@@ -27,10 +40,7 @@ impl Editor {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Range<usize> {
-        let range = r
-            .map(|r| bytes(&self.text, r))
-            .or_else(|| self.mark.take())
-            .unwrap_or_else(|| self.selection());
+        let range = replacement(&self.text, self.mark.take(), r, self.selection());
         let mut insert = s.replace("\r\n", "\n").replace('\r', "\n");
         if self.config.role != Role::MultilineTextInput {
             insert = insert.replace('\n', " ")
@@ -155,5 +165,15 @@ mod tests {
         assert_eq!(&text[bytes(text, 0..2)], "💡");
         assert_eq!(&text[bytes(text, 1..100)], text);
         assert_eq!(units(text, bytes(text, 2..4)), 2..4);
+    }
+
+    #[test]
+    fn commits_over_the_current_preedit_even_with_a_platform_range() {
+        let mut text = "💡かな!".to_owned();
+        let mark = bytes(&text, 2..4);
+        let range = replacement(&text, Some(mark), Some(4..4), 0..0);
+        text.replace_range(range, "仮名");
+        assert_eq!(text, "💡仮名!");
+        assert_eq!(replacement(&text, None, Some(2..4), 0..0), 4..10);
     }
 }

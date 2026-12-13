@@ -11,6 +11,12 @@ pub(super) fn web_url(value: &str) -> Option<String> {
     .then(|| url.into())
 }
 
+pub(super) fn disabled(props: &Value) -> bool {
+    props["disabled"] == true
+        || props["loading"] == true
+        || binding::validation(&props["checks"]).is_some_and(|notice| notice.blocking)
+}
+
 pub(crate) fn button(
     id: impl Into<ElementId>,
     label: String,
@@ -29,7 +35,7 @@ pub(crate) fn button(
         .rounded(px(7.))
         .border_1()
         .border_color(transparent_black())
-        .when(disabled, |d| d.opacity(0.5))
+        .when(disabled, |d| d.opacity(0.5).aria_description("Unavailable"))
         .when(!disabled, |d| {
             d.cursor_pointer()
                 .focusable()
@@ -95,10 +101,7 @@ impl Target {
         self.update(cx, |s, cx| {
             let raw = s.component(&self.id).context("Missing action source")?;
             let props = s.props(&self.id, &self.scope).context("Missing props")?;
-            ensure!(
-                props["disabled"] != true && binding::validation(&props["checks"]).is_none(),
-                "Please check the form"
-            );
+            ensure!(!disabled(&props), "Please check the form");
             let handler = raw
                 .get("onClick")
                 .or_else(|| raw.get("onSubmit"))
@@ -158,9 +161,7 @@ impl Scene<'_> {
         let t = self.theme;
         let children = self.children(p, scope);
         let label = string(p.get("label").unwrap_or(&p["text"]));
-        let disabled = p["disabled"] == true
-            || p["loading"] == true
-            || binding::validation(&p["checks"]).is_some();
+        let disabled = disabled(p);
         let target = if p["submit"] == true {
             self.form.clone().unwrap_or(target)
         } else {

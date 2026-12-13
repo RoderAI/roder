@@ -1,5 +1,15 @@
 use super::*;
 
+fn visible_tabs(p: &Value) -> (&[Value], usize) {
+    let tabs = list(&p["tabs"]);
+    let tabs = &tabs[..tabs.len().min(64)];
+    let selected = p["selectedIndex"].as_u64().unwrap_or(0);
+    (
+        tabs,
+        selected.min(tabs.len().saturating_sub(1) as u64) as usize,
+    )
+}
+
 impl Scene<'_> {
     pub(super) fn layout(&mut self, kind: &str, p: &Value, scope: &str) -> AnyElement {
         let t = self.theme;
@@ -16,6 +26,7 @@ impl Scene<'_> {
             return div().size(px(number(&p["size"], 8.))).into_any_element();
         }
         let horizontal = matches!(kind, "Row" | "Flow" | "Carousel");
+        let scroll = kind == "Carousel" || (horizontal && p["scrollable"] == true);
         let card =
             kind == "Card" && !matches!(p["variant"].as_str(), Some("section" | "transparent"));
         let radius = number(&p["radius"], 12.).min(60.);
@@ -38,7 +49,9 @@ impl Scene<'_> {
             .when(p["border"].as_bool().unwrap_or(card), |d| {
                 d.border_1().rounded(px(radius)).border_color(t.border)
             })
-            .when(p["wrap"] == "wrap" || kind == "Flow", |d| d.flex_wrap())
+            .when(!scroll && (p["wrap"] == "wrap" || kind == "Flow"), |d| {
+                d.flex_wrap()
+            })
             .when(p["clip"] == true, |d| d.overflow_hidden())
             .when(p["variant"] == "elevated", |d| d.shadow_sm());
         row = match p["align"].as_str() {
@@ -56,22 +69,26 @@ impl Scene<'_> {
             Some("end") => row.justify_end(),
             _ => row,
         };
-        let row = row.children(self.children(p, scope));
-        if kind == "Carousel" || (horizontal && p["scrollable"] == true) {
+        let children = self.children(p, scope);
+        if scroll {
+            // Preserve each item's natural width so overflow can be scrolled.
             row.id("carousel")
                 .overflow_x_scroll()
                 .restrict_scroll_to_axis()
+                .children(
+                    children
+                        .into_iter()
+                        .map(|child| div().flex_none().child(child)),
+                )
                 .into_any_element()
         } else {
-            row.into_any_element()
+            row.children(children).into_any_element()
         }
     }
 
     pub(super) fn tabs(&mut self, p: &Value, target: Target, scope: &str) -> AnyElement {
         let t = self.theme;
-        let tabs = list(&p["tabs"]);
-        let selected = p["selectedIndex"].as_u64().unwrap_or(0) as usize;
-        let selected = selected.min(tabs.len().saturating_sub(1));
+        let (tabs, selected) = visible_tabs(p);
         let mut strip = div()
             .id("strip")
             .role(Role::TabList)
@@ -79,7 +96,7 @@ impl Scene<'_> {
             .gap_1()
             .flex_wrap()
             .items_center();
-        for (i, tab) in tabs.iter().take(64).enumerate() {
+        for (i, tab) in tabs.iter().enumerate() {
             let target = target.clone();
             let title = string(&tab["title"]);
             strip = strip.child(
@@ -241,5 +258,20 @@ impl Scene<'_> {
             anchored().position(point(px(0.), px(0.))).child(backdrop),
         ))
         .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_tabs;
+    use serde_json::json;
+
+    #[test]
+    fn panel_selection_stays_on_the_visible_tab_strip() {
+        let p = json!({"tabs": (0..80).collect::<Vec<_>>(), "selectedIndex": 74});
+        let (tabs, selected) = visible_tabs(&p);
+        assert_eq!(tabs.len(), 64);
+        assert_eq!(tabs[selected], 63);
+        assert_eq!(visible_tabs(&json!({"tabs": [], "selectedIndex": 9})).1, 0);
     }
 }

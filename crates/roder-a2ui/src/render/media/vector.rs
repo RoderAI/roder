@@ -8,11 +8,11 @@ use std::sync::Arc;
 // Path data only. Never treat a supplied value as SVG markup or a file name.
 fn path_data(path: &str) -> bool {
     path.len() <= 4096
-        && path.starts_with(['M', 'm'])
+        && path.trim_ascii_start().starts_with(['M', 'm'])
         && path.bytes().all(|b| {
             b.is_ascii_digit()
-                || b.is_ascii_whitespace()
-                || b"mMlLhHvVqQtTcCsSaAzZ,.-+".contains(&b)
+                || matches!(b, b' ' | b'\n' | b'\r' | b'\t')
+                || b"mMlLhHvVqQtTcCsSaAzZeE,.-+".contains(&b)
         })
 }
 
@@ -27,31 +27,39 @@ fn named_path(name: &str) -> &'static str {
             "M18 10 9 19a4 4 0 0 1-6-6l10-10a5 5 0 0 1 7 7L10 20M7 15l9-9"
         }
         "download" => "M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4",
-        "upload" | "share" => "M12 15V3m-5 5 5-5 5 5M3 13v7h18v-7",
+        "upload" => "M12 15V3m-5 5 5-5 5 5M3 13v7h18v-7",
+        "share" => {
+            "M8 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 10.5l7-4M8 13.5l7 4"
+        }
         "favorite" | "favoriteOff" | "heart" => "M12 21 4 13C-3 5 7 0 12 7c5-7 15-2 8 6Z",
         "star" | "starHalf" | "starOff" => "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z",
         "search" => "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6",
-        "person" | "accountCircle" | "user" => {
-            "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0"
+        "person" | "user" => "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0",
+        "accountCircle" => {
+            "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0M5 19q7-9 14 0"
         }
         "warning" | "triangle-alert" => "M2 20 12 3l10 17ZM12 10v4m0 3v.1",
         "help" | "circle-help" => {
             "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.1"
         }
-        "info" | "error" => "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 8v.1m0 3v5",
+        "info" => "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 8v.1m0 3v5",
+        "error" => "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6m0 3v.1",
         "play" => "M6 3v18l15-9Z",
         "pause" => "M7 4v16M17 4v16",
         "stop" => "M5 5h14v14H5Z",
-        "fastForward" | "skipNext" => "M3 5v14l9-7ZM12 5v14l9-7Z",
-        "rewind" | "skipPrevious" => "M21 5v14l-9-7ZM12 5v14l-9-7Z",
-        "volumeMute" | "volumeOff" | "volume-x" => "M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6",
-        "volumeUp" | "volumeDown" | "volume-2" => {
-            "M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8M19 5q6 7 0 14"
-        }
+        "fastForward" => "M3 5v14l9-7ZM12 5v14l9-7Z",
+        "skipNext" => "M5 5v14l11-7ZM19 5v14",
+        "rewind" => "M21 5v14l-9-7ZM12 5v14l-9-7Z",
+        "skipPrevious" => "M19 5v14L8 12ZM5 5v14",
+        "volumeMute" => "M7 9h4l5-5v16l-5-5H7Z",
+        "volumeOff" | "volume-x" => "M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6",
+        "volumeDown" => "M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8",
+        "volumeUp" | "volume-2" => "M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8M19 5q6 7 0 14",
         "photo" | "image" => "M3 4h18v16H3ZM3 17l6-6 6 6 3-3 3 3M15 9h.1",
         "home" | "house" => "M2 11 12 3l10 8M5 9v12h14V9",
         "payment" | "credit-card" => "M2 5h20v14H2ZM2 10h20M6 15h3",
-        "calendarToday" | "calendar" | "event" => "M3 5h18v16H3ZM3 10h18M7 3v4m10-4v4",
+        "calendarToday" | "calendar" => "M3 5h18v16H3ZM3 10h18M7 3v4m10-4v4",
+        "event" => "M3 5h18v16H3ZM3 10h18M7 3v4m10-4v4M14 14h3v3h-3Z",
         "locationOn" | "map-pin" => {
             "M12 22Q4 16 4 10a8 8 0 0 1 16 0q0 6-8 12ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
         }
@@ -83,10 +91,33 @@ fn named_path(name: &str) -> &'static str {
     }
 }
 
-pub(super) fn icon(p: &Value, theme: Theme) -> AnyElement {
+fn icon_svg(p: &Value) -> String {
     let name = p["name"].as_str().unwrap_or_default();
     let custom = p["name"]["svgPath"].as_str().filter(|d| path_data(d));
     let path = custom.unwrap_or_else(|| named_path(name));
+    let fill = if custom.is_some() || matches!(name, "favorite" | "star") {
+        "currentColor"
+    } else {
+        "none"
+    };
+    let strike = if matches!(name, "visibilityOff" | "notificationsOff") {
+        "M3 3l18 18"
+    } else {
+        ""
+    };
+    let half = if name == "starHalf" {
+        r#"<path d="M12 2V18l-6 4 1-7-5-5 7-1Z" fill="currentColor"/>"#
+    } else {
+        ""
+    };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{half}<path d="{path}{strike}" fill="{fill}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"#
+    )
+}
+
+pub(super) fn icon(p: &Value, theme: Theme) -> AnyElement {
+    let name = p["name"].as_str().unwrap_or_default();
+    let xml = icon_svg(p);
     let size = match p["size"].as_str() {
         Some("sm") => 14.,
         Some("lg") => 22.,
@@ -101,19 +132,6 @@ pub(super) fn icon(p: &Value, theme: Theme) -> AnyElement {
             "warning" | "error" => theme.danger,
             _ => theme.text,
         });
-    let fill = if custom.is_some() || matches!(name, "favorite" | "star") {
-        "currentColor"
-    } else {
-        "none"
-    };
-    let strike = if matches!(name, "visibilityOff" | "notificationsOff") {
-        "M3 3l18 18"
-    } else {
-        ""
-    };
-    let xml = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}{strike}" fill="{fill}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"#
-    );
     div()
         .id("media-icon")
         .size(px(size))
@@ -218,8 +236,39 @@ pub(super) fn drawing(p: &Value, theme: Theme) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Theme, geometry};
+    use super::{Theme, geometry, icon_svg, path_data};
     use serde_json::json;
+
+    #[test]
+    fn path_data_allows_svg_numbers_and_whitespace_within_the_byte_limit() {
+        let path = " \n\tm1.5e-2 3E+1L.1 0z";
+        assert!(path_data(path));
+        assert!(icon_svg(&json!({"name":{"svgPath":path}})).contains(path));
+        assert!(!path_data(&format!("{}M1 2", " ".repeat(4096))));
+        assert!(!path_data(" \nM1 2\"/><image/>"));
+    }
+
+    #[test]
+    fn related_icons_have_distinct_silhouettes_or_fills() {
+        let icon = |name: &str| icon_svg(&json!({"name":name}));
+        let half = icon("starHalf");
+        assert!(half.contains(r#"fill="currentColor""#));
+        assert!(half.contains(r#"fill="none""#));
+        for (a, b) in [
+            ("star", "starHalf"),
+            ("starHalf", "starOff"),
+            ("skipNext", "fastForward"),
+            ("skipPrevious", "rewind"),
+            ("volumeUp", "volumeDown"),
+            ("volumeMute", "volumeOff"),
+            ("share", "upload"),
+            ("accountCircle", "person"),
+            ("event", "calendarToday"),
+            ("info", "error"),
+        ] {
+            assert_ne!(icon(a), icon(b), "{a} and {b}");
+        }
+    }
 
     #[test]
     fn drawing_accepts_geometry_without_freeform_markup() {

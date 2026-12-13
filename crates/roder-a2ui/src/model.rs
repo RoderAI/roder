@@ -12,6 +12,9 @@ pub(super) struct Model {
     // A write from the agent can replace a parent of an edited property.
     // Remember the individual paths, not the whole parent object.
     owned: BTreeSet<String>,
+    // A removed index is reused by the next row. Protect list snapshots
+    // separately, so an agent can still patch individual surviving rows.
+    edited_lists: BTreeSet<String>,
 }
 
 impl Default for Model {
@@ -19,6 +22,7 @@ impl Default for Model {
         Self {
             data: json!({}),
             owned: BTreeSet::new(),
+            edited_lists: BTreeSet::new(),
         }
     }
 }
@@ -80,8 +84,8 @@ impl Model {
             "surface data too large"
         );
         if let Some(r) = &removal {
-            // The next item occupies this index now. Don't mark it as edited.
             self.rebase(r);
+            self.edited_lists.insert(r.parent.to_owned());
         } else {
             let path = if let Some(parent) = path.strip_suffix("/-")
                 && let Some(array) = self.data.pointer(parent).and_then(Value::as_array)
@@ -91,6 +95,7 @@ impl Model {
                 path.to_owned()
             };
             self.owned.retain(|old| !within(old, &path));
+            self.edited_lists.retain(|old| !within(old, &path));
             self.owned.insert(path);
         }
         self.data = next;
@@ -111,20 +116,34 @@ impl Model {
     }
 
     fn rebase(&mut self, removal: &Removal<'_>) {
-        self.owned = std::mem::take(&mut self.owned)
-            .into_iter()
-            .filter_map(|p| removal.rebase(p))
-            .collect();
+        for paths in [&mut self.owned, &mut self.edited_lists] {
+            *paths = std::mem::take(paths)
+                .into_iter()
+                .filter_map(|p| removal.rebase(p))
+                .collect();
+        }
     }
 
     // A whole-list replacement can reorder or remove items. JSON Pointer
     // indices cannot identify the same item in a new list. Preserve that
     // list as a unit, while still accepting patches targeting specific rows.
-    fn protected_path<'a>(&self, patch: &str, edited: &'a str) -> &'a str {
+    fn protected_path<'a>(
+        &self,
+        patch: &str,
+        replacement: Option<&Value>,
+        edited: &'a str,
+    ) -> &'a str {
         edited[patch.len()..]
             .match_indices('/')
             .map(|(i, _)| &edited[..patch.len() + i])
-            .find(|prefix| self.data.pointer(prefix).is_some_and(Value::is_array))
+            .find(|prefix| {
+                // If the agent replaces an object containing edits with a
+                // scalar or array, restore that object at the type boundary.
+                self.data.pointer(prefix).is_some_and(Value::is_array)
+                    || replacement
+                        .and_then(|v| v.pointer(&prefix[patch.len()..]))
+                        .is_some_and(|v| !v.is_object())
+            })
             .unwrap_or(edited)
     }
 
@@ -143,8 +162,9 @@ impl Model {
         let keep = self
             .owned
             .iter()
+            .chain(&self.edited_lists)
             .filter(|p| within(p, path))
-            .map(|p| self.protected_path(path, p))
+            .map(|p| self.protected_path(path, value.as_ref(), p))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .map(|p| (p, self.data.pointer(p).cloned()))

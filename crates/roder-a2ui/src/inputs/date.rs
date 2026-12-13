@@ -23,8 +23,21 @@ struct Schedule {
 
 fn parse(v: &Value) -> (Option<NaiveDate>, Option<NaiveTime>) {
     let s = v.as_str().unwrap_or_default();
-    let (date, time) = s.split_once('T').unwrap_or((s, s));
-    (date.parse().ok(), time.trim_end_matches('Z').parse().ok())
+    let (date, time) = match s.split_once('T') {
+        Some((date, time)) => (date.parse().ok(), time),
+        None if s.contains(':') => (None, s),
+        None => return (s.parse().ok(), None),
+    };
+    // Pick wall-clock values as written. Applying the machine's time zone
+    // could move both the selection and its bounds onto a different day.
+    let clock = time
+        .strip_suffix('Z')
+        .unwrap_or(time)
+        .parse()
+        .ok()
+        .or_else(|| NaiveTime::parse_from_str(time, "%H:%M%:z").ok())
+        .or_else(|| NaiveTime::parse_from_str(time, "%H:%M:%S%.f%:z").ok());
+    (date, clock)
 }
 
 impl Schedule {
@@ -32,9 +45,10 @@ impl Schedule {
         let (day, time) = parse(&p["value"]);
         let (first, earliest) = parse(&p["min"]);
         let (last, latest) = parse(&p["max"]);
+        let has_time = p["enableTime"] == true;
         Self {
-            has_date: p["enableDate"] != false,
-            has_time: p["enableTime"] == true,
+            has_date: !has_time || p["enableDate"] == true,
+            has_time,
             day,
             time,
             first,
@@ -62,7 +76,14 @@ impl Schedule {
             .step_by(self.step)
             .filter_map(|minutes| NaiveTime::from_num_seconds_from_midnight_opt(minutes * 60, 0))
             .filter(move |time| {
-                min.is_none_or(|min| *time >= min) && max.is_none_or(|max| *time <= max)
+                if !self.has_date
+                    && let (Some(min), Some(max)) = (min, max)
+                    && min > max
+                {
+                    *time >= min || *time <= max
+                } else {
+                    min.is_none_or(|min| *time >= min) && max.is_none_or(|max| *time <= max)
+                }
             })
     }
 
@@ -366,7 +387,7 @@ mod tests {
     #[test]
     fn limits_the_first_and_last_day_and_steps_by_minutes() {
         let s = Schedule::new(
-            &json!({"enableTime":true,"min":"2028-02-29T10:25","max":"2028-03-01T11:00","timeStep":30}),
+            &json!({"enableDate":true,"enableTime":true,"min":"2028-02-29T10:25","max":"2028-03-01T11:00","timeStep":30}),
         );
         let day = s.first.unwrap();
         assert_eq!(s.choose(day.pred_opt().unwrap()), None);
@@ -374,5 +395,24 @@ mod tests {
         assert_eq!(s.times(s.last.unwrap()).count(), 23);
         let t = Schedule::new(&json!({"enableTime":true,"enableDate":false,"value":"12:30"}));
         assert_eq!(t.value(day, t.time.unwrap()), "12:30");
+    }
+
+    #[test]
+    fn picks_time_only_when_enable_date_is_omitted_and_time_is_enabled() {
+        let s = Schedule::new(&json!({"enableTime":true,"value":"10:30-04:00",
+            "min":"10:00+02:00","max":"11:00:00+02:00","timeStep":30}));
+        assert!(!s.has_date);
+        assert_eq!(s.value(s.default_day(), s.time.unwrap()), "10:30");
+        assert_eq!(s.times(s.default_day()).count(), 3);
+        let d = Schedule::new(&json!({"value":"2028-02-29"}));
+        assert!(d.has_date && !d.has_time);
+        assert_eq!(parse(&json!("2028-02-29T10:00+02:00")), (d.day, s.earliest));
+    }
+
+    #[test]
+    fn time_only_bounds_can_cross_midnight() {
+        let t =
+            Schedule::new(&json!({"enableTime":true,"min":"22:00","max":"02:00","timeStep":60}));
+        assert_eq!(t.times(t.default_day()).count(), 5);
     }
 }

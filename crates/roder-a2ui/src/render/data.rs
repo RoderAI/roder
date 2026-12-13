@@ -95,6 +95,11 @@ fn cell(index: usize, header: bool, style: &Value, grow: f32) -> Stateful<Div> {
         .when(style["vAlign"] == "end", |d| d.justify_end())
 }
 
+// Short rows and missing headers leave empty cells in their original columns.
+fn column(row: &Value, index: usize) -> &Value {
+    row.get(index).unwrap_or(&Value::Null)
+}
+
 fn table(p: &Value, t: Theme, children: Vec<AnyElement>) -> AnyElement {
     let headers = list(&p["columns"]);
     let rows = list(&p["rows"]);
@@ -139,8 +144,8 @@ fn table(p: &Value, t: Theme, children: Vec<AnyElement>) -> AnyElement {
             }
             rows.iter()
                 .take(MAX_ROWS)
-                .map(|r| &r[i])
-                .chain([&p["columns"][i]])
+                .map(|r| column(r, i))
+                .chain([column(&p["columns"], i)])
                 .filter_map(Value::as_str)
                 .map(|s| s.chars().take(28).count())
                 .max()
@@ -166,8 +171,8 @@ fn table(p: &Value, t: Theme, children: Vec<AnyElement>) -> AnyElement {
         )
         .min_w(px(width as f32 * 76.));
         for (col, grow) in sizes.iter().enumerate() {
-            let value = &values[col];
-            let mut content = cell(col, heading, &p["columns"][col], *grow);
+            let value = column(values, col);
+            let mut content = cell(col, heading, column(&p["columns"], col), *grow);
             if inline_id(value, &allowed).is_some() {
                 content = content.children(cells.next());
             } else {
@@ -382,7 +387,17 @@ pub(super) fn cell_ids(p: &Value) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::cell_ids;
+    use super::{cell_ids, column, display};
+
+    #[test]
+    fn ragged_rows_leave_missing_cells_blank() {
+        let p = serde_json::json!({"rows": [["Task"], [], ["Progress", 0]]});
+        assert_eq!(display(column(&p["columns"], 0)), "");
+        assert_eq!(display(column(&p["rows"][0], 1)), "");
+        assert_eq!(display(column(&p["rows"][1], 0)), "");
+        assert_eq!(display(column(&p["rows"][2], 1)), "0");
+    }
+
     #[test]
     fn table_references_are_whitelisted_and_ordered_by_cell() {
         let p = serde_json::json!({

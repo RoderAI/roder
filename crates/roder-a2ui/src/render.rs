@@ -267,9 +267,13 @@ impl Scene<'_> {
                 };
                 let row = data::render(kind, &p, t, kids);
                 if kind == "ListItem" && (p.get("action").is_some() || p.get("onClick").is_some()) {
-                    button("item", string(&p["label"]), t, false, move |_, _, cx| {
-                        target.activate(cx)
-                    })
+                    button(
+                        "item",
+                        string(&p["label"]),
+                        t,
+                        actions::disabled(&p),
+                        move |_, _, cx| target.activate(cx),
+                    )
                     .child(row)
                     .into_any_element()
                 } else {
@@ -287,7 +291,7 @@ impl Scene<'_> {
             Some(Kind::Overlay) => self.overlay(kind, &p, target, scope),
             Some(Kind::Input) => {
                 let touched = self.surface.touched(id, scope);
-                let error = binding::validation(&p["checks"]).filter(|_| touched);
+                let notice = binding::validation(&p["checks"]).filter(|_| touched);
                 let input = inputs::render(
                     kind,
                     key.clone(),
@@ -302,8 +306,14 @@ impl Scene<'_> {
                     .flex_col()
                     .gap_1()
                     .child(input)
-                    .when_some(error, |d, msg| {
-                        d.child(div().text_size(px(12.)).text_color(t.danger).child(msg))
+                    .when_some(notice, |d, notice| {
+                        let color = if notice.blocking { t.danger } else { t.muted };
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(color)
+                                .child(notice.message),
+                        )
                     })
                     .into_any_element()
             }

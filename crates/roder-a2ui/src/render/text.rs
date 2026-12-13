@@ -1,5 +1,6 @@
 use super::*;
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use std::ops::Range;
 
 fn color(name: &str, t: Theme) -> Hsla {
     match name {
@@ -154,16 +155,23 @@ impl Scene<'_> {
     }
 }
 
+struct InlineMarkdown {
+    raw: String,
+    runs: Vec<(Range<usize>, HighlightStyle)>,
+    links: Vec<(Range<usize>, String)>,
+}
+
 // Inline Markdown stays inside the surface. No recursion into generated UI,
 // HTML execution or implicit fetches for image references.
-fn markdown(source: &str, t: Theme) -> AnyElement {
+fn parse_markdown(source: &str, t: Theme) -> InlineMarkdown {
     let mut raw = String::new();
     let mut runs = Vec::new();
     let mut strong = 0usize;
-    let mut italic = false;
+    let mut italic = 0usize;
+    let mut strike = 0usize;
     let mut links = Vec::new();
     let mut active = None;
-    for event in Parser::new(source) {
+    for event in Parser::new_ext(source, Options::ENABLE_STRIKETHROUGH) {
         let start = raw.len();
         let mut style = HighlightStyle::default();
         match event {
@@ -182,8 +190,10 @@ fn markdown(source: &str, t: Theme) -> AnyElement {
                     links.push((from..start, url));
                 }
             }
-            Event::Start(Tag::Emphasis) => italic = true,
-            Event::End(TagEnd::Emphasis) => italic = false,
+            Event::Start(Tag::Emphasis) => italic += 1,
+            Event::End(TagEnd::Emphasis) => italic = italic.saturating_sub(1),
+            Event::Start(Tag::Strikethrough) => strike += 1,
+            Event::End(TagEnd::Strikethrough) => strike = strike.saturating_sub(1),
             Event::Text(s) => raw.push_str(&s),
             Event::Code(s) => {
                 style.background_color = Some(t.text.opacity(0.1));
@@ -197,8 +207,14 @@ fn markdown(source: &str, t: Theme) -> AnyElement {
         if strong > 0 {
             style.font_weight = Some(FontWeight::SEMIBOLD);
         }
-        if italic {
+        if italic > 0 {
             style.font_style = Some(FontStyle::Italic);
+        }
+        if strike > 0 {
+            style.strikethrough = Some(StrikethroughStyle {
+                thickness: px(1.),
+                color: None,
+            });
         }
         if active.is_some() {
             style.color = Some(t.accent);
@@ -214,6 +230,11 @@ fn markdown(source: &str, t: Theme) -> AnyElement {
     if raw.ends_with('\n') && runs.last().is_none_or(|(r, _)| r.end < raw.len()) {
         raw.pop();
     }
+    InlineMarkdown { raw, runs, links }
+}
+
+fn markdown(source: &str, t: Theme) -> AnyElement {
+    let InlineMarkdown { raw, runs, links } = parse_markdown(source, t);
     let styled = StyledText::new(raw).with_highlights(runs);
     if links.is_empty() {
         return styled.into_any_element();
@@ -225,4 +246,20 @@ fn markdown(source: &str, t: Theme) -> AnyElement {
             cx.stop_propagation();
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Theme, parse_markdown};
+
+    #[test]
+    fn strikethrough_and_links_share_utf8_offsets() {
+        let md = parse_markdown("~~[£12](https://example.org/)~~ £9", Theme::default());
+        assert_eq!(md.raw, "£12 £9");
+        let (range, style) = &md.runs[0];
+        assert_eq!(&md.raw[range.clone()], "£12");
+        assert_eq!(range, &md.links[0].0);
+        assert!(style.strikethrough.is_some());
+        assert!(style.underline.is_some());
+    }
 }
