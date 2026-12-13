@@ -14,10 +14,8 @@ pub enum CuaBackend {
 pub struct CuaConfig {
     pub enabled: bool,
     pub backend: CuaBackend,
-    /// Trusted launcher/client; defaults to the selected backend's program.
+    /// Trusted runner launcher. Local macOS runs in process.
     pub program: Option<String>,
-    /// Local app-owned daemon socket. Models cannot select or change it.
-    pub socket_path: Option<String>,
     pub timeout_ms: u64,
     pub max_image_dimension: u32,
     /// Permit requests to attach an existing profile. The driver also needs its own launch-time grant.
@@ -30,7 +28,6 @@ impl Default for CuaConfig {
             enabled: false,
             backend: CuaBackend::Runner,
             program: None,
-            socket_path: None,
             timeout_ms: 45_000,
             max_image_dimension: 1280,
             allow_existing_browser_profile: false,
@@ -40,22 +37,9 @@ impl Default for CuaConfig {
 
 impl CuaConfig {
     pub fn program(&self) -> &str {
-        self.program.as_deref().unwrap_or(match self.backend {
-            CuaBackend::Runner => "/opt/roder-cua/bin/cua-call",
-            CuaBackend::LocalMacos => "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
-        })
-    }
-
-    pub fn local_socket_path(&self) -> anyhow::Result<String> {
-        if let Some(path) = &self.socket_path {
-            return Ok(path.clone());
-        }
-        let home = std::env::var("HOME")?;
-        anyhow::ensure!(
-            home.starts_with('/'),
-            "HOME must be absolute for the local Cua socket"
-        );
-        Ok(format!("{home}/Library/Caches/cua-driver/cua-driver.sock"))
+        self.program
+            .as_deref()
+            .unwrap_or("/opt/roder-cua/bin/cua-call")
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -63,19 +47,10 @@ impl CuaConfig {
             self.program().starts_with('/') && !self.program().contains('\0'),
             "cua.program must be an absolute executable path"
         );
-        match self.backend {
-            CuaBackend::Runner => anyhow::ensure!(
-                self.socket_path.is_none(),
-                "cua.socket_path is only valid for backend = local-macos"
-            ),
-            CuaBackend::LocalMacos => {
-                let path = self.local_socket_path()?;
-                anyhow::ensure!(
-                    path.starts_with('/') && !path.contains('\0') && path.len() < 104,
-                    "cua.socket_path must be an absolute macOS Unix socket path shorter than 104 bytes"
-                );
-            }
-        }
+        anyhow::ensure!(
+            self.backend == CuaBackend::Runner || self.program.is_none(),
+            "cua.program is only valid for backend = runner"
+        );
         anyhow::ensure!(
             (1000..=120_000).contains(&self.timeout_ms),
             "cua.timeout_ms must be between 1000 and 120000"
@@ -105,36 +80,19 @@ mod tests {
         assert!(toml::from_str::<crate::Config>("[cua]\nsandbox = 'other'\n").is_err());
     }
     #[test]
-    fn backend_defaults_and_socket_validation_are_explicit() {
+    fn only_runner_accepts_an_external_program() {
         let runner = CuaConfig::default();
         assert_eq!(runner.backend, CuaBackend::Runner);
         assert_eq!(runner.program(), "/opt/roder-cua/bin/cua-call");
         let config: crate::Config =
             toml::from_str("[cua]\nenabled=true\nbackend='local-macos'\n").unwrap();
         let mut local = config.cua.unwrap();
-        assert_eq!(
-            local.program(),
-            "/Applications/CuaDriver.app/Contents/MacOS/cua-driver"
-        );
-        assert!(
-            local
-                .local_socket_path()
-                .unwrap()
-                .ends_with("/Library/Caches/cua-driver/cua-driver.sock")
-        );
         local.validate().unwrap();
-        for path in [
-            "relative.sock".into(),
-            format!("/{}", "x".repeat(103)),
-            "/tmp/\0.sock".into(),
-        ] {
-            local.socket_path = Some(path);
-            assert!(local.validate().is_err());
-        }
-        local.socket_path = Some("/tmp/cua-owned.sock".into());
-        local.validate().unwrap();
-        local.backend = CuaBackend::Runner;
+        local.program = Some("/tmp/driver".into());
         assert!(local.validate().is_err());
+        local.backend = CuaBackend::Runner;
+        local.validate().unwrap();
+        assert!(toml::from_str::<crate::Config>("[cua]\nsocket_path='/tmp/socket'\n").is_err());
         assert!(toml::from_str::<crate::Config>("[cua]\nbackend='automatic'\n").is_err());
     }
 }

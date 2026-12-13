@@ -11,6 +11,15 @@ pub enum CuaTarget<'a> {
     LocalMacos(&'a Arc<crate::local::LocalDesktopLease>),
 }
 
+impl CuaTarget<'_> {
+    pub(crate) fn driver_version(self) -> &'static str {
+        match self {
+            Self::LocalMacos(_) => crate::LOCAL_DRIVER_VERSION,
+            Self::Runner(_) => crate::DRIVER_VERSION,
+        }
+    }
+}
+
 pub struct DriverReply {
     pub observation: Value,
     pub is_error: bool,

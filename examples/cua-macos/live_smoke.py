@@ -37,7 +37,7 @@ def window_only(output):
 def run(args):
     args.output.mkdir(parents=True,exist_ok=True)
     report={'timestamp':datetime.now(timezone.utc).isoformat(),'backend':'local-macos',
-            'driver_version':'0.34.0','public_transport':'Roder app-server JSON-RPC',
+            'public_transport':'Roder app-server JSON-RPC',
             'model':args.model,'passed':False,'target':{'pid':args.pid,'window_id':args.window_id}}
     records=[]
     proxy=model_proxy(records)
@@ -86,7 +86,10 @@ mode="explicit"
                     (args.output/f'{len(trace):02d}.png').write_bytes(pixels)
                     (args.output/'final.png').write_bytes(pixels)
                 output=item.get('output','')
-                try:output=json.dumps(window_only(json.loads(output)),ensure_ascii=False)
+                try:
+                    result=window_only(json.loads(output))
+                    if 'driver_version' in result:report['driver_version']=result['driver_version']
+                    output=json.dumps(result,ensure_ascii=False)
                 except (ValueError,TypeError):pass
                 trace.append({'tool':item['toolName'],'status':item['status'],'image_returned':bool(image),
                     'arguments':{k:v for k,v in (item.get('input') or {}).items() if k!='__view_image'},'output':output,'error':item.get('error')})

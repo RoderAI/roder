@@ -39,7 +39,7 @@ impl CuaToolContributor {
     pub fn new(config: CuaConfig) -> Self {
         let transport: Arc<dyn CuaTransport> = match config.backend {
             CuaBackend::Runner => Arc::new(RunnerCuaTransport::new(&config)),
-            CuaBackend::LocalMacos => Arc::new(LocalMacosTransport::new(config.clone())),
+            CuaBackend::LocalMacos => Arc::new(LocalMacosTransport),
         };
         Self::with_transport(config, transport)
     }
@@ -191,7 +191,7 @@ impl CuaTool {
                 .await?;
             let data = json!({
                 "untrusted": true,
-                "driver_version": crate::DRIVER_VERSION,
+                "driver_version": destination.driver_version(),
                 "observation": reply.observation,
                 "next_action": "Observe the returned exact window with cua_get_window_state before input. If no window is ready, use bounded cua_list_windows reads. No launch was retried."
             });
@@ -274,7 +274,7 @@ impl CuaTool {
         {
             arguments["max_image_dimension"] = json!(self.shared.config.max_image_dimension);
         }
-        let mut data = json!({"untrusted":true,"driver_version":crate::DRIVER_VERSION});
+        let mut data = json!({"untrusted":true,"driver_version":destination.driver_version()});
         let mut failed = false;
         let mut messages = vec![];
         if self.name == "type_text" && self.shared.config.backend == CuaBackend::Runner {

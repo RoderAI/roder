@@ -183,7 +183,7 @@ pub(crate) async fn run(
         );
         session.started = true;
     }
-    let mut data = json!({"untrusted":true,"driver_version":crate::DRIVER_VERSION});
+    let mut data = json!({"untrusted":true,"driver_version":destination.driver_version()});
     let mut failed;
     match transport.call(destination, name, args, timeout).await {
         Ok(mut reply) => {

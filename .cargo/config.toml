@@ -13,7 +13,11 @@ RUST_MIN_STACK = "16777216"
 color = "auto"
 
 # macOS: keep the system linker (ld-prime). rustc already defaults to it.
-#
+# Embedded Cua uses Swift concurrency. The upstream build script's rpath
+# applies only to its own targets, not the final Roder executables.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-Wl,-rpath,/usr/lib/swift"]
+
 # Linux: GNU bfd is slow, so link with lld. mold 3.0.0 was measured on
 # 2026-10-24 and not adopted: on the Rust 1.99 `roder` objects it linked slower
 # than lld (2.41s vs 1.48s) and wrote a larger binary (331MB vs 239MB), almost

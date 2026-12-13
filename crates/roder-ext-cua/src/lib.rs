@@ -21,6 +21,7 @@ use std::sync::Arc;
 pub use transport::{CuaTarget, CuaTransport, DriverReply, RunnerCuaTransport};
 
 pub const DRIVER_VERSION: &str = "0.34.0";
+pub const LOCAL_DRIVER_VERSION: &str = "0.75.4";
 
 pub struct CuaExtension {
     config: CuaConfig,

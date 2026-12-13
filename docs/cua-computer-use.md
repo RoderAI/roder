@@ -131,8 +131,8 @@ tool approval cannot provide that driver grant. The example's trusted
 `/opt/roder-cua/driver-grants.json` contains `["existing-profile"]`; its launcher
 reads the file only when starting the daemon. Install/change it as deployment
 configuration, restart an existing daemon deliberately, and never pass a grant,
-profile path, CDP endpoint or session ID as a model tool argument. On macOS,
-launch the signed app-owned daemon with its own supported grant configuration.
+profile path, CDP endpoint or session ID as a model tool argument. The embedded
+macOS backend does not provide a daemon launch grant.
 
 Attachment exposes the approved browser's signed-in pages/storage. It uses the
 running browser's consent/settings route and proves endpoint ownership; it does
@@ -255,21 +255,16 @@ timeout_ms = 45000
 max_image_dimension = 1280
 ~~~
 
-Use [the macOS fixture](../examples/cua-macos/README.md) to install the
-checksum-verified signed **CuaDriver.app 0.34.0**, grant its Accessibility,
-Screen Recording and direct capture access, and launch its daemon through
-LaunchServices. Roder starts only finite `call` clients; it never starts a
-terminal-owned daemon or grants permissions automatically. `program` defaults
-to `/Applications/CuaDriver.app/Contents/MacOS/cua-driver`; `socket_path`
-defaults to `$HOME/Library/Caches/cua-driver/cua-driver.sock` and must be an
-absolute Unix socket path shorter than 104 bytes. `socket_path` is invalid
-for `runner`. The client inherits only HOME/PATH/TMPDIR/LANG and disables
-client telemetry; it does not inherit provider or runner credentials.
+The macOS build embeds **Cua Driver 0.75.4** from upstream Rust source.
+No plugin, driver installation, daemon or socket is required. Remove
+`socket_path` and any local `program` override; `program` is runner-only.
+In System Settings, grant Accessibility and Screen Recording to the host
+macOS identifies, typically the terminal launching Roder. Permissions granted
+to CuaDriver.app do not transfer. See [the macOS fixture](../examples/cua-macos/README.md).
 
 Create local threads without a runner binding. A local macOS contributor
 refuses remote runner contexts, and the runner contributor refuses unbound
-local contexts. Neither backend falls back to another desktop. The signed
-app owns the permissions; Roder preserves its driver policy and tool refusals.
+local contexts. Neither backend falls back to another desktop.
 
 The same tools, approval checks and image payload work on both backends.
 macOS native typing supports the qualified foreground Unicode/multiple-window
@@ -282,17 +277,13 @@ including Retina scaling and capped full-desktop cursor picks.
 All local calls share a process-wide fence; input invalidates other local
 threads' cached grounding, including across contributor instances. Cancellation
 keeps the worker and fence alive for dispatched atomic input, and an
-after-action observation waits for that worker. A lost/invalid response or
-worker deadline blocks further calls until the operator restarts both the
-app-owned daemon and Roder. A socket generation change rejects pre-restart
-input and requires fresh observation. No mutation is automatically replayed.
+after-action observation waits for that worker. Observe again after a timeout
+or restart. No mutation is automatically replayed.
 Use one Roder process for local desktop automation: separate processes and
 human input share the desktop and cannot be isolated like remote sandboxes.
 
 Large accessibility trees retain capture/element handles in bounded valid
 inline JSON. Full structured observations stay in the UI payload; omitted text
 rows can be obtained with a narrower literal `query`. Images continue through
-the existing provider and ACP paths. The macOS qualification records native
-Calculator `42` via a live model and independent PNG OCR, plus an app-owned
-primitive event/value grader. Apple Silicon macOS 26.6.2 is qualified here;
-other macOS versions and Intel builds require their own validation.
+the existing provider and ACP paths. See [validation](cua-validation.md)
+for the distinction between embedded and historical daemon tests.
