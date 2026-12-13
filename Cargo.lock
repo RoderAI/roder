@@ -7370,7 +7370,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.16"
+version = "0.7.17"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7776,7 +7776,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-antigravity-backend"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "async-trait",

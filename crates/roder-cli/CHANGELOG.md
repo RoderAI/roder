@@ -1,3 +1,15 @@
+## 0.7.17 (2026-12-13)
+
+### Fixes
+
+#### Antigravity models report thinking levels and accept images
+
+Every Antigravity model now lists its own thinking levels (for example Gemini 4 Neon offers low through xhigh), not only the model agy last selected. Orchestrator models still report no effort setting. Antigravity turns now send attached images to agy as ACP image prompt blocks instead of rejecting them.
+
+#### Show images in reloaded Antigravity sessions
+
+agy's `session/load` replays only the text of past prompts. Reloaded Antigravity threads now restore the images agy stored for each prompt, reading only that session's own upload folder, and also accept ACP `image` replay blocks.
+
 ## 0.7.16 (2026-12-13)
 
 ### Fixes
