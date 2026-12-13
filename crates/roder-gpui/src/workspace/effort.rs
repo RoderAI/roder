@@ -52,8 +52,11 @@ impl Workspace {
             .find(|t| t.id == self.active)
             .and_then(|tab| f.reasoning_options.get(selected_index(f, &tab.effort)))
             .unwrap_or(&f.reasoning);
+        let highlight = colors.selected.blend(colors.selected_ink.opacity(0.09));
+        let surface = if open { highlight } else { colors.selected };
         div()
             .id("model")
+            .group("model")
             .role(Role::Button)
             .aria_label(f.model.clone())
             .relative()
@@ -67,13 +70,16 @@ impl Workspace {
             .text_size(px(13.))
             .text_color(colors.selected_ink)
             .cursor_pointer()
-            .hover(|d| d.bg(colors.selected_ink.opacity(0.09)))
-            .when(open, |d| d.bg(colors.selected_ink.opacity(0.09)))
+            .hover(|d| d.bg(highlight))
+            .when(open, |d| d.bg(highlight))
             .child(div().truncate().min_w_0().child(f.model_label.clone()))
             .child(
                 div()
                     .flex_none()
-                    .text_color(colors.composer_effort_color(effort))
+                    .text_color(colors.composer_effort_color(effort, surface))
+                    .group_hover("model", |d| {
+                        d.text_color(colors.composer_effort_color(effort, highlight))
+                    })
                     .child(effort_name(effort)),
             )
             .child(Self::picker_anchor(self.model_anchor.clone(), open))
