@@ -16,6 +16,31 @@ fn native_resume_chrome_replaces_only_the_terminal_history_notices() {
 }
 
 #[test]
+fn native_group_preserves_each_integration_action_and_input_in_order() {
+    let input = r#"{"ref":"main"}"#;
+    let cases = [
+        ("mcp__github__fetch_commit", "GitHub", "Fetch commit"),
+        ("mcp__codex_apps__github_search", "GitHub", "Search"),
+        ("mcp__google_drive__find", "Google Drive", "Find"),
+        ("mcp__gitlab__repo/read_file", "GitLab", "Repo read file"),
+        ("mcp__github__repo.grep", "GitHub", "Repo grep"),
+    ];
+    let mut timeline = TimelineState::default();
+    for (name, _, _) in cases {
+        record_tool(&mut timeline, name, name, input);
+    }
+    let native = timeline.native_messages(dark_theme());
+    assert_eq!(native.len(), 1);
+    assert_eq!(native[0].tools.len(), cases.len());
+    for (tool, (name, provider, action)) in native[0].tools.iter().zip(cases) {
+        assert_eq!(tool.id, name);
+        assert_eq!(tool.integration_name(), Some(provider));
+        assert_eq!(tool.subject, action);
+        assert_eq!(tool.input, input);
+    }
+}
+
+#[test]
 fn native_media_summary_counts_images_and_preserves_raw_output() {
     let mut timeline = TimelineState::default();
     record_tool(&mut timeline, "generation", "media_generate_image", "{}");

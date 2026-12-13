@@ -21,7 +21,7 @@ struct Tab {
     frame: Option<Arc<NativeViewState>>,
     error: Option<String>,
     chat_scroll: ListState,
-    disclosures: std::collections::HashMap<String, bool>,
+    disclosures: std::collections::HashSet<String>,
     saved: Option<SavedTab>,
     restoring_draft: bool,
 }
@@ -286,12 +286,6 @@ impl Workspace {
                                     .is_some_and(|old| old.thread_id != next.thread_id)
                                 {
                                     tab.disclosures.clear();
-                                }
-                                for message in &next.messages {
-                                    disclosures::remember_tool_group(
-                                        &mut tab.disclosures,
-                                        &message.tools,
-                                    );
                                 }
                                 if app.active == id
                                     && tab.frame.as_ref().is_some_and(|f| {

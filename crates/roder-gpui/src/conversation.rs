@@ -131,7 +131,7 @@ pub fn conversation(
                     let m = &frame.messages[i];
                     let s = &*frame;
                     let row = if !m.tools.is_empty() {
-                        crate::tool_rows::activity(&m.tools, i, &frame, app, window, cx)
+                        crate::tool_rows::activity(i, &frame, app, window, cx)
                     } else {
                         let user = m.role == "You";
                         let compact = m.role == "Turn";
@@ -145,11 +145,12 @@ pub fn conversation(
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .text_size(px(14.))
+                            .text_size(px(15.))
+                            .line_height(px(23.))
                             .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
                             .rounded_lg()
                             .px_3()
-                            .py_2()
+                            .py(px(if user { 8. } else { 6. }))
                             .when(user, |d| {
                                 d.bg(if s.custom_theme {
                                     rgb(theme::color(s.user_background, 0x28252d))
@@ -160,11 +161,24 @@ pub fn conversation(
                             })
                             .when(!compact && !user && m.role != "Roder", |d| d.child(heading))
                             .child(if matches!(m.role, "Roder" | "Reasoning" | "Plan") {
-                                crate::markdown::render(i, &m.text, accent, &app.selection, cx)
-                                    .into_any_element()
+                                crate::markdown::render(
+                                    i,
+                                    &m.text,
+                                    accent,
+                                    colors,
+                                    &app.selection,
+                                    cx,
+                                )
+                                .into_any_element()
                             } else {
                                 let text = StyledText::new(m.text.clone()).with_highlights(
-                                    app.selection.highlights((i, 0), &m.text, vec![], accent),
+                                    app.selection.highlights(
+                                        (i, 0),
+                                        &m.text,
+                                        vec![],
+                                        vec![],
+                                        accent,
+                                    ),
                                 );
                                 crate::selection::selectable(
                                     (i, 0),
@@ -177,6 +191,7 @@ pub fn conversation(
                                 .aria_label(m.text.clone())
                                 .child(text)
                                 .text_size(px(if compact { 12. } else { 15. }))
+                                .when(compact, |d| d.line_height(px(17.)))
                                 .text_color(rgb(theme::color(
                                     m.color,
                                     theme::color(s.text, 0xe2e3e7),

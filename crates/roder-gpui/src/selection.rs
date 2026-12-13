@@ -5,11 +5,32 @@ use std::{cell::RefCell, collections::BTreeMap, ops::Range};
 
 pub type BlockId = (usize, usize);
 type Position = (BlockId, usize);
+
+struct Block {
+    text: String,
+    // Keep offsets in displayed UTF-8 bytes, but omit generated link arrows on copy.
+    decorations: Vec<Range<usize>>,
+}
+
+impl Block {
+    fn selected_text(&self, range: Range<usize>) -> Option<String> {
+        let mut text = self.text.get(range.clone())?.to_owned();
+        for decoration in self.decorations.iter().rev() {
+            let start = decoration.start.max(range.start);
+            let end = decoration.end.min(range.end);
+            if start < end {
+                text.replace_range(start - range.start..end - range.start, "");
+            }
+        }
+        (!text.is_empty()).then_some(text)
+    }
+}
+
 #[derive(Default)]
 pub struct Selection {
     anchor: Option<Position>,
     head: Option<Position>,
-    blocks: RefCell<BTreeMap<BlockId, String>>,
+    blocks: RefCell<BTreeMap<BlockId, Block>>,
 }
 impl Selection {
     pub fn begin_frame(&self) {
@@ -22,8 +43,8 @@ impl Selection {
         self.anchor = None;
         self.head = None;
     }
-    pub fn register(&self, id: BlockId, text: &str) {
-        self.blocks.borrow_mut().insert(id, text.into());
+    pub fn is_active(&self) -> bool {
+        self.anchor != self.head
     }
     fn span(&self, id: BlockId, len: usize) -> Option<Range<usize>> {
         let a = self.anchor?;
@@ -38,11 +59,11 @@ impl Selection {
     }
     pub fn copy(&self) -> Option<String> {
         let mut parts = Vec::new();
-        for (id, text) in self.blocks.borrow().iter() {
-            if let Some(range) = self.span(*id, text.len())
-                && let Some(part) = text.get(range)
+        for (id, block) in self.blocks.borrow().iter() {
+            if let Some(range) = self.span(*id, block.text.len())
+                && let Some(part) = block.selected_text(range)
             {
-                parts.push(part.to_owned());
+                parts.push(part);
             }
         }
         (!parts.is_empty()).then(|| parts.join("\n"))
@@ -52,9 +73,16 @@ impl Selection {
         id: BlockId,
         text: &str,
         runs: Vec<(Range<usize>, HighlightStyle)>,
+        decorations: Vec<Range<usize>>,
         accent: Rgba,
     ) -> Vec<(Range<usize>, HighlightStyle)> {
-        self.register(id, text);
+        self.blocks.borrow_mut().insert(
+            id,
+            Block {
+                text: text.into(),
+                decorations,
+            },
+        );
         let Some(sel) = self
             .span(id, text.len())
             .filter(|r| text.get(r.clone()).is_some())
@@ -127,4 +155,29 @@ pub fn selectable(
                 }
             }
         }))
+}
+#[cfg(test)]
+mod tests {
+    use super::Selection;
+    use gpui::rgb;
+
+    #[test]
+    fn copy_omits_only_the_inserted_decorations_in_either_direction() {
+        let mut selection = Selection::default();
+        let text = "↗ café↗ + docs↗.";
+        let a = "↗ café".len();
+        let b = "↗ café↗ + docs".len();
+        let id = (0, 0);
+        selection.highlights(id, text, vec![], vec![a..a + 3, b..b + 3], rgb(0));
+        let start = (id, 0);
+        let end = (id, text.len());
+        for (from, to) in [(start, end), (end, start)] {
+            selection.anchor = Some(from);
+            selection.head = Some(to);
+            assert_eq!(selection.copy().as_deref(), Some("↗ café + docs."));
+        }
+        selection.anchor = Some((id, a));
+        selection.head = Some((id, a + 3));
+        assert_eq!(selection.copy(), None);
+    }
 }

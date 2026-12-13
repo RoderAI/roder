@@ -1,14 +1,15 @@
 //! Native transcript disclosures for individual calls and contiguous tool activity.
 mod details;
+mod summary;
+use crate::icons::{Icon, Tip};
 use crate::{
     theme::{self, ChromeColors},
     workspace::Workspace,
 };
 use gpui::{prelude::*, *};
-use roder_tui::{NativeInput, NativeToolCall, NativeViewState, ToolTimelineStatus};
+use roder_tui::{NativeInput, NativeMessage, NativeToolCall, NativeViewState, ToolTimelineStatus};
 
 pub fn activity(
-    calls: &[NativeToolCall],
     row: usize,
     frame: &NativeViewState,
     app: &Workspace,
@@ -16,55 +17,30 @@ pub fn activity(
     cx: &mut Context<Workspace>,
 ) -> Div {
     let colors = ChromeColors::new(Some(frame));
+    let message = &frame.messages[row];
+    let calls = &message.tools;
     let mut body = div()
+        .w_full()
         .px_3()
-        .py_1()
+        .py(px(3.))
         .min_w_0()
         .flex()
         .flex_col()
         .text_size(px(14.));
     if calls.len() == 1 {
-        return body.child(call_row(
-            &calls[0],
-            row,
-            &frame.messages[row].images,
-            colors,
-            app,
-            window,
-            cx,
-        ));
-    }
-    let running = calls
-        .iter()
-        .any(|c| c.status == ToolTimelineStatus::Running);
-    let failed = calls
-        .iter()
-        .filter(|c| c.status == ToolTimelineStatus::Failed)
-        .count();
-    let mut summary = if running {
-        format!("Running tools · {} calls", calls.len())
-    } else {
-        activity_label(calls)
-    };
-    if failed > 0 {
-        summary.push_str(&format!(" · {failed} failed"));
+        return body.child(call_row(&calls[0], row, message, colors, app, window, cx));
     }
     let key = format!("group/{}", calls[0].id);
-    let open = app.disclosure(&key, false);
-    let color = calls
-        .iter()
-        .find(|c| c.status == ToolTimelineStatus::Failed)
-        .map_or(colors.muted, |c| rgb(theme::color(c.color, 0xd96c78)));
-    body = body.child(
-        trigger(key, summary.clone(), open, row, colors, cx)
-            .child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(color)
-                    .child(summary),
-            )
-            .child(arrow(open, colors)),
-    );
+    let open = app.disclosure(&key);
+    body = body.child(trigger(
+        key,
+        summary::group(calls),
+        open,
+        row,
+        calls,
+        colors,
+        cx,
+    ));
     if open {
         body = body.child(
             div()
@@ -77,111 +53,35 @@ pub fn activity(
                 .children(
                     calls
                         .iter()
-                        .map(|call| call_row(call, row, &[], colors, app, window, cx)),
+                        .map(|call| call_row(call, row, message, colors, app, window, cx)),
                 ),
         );
     }
     body
 }
 
-fn activity_label(calls: &[NativeToolCall]) -> String {
-    let total = calls.len();
-    let read = calls.iter().filter(|c| c.title == "Read").count();
-    let skills = calls.iter().filter(|c| c.title == "Read skill").count();
-    let searches = calls.iter().filter(|c| c.title == "Search").count();
-    let commands = calls
-        .iter()
-        .filter(|c| c.shell && !matches!(c.title.as_str(), "Read" | "Read skill" | "Search"))
-        .count();
-    if read == total {
-        return format!("Read {total} files");
-    }
-    if skills == total {
-        return format!("Read {total} skills");
-    }
-    if searches == total {
-        return format!("Searched {total} patterns");
-    }
-    if commands == total {
-        return format!("Ran {total} commands");
-    }
-    let mut parts = Vec::new();
-    for (n, one, many) in [
-        (read, "file", "files"),
-        (skills, "skill", "skills"),
-        (searches, "search", "searches"),
-        (commands, "command", "commands"),
-        (total - read - skills - searches - commands, "tool", "tools"),
-    ] {
-        if n > 0 {
-            parts.push(format!("{n} {}", if n == 1 { one } else { many }));
-        }
-    }
-    if parts.len() == 1 {
-        format!("Used {}", parts[0])
-    } else {
-        format!("Explored {}", parts.join(", "))
-    }
-}
-
 fn call_row(
     call: &NativeToolCall,
     row: usize,
-    images: &[std::path::PathBuf],
+    message: &NativeMessage,
     colors: ChromeColors,
     app: &Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
+    let images = &message.images;
+    let nested = message.tools.len() > 1;
     let key = format!("call/{}", call.id);
-    let open = app.disclosure(&key, false);
-    let (mark, status) = match call.status {
-        ToolTimelineStatus::Running => ("↻", "Running"),
-        ToolTimelineStatus::Failed => ("×", "Failed"),
-        ToolTimelineStatus::Completed => ("", ""),
-    };
-    let title = match (call.title.as_str(), call.status) {
-        ("Read", ToolTimelineStatus::Running) => "Reading",
-        ("Read skill", ToolTimelineStatus::Running) => "Reading skill",
-        ("Search", ToolTimelineStatus::Running) => "Searching",
-        ("Run", ToolTimelineStatus::Running) => "Running",
-        ("List files", ToolTimelineStatus::Running) => "Listing files",
-        ("Search", ToolTimelineStatus::Completed) => "Searched",
-        ("List files", ToolTimelineStatus::Completed) => "Listed files",
-        ("Run", ToolTimelineStatus::Completed) => "Ran",
-        _ => call.title.as_str(),
-    };
-    let accessible = [title, &call.subject, status]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let color = rgb(theme::color(call.color, 0xb3bac5));
-    let header = trigger(key, accessible, open, row, colors, cx)
-        .when(!mark.is_empty(), |d| {
-            d.child(div().text_color(color).child(mark))
-        })
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color)
-                .child(title.to_owned()),
-        )
-        .when(!call.subject.is_empty(), |d| {
-            d.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(colors.muted)
-                    .child(call.subject.clone()),
-            )
-        })
-        .child(arrow(open, colors))
-        .when(!status.is_empty(), |d| {
-            d.child(div().text_size(px(12.)).text_color(color).child(status))
-        });
+    let open = app.disclosure(&key);
+    let header = trigger(
+        key,
+        summary::single(call, nested),
+        open,
+        row,
+        std::slice::from_ref(call),
+        colors,
+        cx,
+    );
     let mut body = div().w_full().min_w_0().child(header);
     if open {
         let mut detail = div()
@@ -196,6 +96,13 @@ fn call_row(
             .font_family(crate::markdown::MONO)
             .text_size(px(12.))
             .text_color(colors.muted);
+        if !nested && call.integration_name().is_some() {
+            detail = detail.child(
+                div()
+                    .text_color(colors.ink)
+                    .child(summary::single(call, true)),
+            );
+        }
         for (i, (text, ink)) in call.diff.iter().enumerate() {
             detail = detail.child(
                 div()
@@ -233,34 +140,64 @@ fn call_row(
     body
 }
 
-fn arrow(open: bool, colors: ChromeColors) -> Div {
-    div()
-        .flex_none()
-        .text_color(colors.muted)
-        .child(if open { "⌄" } else { "›" })
-}
-
 fn trigger(
     key: String,
     label: String,
     open: bool,
     row: usize,
+    calls: &[NativeToolCall],
     colors: ChromeColors,
     cx: &Context<Workspace>,
 ) -> Stateful<Div> {
+    use ToolTimelineStatus::*;
+    let mut failures = calls.iter().filter(|c| c.status == Failed);
+    let status = if let Some(first) = failures.next() {
+        let text = if calls.len() == 1 {
+            "Failed".into()
+        } else {
+            format!("{} failed", 1 + failures.count())
+        };
+        Some((text, rgb(theme::color(first.color, 0xd96c78))))
+    } else if calls.len() == 1 && calls[0].status == Running {
+        Some(("Running".to_owned(), colors.muted))
+    } else {
+        None
+    };
+    let full = match &status {
+        Some((state, _)) => format!("{label} {state}"),
+        None => label.clone(),
+    };
     div()
         .id(SharedString::from(key.clone()))
         .role(Role::Button)
-        .aria_label(label)
+        .aria_label(full.clone())
         .aria_expanded(open)
+        .tooltip(move |_, cx| cx.new(|_| Tip(full.clone(), colors)).into())
         .w_full()
         .min_w_0()
-        .min_h(px(24.))
+        .h(px(26.))
         .flex()
         .items_center()
-        .gap_2()
+        .gap(px(6.))
+        .text_size(px(14.))
+        .text_color(colors.muted)
         .cursor_pointer()
-        .rounded_sm()
-        .hover(|s| s.bg(colors.selected.opacity(0.35)))
+        .rounded_md()
+        .hover(|s| s.bg(colors.selected.opacity(0.4)).text_color(colors.ink))
+        .child(
+            if open { Icon::Chevron } else { Icon::Tool }
+                .draw(colors.muted)
+                .size(px(15.)),
+        )
+        .child(div().min_w_0().truncate().child(label))
+        .when_some(status, |d, (state, ink)| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(ink)
+                    .child(state),
+            )
+        })
         .on_click(cx.listener(move |app, _, _, cx| app.set_disclosure(key.clone(), !open, row, cx)))
 }
