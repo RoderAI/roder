@@ -149,6 +149,15 @@ recorded above and do not establish a pass for those checks.
 
 ## Native macOS qualification
 
+The embedded 0.75.4 backend passed the AppKit fixture on Apple Silicon macOS
+27.2.1, including Unicode input, sibling-window targeting, drag cancellation and
+stale screenshot rejection. A scripted local Responses endpoint also exercised
+the built `roder app-server` through JSON-RPC: `cua_get_window_state` returned
+an image, `cua_press_key` delivered Ctrl+Shift+K to the fixture, and the next
+request included the after-action image. This was not a live model run.
+
+### Historical signed daemon results (0.34.0)
+
 The explicit `local-macos` backend was exercised on Apple Silicon macOS
 26.6.2 with signed CuaDriver.app 0.34.0. The official arm64 archive SHA256 is
 `329bcc140c4840a5877e2cfc9f756351eb4a70c2c2d6acf4954751918122c60a`.

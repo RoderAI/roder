@@ -327,72 +327,6 @@ async fn main() -> anyhow::Result<()> {
     let cursor = h.oracle()?;
     let cursor_matches = (cursor["cursor_x"].as_f64().unwrap() - global_x).abs() < 2.
         && (cursor["cursor_y"].as_f64().unwrap() - global_y).abs() < 2.;
-    #[cfg(unix)]
-    let daemon_restart = if let Ok(owned_pid) = std::env::var("RODER_CUA_MACOS_OWNED_DAEMON_PID") {
-        let owned_pid: u32 = owned_pid.parse()?;
-        let config = CuaConfig {
-            backend: CuaBackend::LocalMacos,
-            ..Default::default()
-        };
-        let socket = config.local_socket_path()?;
-        let previous = std::fs::metadata(&socket)?;
-        use std::os::unix::fs::MetadataExt;
-        let observed = h.observe(&ctx, &a).await?;
-        let stop = tokio::process::Command::new(config.program())
-            .args([
-                "stop",
-                "--expected-pid",
-                &owned_pid.to_string(),
-                "--socket",
-                &socket,
-            ])
-            .output()
-            .await?;
-        anyhow::ensure!(stop.status.success(), "owned daemon stop was refused");
-        let launched = tokio::process::Command::new("/usr/bin/open")
-            .args([
-                "-n",
-                "-g",
-                "--env",
-                "CUA_DRIVER_RS_TELEMETRY_ENABLED=0",
-                "/Applications/CuaDriver.app",
-                "--args",
-                "serve",
-            ])
-            .status()
-            .await?;
-        anyhow::ensure!(launched.success(), "signed app launch failed");
-        tokio::time::timeout(Duration::from_secs(15), async {
-            loop {
-                if let Ok(current) = std::fs::metadata(&socket)
-                    && (current.ino(), current.ctime(), current.ctime_nsec())
-                        != (previous.ino(), previous.ctime(), previous.ctime_nsec())
-                    && std::os::unix::net::UnixStream::connect(&socket).is_ok()
-                {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        })
-        .await?;
-        let refused = h
-            .call(
-                &ctx,
-                "cua_click",
-                input(&a, center(&observed, "Pointer pad")?),
-            )
-            .await?;
-        anyhow::ensure!(
-            refused.is_error && refused.data.get("__view_image").is_some(),
-            "daemon restart did not reject stale input and recover capture"
-        );
-        h.observe(&ctx, &a).await?;
-        true
-    } else {
-        false
-    };
-    #[cfg(not(unix))]
-    let daemon_restart = false;
     // A new contributor is a fresh local session; it cannot reuse old grounding.
     let mut restarted = ToolRegistry::default();
     CuaToolContributor::new(CuaConfig {
@@ -419,9 +353,8 @@ async fn main() -> anyhow::Result<()> {
     tokio::time::sleep(Duration::from_millis(150)).await;
     let state = h.oracle()?;
     let mut checks = json!({"discovery":true,"desktop_capture_and_scaled_cursor":cursor_matches,"double_click":state["doubles"].as_u64().unwrap_or(0)>0,"right_click":state["rights"].as_u64().unwrap_or(0)>0,"drag":state["drags"].as_u64().unwrap_or(0)>0,"scroll":state["scrolls"].as_u64().unwrap_or(0)>0,"unicode_typing":state["fields"][0]=="café 日本語","exact_sibling_value":state["fields"][1]=="sibling λ","dialog":state["accepted"]=="Dialog 日本語 verified","closed_window_capture_error":true,"no_held_button":state["held"]==false,"chord":state["keys"].as_array().unwrap().iter().any(|key|key["control"]==true && key["shift"]==true && key["window"]=="Roder Cua Input A"),"resize":(state["windows"][0]["width"].as_f64().unwrap()-600.).abs()<=2. && (state["windows"][0]["height"].as_f64().unwrap()-420.).abs()<=2.,"cancellation":true,"cross_thread_generation":true,"runtime_restart_requires_observation":true});
-    if daemon_restart {
-        checks["daemon_restart"] = json!(true);
-    }
+    checks["embedded_driver"] =
+        json!(windows["driver_version"] == roder_ext_cua::LOCAL_DRIVER_VERSION);
     let passed = checks
         .as_object()
         .unwrap()
@@ -430,7 +363,7 @@ async fn main() -> anyhow::Result<()> {
     std::fs::write(
         output.join("report.json"),
         serde_json::to_vec_pretty(
-            &json!({"passed":passed,"checks":checks,"app_oracle":state,"backend":"local-macos","driver_version":"0.34.0","live_model":false,"daemon_restart_exercised":daemon_restart}),
+            &json!({"passed":passed,"checks":checks,"app_oracle":state,"backend":"local-macos","driver_version":roder_ext_cua::LOCAL_DRIVER_VERSION,"live_model":false}),
         )?,
     )?;
     println!("{}", json!({"passed":passed,"checks":checks}));

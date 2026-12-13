@@ -12,7 +12,8 @@ See [setup and contract](../../docs/cua-computer-use.md) and
 [the macOS fixture](../../examples/cua-macos/README.md).
 
 The extension is opt in; backend `runner` is the default. `local-macos` selects
-the signed app-owned daemon explicitly and rejects remote runner contexts.
+the embedded Cua Driver 0.75.4 Rust registry and rejects remote runner contexts.
+It needs host Accessibility and Screen Recording permissions, not a driver app.
 Calls use the runner workspace/fence or the shared local desktop fence. The
 model cannot select backends, sockets, programs or sessions.
 
@@ -29,5 +30,5 @@ Browser controls use the same desktop session and policy: exact-window bind,
 semantic page snapshots/PNGs, profile preparation, navigation, click, Unicode
 typing and explicit session cleanup. Existing-profile attachment requires
 `allow_existing_browser_profile=true` plus an independent Cua daemon launch
-grant. Native input invalidates browser refs. The full X11 browser fixture uses
+grant on the runner. Native input invalidates browser refs. The full X11 browser fixture uses
 Chrome and a sandbox-local test login; personal profiles are never imported.
