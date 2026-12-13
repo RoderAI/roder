@@ -1,9 +1,11 @@
+mod history;
 use crate::{
     theme,
     workspace::{Workspace, control},
 };
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use gpui::{prelude::*, *};
+pub use history::update_list;
 use roder_tui::{NativeInput, NativeViewState};
 
 pub(crate) fn key(code: KeyCode, mods: KeyModifiers) -> Event {
@@ -45,12 +47,6 @@ pub fn conversation(
         .flex_col()
         .p_5()
         .gap_3();
-    if s.older_history {
-        timeline = timeline.child(
-            control("history", "Load earlier messages")
-                .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::MoreHistory))),
-        );
-    }
     if let Some(goal) = &s.goal {
         timeline = timeline.child(label("goal", goal.clone()).text_color(accent));
     }
@@ -68,39 +64,70 @@ pub fn conversation(
         }
         timeline = timeline.child(team);
     }
-    if s.messages.is_empty() {
-        timeline = timeline.child(
+    let workspace = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .min_w_0()
+        .child(
             div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .justify_center()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .text_size(px(28.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("Work in {project}")),
-                )
-                .child(
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(if s.messages.is_empty() { 20. } else { 15. }))
+                .child(project.to_owned()),
+        )
+        .when_some(s.branch.clone(), |d, name| {
+            d.child(
+                div()
+                    .text_sm()
+                    .truncate()
+                    .text_color(muted)
+                    .child(format!("·  {name}")),
+            )
+        });
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(workspace)
+        .when(s.status != "Ready", |d| {
+            d.child(
+                label("status", s.status.clone())
+                    .text_sm()
+                    .text_color(muted),
+            )
+        })
+        .when(
+            s.messages.is_empty() && s.composer_picker().is_none(),
+            |d| {
+                d.child(
                     control("welcome-threads", "Resume a thread")
                         .border_1()
-                        .border_color(muted.opacity(0.35))
+                        .border_color(colors.border)
                         .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Threads))),
-                ),
+                )
+            },
         );
+    if s.messages.is_empty() {
+        timeline = timeline.child(div().flex_1()).child(header);
+    } else {
+        timeline = timeline.child(header.px_3());
+    }
+    if s.older_history || (!s.messages.is_empty() && s.loaded_history_items > 0) {
+        timeline = timeline.child(history::navigation(s, scroll, colors, cx));
     }
     if !s.messages.is_empty() {
         let frame = frame.clone();
+        let composer = focus.clone();
         timeline = timeline.child(
             list(
                 scroll.clone(),
-                cx.processor(move |app, i: usize, _, cx| {
+                cx.processor(move |app, i: usize, window, cx| {
                     let m = &frame.messages[i];
                     let s = &*frame;
                     let row = if !m.tools.is_empty() {
-                        crate::tool_rows::activity(&m.tools, i, &frame, app, cx)
+                        crate::tool_rows::activity(&m.tools, i, &frame, app, window, cx)
                     } else {
                         let user = m.role == "You";
                         let compact = m.role == "Turn";
@@ -161,17 +188,10 @@ pub fn conversation(
                             })
                     };
                     let bubble = row.when(!m.images.is_empty(), |row| {
-                        row.child(div().w_full().flex().flex_wrap().gap_2().children(
-                            m.images.iter().enumerate().map(|(j, path)| {
-                                let gallery = m.images.len() > 1;
-                                crate::images::thumbnail(
-                                    SharedString::from(format!("inline-{i}-{j}")),
-                                    path.clone(),
-                                    if gallery { 100. } else { 180. },
-                                )
-                                .when(gallery, |d| d.w(px(140.)))
-                            }),
-                        ))
+                        row.when(m.images.len() > 1, |d| d.w_full())
+                            .child(crate::images::gallery(
+                                &m.images, i, colors, &composer, window, cx,
+                            ))
                     });
                     div()
                         .w_full()
@@ -185,13 +205,20 @@ pub fn conversation(
             .min_h_0()
             .w_full(),
         );
+        if !scroll.is_following_tail() {
+            timeline = timeline
+                .relative()
+                .child(history::jump_to_latest(scroll, colors, cx));
+        }
     }
     let mut input = div()
         .id("composer")
         .on_drop(cx.listener(|app, path: &std::path::PathBuf, _, _| {
             app.send(NativeInput::AttachFiles(vec![path.clone()]));
         }))
-        .when(s.palette.is_none(), |d| d.track_focus(focus))
+        .when(s.palette.is_none() && s.panel.is_none(), |d| {
+            d.track_focus(focus)
+        })
         .role(Role::TextInput)
         .aria_label("Message")
         .aria_value(s.composer.clone())
@@ -215,9 +242,11 @@ pub fn conversation(
                 .text_size(px(19.))
                 .on_click(cx.listener(|app, _, _, cx| app.attach_files(cx))),
         )
-        .child(control("policy", s.mode.clone()).on_click(
-            cx.listener(|app, _, _, _| app.event(key(KeyCode::BackTab, KeyModifiers::SHIFT))),
-        ))
+        .child(
+            control("policy", format!("{}  ⌄", s.mode))
+                .aria_label(s.mode.clone())
+                .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Permissions))),
+        )
         .child(div().flex_1())
         .when(s.model_switch_pending, |d| {
             d.child(
@@ -230,11 +259,7 @@ pub fn conversation(
             )
         })
         .when(!s.model_switch_pending, |d| {
-            d.child(
-                control("model", format!("{}  {}  ⌄", s.model, s.reasoning))
-                    .aria_label(s.model.clone())
-                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Models))),
-            )
+            d.child(editor.model_trigger(s, cx))
         })
         .when_some(s.active_turn.clone(), |d, turn| {
             d.child(control("steer", "Steer now").on_click(
@@ -380,31 +405,6 @@ pub fn conversation(
         .text_color(ink)
         .child(
             div()
-                .px_5()
-                .pt_4()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .truncate()
-                        .text_size(px(20.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(if s.messages.is_empty() {
-                            "".into()
-                        } else {
-                            s.title.clone()
-                        }),
-                )
-                .child(
-                    label("status", s.status.clone())
-                        .text_size(px(12.))
-                        .text_color(muted),
-                ),
-        )
-        .child(
-            div()
                 .w_full()
                 .max_w(px(846.))
                 .mx_auto()
@@ -421,38 +421,4 @@ pub fn conversation(
                 .w_full()
                 .child(input.child(tools)),
         )
-}
-
-pub fn update_list(list: &ListState, previous: Option<&NativeViewState>, next: &NativeViewState) {
-    let new = &next.messages;
-    let Some(previous) = previous.filter(|p| p.thread_id == next.thread_id) else {
-        list.reset(new.len());
-        list.set_follow_mode(FollowMode::Tail);
-        return;
-    };
-    let old = &previous.messages;
-    if previous.older_history
-        && next.loaded_history_items > previous.loaded_history_items
-        && !old.is_empty()
-    {
-        if new.ends_with(old) {
-            list.splice(0..0, new.len() - old.len());
-        } else {
-            // New calls can join the first existing disclosure across a page boundary.
-            list.reset(new.len());
-        }
-        list.pause_following_tail();
-        list.scroll_to(ListOffset {
-            item_ix: 0,
-            offset_in_item: px(0.),
-        });
-        return;
-    }
-    let shared = old.len().min(new.len());
-    if let Some(first) = (0..shared).find(|&i| old[i] != new[i]) {
-        list.remeasure_items(first..shared);
-    }
-    if old.len() != new.len() {
-        list.splice(shared..old.len(), new.len() - shared);
-    }
 }

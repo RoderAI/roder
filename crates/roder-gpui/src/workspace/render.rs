@@ -4,11 +4,25 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.selection.begin_frame();
         let tab = self.tabs.iter().find(|t| t.id == self.active);
-        let project = tab.and_then(|t| t.host.as_deref()).unwrap_or(&self.project);
+        let remote = tab.and_then(|t| t.host.as_deref()).map(|target| {
+            let address = target.strip_prefix("ssh://").unwrap_or(target);
+            let host = address
+                .split('/')
+                .next()
+                .unwrap_or(address)
+                .trim_end_matches(':');
+            let cwd = tab.and_then(|t| t.frame.as_ref()?.remote_workspace.as_deref());
+            match cwd.and_then(|s| std::path::Path::new(s).file_name()) {
+                Some(dir) => format!("{}  ·  {host}", dir.to_string_lossy()),
+                None => host.to_owned(),
+            }
+        });
+        let project = remote.as_deref().unwrap_or(&self.project);
         let colors = crate::theme::ChromeColors::new(tab.and_then(|t| t.frame.as_deref()));
-        let field_focused = tab
-            .and_then(|t| t.frame.as_ref())
-            .is_some_and(|f| f.panel.as_ref().is_none_or(|p| p.field.is_some()));
+        let field_focused = tab.and_then(|t| t.frame.as_ref()).is_some_and(|f| {
+            f.composer_picker() != Some("effort")
+                && f.panel.as_ref().is_none_or(|p| p.field.is_some())
+        });
         let view = if self.switcher.is_some() {
             crate::motion::fade_in(self.switcher_view(colors, cx), "switcher-enter")
                 .into_any_element()
@@ -35,76 +49,48 @@ impl Render for Workspace {
                     })
                     .into_any_element(),
                 Some(t) => match &t.frame {
-                    Some(f) if f.panel.is_some() => {
+                    Some(f) if f.panel.as_ref().is_some_and(|p| !p.confirmation) => {
                         crate::panels::panel(f, &self.focus, cx).into_any_element()
                     }
-                    Some(f) if f.palette.as_ref().is_some_and(|p| p.models_only) => div()
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .child(crate::conversation::conversation(
+                    Some(f) if f.palette.is_some() && f.composer_picker().is_none() => {
+                        crate::motion::fade_in(
+                            crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx),
+                            "commands-enter",
+                        )
+                        .into_any_element()
+                    }
+                    Some(f) => {
+                        let thread = crate::conversation::conversation(
                             f.clone(),
                             &t.chat_scroll,
                             &self.focus,
                             project,
                             self,
                             cx,
-                        ))
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .occlude()
-                                .id("dismiss-models")
-                                .on_click(
-                                    cx.listener(|app, _, _, _| app.send(NativeInput::CloseModels)),
-                                ),
                         )
-                        .child(
-                            div()
-                                .absolute()
-                                .occlude()
-                                .right_5()
-                                .bottom(px(92.))
-                                .max_w_full()
-                                .w(px(370.))
-                                .h(px(320.))
-                                .rounded_xl()
-                                .overflow_hidden()
-                                .shadow_lg()
-                                .border_1()
-                                .border_color(colors.border)
-                                .child(crate::palette::panel(
-                                    f.clone(),
-                                    &self.scroll,
-                                    &self.focus,
-                                    cx,
-                                ))
-                                .with_animation(
-                                    "models-enter",
-                                    crate::motion::enter(),
-                                    |panel, t| {
-                                        panel.bottom(px(88. + 4. * t)).opacity(0.72 + 0.28 * t)
-                                    },
-                                ),
-                        )
-                        .into_any_element(),
-                    Some(f) if f.palette.is_some() => crate::motion::fade_in(
-                        crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx),
-                        "commands-enter",
-                    )
-                    .into_any_element(),
-                    Some(f) => crate::conversation::conversation(
-                        f.clone(),
-                        &t.chat_scroll,
-                        &self.focus,
-                        project,
-                        self,
-                        cx,
-                    )
-                    .into_any_element(),
+                        .relative();
+                        if f.panel.is_some() {
+                            thread
+                                .child(crate::panels::confirmation(f, cx))
+                                .into_any_element()
+                        } else if let Some(picker) = f.composer_picker() {
+                            thread
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .occlude()
+                                        .id("dismiss-picker")
+                                        .on_click(cx.listener(|app, _, _, _| {
+                                            app.send(NativeInput::ClosePicker)
+                                        })),
+                                )
+                                .child(self.picker(t, f, picker, window, cx))
+                                .into_any_element()
+                        } else {
+                            thread.into_any_element()
+                        }
+                    }
                     None => div().p_4().child("Opening thread…").into_any_element(),
                 },
             }
@@ -155,6 +141,65 @@ impl Render for Workspace {
                     .flex_col()
                     .child(view),
             )
-            .child(input)
+            .when(
+                self.switcher.is_some()
+                    || tab.and_then(|t| t.frame.as_ref()?.composer_picker()) != Some("effort"),
+                |d| d.child(input),
+            )
+    }
+}
+
+impl Workspace {
+    fn picker(
+        &self,
+        tab: &Tab,
+        frame: &Arc<NativeViewState>,
+        kind: &str,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let colors = crate::theme::ChromeColors::new(Some(frame));
+        let anchor = self.model_anchor.get();
+        let size = window.viewport_size();
+        let effort = kind == "effort";
+        let modes = kind == "modes";
+        let width = px(if effort { 256. } else { 370. }).min(size.width - px(24.));
+        let edge = ((size.width - px(846.)) / 2.).max(px(0.)) + px(32.);
+        let left = if modes {
+            edge + px(36.)
+        } else {
+            anchor.right() - width
+        };
+        let bottom = (size.height - anchor.top() + px(7.)).min(size.height * 0.5);
+        let popup = div()
+            .absolute()
+            .occlude()
+            .left(left.min(size.width - width - px(12.)).max(px(12.)))
+            .bottom(bottom)
+            .w(width)
+            .rounded(px(16.))
+            .overflow_hidden()
+            .shadow_lg()
+            .border_1()
+            .bg(colors.panel)
+            .border_color(colors.border);
+        let popup = if effort {
+            popup
+                .when(!frame.custom_theme, |d| {
+                    d.bg(rgb(0x2c2c2b)).border_color(rgb(0x494947))
+                })
+                .child(self.effort_view(tab, frame, cx))
+        } else {
+            let height = if modes { 274. } else { 374. };
+            popup
+                .h(px(height).min(size.height - bottom - px(crate::titlebar::HEIGHT + 10.)))
+                .child(crate::palette::panel(
+                    frame.clone(),
+                    &self.scroll,
+                    &self.focus,
+                    cx,
+                ))
+        };
+        crate::motion::fade_in(popup, "composer-picker")
     }
 }

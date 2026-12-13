@@ -29,7 +29,13 @@ pub fn field(
     editor: &Workspace,
     cx: &Context<Workspace>,
 ) -> Div {
-    let (value, caret, mark) = editor.document();
+    let editing = state.palette.is_none() && state.panel.is_none();
+    let (value, caret, mark) = if editing {
+        editor.document()
+    } else {
+        // The popover owns keyboard focus. Keep the underlying draft visible.
+        (state.composer.clone(), 0..0, None)
+    };
     let cursor = caret.end;
     let placeholder = value.is_empty();
     // A final space gives the empty line after a trailing newline a layout box.
@@ -94,19 +100,21 @@ pub fn field(
             }),
         )
         .child(text)
-        .child(
-            canvas(
-                |_, _, _| (),
-                move |_, (), window, _| {
-                    if let Some(origin) = layout.position_for_index(cursor) {
-                        window.paint_quad(fill(
-                            Bounds::new(origin, size(px(1.5), layout.line_height())),
-                            accent,
-                        ));
-                    }
-                },
+        .when(editing, |d| {
+            d.child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        if let Some(origin) = layout.position_for_index(cursor) {
+                            window.paint_quad(fill(
+                                Bounds::new(origin, size(px(1.5), layout.line_height())),
+                                accent,
+                            ));
+                        }
+                    },
+                )
+                .absolute()
+                .size_full(),
             )
-            .absolute()
-            .size_full(),
-        )
+        })
 }

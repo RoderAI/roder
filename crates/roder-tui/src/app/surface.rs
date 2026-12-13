@@ -23,6 +23,8 @@ pub enum NativeTabLocation {
 }
 
 pub struct NativeViewState {
+    pub branch: Option<String>,
+    pub remote_workspace: Option<String>,
     pub location: NativeTabLocation,
     pub thread_id: String,
     pub session_thread_id: String,
@@ -36,6 +38,8 @@ pub struct NativeViewState {
     pub status: String,
     pub reasoning: String,
     pub model_switch_pending: bool,
+    pub model_label: String,
+    pub reasoning_options: Vec<String>,
     pub mode: String,
     pub tokens: u64,
     pub suggestions: Vec<String>,
@@ -94,11 +98,18 @@ pub struct NativeToolCall {
 pub struct NativePalette {
     pub query: String,
     pub filter: Option<String>,
-    pub models_only: bool,
+    pub picker: Option<&'static str>,
+    pub checked: Vec<usize>,
     pub empty_message: &'static str,
     pub sources: Vec<(String, String)>,
     pub entries: Vec<(String, crate::palette::PaletteItem)>,
     pub selected: usize,
+}
+
+impl NativeViewState {
+    pub fn composer_picker(&self) -> Option<&'static str> {
+        self.palette.as_ref()?.picker
+    }
 }
 
 impl<C: super::AppClient> super::TuiApp<C> {
@@ -120,27 +131,37 @@ impl<C: super::AppClient> super::TuiApp<C> {
                 .iter()
                 .map(|e| (e.source_id.clone(), e.source_label.clone()))
                 .collect::<std::collections::BTreeSet<_>>();
+            let matches = self.palette_matches();
             NativePalette {
                 query: self.palette_query.clone(),
                 filter: self.palette_source_filter.clone(),
-                models_only: self.native_model_picker_open(),
+                picker: self.native_models.picker,
+                checked: matches
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| self.native_entry_active(&m.entry.action).then_some(i))
+                    .collect(),
                 empty_message: if self.native_model_picker_open() && self.native_models.loading {
                     "Loading models..."
                 } else if self.native_model_picker_open() && self.native_models.load_failed {
                     "Could not load models. Reopen the picker to try again."
+                } else if self.native_models.picker == Some("effort") {
+                    "Model manages reasoning"
                 } else {
                     "No matching entries"
                 },
                 sources: sources.into_iter().collect(),
-                entries: self
-                    .palette_matches()
+                entries: matches
                     .into_iter()
                     .map(|m| (m.entry.source_id.clone(), m.entry.item.clone()))
                     .collect(),
                 selected: self.palette_state.selected().unwrap_or(0),
             }
         });
+        let (model_label, reasoning, reasoning_options) = self.native_model_details();
         NativeViewState {
+            branch: None,
+            remote_workspace: self.ssh_workspace.clone(),
             location: if let Some(roadmap) = &self.roadmap_mode {
                 NativeTabLocation::Roadmap {
                     path: roadmap.selected_plan.clone(),
@@ -174,7 +195,9 @@ impl<C: super::AppClient> super::TuiApp<C> {
             },
             active_turn: self.active_turn_id.clone(),
             working: self.active_turn_id.is_some() || !self.pending_turn_requests.is_empty(),
-            reasoning: self.reasoning_effort.clone(),
+            reasoning,
+            model_label,
+            reasoning_options,
             model_switch_pending: false,
             mode: super::pretty_policy_mode_label(self.policy_mode).into(),
             tokens: self.thread_tokens,
@@ -255,6 +278,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
 }
 
 pub struct NativeSurface {
+    pub branch: Option<String>,
     cols: u16,
     frames: watch::Sender<Option<Arc<NativeViewState>>>,
     input: mpsc::Receiver<NativeInput>,
@@ -287,7 +311,9 @@ pub enum NativeInput {
     Mention(String),
     Queue(u64, NativeQueueAction),
     Models,
-    CloseModels,
+    ClosePicker,
+    Effort,
+    Permissions,
     SteerComposer(String),
     QueueComposer,
     RestoreDraft {
@@ -314,7 +340,8 @@ pub struct NativeWindowPort {
 }
 
 impl NativeSurface {
-    pub(super) fn publish(&mut self, state: NativeViewState) {
+    pub(super) fn publish(&mut self, mut state: NativeViewState) {
+        state.branch.clone_from(&self.branch);
         self.frames.send_replace(Some(Arc::new(state)));
     }
     pub fn new() -> (Self, NativeWindowPort) {
@@ -322,6 +349,7 @@ impl NativeSurface {
         let (input, events) = mpsc::channel();
         (
             Self {
+                branch: None,
                 cols: 100,
                 frames,
                 input: events,

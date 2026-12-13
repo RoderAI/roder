@@ -188,7 +188,7 @@ impl ProviderMenuItem {
             Self::PluginBrowser => "Browse installable plugins".to_string(),
             Self::ResumeThreads => "Resume thread".to_string(),
             Self::DefaultMode(mode) => {
-                format!("Default mode: {}", settings_policy_mode_label(*mode))
+                format!("Default mode: {}", pretty_policy_mode_label(*mode))
             }
             Self::Spinner(spinner) => spinner.label().to_string(),
             Self::WebSearchMode(mode) => web_search_mode_label(*mode).to_string(),

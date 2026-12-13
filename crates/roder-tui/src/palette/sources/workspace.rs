@@ -8,11 +8,19 @@ use super::short_id;
 const MAX_FILE_SOURCE_ENTRIES: usize = 500;
 
 pub fn thread_source(threads: &[Thread]) -> StaticPaletteSource {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    // Keep both workspaces and their conversations in most-recent-first order.
+    let mut workspace_order = std::collections::HashMap::new();
+    let mut grouped = threads.iter().collect::<Vec<_>>();
+    for (index, thread) in threads.iter().enumerate() {
+        workspace_order.entry(thread.cwd.as_str()).or_insert(index);
+    }
+    grouped.sort_by_key(|thread| workspace_order[thread.cwd.as_str()]);
     StaticPaletteSource::new(
         "threads",
         "Threads",
-        threads
-            .iter()
+        grouped
+            .into_iter()
             .map(|thread| {
                 let short_id = short_id(&thread.id).to_string();
                 let title = thread
@@ -21,17 +29,7 @@ pub fn thread_source(threads: &[Thread]) -> StaticPaletteSource {
                     .filter(|title| !title.trim().is_empty())
                     .or_else(|| (!thread.preview.trim().is_empty()).then(|| thread.preview.clone()))
                     .unwrap_or_else(|| format!("Thread {short_id}"));
-                let message_count = thread
-                    .turns
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .flat_map(|turn| turn.items.iter())
-                    .filter(|item| {
-                        matches!(item, Item::UserMessage { .. } | Item::AgentMessage { .. })
-                    })
-                    .count();
-                let subtitle = Some(format!("{} - {} messages", thread.cwd, message_count));
+                let subtitle = thread_subtitle(thread, &title, now);
                 (
                     PaletteItem {
                         id: thread.id.clone(),
@@ -50,6 +48,56 @@ pub fn thread_source(threads: &[Thread]) -> StaticPaletteSource {
             })
             .collect(),
     )
+}
+
+fn thread_subtitle(thread: &Thread, title: &str, now: i64) -> Option<String> {
+    let mut parts = Vec::new();
+    if !thread.cwd.is_empty() {
+        parts.push(file_name_keyword(&thread.cwd));
+    }
+    if thread.status.active_turn_id.is_some() {
+        parts.push("Running".into());
+    } else if thread.updated_at > 0 {
+        parts.push(match now.saturating_sub(thread.updated_at) {
+            seconds if seconds < 60 => "Just now".into(),
+            seconds if seconds < 3600 => format!("{}m ago", seconds / 60),
+            seconds if seconds < 86400 => format!("{}h ago", seconds / 3600),
+            seconds => format!("{}d ago", seconds / 86400),
+        });
+    }
+    // thread/list normally returns only metadata. A supplied turn page may
+    // contain just the tail of a much longer conversation.
+    let messages = thread
+        .turns
+        .iter()
+        .flatten()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            Item::UserMessage { text, .. } | Item::AgentMessage { text, .. } => Some(text.as_str()),
+            _ => None,
+        });
+    let count = thread
+        .message_count
+        .filter(|n| *n > 0)
+        .map_or_else(|| messages.clone().count(), |n| n as usize);
+    match count {
+        0 => {}
+        1 => parts.push("1 message".into()),
+        _ => parts.push(format!("{count} messages")),
+    }
+    if let Some(preview) = messages
+        .rev()
+        .chain([thread.preview.as_str()])
+        .map(str::trim)
+        .find(|s| !s.is_empty() && *s != title.trim() && *s != "Untitled thread")
+    {
+        let snippet: String = preview.chars().take(120).collect();
+        parts.push(snippet.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
+    if title == "Untitled thread" {
+        parts.push(short_id(&thread.id).to_owned());
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 pub fn agent_source(agents: &[AgentDescriptor]) -> StaticPaletteSource {

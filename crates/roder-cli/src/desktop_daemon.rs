@@ -242,10 +242,13 @@ pub async fn attach_desktop_tab(
     loop {
         let (options, _, dir) = config(&args)?;
         let (client, info, remote_cwd) = if let Some(target) = &ssh_target {
-            let (client, info, cwd) = ssh::connect_remote(target, options.backend.id()).await?;
+            let (client, info, cwd, branch) =
+                ssh::connect_remote(target, options.backend.id()).await?;
+            surface.branch = branch;
             (client, info, Some(cwd))
         } else {
             let (client, info) = ensure_server(&args, &dir).await?;
+            surface.branch = ssh::current_branch().await;
             (client, info, None)
         };
         if args.iter().any(|arg| arg == "--chrome")

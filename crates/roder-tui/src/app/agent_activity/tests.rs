@@ -196,3 +196,64 @@ fn overview_is_bounded_and_selected_agent_stays_visible() {
     // Very small terminals should clip safely without layout panics.
     screen(&mut state, 12, 3);
 }
+
+#[test]
+fn native_activity_distinguishes_idle_waiting_and_failed() {
+    let mut state = AgentActivityState::default();
+    state.open();
+    assert!(
+        state
+            .native(Theme::for_terminal())
+            .unwrap()
+            .description
+            .contains("No agents running")
+    );
+    state.order.push("agent".into());
+    state.agents.insert(
+        "agent".into(),
+        AgentActivity {
+            label: "Worker".into(),
+            status: "running",
+            timeline: TimelineState::new(ScrollSettings::default(), TimelineSettings::default()),
+        },
+    );
+    state.select_native(0);
+    assert!(
+        state
+            .native(Theme::for_terminal())
+            .unwrap()
+            .description
+            .contains("Waiting")
+    );
+    state.agents.get_mut("agent").unwrap().status = "failed";
+    assert!(
+        state
+            .native(Theme::for_terminal())
+            .unwrap()
+            .description
+            .contains("failed")
+    );
+}
+
+#[test]
+fn native_activity_reports_stream_disruption_instead_of_idle() {
+    let mut state = AgentActivityState::default();
+    state.open();
+    assert!(state.stream_lagged());
+    assert!(
+        state
+            .native(Theme::for_terminal())
+            .unwrap()
+            .description
+            .contains("missed")
+    );
+    assert!(state.stream_closed());
+    assert!(
+        state
+            .native(Theme::for_terminal())
+            .unwrap()
+            .description
+            .contains("disconnected")
+    );
+    assert!(!state.stream_closed());
+}

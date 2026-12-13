@@ -186,14 +186,22 @@ pub(in crate::app) fn user_input_action_for_key(key: KeyEvent) -> UserInputKeyAc
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(in crate::app) struct ConfirmDialogState {
     pub(in crate::app) dialog: ConfirmDialog,
-    pub(in crate::app) selected: ConfirmChoice,
+    pub(in crate::app) selected: Option<ConfirmChoice>,
 }
 
 impl ConfirmDialogState {
+    pub(super) fn native_choice(&self) -> ConfirmChoice {
+        self.selected.unwrap_or(ConfirmChoice::No)
+    }
+
+    pub(super) fn terminal_choice(&self) -> ConfirmChoice {
+        self.selected.unwrap_or(ConfirmChoice::Yes)
+    }
+
     pub(in crate::app) fn new(dialog: ConfirmDialog) -> Self {
         Self {
             dialog,
-            selected: ConfirmChoice::Yes,
+            selected: None,
         }
     }
 }
@@ -228,13 +236,27 @@ where
     pub(in crate::app) async fn handle_confirm_key(
         &mut self,
         key: crossterm::event::KeyEvent,
+        native: bool,
     ) -> bool {
         let Some(mut state) = self.confirm_dialog.clone() else {
             return false;
         };
-        match confirm_action_for_key(key.code, state.selected) {
+        let selected = if native {
+            state.native_choice()
+        } else {
+            state.terminal_choice()
+        };
+        let action = if native && matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+            ConfirmKeyAction::Select(match selected {
+                ConfirmChoice::Yes => ConfirmChoice::No,
+                ConfirmChoice::No => ConfirmChoice::Yes,
+            })
+        } else {
+            confirm_action_for_key(key.code, selected)
+        };
+        match action {
             ConfirmKeyAction::Select(choice) => {
-                state.selected = choice;
+                state.selected = Some(choice);
                 self.confirm_dialog = Some(state);
             }
             ConfirmKeyAction::Confirm => {

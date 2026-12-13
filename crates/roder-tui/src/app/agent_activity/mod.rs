@@ -99,9 +99,20 @@ pub(super) struct AgentActivityState {
     open: bool,
     selected: usize,
     inspecting: Option<String>,
+    stream_notice: Option<&'static str>,
 }
 
 impl AgentActivityState {
+    pub(super) fn stream_closed(&mut self) -> bool {
+        let notice = "Agent updates disconnected. Reopen the thread to reconnect.";
+        self.stream_notice.replace(notice) != Some(notice) && self.open
+    }
+
+    pub(super) fn stream_lagged(&mut self) -> bool {
+        self.stream_notice = Some("Some updates were missed. Agent activity may be incomplete.");
+        self.open
+    }
+
     pub(super) fn native(&self, theme: super::Theme) -> Option<NativePanel> {
         if !self.open {
             return None;
@@ -114,11 +125,31 @@ impl AgentActivityState {
                 .map(|m| format!("{}  {}\n{}", m.role, m.text, m.detail.unwrap_or_default()))
                 .collect::<Vec<_>>()
                 .join("\n");
-            return Some(NativePanel::new(&agent.label, transcript, [], usize::MAX));
+            let description = if transcript.trim().is_empty() {
+                match agent.status {
+                    "running" => "Waiting for the agent’s first update…",
+                    "blocked" => "Waiting for input or approval.",
+                    "failed" => "The agent failed before producing output.",
+                    _ => "This agent has no recorded output.",
+                }
+                .to_owned()
+            } else {
+                transcript
+            };
+            return Some(NativePanel::new(
+                format!("{} · {}", agent.label, agent.status),
+                description,
+                [],
+                usize::MAX,
+            ));
         }
         Some(NativePanel::new(
             "Agent activity",
-            "",
+            self.stream_notice.unwrap_or(if self.order.is_empty() {
+                "No agents running. Background agents appear here when they start work on this thread."
+            } else {
+                ""
+            }),
             self.order
                 .iter()
                 .filter_map(|id| self.agents.get(id))

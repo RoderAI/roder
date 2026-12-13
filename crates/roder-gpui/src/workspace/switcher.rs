@@ -7,12 +7,14 @@ pub(crate) struct Switcher {
     pub selection: Range<usize>,
     selected: usize,
     hosts: Vec<String>,
+    ssh_only: bool,
     scroll: ScrollHandle,
 }
 #[derive(Clone)]
 enum Choice {
     Tab(usize),
     Local,
+    Connect,
     Ssh(String),
 }
 
@@ -54,15 +56,20 @@ impl Workspace {
         };
         let q = s.query.trim().to_lowercase();
         let mut rows = Vec::new();
-        for t in &self.tabs {
-            let title = t.title();
-            let host = t.host.as_deref().unwrap_or("Local");
-            if title.to_lowercase().contains(&q) || host.to_lowercase().contains(&q) {
-                rows.push((Choice::Tab(t.id), title, host.to_owned()));
+        if !s.ssh_only {
+            for t in &self.tabs {
+                let title = t.title();
+                let host = t.host.as_deref().unwrap_or("Local");
+                if title.to_lowercase().contains(&q) || host.to_lowercase().contains(&q) {
+                    rows.push((Choice::Tab(t.id), title, host.to_owned()));
+                }
             }
-        }
-        if q.is_empty() || "new local tab".contains(&q) {
-            rows.push((Choice::Local, "New local tab".into(), self.project.clone()));
+            if q.is_empty() || "new local tab".contains(&q) {
+                rows.push((Choice::Local, "New local tab".into(), self.project.clone()));
+            }
+            if "connect via ssh".contains(&q) {
+                rows.push((Choice::Connect, "Connect via SSH".into(), "›".into()));
+            }
         }
         for host in &s.hosts {
             if host.to_lowercase().contains(&q) {
@@ -84,9 +91,18 @@ impl Workspace {
         rows
     }
     fn choose(&mut self, choice: Choice, w: &mut Window, cx: &mut Context<Self>) {
-        self.switcher = None;
         self.composition = None;
+        let Some(mut picker) = self.switcher.take() else {
+            return;
+        };
         match choice {
+            Choice::Connect => {
+                picker.ssh_only = true;
+                picker.replace(Some(0..picker.query.len()), "");
+                self.switcher = Some(picker);
+                w.focus(&self.focus, cx);
+                cx.notify();
+            }
             Choice::Tab(id) => self.activate(id, w, cx),
             Choice::Local => self.add(None, None, w, cx),
             Choice::Ssh(host) => self.add(Some(host), None, w, cx),
@@ -101,6 +117,11 @@ impl Workspace {
         let rows = self.choices();
         let s = self.switcher.as_mut().unwrap();
         match k.key.as_str() {
+            "escape" if s.ssh_only => {
+                s.ssh_only = false;
+                s.replace(Some(0..s.query.len()), "");
+                self.composition = None;
+            }
             "escape" => {
                 self.switcher = None;
                 self.composition = None;
@@ -168,23 +189,43 @@ impl Workspace {
             .overflow_y_scroll()
             .track_scroll(&s.scroll)
             .min_h_0();
-        for (i, (choice, title, host)) in self.choices().into_iter().enumerate() {
+        let choices = self.choices();
+        let height = (68. + 40. * choices.len() as f32).min(388.);
+        for (i, (choice, title, host)) in choices.into_iter().enumerate() {
+            let current = matches!(choice, Choice::Tab(id) if id == self.active);
             list = list.child(
                 div()
                     .id(("switch", i))
                     .role(Role::Button)
                     .aria_label(title.clone())
                     .px_3()
-                    .py_2()
+                    .h(px(40.))
+                    .border_1()
+                    .border_color(transparent_black())
+                    .gap_2()
                     .flex()
                     .items_center()
                     .justify_between()
                     .rounded_md()
                     .cursor_pointer()
-                    .when(i == s.selected, |d| d.bg(c.selected))
+                    .when(i == s.selected, |d| d.border_color(c.muted))
+                    .when(current, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .hover(|d| d.bg(c.selected.opacity(0.7)))
-                    .child(div().truncate().child(title))
-                    .child(div().ml_2().text_xs().text_color(c.muted).child(host))
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .flex_none()
+                            .child(if current { "✓" } else { "" }),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().text_sm().child(title))
+                    .child(
+                        div()
+                            .max_w(relative(0.4))
+                            .truncate()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(host),
+                    )
                     .on_click(cx.listener(move |app, _, w, cx| app.choose(choice.clone(), w, cx))),
             );
         }
@@ -203,11 +244,11 @@ impl Workspace {
             .child(div().w(px(1.)).h(px(17.)).bg(c.ink))
             .child(text[selection.end..].to_owned())
             .when(text.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_color(c.muted)
-                        .child("Search tabs or enter ssh://user@host/path"),
-                )
+                d.child(div().text_color(c.muted).child(if s.ssh_only {
+                    "SSH alias or ssh://user@host/path"
+                } else {
+                    "Search tabs or SSH hosts"
+                }))
             });
         div()
             .size_full()
@@ -219,7 +260,7 @@ impl Workspace {
                 div()
                     .w(px(540.))
                     .max_w_full()
-                    .h(px(340.))
+                    .h(px(height))
                     .max_h_full()
                     .p_2()
                     .flex()
@@ -232,9 +273,15 @@ impl Workspace {
                     .child(
                         div()
                             .id("switch-query")
+                            .flex_none()
+                            .overflow_hidden()
                             .role(Role::TextInput)
                             .track_focus(&self.focus)
-                            .aria_label("Search tabs or SSH hosts")
+                            .aria_label(if s.ssh_only {
+                                "SSH destination"
+                            } else {
+                                "Search tabs or SSH hosts"
+                            })
                             .aria_value(text.clone())
                             .p_3()
                             .border_b_1()

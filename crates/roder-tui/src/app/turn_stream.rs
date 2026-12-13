@@ -19,13 +19,17 @@ where
                     // `TurnCompleted`/`TurnInterrupted` still in the buffer
                     // is processed instead of being lost with the rest.
                     self.push_event(format!("event stream lagged; dropped {skipped} events"));
+                    needs_redraw |= self.agent_activity.stream_lagged();
                     if self.active_turn_id.is_some() {
                         self.lagged_during_active_turn = true;
                     }
                     continue;
                 }
-                // Empty: nothing left to drain. Closed: producer gone.
-                Err(_) => break,
+                Err(tokio::sync::broadcast::error::TryRecvError::Closed) => {
+                    needs_redraw |= self.agent_activity.stream_closed();
+                    break;
+                }
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty) => break,
             };
             if self.remote_panel.is_attached() && !self.owns_native_event(&envelope.event) {
                 continue;

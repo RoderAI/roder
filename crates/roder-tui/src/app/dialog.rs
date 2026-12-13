@@ -65,7 +65,7 @@ pub(super) fn render_confirm_dialog(
     f.render_widget(heading_line(&copy.heading, theme), chunks[1]);
     f.render_widget(detail_text(&copy.detail, theme), chunks[2]);
     f.render_widget(
-        action_line(&copy.confirm_label, state.selected, theme),
+        action_line(&copy.confirm_label, state.terminal_choice(), theme),
         chunks[3],
     );
     f.render_widget(controls_line(theme), chunks[4]);

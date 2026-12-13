@@ -45,7 +45,7 @@ async fn unfinished_replacement_asks_and_cancellation_preserves_goal() {
         app.confirm_dialog.as_ref().map(|state| &state.dialog),
         Some(ConfirmDialog::ReplaceGoal { .. })
     ));
-    app.handle_confirm_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+    app.handle_confirm_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), false)
         .await;
     assert!(app.confirm_dialog.is_none());
     assert_eq!(
@@ -63,7 +63,7 @@ async fn unfinished_replacement_asks_and_cancellation_preserves_goal() {
 async fn invalid_replacement_does_not_clear_existing_goal() {
     let (mut app, runtime) = paused_app().await;
     app.run_goal_slash_command(&"x".repeat(4001)).await;
-    app.handle_confirm_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE))
+    app.handle_confirm_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE), false)
         .await;
     assert_eq!(
         runtime

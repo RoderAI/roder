@@ -5,7 +5,99 @@ use crate::{
 };
 use crossterm::event::{KeyCode, KeyModifiers};
 use gpui::{prelude::*, *};
-use roder_tui::{NativeInput, NativeViewState};
+use roder_tui::{NativeInput, NativePanel, NativeViewState};
+
+fn option(p: &NativePanel, i: usize, cx: &Context<Workspace>) -> Stateful<Div> {
+    let opt = &p.options[i];
+    let request_id = p.request_id.clone();
+    let title = p.title.clone();
+    let name = opt.label.clone();
+    control(("option", i), name.clone()).when(opt.enabled, |d| {
+        d.on_click(cx.listener(move |app, _, _, _| {
+            app.send(NativeInput::PanelAction {
+                request_id: request_id.clone(),
+                title: title.clone(),
+                index: i,
+                label: name.clone(),
+            })
+        }))
+    })
+}
+
+pub fn confirmation(s: &NativeViewState, cx: &Context<Workspace>) -> Div {
+    let colors = theme::ChromeColors::new(Some(s));
+    let p = s.panel.as_ref().expect("confirmation panel");
+    let actions = div()
+        .flex()
+        .flex_none()
+        .flex_wrap()
+        .justify_end()
+        .gap_2()
+        .children((0..p.options.len()).map(|i| {
+            option(p, i, cx)
+                .px_4()
+                .py_2()
+                .border_1()
+                .border_color(colors.border)
+                .when(i == p.selected, |d| {
+                    d.bg(colors.selected)
+                        .text_color(colors.selected_ink)
+                        .border_color(colors.ink)
+                        .font_weight(FontWeight::SEMIBOLD)
+                })
+        }));
+    div()
+        .absolute()
+        .inset_0()
+        .occlude()
+        .bg(black().opacity(0.42))
+        .flex()
+        .justify_center()
+        .items_center()
+        .p_4()
+        .child(
+            div()
+                .id("confirmation")
+                .role(Role::AlertDialog)
+                .aria_label(p.title.clone())
+                .w(px(420.))
+                .max_w_full()
+                .max_h_full()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p_5()
+                .rounded_xl()
+                .shadow_lg()
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.panel)
+                .text_color(colors.ink)
+                .child(
+                    div()
+                        .id("confirmation-copy")
+                        .overflow_y_scroll()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            label("confirmation-title", p.title.clone())
+                                .flex_none()
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            label("confirmation-detail", p.description.clone())
+                                .flex_none()
+                                .text_sm()
+                                .text_color(colors.muted),
+                        ),
+                )
+                .child(actions),
+        )
+}
+
 pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) -> Div {
     let colors = theme::ChromeColors::new(Some(s));
     let p = s.panel.as_ref().expect("active panel");
@@ -59,26 +151,10 @@ pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) 
                 }),
         );
     }
-    for (i, opt) in p.options.iter().enumerate() {
-        let request_id = p.request_id.clone();
-        let title = p.title.clone();
-        let name = opt.label.clone();
-        body = body.child(
-            control(("option", i), name.clone())
-                .when(i == p.selected, |d| {
-                    d.bg(colors.selected).text_color(colors.selected_ink)
-                })
-                .when(opt.enabled, |d| {
-                    d.on_click(cx.listener(move |app, _, _, _| {
-                        app.send(NativeInput::PanelAction {
-                            request_id: request_id.clone(),
-                            title: title.clone(),
-                            index: i,
-                            label: name.clone(),
-                        })
-                    }))
-                }),
-        );
+    for i in 0..p.options.len() {
+        body = body.child(option(p, i, cx).when(i == p.selected, |d| {
+            d.bg(colors.selected).text_color(colors.selected_ink)
+        }));
     }
     div()
         .flex()

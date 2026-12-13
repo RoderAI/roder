@@ -311,7 +311,7 @@ fn settings_menu_labels_default_modes_for_users() {
     assert_eq!(ProviderMenuItem::Settings.label(), "Settings");
     assert_eq!(
         ProviderMenuItem::DefaultMode(PolicyMode::AcceptAll).label(),
-        "Default mode: Accept edits"
+        "Default mode: Accept All"
     );
     assert_eq!(
         ProviderMenuItem::MessageFoldingToggle(false).label(),
@@ -330,7 +330,7 @@ fn settings_menu_labels_default_modes_for_users() {
         ProviderMenuItem::FileBackedDynamicContextToggle(true).label(),
         "File-backed dynamic context: on"
     );
-    assert_eq!(settings_policy_mode_label(PolicyMode::Default), "Approve");
+    assert_eq!(pretty_policy_mode_label(PolicyMode::Default), "Approve");
 }
 
 #[test]

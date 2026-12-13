@@ -177,9 +177,9 @@ fn user_input_key_mapping_matches_navigation_and_selection() {
 fn confirm_dialog_defaults_to_yes_to_preserve_enter_confirm() {
     let state = ConfirmDialogState::new(ConfirmDialog::Interrupt);
 
-    assert_eq!(state.selected, ConfirmChoice::Yes);
+    assert_eq!(state.terminal_choice(), ConfirmChoice::Yes);
     assert_eq!(
-        confirm_action_for_key(KeyCode::Enter, state.selected),
+        confirm_action_for_key(KeyCode::Enter, state.terminal_choice()),
         ConfirmKeyAction::Confirm
     );
 }

@@ -37,7 +37,7 @@ fn parse_destination(value: &str) -> Result<(String, Option<u16>, Option<String>
 pub(super) async fn connect_remote(
     target: &str,
     backend: &str,
-) -> Result<(RemoteAppClient, Endpoint, String)> {
+) -> Result<(RemoteAppClient, Endpoint, String, Option<String>)> {
     let (host, port, path) = parse_destination(target)?;
     let mut arguments = [
         "-T",
@@ -89,7 +89,20 @@ pub(super) async fn connect_remote(
         client,
         serde_json::from_value(data["endpoint"].clone())?,
         cwd,
+        data["branch"].as_str().map(str::to_owned),
     ))
+}
+
+pub(super) async fn current_branch() -> Option<String> {
+    let output = tokio::process::Command::new("git")
+        .args(["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .output()
+        .await
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 pub(crate) async fn serve(args: &[String]) -> Result<()> {
@@ -97,7 +110,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     let (client, info) = ensure_server(args, &dir).await?;
     remote_client_stdio::serve(
         client,
-        serde_json::json!({"endpoint":info,"cwd":std::env::current_dir()?}),
+        serde_json::json!({"endpoint":info,"cwd":std::env::current_dir()?, "branch":current_branch().await}),
     )
     .await
 }

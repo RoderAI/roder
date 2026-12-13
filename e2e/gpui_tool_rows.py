@@ -52,15 +52,22 @@ def run(root, binary, cli, evidence):
     try:
         collapsed = until(lambda: (t if "Read 2 files" in (t := tree(win)) else None), "collapsed read group")
         assert "pub const TIMEOUT" not in collapsed and "Inspect tool call" not in collapsed
-        until(lambda: 'AXButton "Recent tools (2)"' in tree(win) and
-              'AXButton "Read tests/settings.rs Running"' in tree(win), "running calls visible")
-        act(win, "Recent tools (2)", "click")
-        until(lambda: 'AXButton "Read tests/settings.rs Running"' not in tree(win), "live group folded")
+        until(lambda: 'AXButton "Running tools · 2 calls"' in tree(win) and
+              'AXButton "Reading tests/settings.rs Running"' in tree(win), "running calls visible")
+        act(win, "Running tools · 2 calls", "click")
+        until(lambda: 'AXButton "Reading tests/settings.rs Running"' not in tree(win), "live group folded")
         screenshot("tools-collapsed.png")
         act(win, "Read 2 files", "click")
         act(win, "Read config.rs", "click")
         until(lambda: "$ cat src/config.rs" in tree(win) and "pub const TIMEOUT" in tree(win), "expanded shell output")
+        assert 'AXButton "Copy output"' in tree(win)
         screenshot("tools-expanded.png")
+        act(win, "Read config.rs", "click")
+        act(win, "Read src/settings.rs", "click")
+        until(lambda: 'AXButton "Show raw input"' in tree(win), "structured tool input")
+        act(win, "Show raw input", "click")
+        until(lambda: 'AXButton "Hide raw input"' in tree(win), "raw tool input")
+        act(win, "Hide raw input", "click")
         act(win, "Read 2 files", "click")
         until(lambda: "pub const TIMEOUT" not in tree(win), "collapsed children")
         buttons = call("get_window_state", **win, tree_format="elements", include_screenshot=False)["elements"]

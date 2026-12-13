@@ -1,6 +1,7 @@
 use super::*;
 
 pub struct NativePanel {
+    pub confirmation: bool,
     pub request_id: Option<String>,
     pub title: String,
     pub field: Option<(String, String)>,
@@ -36,6 +37,7 @@ impl NativePanel {
         selected: usize,
     ) -> Self {
         Self {
+            confirmation: false,
             request_id: None,
             field: None,
             title: title.into(),
@@ -97,13 +99,25 @@ impl<C: AppClient> TuiApp<C> {
             return Some(panel);
         }
         if let Some(state) = &self.confirm_dialog {
-            let copy = dialog::dialog_copy(&state.dialog);
+            let (heading, detail, action) = match &state.dialog {
+                ConfirmDialog::Exit => (
+                    "Close this tab?".into(),
+                    "The workspace daemon keeps running. You can reopen the thread from Threads."
+                        .into(),
+                    "Close tab".into(),
+                ),
+                other => {
+                    let copy = dialog::dialog_copy(other);
+                    (copy.heading, copy.detail, copy.confirm_label)
+                }
+            };
             let mut panel = NativePanel::new(
-                copy.title,
-                format!("{}\n{}", copy.heading, copy.detail),
-                [copy.confirm_label, "Cancel".into()],
-                usize::from(state.selected == ConfirmChoice::No),
+                heading,
+                detail,
+                [action, "Cancel".into()],
+                usize::from(state.native_choice() == ConfirmChoice::No),
             );
+            panel.confirmation = true;
             if let ConfirmDialog::ToolApproval { approval_id, .. } = &state.dialog {
                 panel = panel.for_request(approval_id.clone());
             }
@@ -158,6 +172,7 @@ impl<C: AppClient> TuiApp<C> {
                 description.clone_from(&self.context_settings.input);
             }
             return Some(NativePanel {
+                confirmation: false,
                 request_id: None,
                 title: self.provider_popup_title().trim().to_string(),
                 field: Some((
@@ -218,11 +233,11 @@ impl<C: AppClient> TuiApp<C> {
         if let Some(dialog) = &mut self.user_input_dialog {
             dialog.selected = index;
         } else if let Some(dialog) = &mut self.confirm_dialog {
-            dialog.selected = if index == 0 {
+            dialog.selected = Some(if index == 0 {
                 ConfirmChoice::Yes
             } else {
                 ConfirmChoice::No
-            };
+            });
         } else if self.agent_activity.is_open() {
             self.agent_activity.select_native(index);
             return false;
@@ -249,5 +264,41 @@ impl<C: AppClient> TuiApp<C> {
             Some(host),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn flash_exit_requires_an_explicit_close_choice() {
+        let mut app = super::super::tests::test_app();
+        let (mut host, _port) = NativeSurface::new();
+        let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+        for dismiss in [KeyCode::Esc, KeyCode::Enter] {
+            app.handle_input_event_on(key(KeyCode::Esc), Some(&mut host))
+                .await;
+            let panel = app.native_panel().unwrap();
+            assert!(panel.confirmation);
+            assert_eq!(panel.title, "Close this tab?");
+            assert!(panel.description.contains("daemon"));
+            assert_eq!(panel.options[panel.selected].label, "Cancel");
+            assert!(
+                !app.handle_input_event_on(key(dismiss), Some(&mut host))
+                    .await
+            );
+            assert!(app.confirm_dialog.is_none());
+        }
+        app.handle_input_event_on(key(KeyCode::Esc), Some(&mut host))
+            .await;
+        app.handle_input_event_on(key(KeyCode::Tab), Some(&mut host))
+            .await;
+        let panel = app.native_panel().unwrap();
+        assert_eq!(panel.options[panel.selected].label, "Close tab");
+        assert!(
+            app.handle_input_event_on(key(KeyCode::Enter), Some(&mut host))
+                .await
+        );
     }
 }

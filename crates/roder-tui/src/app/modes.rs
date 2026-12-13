@@ -79,15 +79,6 @@ pub(in crate::app) fn pretty_policy_mode_label(mode: PolicyMode) -> &'static str
     }
 }
 
-pub(in crate::app) fn settings_policy_mode_label(mode: PolicyMode) -> &'static str {
-    match mode {
-        PolicyMode::Default => "Approve",
-        PolicyMode::AcceptAll => "Accept edits",
-        PolicyMode::Plan => "Plan",
-        PolicyMode::Bypass => "Bypass",
-    }
-}
-
 impl<C> TuiApp<C>
 where
     C: AppClient,
@@ -171,8 +162,8 @@ where
             Ok(result) => {
                 self.policy_mode = result.mode;
                 self.timeline.push_system(format!(
-                    "policy mode set to {}.",
-                    policy_mode_label(result.mode)
+                    "Permissions set to {}.",
+                    pretty_policy_mode_label(result.mode)
                 ));
                 self.push_event(format!(
                     "policy mode selected: {}",
