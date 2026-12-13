@@ -1,4 +1,5 @@
 mod actions;
+mod native_commands;
 mod native_models;
 pub(super) use native_models::NativeModelPicker;
 
@@ -42,7 +43,8 @@ where
 {
     pub(super) fn close_palette(&mut self) {
         self.show_palette = false;
-        self.native_models.active = false;
+        self.native_models.picker = None;
+        self.native_models.preview = None;
     }
 
     pub(super) async fn open_palette(&mut self) {
@@ -60,16 +62,27 @@ where
     }
 
     pub(super) async fn populate_palette(&mut self) {
-        self.native_models.active = false;
+        self.native_models.picker = None;
+        self.native_models.preview = None;
         self.refresh_command_catalog().await;
 
-        let threads = match threads_list(&self.client).await {
+        let mut threads = match threads_list(&self.client).await {
             Ok(threads) => threads,
             Err(err) => {
                 self.push_event(format!("thread/list unavailable: {err}"));
                 Vec::new()
             }
         };
+        if let Some(active) = threads.iter_mut().find(|t| t.id == self.thread_id) {
+            if active.message_count.unwrap_or_default() == 0 {
+                active.message_count = self.thread_message_count.try_into().ok();
+            }
+            if let Some(prompt) = &self.last_user_prompt
+                && active.name.as_deref() == Some(&active.preview)
+            {
+                active.preview = truncate(&prompt.message, 120);
+            }
+        }
         let agents = match self.agents_list().await {
             Ok(agents) => agents,
             Err(err) => {
@@ -247,6 +260,8 @@ where
             _ if is_palette_close_key(key) => {
                 self.close_palette();
             }
+            KeyCode::Char(_) | KeyCode::Backspace
+                if self.native_models.picker == Some("effort") => {}
             KeyCode::Up => {
                 self.move_palette_selection(-1);
             }
@@ -259,7 +274,7 @@ where
             KeyCode::Char('j') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.move_palette_selection(1);
             }
-            KeyCode::Tab if !self.native_models.active => {
+            KeyCode::Tab if self.native_models.picker.is_none() => {
                 self.palette_source_filter = cycle_source_filter(
                     self.palette_source_filter.as_deref(),
                     &self.palette_entries,
@@ -271,11 +286,11 @@ where
             }
             KeyCode::Backspace => {
                 self.palette_query.pop();
-                self.clamp_palette_selection();
+                self.focus_palette_query();
             }
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.palette_query.push(c);
-                self.clamp_palette_selection();
+                self.focus_palette_query();
             }
             _ => {}
         }
@@ -305,162 +320,23 @@ where
     }
 
     pub(super) fn palette_matches(&self) -> Vec<PaletteMatch<'_>> {
+        // Preserve provider effort order and workspace groups in the thread list.
+        if self.native_models.picker == Some("effort")
+            || (self.palette_source_filter.as_deref() == Some("threads")
+                && self.palette_query.trim().is_empty())
+        {
+            return self
+                .palette_entries
+                .iter()
+                .filter(|entry| Some(&entry.source_id) == self.palette_source_filter.as_ref())
+                .map(|entry| PaletteMatch { entry, score: 0 })
+                .collect();
+        }
         search_palette(
             &self.palette_entries,
             &self.palette_query,
             self.palette_source_filter.as_deref(),
         )
-    }
-
-    pub(super) async fn handle_native_command(
-        &mut self,
-        command: NativeInput,
-        host: &mut NativeSurface,
-    ) {
-        if self.confirm_dialog.is_some()
-            || self.user_input_dialog.is_some()
-            || self.tool_detail_modal.is_some()
-        {
-            return;
-        }
-        match command {
-            NativeInput::SteerComposer(turn) if self.active_turn_id.as_ref() == Some(&turn) => {
-                if let Some(pending) = self.take_prepared_prompt() {
-                    self.steer_prepared_prompt(pending);
-                }
-            }
-            NativeInput::QueueComposer => {
-                self.queue_or_start_current_prompt().await;
-            }
-            NativeInput::MoreHistory => self.load_older_resume_history(),
-            NativeInput::OpenTool(id) => {
-                if let Some(detail) = self.timeline.detail_for_tool_id(&id) {
-                    self.tool_detail_modal =
-                        Some(super::ToolDetailModal::new(detail, self.scroll_settings));
-                }
-            }
-            NativeInput::TeamMember(id) => {
-                self.save_focused_team_timeline();
-                self.team_ui.focus_member(&id);
-                self.load_focused_team_timeline();
-                self.timeline.focus_composer();
-            }
-            NativeInput::Mention(id) => {
-                if let Some((_, items, _)) = self.mention_matches()
-                    && let Some(i) = items.iter().position(|m| m.insert == id)
-                    && let Some(p) = &mut self.mention.popup
-                {
-                    p.selection = i;
-                    self.accept_mention();
-                }
-            }
-            NativeInput::Queue(id, action) if self.remote_panel.is_attached() => {
-                self.change_desktop_queue(id, action).await
-            }
-            NativeInput::Queue(id, action) => {
-                let index = self
-                    .visible_queued_prompts()
-                    .find(|(_, p)| p.client_id == id)
-                    .map(|(i, _)| i);
-                if let Some(i) = index {
-                    match action {
-                        super::NativeQueueAction::Edit => self.edit_queued_prompt_by_index(i),
-                        super::NativeQueueAction::Remove => self.delete_queued_prompt(i),
-                        super::NativeQueueAction::Steer => self.steer_queued_prompt(i),
-                    };
-                }
-            }
-            NativeInput::AttachFiles(paths) => {
-                for path in paths {
-                    let path = match super::tool_timeline::cache_attachment(&path) {
-                        Ok(path) => path,
-                        Err(error) => {
-                            self.record_error(format!("Attach {}: {error}", path.display()));
-                            continue;
-                        }
-                    };
-                    let image = super::PromptAttachment::new(path);
-                    if !self.image_attachments.contains(&image) {
-                        self.image_attachments.push(image);
-                    }
-                }
-            }
-            NativeInput::RemoveAttachment(i, name)
-                if self
-                    .image_attachments
-                    .get(i)
-                    .is_some_and(|a| a.label() == name) =>
-            {
-                self.image_attachments.remove(i);
-            }
-            NativeInput::RestoreDraft {
-                thread,
-                text,
-                paths,
-            } if thread == self.thread_id && self.composer.is_empty() => {
-                self.composer.insert_str(text);
-                if self.image_attachments.is_empty() {
-                    self.image_attachments
-                        .extend(paths.into_iter().map(super::PromptAttachment::new));
-                }
-            }
-            NativeInput::SelectComposer if self.native_panel().is_none() && !self.show_palette => {
-                self.composer.select_all()
-            }
-            NativeInput::PositionComposer {
-                thread,
-                line,
-                column,
-                extend,
-            } if thread == self.focused_thread_id()
-                && self.native_panel().is_none()
-                && !self.show_palette =>
-            {
-                if extend {
-                    if self.composer.selection_range().is_none() {
-                        self.composer.start_selection();
-                    }
-                } else {
-                    self.composer.cancel_selection();
-                }
-                self.composer.move_cursor(tui_textarea::CursorMove::Jump(
-                    line.min(u16::MAX as usize) as u16,
-                    column.min(u16::MAX as usize) as u16,
-                ));
-            }
-            NativeInput::Suggestion(name)
-                if self
-                    .slash_command_matches()
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|c| c.name == name) =>
-            {
-                self.composer = composer_textarea(self.theme);
-                self.composer.insert_str(format!("/{name} "));
-            }
-            NativeInput::Threads => self.open_resume_palette().await,
-            NativeInput::CloseModels if self.native_model_picker_open() => {
-                self.close_palette();
-            }
-            NativeInput::Models => self.open_native_model_picker(),
-            NativeInput::Commands => self.open_palette().await,
-            NativeInput::Filter(source) if self.show_palette && !self.native_models.active => {
-                self.palette_source_filter = source;
-                self.palette_state.select(Some(0));
-                self.clamp_palette_selection();
-            }
-            NativeInput::Select { source, id } if self.show_palette => {
-                let action = self
-                    .palette_matches()
-                    .into_iter()
-                    .find(|m| m.entry.source_id == source && m.entry.item.id == id)
-                    .map(|m| m.entry.action.clone());
-                if let Some(action) = action {
-                    self.accept_palette_action(action, Some(host)).await;
-                }
-            }
-            _ => {}
-        }
     }
 
     fn move_palette_selection(&mut self, delta: isize) {
@@ -472,6 +348,23 @@ where
         let current = self.palette_state.selected().unwrap_or(0);
         let next = (current as isize + delta).rem_euclid(count as isize) as usize;
         self.palette_state.select(Some(next));
+    }
+
+    pub(super) fn paste_palette_query(&mut self, text: &str) {
+        if self.native_models.picker != Some("effort") {
+            self.palette_query
+                .push_str(&text.replace(['\r', '\n', '\t'], " "));
+            self.focus_palette_query();
+        }
+    }
+
+    fn focus_palette_query(&mut self) {
+        if self.native_models.picker.is_some() && self.palette_query.is_empty() {
+            self.focus_current_option();
+        } else {
+            self.palette_state.select(Some(0));
+            self.clamp_palette_selection();
+        }
     }
 
     fn clamp_palette_selection(&mut self) {

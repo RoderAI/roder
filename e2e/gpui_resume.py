@@ -79,16 +79,30 @@ def run(binary, root, pi=False):
             snapshot = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
             model = next(label for label in re.findall(r'AXButton "([^"]+)"', snapshot) if label in ("initial","example/initial","pi/example/initial"))
             act(window, model, "click")
+            act(window, "Change model", "click")
             act(window, "Search models", "type_text", text="xhigh")
-            state = until(lambda: (matches[0] if (matches := re.findall(
-                r'AXButton "([^"]*Reasoning[^"]*xhigh)"',
-                call("get_window_state", **window, include_screenshot=False)["tree_markdown"], re.I)) else None),
-                "Pi reasoning model with xhigh effort")
-            act(window, state, "click")
+            act(window, "Reasoning", "click")
+            wait_label(window, 'AXSlider "Reasoning effort"')
+            # Pi advertises max immediately after xhigh.
+            key(window, "End")
+            key(window, "Left")
+            key(window, "Return")
             wait_label(window, 'AXButton "reasoning"')
+            act(window, "reasoning", "click")
+            wait_label(window, 'AXStaticText "Extra high"')
+            key(window, "End")
+            wait_label(window, 'AXStaticText "Max"')
+            key(window, "Escape")
+            act(window, "reasoning", "click")
+            wait_label(window, 'AXStaticText "Extra high"')
+            key(window, "Escape")
             print("Switched the running Pi thread to its reasoning model with xhigh effort.", flush=True)
-            for mode in ["Bypass", "Approve", "Accept All", "Plan"]:
-                act(window, mode, "click")
+            for current, target in [("Bypass", "Approve"), ("Approve", "Accept All"),
+                                    ("Accept All", "Plan"), ("Plan", "Bypass")]:
+                act(window, current, "click")
+                wait_label(window, 'AXTextField "Search permissions"')
+                act(window, target, "click")
+                wait_label(window, 'AXTextField "Message"')
             wait_label(window, 'AXButton "Bypass"')
             act(window, "Message", "type_text", text="/dialogs", delay_ms=10)
             key(window, "Return")
@@ -113,6 +127,7 @@ def run(binary, root, pi=False):
             print("Passed. Restored an external Pi session and answered its native dialogs.")
             return
         act(window, "mock", "click")
+        act(window, "Change model", "click")
         wait_label(window, 'AXTextField "Search models"')
         act(window, "Close models", "click")
         key(window, "super+t")
@@ -169,6 +184,7 @@ def run(binary, root, pi=False):
         key(window, "super+w")
         proc.wait(timeout=15)
         os.kill(original["pid"], 0)
+        assert json.loads(session.read_text()) == saved, "closing the last tab erased the saved session"
         proc, window = open_client()
         wait_label(window, 'AXButton "fix-first"')
         assert json.loads(endpoint.read_text()) == original

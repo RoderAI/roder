@@ -103,6 +103,7 @@ enum TimelineItemKind {
     Assistant(AssistantMessage),
     Reasoning(AnimatedMessage),
     System(String),
+    ResumeNotice(String),
     TurnCompleted(TurnCompletedSummary),
     Error(String),
     Shell(String),

@@ -15,6 +15,7 @@ impl TimelineState {
                     Error(t) => ("Error", t.clone(), None),
                     Shell(t) => ("Shell", t.clone(), None),
                     ShellOutput(t) => ("Output", t.clone(), None),
+                    ResumeNotice(_) => return None,
                     System(t) => ("System", t.clone(), None),
                     Tool(_) => ("Tool", String::new(), None),
                     TurnCompleted(t) => (
@@ -65,7 +66,7 @@ impl TimelineState {
                 };
                 Some(NativeMessage {
                     tools: match &item.kind {
-                        Tool(t) => vec![t.native_call(theme)],
+                        Tool(t) => vec![t.native_call(theme, images.len())],
                         _ => Vec::new(),
                     },
                     color: match &item.kind {
@@ -102,7 +103,7 @@ impl TimelineState {
 }
 
 impl super::ToolTimelineTool {
-    fn native_call(&self, theme: crate::app::Theme) -> NativeToolCall {
+    fn native_call(&self, theme: crate::app::Theme, image_count: usize) -> NativeToolCall {
         use super::ToolTimelineStatus::*;
         let shell = super::is_shell_like_tool(&self.entry.name);
         let command = shell.then(|| self.shell_command()).flatten();
@@ -110,10 +111,14 @@ impl super::ToolTimelineTool {
         let name = self
             .entry
             .name
-            .rsplit('.')
+            .rsplit(['.', '/'])
             .next()
             .unwrap_or(&self.entry.name);
         title = match name {
+            "media_generate_image" | "media_attach" | "view_image" => {
+                subject.clear();
+                media_title(name, self.status, image_count)
+            }
             "read_file" => "Read".into(),
             "read_skill_file" | "read_skill" => "Read skill".into(),
             "search_files" | "glob" | "grep" => "Search".into(),
@@ -156,5 +161,25 @@ impl super::ToolTimelineTool {
             input,
             output: self.output.clone().unwrap_or_default(),
         }
+    }
+}
+
+fn media_title(name: &str, status: super::ToolTimelineStatus, count: usize) -> String {
+    use super::ToolTimelineStatus::*;
+    let (action, running, completed) = match name {
+        "view_image" => ("View", "Viewing", "Viewed"),
+        "media_attach" => ("Attach", "Attaching", "Attached"),
+        _ => ("Generate", "Generating", "Generated"),
+    };
+    let noun = if name == "media_attach" && count == 0 {
+        "media"
+    } else {
+        "image"
+    };
+    match status {
+        Running => format!("{running} {noun}…"),
+        Failed => format!("{action} {noun}"),
+        Completed if count > 1 => format!("{completed} {count} images"),
+        Completed => format!("{completed} {noun}"),
     }
 }

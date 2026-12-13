@@ -3,6 +3,11 @@ use gpui::{prelude::*, *};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 
+#[cfg(target_os = "macos")]
+pub(crate) const MONO: &str = "Menlo";
+#[cfg(not(target_os = "macos"))]
+pub(crate) const MONO: &str = "monospace";
+
 #[derive(Default)]
 struct Block {
     text: String,
@@ -18,7 +23,7 @@ impl Block {
         self.text.push_str(value);
         let range = start..self.text.len();
         if mono {
-            self.fonts.push((range.clone(), "monospace".into()));
+            self.fonts.push((range.clone(), MONO.into()));
         }
         self.runs.push((range, style));
     }
@@ -106,6 +111,7 @@ pub fn render(
                 &text,
                 HighlightStyle {
                     color: Some(accent.into()),
+                    background_color: Some(accent.opacity(0.12).into()),
                     ..Default::default()
                 },
                 true,
@@ -156,7 +162,7 @@ pub fn render(
             });
         if b.code {
             row = row
-                .font_family("monospace")
+                .font_family(MONO)
                 .text_size(px(13.))
                 .bg(rgba(0x88888812))
                 .rounded_md()

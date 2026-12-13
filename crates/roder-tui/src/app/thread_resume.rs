@@ -148,11 +148,17 @@ where
                 &self.model,
             );
         }
-        if self.provider == "pi"
-            && let Some(roder_api::inference_routing::ModelSelectionMode::Manual {
+        self.native_models.set_route(thread.selection_mode.as_ref());
+        if let Some(
+            ModelSelectionMode::Manual {
                 reasoning: Some(level),
                 ..
-            }) = &thread.selection_mode
+            }
+            | ModelSelectionMode::Auto {
+                reasoning: Some(level),
+                ..
+            },
+        ) = &thread.selection_mode
         {
             self.reasoning_effort.clone_from(level);
         }
@@ -196,7 +202,7 @@ where
             self.thread_title = title_from_thread(&thread);
         }
 
-        self.timeline.push_system(format!(
+        self.timeline.push_resume_notice(format!(
             "resumed thread {} with {item_count} {}saved item{}.",
             short_id(&thread_id),
             if self.resume_history.before.is_some() {
@@ -208,7 +214,7 @@ where
         ));
         if self.resume_history.has_older_items() {
             self.timeline
-                .push_system("scroll up to load older saved items.");
+                .push_resume_notice("scroll up to load older saved items.");
         }
         if let Some(warning) = lifecycle_recovery_warning(&thread_id, &lifecycle) {
             self.timeline.push_system(warning);

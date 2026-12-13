@@ -4,25 +4,16 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
-    fn palette_model_option(&self, provider: &str, model: &str) -> Option<&ProviderOption> {
+    pub(super) fn palette_model_option(
+        &self,
+        provider: &str,
+        model: &str,
+    ) -> Option<&ProviderOption> {
         self.model_options.iter().find(|option| {
             option.routing_option_id.is_none()
                 && option.provider_id == provider
                 && option.model_id == model
         })
-    }
-
-    fn opens_reasoning_submenu(&self, action: &PaletteAction) -> bool {
-        match action {
-            PaletteAction::SwitchModel {
-                provider,
-                model,
-                reasoning: None,
-            } => self
-                .palette_model_option(provider, model)
-                .is_some_and(|option| !option.reasoning_options.is_empty()),
-            _ => false,
-        }
     }
 
     pub(super) async fn execute_selected_palette_action(
@@ -47,10 +38,28 @@ where
 
     pub(super) async fn accept_palette_action(
         &mut self,
-        action: PaletteAction,
+        mut action: PaletteAction,
         host: Option<&mut NativeSurface>,
     ) {
-        let switching = self.native_model_picker_open() && !self.opens_reasoning_submenu(&action);
+        if host.is_some()
+            && let PaletteAction::SwitchModel {
+                provider,
+                model,
+                reasoning,
+            } = &mut action
+            && reasoning.is_none()
+            && let Some(option) = self.palette_model_option(provider, model)
+        {
+            match option.reasoning_options.as_slice() {
+                [] => {}
+                [only] => *reasoning = Some(only.effort.clone()),
+                _ => {
+                    self.show_native_efforts(option.clone());
+                    return;
+                }
+            }
+        }
+        let switching = self.native_model_picker_open();
         self.close_palette();
         if switching && let Some(host) = host {
             self.publish_switching_model(host);

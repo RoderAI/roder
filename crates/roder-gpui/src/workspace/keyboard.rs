@@ -10,6 +10,14 @@ impl Workspace {
         if self.switcher.is_some() {
             return false;
         }
+        if key == "f6" && m == Modifiers::default() && self.editor().is_some() {
+            if self.focus.is_focused(w) {
+                w.focus_next(cx);
+            } else {
+                w.focus(&self.focus, cx);
+            }
+            return true;
+        }
         if self.prefix {
             self.prefix = false;
             match key {
@@ -61,6 +69,11 @@ impl Workspace {
                 cx.stop_propagation();
                 w.prevent_default();
             }
+            return;
+        }
+        if self.effort_key(&k.key, cx) {
+            cx.stop_propagation();
+            w.prevent_default();
             return;
         }
         if k.key == "enter"

@@ -304,6 +304,7 @@ where
     ) {
         match self.send_model_select(params.clone()).await {
             Ok(selected) => {
+                self.native_models.set_route(Some(&selected.selection_mode));
                 self.provider = selected.provider.clone();
                 self.model = selected.model.clone();
                 self.reasoning_effort = selected.reasoning.clone();

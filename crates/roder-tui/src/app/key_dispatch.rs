@@ -27,6 +27,7 @@ where
             Event::Paste(text) if self.claude_menu.is_some() => {
                 self.paste_claude_menu(text).await;
             }
+            Event::Paste(text) if self.show_palette => self.paste_palette_query(&text),
             Event::Paste(text) => self.handle_paste(text),
             Event::Mouse(mouse) if self.claude_menu.is_none() && !self.source_copy_active() => {
                 self.handle_mouse(mouse)
@@ -54,12 +55,13 @@ where
             }
         } else if self.user_input_dialog.is_some() {
             self.handle_user_input_key(key).await;
-        } else if self.confirm_dialog_allows_policy_switch()
+        } else if host.is_none()
+            && self.confirm_dialog_allows_policy_switch()
             && is_policy_mode_shortcut_key_in(&self.keymap, key)
         {
             self.cycle_policy_mode().await;
         } else if self.confirm_dialog.is_some() {
-            if self.handle_confirm_key(key).await {
+            if self.handle_confirm_key(key, host.is_some()).await {
                 return true;
             }
         } else if self.handle_source_copy_key(key) {
@@ -101,7 +103,12 @@ where
         } else if self.show_palette {
             self.handle_palette_key(key, host).await;
         } else if palette_ui::is_palette_open_key_in(&self.keymap, key) {
-            self.open_palette().await;
+            if let Some(host) = host {
+                self.handle_native_command(NativeInput::Commands, host)
+                    .await;
+            } else {
+                self.open_palette().await;
+            }
         } else if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
             if self.show_provider_popup {
                 // Toggling the popup off short-circuits the

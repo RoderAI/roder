@@ -1,4 +1,5 @@
 //! Native transcript disclosures for individual calls and contiguous tool activity.
+mod details;
 use crate::{
     theme::{self, ChromeColors},
     workspace::Workspace,
@@ -11,7 +12,8 @@ pub fn activity(
     row: usize,
     frame: &NativeViewState,
     app: &Workspace,
-    cx: &Context<Workspace>,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
 ) -> Div {
     let colors = ChromeColors::new(Some(frame));
     let mut body = div()
@@ -22,7 +24,15 @@ pub fn activity(
         .flex_col()
         .text_size(px(14.));
     if calls.len() == 1 {
-        return body.child(call_row(&calls[0], row, colors, app, cx));
+        return body.child(call_row(
+            &calls[0],
+            row,
+            &frame.messages[row].images,
+            colors,
+            app,
+            window,
+            cx,
+        ));
     }
     let running = calls
         .iter()
@@ -32,7 +42,7 @@ pub fn activity(
         .filter(|c| c.status == ToolTimelineStatus::Failed)
         .count();
     let mut summary = if running {
-        format!("Recent tools ({})", calls.len())
+        format!("Running tools · {} calls", calls.len())
     } else {
         activity_label(calls)
     };
@@ -67,7 +77,7 @@ pub fn activity(
                 .children(
                     calls
                         .iter()
-                        .map(|call| call_row(call, row, colors, app, cx)),
+                        .map(|call| call_row(call, row, &[], colors, app, window, cx)),
                 ),
         );
     }
@@ -81,7 +91,7 @@ fn activity_label(calls: &[NativeToolCall]) -> String {
     let searches = calls.iter().filter(|c| c.title == "Search").count();
     let commands = calls
         .iter()
-        .filter(|c| c.shell && !matches!(c.title.as_str(), "Read" | "Search"))
+        .filter(|c| c.shell && !matches!(c.title.as_str(), "Read" | "Read skill" | "Search"))
         .count();
     if read == total {
         return format!("Read {total} files");
@@ -117,9 +127,11 @@ fn activity_label(calls: &[NativeToolCall]) -> String {
 fn call_row(
     call: &NativeToolCall,
     row: usize,
+    images: &[std::path::PathBuf],
     colors: ChromeColors,
     app: &Workspace,
-    cx: &Context<Workspace>,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
 ) -> Div {
     let key = format!("call/{}", call.id);
     let open = app.disclosure(&key, false);
@@ -128,7 +140,18 @@ fn call_row(
         ToolTimelineStatus::Failed => ("×", "Failed"),
         ToolTimelineStatus::Completed => ("", ""),
     };
-    let accessible = [call.title.as_str(), &call.subject, status]
+    let title = match (call.title.as_str(), call.status) {
+        ("Read", ToolTimelineStatus::Running) => "Reading",
+        ("Read skill", ToolTimelineStatus::Running) => "Reading skill",
+        ("Search", ToolTimelineStatus::Running) => "Searching",
+        ("Run", ToolTimelineStatus::Running) => "Running",
+        ("List files", ToolTimelineStatus::Running) => "Listing files",
+        ("Search", ToolTimelineStatus::Completed) => "Searched",
+        ("List files", ToolTimelineStatus::Completed) => "Listed files",
+        ("Run", ToolTimelineStatus::Completed) => "Ran",
+        _ => call.title.as_str(),
+    };
+    let accessible = [title, &call.subject, status]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -144,7 +167,7 @@ fn call_row(
                 .truncate()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color)
-                .child(call.title.clone()),
+                .child(title.to_owned()),
         )
         .when(!call.subject.is_empty(), |d| {
             d.child(
@@ -170,7 +193,7 @@ fn call_row(
             .border_color(colors.border)
             .max_h(px(240.))
             .overflow_y_scroll()
-            .font_family("monospace")
+            .font_family(crate::markdown::MONO)
             .text_size(px(12.))
             .text_color(colors.muted);
         for (i, (text, ink)) in call.diff.iter().enumerate() {
@@ -183,26 +206,7 @@ fn call_row(
                     .child(text.clone()),
             );
         }
-        let input = if call.diff.is_empty() {
-            call.input.as_str()
-        } else {
-            ""
-        };
-        for (i, (content, ink)) in [(input, colors.ink), (call.output.as_str(), colors.muted)]
-            .into_iter()
-            .enumerate()
-        {
-            if !content.is_empty() {
-                detail = detail.child(
-                    div()
-                        .id(("tool-content", i))
-                        .role(Role::Label)
-                        .aria_label(content.to_owned())
-                        .text_color(ink)
-                        .child(content.to_owned()),
-                );
-            }
-        }
+        detail = detail.child(details::render(call, images, row, colors, app, window, cx));
         if call.shell {
             let id = call.id.clone();
             detail =
@@ -217,7 +221,11 @@ fn call_row(
                             app.send(NativeInput::OpenTool(id.clone()))
                         })),
                 );
-        } else if call.input.is_empty() && call.output.is_empty() {
+        } else if call.input.is_empty()
+            && call.output.is_empty()
+            && images.is_empty()
+            && call.diff.is_empty()
+        {
             detail = detail.child("No output");
         }
         body = body.child(detail);

@@ -275,6 +275,10 @@ impl TimelineState {
         })
     }
 
+    pub fn push_resume_notice(&mut self, text: impl Into<String>) {
+        self.push_item(TimelineItemKind::ResumeNotice(text.into()));
+    }
+
     pub fn push_system(&mut self, text: impl Into<String>) {
         self.push_item(TimelineItemKind::System(text.into()));
     }
@@ -445,6 +449,7 @@ impl TimelineItem {
     pub(super) fn transcript_text(&self) -> Option<&str> {
         match &self.kind {
             TimelineItemKind::User(text, _)
+            | TimelineItemKind::ResumeNotice(text)
             | TimelineItemKind::System(text)
             | TimelineItemKind::Error(text)
             | TimelineItemKind::Shell(text)

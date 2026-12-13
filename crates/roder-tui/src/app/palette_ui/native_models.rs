@@ -1,16 +1,39 @@
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::palette::{PaletteEntry, PaletteItem};
 
 const CATALOG_TTL: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub(in crate::app) struct NativeModelPicker {
-    pub(super) active: bool,
+    pub(in crate::app) picker: Option<&'static str>,
+    pub(super) preview: Option<ProviderOption>,
+    route: Option<(String, String)>,
     pub(in crate::app) loading: bool,
     pub(in crate::app) load_failed: bool,
     catalog: Option<(Instant, Arc<ProvidersListResult>)>,
     request: Option<tokio::task::JoinHandle<anyhow::Result<ProvidersListResult>>>,
+}
+
+impl NativeModelPicker {
+    pub(in crate::app) fn set_route(&mut self, mode: Option<&ModelSelectionMode>) {
+        self.route = match mode {
+            Some(ModelSelectionMode::Auto {
+                option_id, label, ..
+            }) => Some((option_id.clone(), label.clone())),
+            _ => None,
+        };
+    }
+}
+
+fn option_name(option: &ProviderOption) -> &str {
+    if option.model_name.is_empty() || option.model_name == option.model_id {
+        roder_api::lookup_provider_model(&option.provider_id, &option.model_id)
+            .map_or(&option.model_id, |model| model.display_name)
+    } else {
+        &option.model_name
+    }
 }
 
 impl Drop for NativeModelPicker {
@@ -23,18 +46,30 @@ impl Drop for NativeModelPicker {
 
 impl<C: AppClient> TuiApp<C> {
     pub(in crate::app) fn native_model_picker_open(&self) -> bool {
-        self.show_palette && self.native_models.active
+        self.show_palette && matches!(self.native_models.picker, Some("models" | "effort"))
     }
 
-    pub(super) fn open_native_model_picker(&mut self) {
+    fn start_picker(&mut self, source: &'static str) {
         self.show_provider_popup = false;
         self.show_palette = true;
-        self.native_models.active = true;
+        self.native_models.picker = Some(source);
+        self.native_models.preview = None;
         self.native_models.load_failed = false;
         self.palette_query.clear();
-        self.palette_source_filter = Some("models".into());
+        self.palette_source_filter = Some(source.into());
         self.palette_entries.clear();
         self.palette_state.select(None);
+    }
+
+    pub(super) fn open_native_permissions(&mut self) {
+        self.start_picker("modes");
+        self.palette_entries = mode_source(self.policy_mode).entries();
+        self.group_native_options();
+        self.focus_current_option();
+    }
+
+    pub(super) fn open_native_model_picker(&mut self, source: &'static str) {
+        self.start_picker(source);
         if let Some((loaded, list)) = &self.native_models.catalog
             && loaded.elapsed() < CATALOG_TTL
         {
@@ -81,16 +116,303 @@ impl<C: AppClient> TuiApp<C> {
     }
 
     fn set_native_model_entries(&mut self, list: &ProvidersListResult) {
-        self.palette_entries = collect_entries(&[model_source(list)]);
         self.model_options = provider_options_from_list(list);
         self.provider_choices = provider_choices_from_list(list);
-        self.clamp_palette_selection();
+        if self.native_models.picker == Some("effort") {
+            if self.native_models.route.is_none()
+                && let Some(option) = self.palette_model_option(&self.provider, &self.model)
+            {
+                self.show_native_efforts(option.clone());
+            }
+            return;
+        }
+        self.palette_entries = model_source(list).entries();
+        self.group_native_options();
+        self.focus_current_option();
+    }
+
+    pub(super) fn group_native_options(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        self.palette_entries.retain_mut(|entry| {
+            match &entry.action {
+                PaletteAction::SwitchModel {
+                    reasoning: Some(_), ..
+                } => return false,
+                PaletteAction::SwitchModel {
+                    provider, model, ..
+                } => {
+                    if !seen.insert((provider.clone(), model.clone())) {
+                        return false;
+                    }
+                    if let Some(option) = self.model_options.iter().find(|o| {
+                        o.routing_option_id.is_none()
+                            && o.provider_id == *provider
+                            && o.model_id == *model
+                    }) {
+                        entry.item.title = option_name(option).to_owned();
+                        let mut subtitle = if option.provider_name.is_empty() {
+                            provider.clone()
+                        } else {
+                            option.provider_name.clone()
+                        };
+                        if entry.item.title != *model {
+                            subtitle.push_str(" · ");
+                            subtitle.push_str(model);
+                        }
+                        entry.item.subtitle = Some(subtitle);
+                        entry
+                            .item
+                            .keywords
+                            .extend(option.reasoning_options.iter().map(|r| r.effort.clone()));
+                    }
+                }
+                PaletteAction::SetPolicyMode(mode) => {
+                    entry.source_label = "Permissions".to_string();
+                    entry.item.title = pretty_policy_mode_label(*mode).to_string();
+                    entry.item.keywords.push("permissions".to_owned());
+                    if *mode == PolicyMode::Bypass {
+                        entry.item.subtitle =
+                            Some("Skip checks and approval prompts for tools".into());
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+    }
+
+    pub(in crate::app) fn native_entry_active(&self, action: &PaletteAction) -> bool {
+        match action {
+            PaletteAction::SetPolicyMode(mode) => *mode == self.policy_mode,
+            PaletteAction::SelectModelRoute(id) => self
+                .native_models
+                .route
+                .as_ref()
+                .is_some_and(|(current, _)| current == id),
+            PaletteAction::SwitchModel {
+                provider,
+                model,
+                reasoning,
+            } => {
+                self.native_models.route.is_none()
+                    && provider == &self.provider
+                    && model == &self.model
+                    && reasoning
+                        .as_ref()
+                        .is_none_or(|r| r == &self.reasoning_effort)
+            }
+            PaletteAction::SwitchThread(id) => id == &self.thread_id,
+            _ => false,
+        }
+    }
+
+    pub(super) fn focus_current_option(&mut self) {
+        let matches = self.palette_matches();
+        let selected = matches
+            .iter()
+            .position(|m| self.native_entry_active(&m.entry.action))
+            .or_else(|| (!matches.is_empty()).then_some(0));
+        self.palette_state.select(selected);
+    }
+
+    pub(super) fn show_native_efforts(&mut self, option: ProviderOption) {
+        self.start_picker("effort");
+        let current = self.native_models.route.is_none()
+            && option.provider_id == self.provider
+            && option.model_id == self.model;
+        let selected = option
+            .reasoning_options
+            .iter()
+            .position(|r| current && r.effort == self.reasoning_effort)
+            .or_else(|| {
+                option
+                    .reasoning_options
+                    .iter()
+                    .position(|r| Some(&r.effort) == option.default_reasoning.as_ref())
+            })
+            .or_else(|| (!option.reasoning_options.is_empty()).then_some(0));
+        self.palette_entries = option
+            .reasoning_options
+            .iter()
+            .map(|r| PaletteEntry {
+                source_id: "effort".into(),
+                source_label: "Reasoning".into(),
+                item: PaletteItem {
+                    id: r.effort.clone(),
+                    title: r.effort.clone(),
+                    subtitle: Some(r.description.clone()),
+                    keywords: vec![],
+                    icon: None,
+                },
+                action: PaletteAction::SwitchModel {
+                    provider: option.provider_id.clone(),
+                    model: option.model_id.clone(),
+                    reasoning: Some(r.effort.clone()),
+                },
+            })
+            .collect();
+        self.native_models.preview = Some(option);
+        self.palette_state.select(selected);
+    }
+
+    pub(in crate::app) fn native_model_details(&self) -> (String, String, Vec<String>) {
+        if let Some(option) = self.native_models.preview.as_ref() {
+            let level = self
+                .palette_state
+                .selected()
+                .and_then(|i| option.reasoning_options.get(i));
+            return (
+                option_name(option).to_owned(),
+                level.map_or_else(|| self.reasoning_effort.clone(), |r| r.effort.clone()),
+                option
+                    .reasoning_options
+                    .iter()
+                    .map(|r| r.effort.clone())
+                    .collect(),
+            );
+        }
+        let label = if let Some((_, label)) = &self.native_models.route {
+            label.clone()
+        } else {
+            self.palette_model_option(&self.provider, &self.model)
+                .map(option_name)
+                .or_else(|| {
+                    roder_api::lookup_provider_model(&self.provider, &self.model)
+                        .map(|m| m.display_name)
+                })
+                .unwrap_or(&self.model)
+                .to_owned()
+        };
+        (label, self.reasoning_effort.clone(), vec![])
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::tests::{test_app, test_provider_option, test_thread_with_items};
+
+    #[tokio::test]
+    async fn native_permissions_show_the_current_mode_separately_from_focus() {
+        let mut app = test_app();
+        app.policy_mode = PolicyMode::Plan;
+        app.open_native_permissions();
+        let picker = app.native_view_state().palette.unwrap();
+        assert_eq!(picker.picker, Some("modes"));
+        assert_eq!(picker.entries.len(), 4);
+        assert_eq!(picker.entries[picker.selected].1.title, "Plan");
+        assert_eq!(picker.checked, vec![picker.selected]);
+        app.move_palette_selection(1);
+        let moved = app.native_view_state().palette.unwrap();
+        assert_ne!(moved.selected, picker.selected);
+        assert_eq!(moved.checked, picker.checked);
+        app.close_palette();
+        assert_eq!(app.policy_mode, PolicyMode::Plan);
+    }
+
+    #[tokio::test]
+    async fn native_effort_preview_preserves_order_and_cancel_restores_the_current_model() {
+        let mut app = test_app();
+        let mut option = test_provider_option("openai", "OpenAI", "gpt-6.3-astra");
+        option.default_reasoning = Some("medium".into());
+        let efforts = ["none", "low", "medium", "high", "xhigh"];
+        option.reasoning_options = efforts
+            .iter()
+            .map(|level| ReasoningEffortDescriptor {
+                effort: (*level).into(),
+                description: String::new(),
+            })
+            .collect();
+        app.show_native_efforts(option.clone());
+        let frame = app.native_view_state();
+        assert_eq!(frame.model_label, "GPT-6.3 Astra");
+        assert_eq!(frame.reasoning_options, efforts);
+        assert_eq!(frame.palette.unwrap().selected, 2);
+        app.close_palette();
+        assert_eq!(app.native_view_state().model_label, "Mock");
+
+        app.provider.clone_from(&option.provider_id);
+        app.model.clone_from(&option.model_id);
+        app.reasoning_effort = "none".into();
+        app.show_native_efforts(option);
+        let picker = app.native_view_state().palette.unwrap();
+        assert_eq!(picker.selected, 0);
+        assert_eq!(picker.checked, vec![0]);
+        assert_eq!(picker.entries[0].1.id, "none");
+        assert_eq!(picker.entries[4].1.id, "xhigh");
+    }
+
+    #[tokio::test]
+    async fn native_model_search_groups_efforts_and_does_not_paste_into_the_draft() {
+        let mut app = test_app();
+        app.composer.insert_str("Draft");
+        let (mut host, _) = NativeSurface::new();
+        let mut list = request_provider_list(&app.client).await.unwrap();
+        list.providers.retain(|p| p.id == list.active_provider);
+        list.routing_options.clear();
+        let model = roder_api::inference::ModelDescriptor {
+            id: "thoughtful".into(),
+            name: "Thoughtful".into(),
+            context_window: None,
+            default_reasoning: Some("low".into()),
+            supported_reasoning: ["low", "xhigh"]
+                .into_iter()
+                .map(|level| ReasoningEffortDescriptor {
+                    effort: level.into(),
+                    description: String::new(),
+                })
+                .collect(),
+        };
+        list.providers[0].models = vec![model.clone(), model];
+        app.start_picker("models");
+        app.set_native_model_entries(&list);
+        app.handle_input_event_on(Event::Paste("xhigh".into()), Some(&mut host))
+            .await;
+        let frame = app.native_view_state();
+        assert_eq!(frame.composer, "Draft");
+        let picker = frame.palette.unwrap();
+        assert_eq!(picker.query, "xhigh");
+        assert_eq!(picker.entries.len(), 1);
+        assert_eq!(picker.entries[0].1.title, "Thoughtful");
+        app.execute_selected_palette_action(Some(&mut host)).await;
+        let frame = app.native_view_state();
+        assert_eq!(frame.composer_picker(), Some("effort"));
+        assert_eq!(frame.reasoning_options, ["low", "xhigh"]);
+    }
+
+    #[tokio::test]
+    async fn native_effort_with_no_advertised_options_does_not_apply_a_model() {
+        let mut app = test_app();
+        let (mut host, _) = NativeSurface::new();
+        app.show_native_efforts(test_provider_option("mock", "Mock", "other"));
+        app.execute_selected_palette_action(Some(&mut host)).await;
+        assert_eq!(app.native_view_state().composer_picker(), Some("effort"));
+        assert_eq!(app.model, "mock");
+    }
+
+    #[tokio::test]
+    async fn native_threads_keep_recency_and_use_metadata_without_loading_all_turns() {
+        let mut app = test_app();
+        let mut recent = test_thread_with_items("thread-test", vec![]);
+        recent.name = Some("Zebra".into());
+        recent.preview = "Fix the\n flaky test".into();
+        recent.cwd = "/Users/name/roder".into();
+        recent.turns = None;
+        recent.message_count = Some(301);
+        let mut old = test_thread_with_items("old", vec![]);
+        old.name = Some("Ant".into());
+        app.palette_entries = thread_source(&[recent, old]).entries();
+        app.show_palette = true;
+        app.palette_source_filter = Some("threads".into());
+        let picker = app.native_view_state().palette.unwrap();
+        assert_eq!(picker.checked, vec![0]);
+        assert_eq!(picker.entries[0].1.title, "Zebra");
+        assert_eq!(
+            picker.entries[0].1.subtitle.as_deref(),
+            Some("roder · 301 messages · Fix the flaky test")
+        );
+        assert_eq!(picker.entries[1].1.subtitle.as_deref(), Some("tmp"));
+    }
 
     async fn finish_catalog(app: &mut TuiApp<roder_app_server::LocalAppClient>) {
         tokio::time::timeout(Duration::from_secs(2), async {
@@ -110,7 +432,7 @@ mod tests {
         app.handle_native_command(NativeInput::Models, &mut host)
             .await;
         let picker = app.native_view_state().palette.unwrap();
-        assert!(picker.models_only);
+        assert_eq!(picker.picker, Some("models"));
         assert_eq!(picker.empty_message, "Loading models...");
         app.handle_palette_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE), None)
             .await;
@@ -119,7 +441,7 @@ mod tests {
         assert_eq!(picker.query, "m");
         assert!(!picker.entries.is_empty());
 
-        app.handle_native_command(NativeInput::CloseModels, &mut host)
+        app.handle_native_command(NativeInput::ClosePicker, &mut host)
             .await;
         app.handle_native_command(NativeInput::Models, &mut host)
             .await;
@@ -135,7 +457,7 @@ mod tests {
         let (mut host, _) = NativeSurface::new();
         app.handle_native_command(NativeInput::Models, &mut host)
             .await;
-        app.handle_native_command(NativeInput::CloseModels, &mut host)
+        app.handle_native_command(NativeInput::ClosePicker, &mut host)
             .await;
         finish_catalog(&mut app).await;
         assert!(app.native_view_state().palette.is_none());

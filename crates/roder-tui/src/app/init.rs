@@ -239,6 +239,8 @@ where
         )
         .await?;
         app.startup_events = Some(startup_events);
+        app.native_models
+            .set_route(started.thread.selection_mode.as_ref());
         app.timeline.set_image_origin(image_origin);
         app.workspace_id = Some(skills_workspace_id);
         app.root_id = Some(skills_root_id);

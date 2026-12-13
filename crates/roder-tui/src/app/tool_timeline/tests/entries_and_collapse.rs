@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn native_resume_chrome_replaces_only_the_terminal_history_notices() {
+    let mut timeline = TimelineState::default();
+    timeline.push_resume_notice("resumed thread abc with 3 saved items.");
+    timeline.push_system("Recovery warning");
+    let native = timeline.native_messages(dark_theme());
+    assert_eq!(native.len(), 1);
+    assert_eq!(native[0].text, "Recovery warning");
+    assert!(
+        rendered_lines(&mut timeline)
+            .iter()
+            .any(|line| line.contains("resumed thread abc"))
+    );
+}
+
+#[test]
+fn native_media_summary_counts_images_and_preserves_raw_output() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "generation", "media_generate_image", "{}");
+    assert_eq!(
+        timeline.native_messages(dark_theme())[0].tools[0].title,
+        "Generating image…"
+    );
+    let output = r#"{"artifacts":[{"store_path":"/first.png"},{"store_path":"/second.png"}]}"#;
+    timeline.record_tool_completed("generation", false, Some(output.to_owned()));
+    let native = timeline.native_messages(dark_theme());
+    assert_eq!(native[0].images.len(), 2);
+    assert_eq!(native[0].tools[0].title, "Generated 2 images");
+    assert_eq!(native[0].tools[0].output, output);
+}
+
+#[test]
 fn tool_entry_formats_title_and_arguments() {
     let entry = ToolTimelineEntry::new(
         "grep",

@@ -15,12 +15,12 @@ pub fn panel(
 ) -> Div {
     let colors = theme::ChromeColors::new(Some(&frame));
     let palette = frame.palette.as_ref().expect("open palette");
-    let models = palette.models_only;
+    let picker = palette.picker;
     let empty_message = palette.empty_message;
-    let placeholder = if models {
-        "Search models"
-    } else {
-        "Search commands and threads"
+    let (placeholder, dismiss) = match picker {
+        Some("models") => ("Search models", "Close models"),
+        Some("modes") => ("Search permissions", "Close permissions"),
+        _ => ("Search commands and threads", "Close commands"),
     };
     let accent = rgb(theme::color(frame.accent, 0xf38ace));
     let mut filters = div()
@@ -44,8 +44,9 @@ pub fn panel(
         let (id, label) = entry;
         filters = filters.child(
             control(("source", i), label.to_owned())
+                .text_color(colors.muted)
                 .when(palette.filter == id, |d| {
-                    d.bg(colors.selected).text_color(colors.selected_ink)
+                    d.font_weight(FontWeight::SEMIBOLD).text_color(colors.ink)
                 })
                 .on_click(
                     cx.listener(move |app, _, _, _| app.send(NativeInput::Filter(id.clone()))),
@@ -80,19 +81,31 @@ pub fn panel(
                         .flex_col()
                         .justify_center()
                         .rounded_md()
+                        .border_1()
+                        .border_color(transparent_black())
                         .when(p.selected == i, |d| {
                             d.bg(colors.selected)
                                 .text_color(colors.selected_ink)
-                                .border_l_2()
-                                .border_color(accent)
+                                .border_color(accent.opacity(0.8))
                         })
                         .hover(|d| d.bg(rgba(0x88888830)))
                         .cursor_pointer()
                         .child(
                             div()
-                                .truncate()
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .text_size(px(14.))
-                                .child(item.title.clone()),
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .child(item.title.clone()),
+                                )
+                                .when(p.checked.contains(&i), |d| {
+                                    d.font_weight(FontWeight::SEMIBOLD).child("✓")
+                                }),
                         )
                         .when_some(item.subtitle.clone(), |d, s| {
                             d.child(
@@ -141,17 +154,13 @@ pub fn panel(
                         .aria_label(placeholder)
                         .aria_value(typed_query)
                         .flex_1()
-                        .text_size(px(18.))
-                        .text_color(accent)
+                        .text_size(px(16.))
+                        .text_color(colors.ink)
                         .child(query),
                 )
                 .child(
                     control("dismiss", "Esc")
-                        .aria_label(if models {
-                            "Close models"
-                        } else {
-                            "Close commands"
-                        })
+                        .aria_label(dismiss)
                         .on_click(cx.listener(|app, _, _, _| {
                             app.event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
                         })),
@@ -164,7 +173,7 @@ pub fn panel(
                 .min_h_0()
                 .gap_2()
                 .pt_2()
-                .when(!models, |d| d.child(filters))
+                .when(picker.is_none(), |d| d.child(filters))
                 .child(
                     div()
                         .flex()

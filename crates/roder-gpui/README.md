@@ -12,11 +12,12 @@ configuration to restore tabs and reconnect to running turns.
 Click **Open Folder** in the title bar or choose **File > Open Folder** (**⌘O**
 on macOS) to open another workspace in a separate window. Press **⌘T** or use
 the title bar **＋** for a new thread in the current workspace. **⌘W** closes
-the active tab. The packaged app remembers the last workspace when opened
+the active tab. Closing the last tab keeps that thread and its draft available
+on the next launch. The packaged app remembers the last workspace when opened
 from Finder. Use **Queue** to run a follow-up after the current turn or
 **Steer now** to send it into the current turn.
 
-**⌘K** opens the tab and SSH picker. Search for a tab, choose an SSH config
+**⌘K** opens the tab and SSH picker. Search for a tab, choose **Connect via SSH**, pick an SSH config
 alias, or enter `ssh://user@host:port/absolute/workspace`. Use the arrow keys
 and Return to select. The remote login needs a trusted host key, key or agent
 authentication, a writable home directory, gzip and either sha256sum or shasum.
@@ -46,7 +47,19 @@ The same test accepts `--pi` to exercise the Pi process adapter with the
 repository's external backend fixture, including selection, confirmation,
 cancellation, multiline editing and restoring a pending request.
 
-Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. The model control opens a searchable picker with the backend’s available models and reasoning levels. During a turn, **Return** queues a follow-up. Use **Edit**, **Remove**, or **Steer** on a queued item. Click a thumbnail for a
+Click the model in the composer to adjust reasoning effort. Drag the slider
+and release to apply, or preview with the arrow keys and press **Return**.
+**Esc** cancels a preview. Click the model name inside the popup or press
+**Tab**, then **Return**, to search the provider catalog. The slider appears
+when a model has multiple reasoning levels. Click the permission mode beside
+the attachment button to review the available modes and select one.
+
+**Load earlier messages** keeps the current message in view. Use **Jump to
+latest** to follow new output again. Expand a tool row for details and the
+raw input or output. **F6** moves focus between the composer and the image
+gallery. Use **Tab** to move between images and **Return** to open one.
+
+Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. During a turn, **Return** queues a follow-up. Use **Edit**, **Remove**, or **Steer** on a queued item. Click a thumbnail for a
 full-size window, drag it to the composer to reuse it, or drag it to Finder to
 copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.

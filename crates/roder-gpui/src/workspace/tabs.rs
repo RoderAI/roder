@@ -1,4 +1,20 @@
 use super::*;
+struct Tip(String, crate::theme::ChromeColors);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded_md()
+            .shadow_md()
+            .p_2()
+            .max_w(px(440.))
+            .bg(self.1.panel)
+            .text_color(self.1.ink)
+            .text_sm()
+            .child(self.0.clone())
+    }
+}
+
 impl Tab {
     pub(super) fn title(&self) -> String {
         self.frame.as_ref().map_or_else(
@@ -50,6 +66,17 @@ impl Workspace {
             let id = tab.id;
             let active = id == self.active;
             let title = tab.title();
+            let tip = tab
+                .frame
+                .as_ref()
+                .and_then(|f| {
+                    f.messages.iter().find(|m| {
+                        m.role == "You"
+                            && m.text
+                                .starts_with(title.trim_end_matches("...").trim_end_matches('…'))
+                    })
+                })
+                .map_or_else(|| title.clone(), |m| m.text.clone());
             let label = if let Some(host) = &tab.host {
                 format!(
                     "{title} · {}",
@@ -71,6 +98,7 @@ impl Workspace {
                     .role(Role::Tab)
                     .aria_selected(active)
                     .aria_label(label.clone())
+                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
                     .h(px(32.))
                     .flex_none()
                     .min_w(px(106.))
@@ -85,9 +113,7 @@ impl Workspace {
                     .border_color(gpui::transparent_black())
                     .text_color(c.muted)
                     .when(active, |d| {
-                        d.bg(c.selected)
-                            .text_color(c.selected_ink)
-                            .border_color(c.border)
+                        d.font_weight(FontWeight::SEMIBOLD).text_color(c.ink)
                     })
                     .hover(|d| d.bg(c.selected.opacity(0.7)))
                     .child(
@@ -138,6 +164,10 @@ impl Workspace {
             .child(
                 control("switcher", "⌘ K")
                     .aria_label("Switch tabs or connect over SSH")
+                    .tooltip(move |_, cx| {
+                        cx.new(|_| Tip("Switch tabs or connect over SSH (⌘K)".into(), c))
+                            .into()
+                    })
                     .text_color(c.muted)
                     .mx_1()
                     .on_click(cx.listener(|app, _, w, cx| app.open_switcher(w, cx))),

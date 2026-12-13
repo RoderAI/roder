@@ -1,4 +1,5 @@
 mod disclosures;
+mod effort;
 mod keyboard;
 mod render;
 mod switcher;
@@ -13,6 +14,7 @@ use std::sync::{Arc, mpsc};
 use tokio::runtime::Handle;
 
 struct Tab {
+    effort: effort::EffortState,
     id: usize,
     host: Option<String>,
     input: mpsc::Sender<NativeInput>,
@@ -25,6 +27,7 @@ struct Tab {
 }
 
 pub struct Workspace {
+    model_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     tabs: Vec<Tab>,
     active: usize,
     hosts: Vec<String>,
@@ -57,6 +60,7 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut app = Self {
+            model_anchor: Default::default(),
             project: std::env::current_dir()
                 .ok()
                 .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -103,7 +107,9 @@ impl Workspace {
             .iter()
             .filter_map(|t| t.saved.clone())
             .collect::<Vec<_>>();
-        if tabs.is_empty() && !self.tabs.is_empty() {
+        // Closing the last tab closes the window. Keep its last attached
+        // thread and draft so reopening can restore a pending daemon request.
+        if tabs.is_empty() {
             return;
         }
         let active = self
@@ -142,6 +148,7 @@ impl Workspace {
         self.next_id += 1;
         let (surface, port) = NativeSurface::new();
         self.tabs.push(Tab {
+            effort: Default::default(),
             id,
             host: host.clone(),
             input: port.input,
@@ -189,11 +196,11 @@ impl Workspace {
                             let selection = |f: &NativeViewState| {
                                 f.palette
                                     .as_ref()
-                                    .filter(|p| !p.entries.is_empty())
-                                    .map(|p| p.selected)
+                                    .filter(|p| !p.entries.is_empty() && p.picker != Some("effort"))
+                                    .map(|p| (p.picker, p.selected))
                             };
-                            if let Some(sel) = frame.as_deref().and_then(selection)
-                                && tab.frame.as_deref().and_then(selection) != Some(sel)
+                            if let Some((picker, sel)) = frame.as_deref().and_then(selection)
+                                && tab.frame.as_deref().and_then(selection) != Some((picker, sel))
                                 && app.active == id
                             {
                                 app.scroll.scroll_to_item(sel, ScrollStrategy::Center);
@@ -278,6 +285,9 @@ impl Workspace {
                                     tab.frame.as_deref(),
                                     next,
                                 );
+                            }
+                            if frame.as_ref().and_then(|f| f.composer_picker()) != Some("effort") {
+                                tab.effort = Default::default();
                             }
                             tab.frame = frame;
                             if changed {
