@@ -3,11 +3,12 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use prost::Message;
+use rkyv::{Archive, Deserialize, Serialize, rancor::Error};
 use roder_api::inference::ToolCallCompleted;
 
 use crate::{Outcome, State, checkpoint};
 
-#[derive(Clone, Message)]
+#[derive(Clone, Message, Archive, Serialize, Deserialize)]
 struct Checkpoint {
     #[prost(uint32, tag = "1")]
     round: u32,
@@ -19,7 +20,7 @@ struct Checkpoint {
     outcome: Option<End>,
 }
 
-#[derive(Clone, Message)]
+#[derive(Clone, Message, Archive, Serialize, Deserialize)]
 struct Call {
     #[prost(string, tag = "1")]
     id: String,
@@ -29,7 +30,7 @@ struct Call {
     arguments: String,
 }
 
-#[derive(Clone, prost::Oneof)]
+#[derive(Clone, prost::Oneof, Archive, Serialize, Deserialize)]
 enum End {
     #[prost(message, tag = "4")]
     Done(Done),
@@ -37,7 +38,7 @@ enum End {
     Failed(String),
 }
 
-#[derive(Clone, Message)]
+#[derive(Clone, Message, Archive, Serialize, Deserialize)]
 struct Done {
     #[prost(string, tag = "1")]
     text: String,
@@ -45,7 +46,7 @@ struct Done {
     reason: String,
 }
 
-fn protobuf(s: &State) -> Vec<u8> {
+fn to_wire(s: &State) -> Checkpoint {
     Checkpoint {
         round: s.round,
         pending: s
@@ -63,11 +64,37 @@ fn protobuf(s: &State) -> Vec<u8> {
             Outcome::Failed(e) => End::Failed(e),
         }),
     }
-    .encode_to_vec()
+}
+
+fn protobuf(s: &State) -> Vec<u8> {
+    to_wire(s).encode_to_vec()
 }
 
 fn from_protobuf(bytes: &[u8]) -> State {
-    let wire = Checkpoint::decode(bytes).unwrap();
+    from_wire(Checkpoint::decode(bytes).unwrap())
+}
+
+fn archive(s: &State) -> Vec<u8> {
+    rkyv::api::high::to_bytes_in::<_, Error>(&to_wire(s), Vec::new()).unwrap()
+}
+
+fn from_archive(bytes: &[u8]) -> State {
+    from_wire(rkyv::from_bytes::<Checkpoint, Error>(bytes).unwrap())
+}
+
+// Borrow the next call without allocating the rest of the queue or tool set.
+fn peek(bytes: &[u8]) -> Option<(&str, &str, &str)> {
+    let state = rkyv::access::<ArchivedCheckpoint, Error>(bytes).unwrap();
+    state.pending.first().map(|call| {
+        (
+            call.id.as_str(),
+            call.name.as_str(),
+            call.arguments.as_str(),
+        )
+    })
+}
+
+fn from_wire(wire: Checkpoint) -> State {
     State {
         round: wire.round,
         pending: wire
@@ -151,6 +178,21 @@ fn persisted_v1_layout() {
 fn codec_round_trips() {
     for (_, state) in cases() {
         assert_eq!(state, from_protobuf(&protobuf(&state)));
+        let mut buffer = vec![0];
+        buffer.extend(archive(&state));
+        let bytes = &buffer[1..];
+        assert_eq!(state, from_archive(bytes));
+        assert_eq!(
+            peek(bytes),
+            state.pending.front().map(|call| {
+                (
+                    call.id.as_str(),
+                    call.name.as_str(),
+                    call.arguments.as_str(),
+                )
+            })
+        );
+        assert!(rkyv::access::<ArchivedCheckpoint, Error>(&bytes[..1]).is_err());
         let bytes = checkpoint::encode(&state).unwrap();
         assert_eq!(state, checkpoint::decode(&bytes).unwrap());
         assert_eq!(
@@ -186,8 +228,9 @@ fn median<T>(iterations: u32, mut run: impl FnMut() -> T) -> u128 {
 #[ignore = "release microbenchmark"]
 fn compare_codecs() {
     type Codec = (&'static str, fn(&State) -> Vec<u8>, fn(&[u8]) -> State);
-    let codecs: [Codec; 2] = [
+    let codecs: [Codec; 3] = [
         ("protobuf", protobuf, from_protobuf),
+        ("rkyv", archive, from_archive),
         (
             "postcard",
             |s| checkpoint::encode(s).unwrap(),
@@ -215,5 +258,8 @@ fn compare_codecs() {
             let dec = median(n, || decode(black_box(&bytes)));
             println!("{name} {codec} {} {enc} {dec}", bytes.len());
         }
+        let bytes = archive(&state);
+        let read = median(n, || peek(black_box(&bytes)));
+        println!("{name} rkyv_checked_peek_ns {read}");
     }
 }
