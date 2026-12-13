@@ -78,7 +78,7 @@ impl Workspace {
             .h(px(appearance::HEIGHT + 4.))
             .px(px(2.))
             .rounded_full()
-            .bg(appearance::track(c))
+            .bg(self.titlebar.track_fill(appearance::track(c)))
             .shadow(vec![BoxShadow::new(px(0.), px(1.), black().opacity(0.10)).blur_radius(px(2.)).inset()])
             .flex_initial()
             .min_w_0()

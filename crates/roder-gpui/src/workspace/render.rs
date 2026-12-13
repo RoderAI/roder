@@ -58,6 +58,9 @@ impl Render for Workspace {
             .map(|p| self.thread_pane(p, &sidebar, colors, cx));
         let mut body = div()
             .relative()
+            .bg(rgb(tab
+                .and_then(|t| t.frame.as_ref()?.background)
+                .map_or(GROUND, |color| crate::theme::color(color, GROUND))))
             .flex()
             .flex_1()
             .min_w_0()
@@ -130,9 +133,6 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(tab
-                .and_then(|t| t.frame.as_ref()?.background)
-                .map_or(GROUND, |color| crate::theme::color(color, GROUND))))
             .text_color(colors.ink)
             .when(
                 !field_focused && self.switcher.is_none() && !modal_threads,

@@ -46,6 +46,7 @@ struct Tab {
 }
 
 pub struct Workspace {
+    titlebar: crate::titlebar::Material,
     policy_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     ultra_track: Entity<effort::UltraTrack>,
     model_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -100,6 +101,7 @@ impl Workspace {
         cx.observe_window_activation(window, |app, window, cx| {
             if window.is_window_active() {
                 crate::motion::refresh(cx);
+                app.titlebar.refresh(window, cx);
                 app.reload_bookmarks();
                 app.labels.reload(app.dir.parent().unwrap());
                 app.refresh_visible_history();
@@ -125,6 +127,7 @@ impl Workspace {
         .detach();
         window.focus(&focus, cx);
         let mut app = Self {
+            titlebar: crate::titlebar::Material::new(window, cx),
             policy_anchor: Default::default(),
             model_anchor: Default::default(),
             ultra_track: cx.new(|_| effort::UltraTrack),

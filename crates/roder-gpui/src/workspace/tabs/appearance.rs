@@ -2,19 +2,12 @@
 use super::Label;
 use crate::icons::Icon;
 use crate::theme::{ChromeColors, luminance, readable_ink};
+use crate::titlebar::vertical;
 use crate::typography;
 use gpui::{prelude::*, *};
 use std::time::Duration;
 
 pub(super) const HEIGHT: f32 = 32.;
-
-fn vertical(top: Rgba, bottom: Rgba) -> Background {
-    linear_gradient(
-        180.,
-        linear_color_stop(top, 0.),
-        linear_color_stop(bottom, 1.),
-    )
-}
 
 pub(super) fn track(c: ChromeColors) -> Rgba {
     c.panel.blend(c.ink.opacity(0.05))
