@@ -75,6 +75,7 @@ impl Workspace {
             s.replace(range, text);
             return;
         }
+        self.selection.clear();
         if let Some(f) = self.editor() {
             let range = composition
                 .map(|c| c.replaced)

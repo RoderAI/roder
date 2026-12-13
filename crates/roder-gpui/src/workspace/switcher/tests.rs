@@ -1,0 +1,67 @@
+use super::{Choice, Page, Row, Switcher};
+
+fn update(title: &str, enabled: bool) -> Row {
+    (
+        Choice::Update { enabled },
+        title.into(),
+        "Roder Flash".into(),
+    )
+}
+
+#[test]
+fn update_search_prioritizes_the_command_and_keeps_real_host_matches() {
+    let mut switcher = Switcher {
+        hosts: vec!["updates.example".into()],
+        ..Default::default()
+    };
+    for query in [
+        "upda",
+        "update",
+        "updates",
+        "check for updates",
+        "update flash",
+    ] {
+        switcher.replace(Some(0..switcher.query.len()), query);
+        let mut rows = vec![(Choice::Tab(5), "Update Flash".into(), String::new())];
+        switcher.add_actions(query, &mut rows, Some(update("Check for Updates…", true)));
+        assert!(matches!(
+            rows[switcher.selected].0,
+            Choice::Update { enabled: true }
+        ));
+        assert!(matches!(rows[1].0, Choice::Tab(5)));
+        assert!(
+            !rows
+                .iter()
+                .any(|r| matches!(&r.0, Choice::Ssh(host) if host == query))
+        );
+        if query == "upda" {
+            assert!(matches!(&rows[2].0, Choice::Ssh(host) if host == "updates.example"));
+        }
+    }
+}
+
+#[test]
+fn update_search_tracks_checking_and_restart_and_respects_explicit_ssh() {
+    let mut switcher = Switcher::default();
+    switcher.replace(None, "update");
+    for (title, enabled) in [
+        ("Checking for Updates…", false),
+        ("Restart to Use Flash 1.2.3…", true),
+    ] {
+        let mut rows = Vec::new();
+        switcher.add_actions("update", &mut rows, Some(update(title, enabled)));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1, title);
+        assert_eq!(rows[0].0.enabled(), enabled);
+    }
+    switcher.open(Page::Ssh);
+    switcher.replace(None, "update");
+    let mut rows = Vec::new();
+    switcher.add_actions(
+        "update",
+        &mut rows,
+        Some(update("Check for Updates…", true)),
+    );
+    assert_eq!(rows.len(), 1);
+    assert!(matches!(&rows[0].0, Choice::Ssh(host) if host == "update"));
+}

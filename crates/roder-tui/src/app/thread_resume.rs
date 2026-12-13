@@ -1,4 +1,6 @@
 mod history;
+mod list;
+pub(super) use list::threads_list;
 #[cfg(test)]
 mod pagination_tests;
 #[cfg(test)]
@@ -6,37 +8,11 @@ mod tests;
 
 use roder_api::lifecycle::{TurnLifecycleSnapshot, TurnLifecycleState};
 use roder_protocol::{
-    Thread, ThreadHistoryReadParams, ThreadHistoryReadResult, ThreadItemStatus, ThreadListParams,
-    ThreadListResult, ThreadReadParams, ThreadReadResult, ThreadResumeParams, ThreadResumeResult,
+    Thread, ThreadHistoryReadParams, ThreadHistoryReadResult, ThreadItemStatus, ThreadReadParams,
+    ThreadReadResult, ThreadResumeParams, ThreadResumeResult,
 };
 
 use super::*;
-
-pub(super) async fn threads_list<C>(client: &C) -> anyhow::Result<Vec<Thread>>
-where
-    C: AppClient,
-{
-    let res = client
-        .send_request(JsonRpcRequest {
-            jsonrpc: "2.0".to_string(),
-            id: Some(serde_json::json!("thread/list")),
-            method: "thread/list".to_string(),
-            params: Some(
-                serde_json::to_value(ThreadListParams {
-                    limit: Some(100),
-                    cursor: None,
-                })
-                .unwrap(),
-            ),
-        })
-        .await;
-    let mut threads = decode_response::<ThreadListResult>(res)?.data;
-    threads.retain(|thread| {
-        !thread.preview.trim().is_empty() || !thread.name.as_deref().unwrap_or("").trim().is_empty()
-    });
-    threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
-    Ok(threads)
-}
 
 pub(super) async fn commands_list<C>(
     client: &C,
@@ -97,6 +73,7 @@ where
             self.voice.cancel();
             self.confirm_dialog = None;
             self.user_input_dialog = None;
+            self.pending_plan_exit = None;
             self.desktop_queue = Default::default();
             self.agent_activity = super::agent_activity::AgentActivityState::default();
             self.backend_ui.reset();
@@ -104,17 +81,15 @@ where
         }
         self.thread_id = thread_id.clone();
         self.active_turn_id = active_turn_id;
+        self.last_completed_turn = last_completed_turn(&thread, &lifecycle);
         self.active_turn_timer = TurnTimer::default();
         if self.active_turn_id.is_some() {
-            self.active_turn_timer.start(Instant::now());
-            self.progress.set(super::TerminalProgress::Working);
+            self.start_active_turn_timer(Instant::now());
         } else {
             self.progress.set(super::TerminalProgress::Idle);
         }
-        self.current_turn_input_tokens = 0;
-        self.current_turn_output_tokens = 0;
-        self.current_turn_reasoning_tokens = None;
-        self.current_turn_total_tokens = 0;
+        self.reset_active_turn_counters();
+        self.working_status.resume(&thread, &lifecycle);
         self.context_counter_hovered = false;
         self.tool_names.clear();
         self.exec_session_tools.clear();
@@ -124,17 +99,19 @@ where
         self.last_user_prompt = None;
         self.image_attachments.clear();
         self.timeline = TimelineState::default();
-        if self.ssh_workspace.is_some() {
-            self.ssh_workspace = Some(thread.cwd.clone());
+        if self.project_cwd().is_some() {
+            self.mention = Default::default();
             self.workspace_id = thread.workspace_id.clone();
             self.root_id = thread.root_id.clone();
+        }
+        if let super::state::ProjectRoot::Ssh(path) = &mut self.project {
+            path.clone_from(&thread.cwd);
             self.timeline
                 .set_image_origin(super::media::ImageOrigin::Ssh);
         } else {
             self.timeline
                 .set_image_origin(super::media::ImageOrigin::from_thread(&thread));
         }
-        self.resume_history = ResumeHistoryState::default();
 
         if !thread.model_provider.trim().is_empty() {
             self.provider = thread.model_provider.clone();
@@ -185,8 +162,11 @@ where
             .or_else(|| (!thread.preview.trim().is_empty()).then(|| thread.preview.clone()));
         self.thread_message_count = message_count_from_thread(&thread);
 
+        if self.thread_title.is_none() {
+            self.thread_title = title_from_thread(&thread);
+        }
         let mut seen = HashSet::new();
-        let items = take_unseen_items(thread.turns.as_deref().unwrap_or_default(), &mut seen);
+        let items = take_unseen_items(thread.turns.unwrap_or_default(), &mut seen);
         let item_count = items.len();
         let (older_items, visible_items) = split_resume_items(items, self.provider != "pi");
         self.resume_history = ResumeHistoryState {
@@ -195,15 +175,14 @@ where
             total_items: item_count,
             before,
             seen,
+            consumed_cursors: HashSet::new(),
+            revision: self.resume_history.revision.saturating_add(1),
+            error: None,
             pending: None,
         };
         self.replay_resume_items(&visible_items);
 
-        if self.thread_title.is_none() {
-            self.thread_title = title_from_thread(&thread);
-        }
-
-        self.timeline.push_resume_notice(format!(
+        self.timeline.push_terminal_notice(format!(
             "resumed thread {} with {item_count} {}saved item{}.",
             short_id(&thread_id),
             if self.resume_history.before.is_some() {
@@ -215,7 +194,7 @@ where
         ));
         if self.resume_history.has_older_items() {
             self.timeline
-                .push_resume_notice("scroll up to load older saved items.");
+                .push_terminal_notice("scroll up to load older saved items.");
         }
         if let Some(warning) = lifecycle_recovery_warning(&thread_id, &lifecycle) {
             self.timeline.push_system(warning);
@@ -231,9 +210,13 @@ where
     }
 
     pub(super) fn load_older_resume_history(&mut self) {
-        if self.focused_thread_id() != self.thread_id {
+        if self.focused_thread_id() != self.thread_id
+            || self.resume_history.pending.is_some()
+            || !self.resume_history.has_older_items()
+        {
             return;
         }
+        self.resume_history.error = None;
 
         if !self.resume_history.older_items.is_empty() {
             let batch_start = self
@@ -242,13 +225,12 @@ where
                 .len()
                 .saturating_sub(RESUME_OLDER_BATCH_ITEMS);
             let batch = self.resume_history.older_items.split_off(batch_start);
-            self.prepend_resume_batch(&batch);
+            self.prepend_resume_batch(batch);
+            self.resume_history.revision = self.resume_history.revision.saturating_add(1);
             return;
         }
 
-        if self.resume_history.pending.is_none()
-            && let Some(before) = self.resume_history.before.clone()
-        {
+        if let Some(before) = self.resume_history.before.clone() {
             let client = self.client.clone();
             let thread_id = self.thread_id.clone();
             self.resume_history.pending = Some(tokio::spawn(async move {
@@ -263,7 +245,7 @@ where
         }
     }
 
-    pub(super) async fn poll_older_resume_history(&mut self) -> bool {
+    pub(super) async fn poll_older_resume_history(&mut self, terminal: bool) -> bool {
         if !self
             .resume_history
             .pending
@@ -281,10 +263,16 @@ where
             .await
             .map_err(anyhow::Error::new)
             .and_then(|result| result);
+        self.resume_history.revision = self.resume_history.revision.saturating_add(1);
         if self.focused_thread_id() == self.thread_id {
             let result = result.and_then(|page| self.apply_older_resume_page(page));
             if let Err(error) = result {
-                self.record_error(format!("could not load older saved items: {error}"));
+                let message = format!("could not load older saved items: {error}");
+                if terminal {
+                    self.record_error(message);
+                } else {
+                    self.resume_history.error = Some(message);
+                }
             }
         }
         true
@@ -297,20 +285,26 @@ where
             .ok_or_else(|| anyhow::anyhow!("thread history is unavailable"))?;
         let before = page_cursor(page.has_more, page.before)?;
         anyhow::ensure!(
-            before.is_none() || before != self.resume_history.before,
+            before.as_ref().is_none_or(|next| {
+                Some(next) != self.resume_history.before.as_ref()
+                    && !self.resume_history.consumed_cursors.contains(next)
+            }),
             "history cursor did not advance"
         );
+        if let Some(previous) = self.resume_history.before.take() {
+            self.resume_history.consumed_cursors.insert(previous);
+        }
         self.resume_history.before = before;
         let batch = take_unseen_items(
-            thread.turns.as_deref().unwrap_or_default(),
+            thread.turns.unwrap_or_default(),
             &mut self.resume_history.seen,
         );
         self.resume_history.total_items += batch.len();
-        self.prepend_resume_batch(&batch);
+        self.prepend_resume_batch(batch);
         Ok(())
     }
 
-    fn prepend_resume_batch(&mut self, batch: &[Item]) {
+    fn prepend_resume_batch(&mut self, batch: Vec<Item>) {
         if batch.is_empty() {
             return;
         }
@@ -319,8 +313,8 @@ where
         let before_height =
             (self.timeline.last_viewport_height() > 0).then(|| self.timeline_rendered_height());
         let before_scroll = self.timeline.scroll_offset();
-        self.replay_older_resume_items(batch);
         self.resume_history.loaded_items += batch.len();
+        self.timeline.prepend_history(batch);
         if let Some(before_height) = before_height {
             let after_height = self.timeline_rendered_height();
             self.timeline.preserve_scroll_after_prepend(
@@ -333,12 +327,6 @@ where
     fn replay_resume_items(&mut self, items: &[Item]) {
         for item in items {
             self.push_item(item);
-        }
-    }
-
-    fn replay_older_resume_items(&mut self, items: &[Item]) {
-        for item in items.iter().rev() {
-            self.prepend_item(item);
         }
     }
 
@@ -360,7 +348,7 @@ where
                     text.clone(),
                     images.clone(),
                 ));
-                self.timeline.restore_user(display, images, false);
+                self.timeline.restore_user(display, images);
             }
             Item::AgentMessage { text, phase, .. } => {
                 self.timeline
@@ -419,62 +407,6 @@ where
         }
     }
 
-    fn prepend_item(&mut self, item: &Item) {
-        match item {
-            Item::UserMessage { text, images, .. } => {
-                self.timeline
-                    .restore_user(super::file_context::display(text), images, true);
-            }
-            Item::AgentMessage { text, phase, .. } => {
-                self.timeline.prepend_assistant(text.clone(), phase.clone());
-            }
-            Item::Reasoning {
-                content, summary, ..
-            } => {
-                let text = if content.is_empty() {
-                    reasoning_blocks_text(summary)
-                } else {
-                    reasoning_blocks_text(content)
-                };
-                if !text.trim().is_empty() {
-                    self.timeline.prepend_reasoning(text);
-                }
-            }
-            Item::ToolExecution {
-                id,
-                tool_name,
-                status,
-                input,
-                output,
-                error,
-                ..
-            } => {
-                if !is_stdin_tool(tool_name) {
-                    let arguments = input.as_ref().map(ToString::to_string).unwrap_or_default();
-                    self.timeline.prepend_saved_tool(
-                        format!("history:{id}"),
-                        ToolTimelineEntry::new(tool_name.clone(), arguments),
-                        *status,
-                        error.clone().or_else(|| output.clone()),
-                    );
-                }
-            }
-            Item::RoutingDecision { decision, .. } => {
-                self.timeline
-                    .prepend_system(routing_decision_summary(decision));
-            }
-            Item::Compaction { .. } => {}
-            Item::Error { message, .. } => {
-                self.timeline.prepend_error(message.clone());
-            }
-            Item::Raw { payload, .. } => {
-                if let Some(text) = payload.as_str().filter(|text| !text.trim().is_empty()) {
-                    self.timeline.prepend_system(text.to_string());
-                }
-            }
-        }
-    }
-
     pub(super) fn thread_exit_summary(&self) -> TuiExitSummary {
         let title = self
             .thread_title
@@ -491,5 +423,5 @@ where
     }
 }
 
-pub(super) use history::read_thread;
 use history::*;
+pub(super) use history::{read_thread, reasoning_blocks_text, routing_decision_summary};

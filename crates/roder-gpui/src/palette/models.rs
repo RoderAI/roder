@@ -1,5 +1,6 @@
 use crate::icons::{Icon, Tip};
 use crate::theme::ChromeColors;
+use crate::typography;
 use gpui::{prelude::*, *};
 use roder_tui::palette::PaletteItem;
 use std::collections::HashMap;
@@ -115,7 +116,7 @@ pub(super) fn row(
         .gap(px(10.))
         .items_center()
         .text_color(ink)
-        .text_size(px(13.5))
+        .text_size(px(typography::PRIMARY))
         .aria_selected(current)
         .when(focused, |d| {
             d.bg(colors.selected).border_color(ink.opacity(0.22))
@@ -140,7 +141,7 @@ pub(super) fn row(
                 div()
                     .truncate()
                     .max_w(relative(0.42))
-                    .text_size(px(12.))
+                    .text_size(px(typography::SMALL))
                     .text_color(if focused {
                         ink.opacity(0.75)
                     } else {

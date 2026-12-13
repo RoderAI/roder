@@ -42,7 +42,7 @@ where
 
     async fn knowledge_list(&mut self, kind: &str) {
         let params = KnowledgeListParams {
-            scope: Some(default_project_scope()),
+            scope: Some(default_project_scope(self.project_cwd())),
             kind: (!kind.is_empty()).then(|| roder_api::knowledge::KnowledgeKind::parse(kind)),
             tag: None,
             status: None,
@@ -78,7 +78,7 @@ where
 
     async fn knowledge_search(&mut self, text: &str) {
         let params = KnowledgeSearchParams {
-            scope: Some(default_project_scope()),
+            scope: Some(default_project_scope(self.project_cwd())),
             text: text.to_string(),
             kind: None,
             limit: Some(8),
@@ -165,9 +165,10 @@ async fn request<P: serde::Serialize, T: serde::de::DeserializeOwned>(
     decode_response(res)
 }
 
-fn default_project_scope() -> MemoryScope {
-    let project = std::env::current_dir()
-        .ok()
+fn default_project_scope(cwd: Option<&str>) -> MemoryScope {
+    let project = cwd
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
         .and_then(|path| {
             path.file_name()
                 .map(|name| name.to_string_lossy().to_string())

@@ -93,8 +93,9 @@ pub(super) async fn connect_remote(
     ))
 }
 
-pub(super) async fn current_branch() -> Option<String> {
+pub(super) async fn current_branch(project: &Path) -> Option<String> {
     let output = tokio::process::Command::new("git")
+        .current_dir(project)
         .args(["symbolic-ref", "--quiet", "--short", "HEAD"])
         .output()
         .await
@@ -106,11 +107,12 @@ pub(super) async fn current_branch() -> Option<String> {
 }
 
 pub(crate) async fn serve(args: &[String]) -> Result<()> {
-    let (_, _, dir) = config(args)?;
-    let (client, info) = ensure_server(args, &dir).await?;
+    let cwd = std::env::current_dir()?;
+    let (_, _, dir) = config(args, &cwd)?;
+    let (client, info) = ensure_server(args, &dir, &cwd).await?;
     remote_client_stdio::serve(
         client,
-        serde_json::json!({"endpoint":info,"cwd":std::env::current_dir()?, "branch":current_branch().await}),
+        serde_json::json!({"endpoint":info,"cwd":cwd, "branch":current_branch(&cwd).await}),
     )
     .await
 }

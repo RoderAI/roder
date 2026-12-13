@@ -1,5 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::style::{Color, Style};
+use ratatui::style::Color;
 use roder_api::policy_mode::PolicyMode;
 use tui_textarea::{CursorMove, TextArea, WrapMode};
 
@@ -60,7 +60,6 @@ pub(super) fn composer_textarea(theme: Theme) -> TextArea<'static> {
         },
     );
     composer.set_wrap_mode(WrapMode::WordOrGlyph);
-    composer.set_cursor_style(Style::default().fg(theme.text).bg(cursor_color(theme)));
     composer
 }
 
@@ -83,6 +82,28 @@ pub(super) fn composer_text(composer: &TextArea<'_>) -> String {
 pub(super) fn shell_command_from_input(input: &str) -> Option<String> {
     let command = input.strip_prefix('!')?.trim();
     (!command.is_empty()).then(|| command.to_string())
+}
+
+pub(super) fn native_edit(composer: &mut TextArea<'_>, key: KeyEvent) -> bool {
+    match (key.code, key.modifiers) {
+        (KeyCode::Backspace, KeyModifiers::SUPER) => {
+            if composer.is_empty() {
+                // Let the usual backspace handler remove the last attachment.
+                return false;
+            }
+            if composer.selection_range().is_some() || composer.cursor().1 != 0 {
+                composer.delete_line_by_head();
+            }
+        }
+        (KeyCode::Char('z' | 'Z'), mods) if mods == (KeyModifiers::SUPER | KeyModifiers::SHIFT) => {
+            composer.redo();
+        }
+        (KeyCode::Char('z'), KeyModifiers::SUPER) => {
+            composer.undo();
+        }
+        _ => return false,
+    }
+    true
 }
 
 pub(super) fn handle_composer_key(composer: &mut TextArea<'_>, key: KeyEvent) -> ComposerKeyAction {
@@ -112,7 +133,7 @@ pub(super) fn handle_composer_key(composer: &mut TextArea<'_>, key: KeyEvent) ->
     }
 }
 
-fn cursor_color(theme: Theme) -> Color {
+pub(super) fn cursor_color(theme: Theme) -> Color {
     theme.muted
 }
 
@@ -179,6 +200,26 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::style::Color;
+
+    #[test]
+    fn native_line_delete_and_undo_preserve_surrounding_text() {
+        let mut editor = TextArea::new(vec!["keep".into(), "erase here".into()]);
+        editor.move_cursor(CursorMove::Jump(1, 5));
+        let cmd = KeyModifiers::SUPER;
+        let delete = KeyEvent::new(KeyCode::Backspace, cmd);
+        assert!(!native_edit(&mut TextArea::default(), delete));
+        assert!(native_edit(&mut editor, delete));
+        assert_eq!(editor.lines(), ["keep", " here"]);
+        native_edit(&mut editor, delete);
+        assert_eq!(editor.lines(), ["keep", " here"]);
+        native_edit(&mut editor, KeyEvent::new(KeyCode::Char('z'), cmd));
+        assert_eq!(editor.lines(), ["keep", "erase here"]);
+        native_edit(
+            &mut editor,
+            KeyEvent::new(KeyCode::Char('z'), cmd | KeyModifiers::SHIFT),
+        );
+        assert_eq!(editor.lines(), ["keep", " here"]);
+    }
 
     #[test]
     fn composer_cursor_uses_gray_instead_of_selection_pink() {

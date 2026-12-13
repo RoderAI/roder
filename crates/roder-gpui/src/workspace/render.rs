@@ -2,122 +2,206 @@ use super::*;
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.selection.begin_frame();
+        self.prepare_transcript();
+        let sidebar = self.sidebar_layout(window, cx);
+        let modal_threads = self.compact_threads();
+        if modal_threads && !self.sidebar_focus.is_focused(window) {
+            window.focus(&self.sidebar_focus, cx);
+        }
+        if !self.sidebar_peek.is_open() && (!sidebar.overlay || sidebar.visible == px(0.)) {
+            self.mark_visible_reply_read(window);
+        }
+        let project_id = self.active_project_id();
+        let current = self.projects.iter().find(|p| p.id == project_id);
         let tab = self.tabs.iter().find(|t| t.id == self.active);
-        let remote = tab.and_then(|t| t.host.as_deref()).map(|target| {
-            let address = target.strip_prefix("ssh://").unwrap_or(target);
-            let host = address
-                .split('/')
-                .next()
-                .unwrap_or(address)
-                .trim_end_matches(':');
-            let cwd = tab.and_then(|t| t.frame.as_ref()?.remote_workspace.as_deref());
-            match cwd.and_then(|s| std::path::Path::new(s).file_name()) {
-                Some(dir) => format!("{}  ·  {host}", dir.to_string_lossy()),
-                None => host.to_owned(),
-            }
-        });
-        let project = remote.as_deref().unwrap_or(&self.project);
+        let mut picker = None;
         let colors = crate::theme::ChromeColors::new(tab.and_then(|t| t.frame.as_deref()));
         let field_focused = tab.and_then(|t| t.frame.as_ref()).is_some_and(|f| {
             f.composer_picker() != Some("effort")
                 && f.panel.as_ref().is_none_or(|p| p.field.is_some())
         });
-        let view = if self.switcher.is_some() {
-            crate::motion::fade_in(self.switcher_view(colors, cx), "switcher-enter")
-                .into_any_element()
+        // The switcher owns the text input handle while open. Keep the
+        // underlying fields mounted without registering the same focus twice.
+        let view_focus = if self.switcher.is_some() || modal_threads {
+            window
+                .use_state(cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
         } else {
-            match tab {
-                None => {
-                    window.remove_window();
-                    div().into_any_element()
-                }
-                Some(t) if t.error.is_some() => div()
-                    .p_4()
-                    .child(t.error.clone().unwrap_or_default())
-                    .when(t.host.is_some(), |d| {
-                        let id = t.id;
-                        d.child(control("retry-ssh", "Reconnect").on_click(cx.listener(
-                            move |app, _, w, cx| {
-                                if let Some(t) = app.tabs.iter().find(|t| t.id == id) {
-                                    let (host, saved) = (t.host.clone(), t.saved.clone());
-                                    app.add(host, saved, w, cx);
-                                    app.remove(id);
-                                }
-                            },
-                        )))
-                    })
-                    .into_any_element(),
-                Some(t) => match &t.frame {
-                    Some(f) if f.panel.as_ref().is_some_and(|p| !p.confirmation) => {
-                        crate::panels::panel(f, &self.focus, cx).into_any_element()
-                    }
-                    Some(f) if f.palette.is_some() && f.composer_picker().is_none() => {
-                        crate::motion::fade_in(
-                            crate::palette::panel(f.clone(), &self.scroll, &self.focus, cx),
-                            "commands-enter",
-                        )
-                        .into_any_element()
-                    }
-                    Some(f) => {
-                        let thread = crate::conversation::conversation(
-                            f.clone(),
-                            &t.chat_scroll,
-                            &self.focus,
-                            project,
-                            self,
-                            cx,
-                        )
-                        .relative();
-                        if f.panel.is_some() {
-                            thread
-                                .child(crate::panels::confirmation(f, cx))
-                                .into_any_element()
-                        } else if let Some(picker) = f.composer_picker() {
-                            thread
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .inset_0()
-                                        .occlude()
-                                        .id("dismiss-picker")
-                                        .on_click(cx.listener(|app, _, _, _| {
-                                            app.send(NativeInput::ClosePicker)
-                                        })),
-                                )
-                                .child(self.picker(t, f, picker, window, cx))
-                                .into_any_element()
-                        } else {
-                            thread.into_any_element()
-                        }
-                    }
-                    None => div().p_4().child("Opening thread…").into_any_element(),
-                },
-            }
+            self.focus.clone()
         };
-        let focus = self.focus.clone();
-        let entity = cx.entity();
-        let input = canvas(
-            |_, _, _| {},
-            move |bounds, _, w, cx| {
-                w.handle_input(&focus, ElementInputHandler::new(bounds, entity), cx);
+        let view = match tab {
+            None => {
+                window.remove_window();
+                div().into_any_element()
+            }
+            Some(t) if t.error.is_some() => div()
+                .p_4()
+                .child(t.error.clone().unwrap_or_default())
+                .map(|d| {
+                    let id = t.id;
+                    d.child(control("retry-ssh", "Reconnect").on_click(cx.listener(
+                        move |app, _, w, cx| {
+                            if let Some(t) = app.tabs.iter().find(|t| t.id == id) {
+                                let (project, saved) = (t.project_id, t.saved.clone());
+                                app.add(project, saved, w, cx);
+                                app.remove(id);
+                            }
+                        },
+                    )))
+                })
+                .into_any_element(),
+            Some(t) => match &t.frame {
+                Some(f) if f.panel.as_ref().is_some_and(|p| !p.confirmation) => {
+                    crate::panels::panel(f, &view_focus, cx).into_any_element()
+                }
+                Some(f) if f.palette.is_some() && f.composer_picker().is_none() => {
+                    crate::motion::fade_in(
+                        crate::palette::panel(f.clone(), &self.scroll, &view_focus, cx),
+                        "commands-enter",
+                    )
+                    .into_any_element()
+                }
+                Some(f) => {
+                    let thread = crate::conversation::conversation(
+                        f.clone(),
+                        crate::conversation::Viewport {
+                            scroll: &t.chat_scroll,
+                            history: &t.history,
+                            width: window.viewport_size().width
+                                - if sidebar.overlay {
+                                    px(0.)
+                                } else {
+                                    sidebar.visible
+                                },
+                        },
+                        &view_focus,
+                        self,
+                        window,
+                        cx,
+                    )
+                    .relative();
+                    if f.panel.is_some() {
+                        thread
+                            .child(crate::panels::confirmation(f, cx))
+                            .into_any_element()
+                    } else if let Some(picker_kind) = f.composer_picker() {
+                        picker = Some(
+                            self.picker(t, f, picker_kind, &view_focus, window, cx)
+                                .into_any_element(),
+                        );
+                        thread
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .occlude()
+                                    .id("dismiss-picker")
+                                    .on_click(cx.listener(|app, _, _, _| {
+                                        app.send(NativeInput::ClosePicker)
+                                    })),
+                            )
+                            .into_any_element()
+                    } else {
+                        thread.into_any_element()
+                    }
+                }
+                None => div().p_4().child("Opening thread…").into_any_element(),
             },
-        )
-        .absolute()
-        .left(px(18.))
-        .bottom(px(70.))
-        .w(px(12.))
-        .h(px(24.));
+        };
+        let pane = current
+            .filter(|_| sidebar.visible > px(0.))
+            .map(|p| self.thread_pane(p, &sidebar, colors, cx));
+        let mut body = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .w_full();
+        let conversation = div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(view);
+        body = match pane {
+            Some(pane) if sidebar.overlay => body
+                .child(conversation)
+                .child(
+                    div()
+                        .id("dismiss-threads")
+                        .absolute()
+                        .inset_0()
+                        .bg(gpui::black().opacity(0.3))
+                        .occlude()
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            if app.sidebar_visible {
+                                app.toggle_sidebar(w, cx);
+                            }
+                        })),
+                )
+                .child(pane.absolute().top_0().left_0()),
+            Some(pane) => body.child(pane).child(conversation),
+            None => body.child(conversation),
+        };
+        // Composer anchors use absolute window coordinates. Anchor the
+        // floating controls to the full body, even when the sidebar slides.
+        let body = body
+            .when(self.prefix.is_some(), |body| {
+                body.child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .left_2()
+                        .rounded_lg()
+                        .px_3()
+                        .py_2()
+                        .shadow_md()
+                        .bg(colors.panel)
+                        .text_size(px(crate::typography::UI))
+                        .text_color(colors.ink)
+                        .child("⌃A   C  New thread    N  Next project    P  Previous"),
+                )
+            })
+            .children(picker.filter(|_| !modal_threads))
+            .when_some(current, |body, project| {
+                self.with_thread_peek(body, project, colors, cx)
+            })
+            .when(self.switcher.is_some(), |body| {
+                let overlay =
+                    crate::motion::fade_in(self.switcher_view(colors, cx), "switcher-enter");
+                body.child(deferred(overlay).with_priority(1))
+            });
+        let input = self
+            .text_input_handler(cx)
+            .absolute()
+            .left(px(18.))
+            .bottom(px(70.))
+            .w(px(12.))
+            .h(px(24.));
+        let command_held = window.modifiers().platform;
         div()
             .id("workspace")
+            .on_modifiers_changed(cx.listener(move |_, event: &ModifiersChangedEvent, _, cx| {
+                if event.modifiers.platform != command_held {
+                    cx.notify();
+                }
+            }))
+            .text_size(px(crate::typography::PRIMARY))
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(GROUND))
+            .bg(rgb(tab
+                .and_then(|t| t.frame.as_ref()?.background)
+                .map_or(GROUND, |color| crate::theme::color(color, GROUND))))
             .text_color(colors.ink)
-            .when(!field_focused && self.switcher.is_none(), |d| {
-                d.track_focus(&self.focus)
-            })
+            .when(
+                !field_focused && self.switcher.is_none() && !modal_threads,
+                |d| d.track_focus(&self.focus),
+            )
             .on_action(
                 cx.listener(|app, _: &crate::app_menu::OpenFolder, window, cx| {
                     app.open_folder(window, cx);
@@ -126,30 +210,39 @@ impl Render for Workspace {
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(|app, e: &KeyUpEvent, _, _| {
                 if app.switcher.is_none()
+                    && !app.compact_threads()
                     && let Some(event) = input::key(&e.keystroke, KeyEventKind::Release)
                 {
                     app.event(event);
                 }
             }))
             .child(self.tab_bar(colors, window, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(view),
-            )
+            .child(body)
             .when(
-                self.switcher.is_some()
-                    || tab.and_then(|t| t.frame.as_ref()?.composer_picker()) != Some("effort"),
+                self.switcher.is_none()
+                    && !modal_threads
+                    && tab.and_then(|t| t.frame.as_ref()?.composer_picker()) != Some("effort"),
                 |d| d.child(input),
             )
+            .map(|root| self.project_menu_overlay(root, colors, cx))
     }
 }
 
 impl Workspace {
+    pub(super) fn text_input_handler(
+        &self,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + Styled + use<> {
+        let focus = self.focus.clone();
+        let entity = cx.entity();
+        canvas(
+            |_, _, _| {},
+            move |bounds, _, w, cx| {
+                w.handle_input(&focus, ElementInputHandler::new(bounds, entity), cx);
+            },
+        )
+    }
+
     pub(crate) fn picker_anchor(
         anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
         open: bool,
@@ -180,6 +273,7 @@ impl Workspace {
         tab: &Tab,
         frame: &Arc<NativeViewState>,
         kind: &str,
+        focus: &FocusHandle,
         window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -221,7 +315,7 @@ impl Workspace {
             .border_color(colors.border);
         let popup = if effort {
             popup
-                .when(!frame.custom_theme, |d| {
+                .when(!frame.custom_theme(), |d| {
                     d.bg(rgb(0x2c2c2b)).border_color(rgb(0x494947))
                 })
                 .child(self.effort_view(tab, frame, cx))
@@ -236,7 +330,7 @@ impl Workspace {
             popup.h(height).child(crate::palette::panel(
                 frame.clone(),
                 &self.scroll,
-                &self.focus,
+                focus,
                 cx,
             ))
         };

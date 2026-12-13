@@ -389,13 +389,6 @@ where
     }
 
     pub(in crate::app) fn record_provider_metadata(&mut self, metadata: &serde_json::Value) {
-        if self.agent_backend == AgentBackendChoice::ClaudeCode
-            && let Some(caption) = metadata
-                .get("claude_code_working_status")
-                .and_then(serde_json::Value::as_str)
-        {
-            self.working_status_override = Some(caption.to_owned());
-        }
         if let Some(tokens) = reasoning_tokens_from_provider_metadata(metadata) {
             self.current_turn_reasoning_tokens = Some(
                 self.current_turn_reasoning_tokens

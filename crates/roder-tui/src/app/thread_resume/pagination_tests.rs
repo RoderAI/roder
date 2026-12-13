@@ -5,7 +5,7 @@ use roder_protocol::{JsonRpcError, JsonRpcNotification, JsonRpcResponse};
 use tokio::sync::{Notify, broadcast};
 
 use super::*;
-use crate::app::tests::{test_app_with_client, test_thread_with_items};
+use crate::app::tests::{test_app, test_app_with_client, test_members, test_thread_with_items};
 
 #[derive(Clone)]
 struct HistoryClient {
@@ -121,6 +121,144 @@ fn user(id: impl ToString, text: impl ToString) -> Item {
     }
 }
 
+async fn finish_history(app: &mut TuiApp<HistoryClient>, terminal: bool) {
+    app.client.release.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !app.poll_older_resume_history(terminal).await {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("page should settle");
+}
+
+#[tokio::test]
+async fn native_history_retry_and_overlap_release_the_gate_without_new_rows() {
+    let id = "paged-thread";
+    let latest = test_thread_with_items(id, vec![user(1, "saved prompt")]);
+    let client = HistoryClient::new(latest.clone(), test_thread_with_items("wrong", vec![]));
+    let server = Arc::new(AppServer::new(Arc::new(
+        roder_core::Runtime::fake().expect("fake runtime"),
+    )));
+    let mut app = test_app_with_client(client, server);
+    app.load_thread(id.into()).await;
+    let (mut host, _port) = NativeSurface::new();
+    let request = || NativeInput::MoreHistory { thread: id.into() };
+    let initial = app.native_view_state();
+    assert!(initial.older_history);
+    app.handle_native_command(
+        NativeInput::MoreHistory {
+            thread: "stale".into(),
+        },
+        &mut host,
+    )
+    .await;
+    assert!(!app.native_view_state().history_loading);
+    app.handle_native_command(request(), &mut host).await;
+    app.handle_native_command(request(), &mut host).await;
+    assert!(app.native_view_state().history_loading);
+    finish_history(&mut app, false).await;
+    let failed = app.native_view_state();
+    assert!(!failed.history_loading);
+    assert!(failed.older_history);
+    assert!(failed.history_error.is_some());
+    assert!(failed.history_revision > initial.history_revision);
+    assert_eq!(
+        app.client.methods(),
+        ["thread/resume", "thread/state", "thread/history/read"]
+    );
+    app.client.older = latest;
+    app.handle_native_command(request(), &mut host).await;
+    assert!(app.native_view_state().history_error.is_none());
+    finish_history(&mut app, false).await;
+    let settled = app.native_view_state();
+    assert!(!settled.history_loading);
+    assert!(!settled.older_history);
+    assert!(settled.history_error.is_none());
+    assert!(settled.history_revision > failed.history_revision);
+    assert_eq!(settled.loaded_history_items, initial.loaded_history_items);
+    assert_eq!(app.timeline.native_messages(app.theme).len(), 1);
+}
+
+#[tokio::test]
+async fn focus_change_during_prefetch_does_not_consume_or_misroute_the_page() {
+    let id = "thread-lead";
+    let client = HistoryClient::new(
+        test_thread_with_items(id, vec![user(1, "recent")]),
+        test_thread_with_items(id, vec![user(0, "old")]),
+    );
+    let server = Arc::new(AppServer::new(Arc::new(
+        roder_core::Runtime::fake().expect("fake runtime"),
+    )));
+    let mut app = test_app_with_client(client, server);
+    app.load_thread(id.into()).await;
+    app.team_ui.set_team("team".into(), test_members());
+    let original = app.native_view_state();
+    app.load_older_resume_history();
+    app.cycle_team_focus(true);
+    assert!(!app.native_view_state().history_loading);
+    finish_history(&mut app, false).await;
+    assert!(app.timeline.native_messages(app.theme).is_empty());
+    app.cycle_team_focus(false);
+    let returned = app.native_view_state();
+    assert!(returned.older_history);
+    assert!(returned.history_revision > original.history_revision);
+    assert_eq!(returned.loaded_history_items, 1);
+    app.load_older_resume_history();
+    finish_history(&mut app, false).await;
+    assert_eq!(app.timeline.native_messages(app.theme)[0].text, "old");
+    assert!(!app.native_view_state().older_history);
+}
+
+#[tokio::test]
+async fn native_history_in_memory_batch_only_applies_to_the_focused_session() {
+    let mut app = test_app();
+    let id = "thread-lead";
+    let count = RESUME_VISIBLE_TAIL_ITEMS + 2;
+    app.apply_thread(test_thread_with_items(
+        id,
+        (0..count).map(|index| user(index, index)).collect(),
+    ));
+    app.team_ui.set_team("team".into(), test_members());
+    let (mut host, _port) = NativeSurface::new();
+    let request = || NativeInput::MoreHistory { thread: id.into() };
+    let original = app.native_view_state();
+    assert!(original.older_history);
+    app.cycle_team_focus(true);
+    let other = app.native_view_state();
+    assert!(!other.older_history);
+    assert_eq!(other.loaded_history_items, 0);
+    app.handle_native_command(request(), &mut host).await;
+    assert_eq!(app.resume_history.loaded_items, RESUME_VISIBLE_TAIL_ITEMS);
+    app.cycle_team_focus(false);
+    app.handle_native_command(request(), &mut host).await;
+    let loaded = app.native_view_state();
+    assert_eq!(loaded.loaded_history_items, count);
+    assert!(loaded.history_revision > original.history_revision);
+    assert!(!loaded.history_loading);
+    assert!(!loaded.older_history);
+    let rows = app.timeline.native_messages(app.theme);
+    assert_eq!(rows[0].text, "0");
+    assert_eq!(rows[1].text, "1");
+    assert_eq!(rows[2].text, "2");
+}
+
+#[test]
+fn empty_pages_may_advance_but_never_cycle() {
+    let mut app = test_app();
+    let id = app.thread_id.clone();
+    app.resume_history.before = Some("one".into());
+    let page = |cursor: &str| ThreadHistoryReadResult {
+        thread: Some(test_thread_with_items(&id, vec![])),
+        before: Some(cursor.into()),
+        has_more: true,
+    };
+    app.apply_older_resume_page(page("two")).unwrap();
+    assert!(app.apply_older_resume_page(page("one")).is_err());
+    assert!(app.apply_older_resume_page(page("two")).is_err());
+    assert_eq!(app.resume_history.before.as_deref(), Some("two"));
+}
+
 #[tokio::test]
 async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
     let id = "paged-thread";
@@ -174,14 +312,7 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
         .unwrap();
     app.timeline
         .push_assistant_delta_immediate("live output while page is pending", None);
-    client.release.notify_one();
-    tokio::time::timeout(Duration::from_secs(2), async {
-        while !app.poll_older_resume_history().await {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    finish_history(&mut app, true).await;
 
     assert_eq!(
         client.methods(),

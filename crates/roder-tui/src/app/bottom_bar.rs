@@ -95,8 +95,8 @@ impl<C: AppClient> TuiApp<C> {
     fn working_spans(&self) -> Vec<Span<'static>> {
         let elapsed = self.active_turn_timer.elapsed(Instant::now());
         let status = self
-            .working_status_override
-            .as_deref()
+            .working_status
+            .terminal_label()
             .unwrap_or_else(|| working_status_label(self.compaction_active));
         let mut spans = vec![Span::styled(
             format!(

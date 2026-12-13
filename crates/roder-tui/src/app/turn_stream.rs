@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(test)]
+mod status_tests;
+
 impl<C> TuiApp<C>
 where
     C: AppClient,
@@ -38,6 +41,14 @@ where
             self.last_event_at = now;
             self.observe_prompt_admission(&envelope.event);
             if self.route_background_agent_event(&envelope.event) {
+                // Delegated requests share our dialogs, but their terminal
+                // events never reach the foreground turn handler.
+                match &envelope.event {
+                    RoderEvent::TurnCompleted(ev) => self.clear_prompts_for_turn(&ev.turn_id),
+                    RoderEvent::TurnInterrupted(ev) => self.clear_prompts_for_turn(&ev.turn_id),
+                    RoderEvent::TurnFailed(ev) => self.clear_prompts_for_turn(&ev.turn_id),
+                    _ => {}
+                }
                 needs_redraw = true;
                 continue;
             }
@@ -61,13 +72,13 @@ where
         needs_redraw
     }
 
-    fn reset_active_turn_counters(&mut self) {
+    pub(in crate::app) fn reset_active_turn_counters(&mut self) {
         self.current_turn_input_tokens = 0;
         self.current_turn_output_tokens = 0;
         self.current_turn_reasoning_tokens = None;
         self.current_turn_total_tokens = 0;
         self.clear_compaction_progress();
-        self.working_status_override = None;
+        self.working_status = Default::default();
     }
 
     async fn handle_server_event(&mut self, event: RoderEvent, now: Instant) {
@@ -82,8 +93,7 @@ where
                 }
                 self.active_turn_id = Some(ev.turn_id);
                 self.lagged_during_active_turn = false;
-                self.active_turn_timer.start(now);
-                self.progress.set(TerminalProgress::Working);
+                self.start_active_turn_timer(now);
                 self.context_breakdown.begin_turn();
                 self.reset_active_turn_counters();
             }
@@ -108,28 +118,15 @@ where
             RoderEvent::TurnLifecycleUpdated(ev)
                 if self.active_turn_id.as_deref() == Some(&ev.turn_id) =>
             {
-                match (ev.state, ev.cleanup) {
-                    (
-                        roder_api::lifecycle::TurnLifecycleState::InterruptRequested,
-                        roder_api::lifecycle::TurnCleanupState::TimedOut,
-                    ) => {
-                        self.working_status_override =
-                            Some("Cleanup timed out — recovery needed".to_string());
-                    }
-                    (roder_api::lifecycle::TurnLifecycleState::InterruptRequested, _) => {
-                        self.working_status_override =
-                            Some("Interrupt requested — cleaning up".to_string());
-                    }
-                    _ => {}
-                }
+                self.working_status.lifecycle(&ev);
             }
             RoderEvent::TurnCompleted(ev)
                 if self.active_turn_id.as_deref() == Some(&ev.turn_id) =>
             {
-                self.clear_user_input_for_turn(&ev.turn_id);
+                self.clear_prompts_for_turn(&ev.turn_id);
                 self.flush_streaming_animation_for_thread(&ev.thread_id);
                 let elapsed = self.active_turn_timer.finish(now);
-                self.active_turn_id = None;
+                self.last_completed_turn = self.active_turn_id.take();
                 self.lagged_during_active_turn = false;
                 self.progress.set(TerminalProgress::Done);
                 self.timeline.push_turn_completed(TurnCompletedSummary {
@@ -145,7 +142,7 @@ where
             RoderEvent::TurnInterrupted(ev)
                 if self.active_turn_id.as_deref() == Some(&ev.turn_id) =>
             {
-                self.clear_user_input_for_turn(&ev.turn_id);
+                self.clear_prompts_for_turn(&ev.turn_id);
                 self.flush_streaming_animation_for_thread(&ev.thread_id);
                 self.active_turn_id = None;
                 self.lagged_during_active_turn = false;
@@ -172,10 +169,15 @@ where
             }
             RoderEvent::InferenceEventReceived(ev) => {
                 self.team_ui.record_thread_activity(&ev.thread_id);
+                if ev.thread_id == self.thread_id
+                    && self.active_turn_id.as_ref() == Some(&ev.turn_id)
+                {
+                    self.working_status.observe(&ev.event, self.agent_backend);
+                }
                 self.handle_inference_event(&ev.thread_id, ev.event);
             }
             RoderEvent::TurnFailed(ev) => {
-                self.clear_user_input_for_turn(&ev.turn_id);
+                self.clear_prompts_for_turn(&ev.turn_id);
                 self.flush_streaming_animation_for_thread(&ev.thread_id);
                 if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
                     self.active_turn_id = None;
@@ -225,11 +227,6 @@ where
                 PolicyDecision::Allowed | PolicyDecision::AutoApproved { .. } => {}
             },
             RoderEvent::ApprovalRequested(ev) => {
-                if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
-                    self.active_turn_timer.pause(now);
-                    self.progress
-                        .set(TerminalProgress::Paused(WaitKind::Permission));
-                }
                 if ev.thread_id == self.thread_id {
                     self.record_tool_requested_with_id(
                         ev.tool_id,
@@ -237,19 +234,16 @@ where
                     );
                 }
                 self.confirm_dialog = Some(ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+                    turn_id: ev.turn_id,
                     approval_id: ev.approval_id,
                     tool_name: ev.tool_name,
                     reason: ev.reason,
                 }));
+                self.sync_active_turn_wait(now);
             }
             RoderEvent::ApprovalResolved(ev) => {
                 self.clear_tool_approval_dialog(&ev.approval_id);
-                if self.active_turn_id.as_deref() == Some(&ev.turn_id)
-                    && self.progress.desired() == TerminalProgress::Paused(WaitKind::Permission)
-                {
-                    self.active_turn_timer.resume(now);
-                    self.progress.set(TerminalProgress::Working);
-                }
+                self.sync_active_turn_wait(now);
                 if ev.thread_id == self.thread_id
                     && (!ev.approved || self.agent_backend == AgentBackendChoice::ClaudeCode)
                 {
@@ -279,12 +273,8 @@ where
                     &ev.questions,
                 ) {
                     Some(dialog) => {
-                        if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
-                            self.active_turn_timer.pause(now);
-                            self.progress
-                                .set(TerminalProgress::Paused(WaitKind::Question));
-                        }
                         self.user_input_dialog = Some(dialog);
+                        self.sync_active_turn_wait(now);
                     }
                     None => {
                         // No answerable questions: resolve immediately with
@@ -309,12 +299,7 @@ where
                 {
                     self.user_input_dialog = None;
                 }
-                if self.active_turn_id.as_deref() == Some(&ev.turn_id)
-                    && self.progress.desired() == TerminalProgress::Paused(WaitKind::Question)
-                {
-                    self.active_turn_timer.resume(now);
-                    self.progress.set(TerminalProgress::Working);
-                }
+                self.sync_active_turn_wait(now);
                 if ev.thread_id == self.thread_id && self.remote_panel.is_attached() {
                     self.refresh_thread_state().await;
                 }
@@ -452,7 +437,6 @@ where
                 if let Some(timeline) = self.team_timeline_for_thread_mut(thread_id) {
                     timeline.push_reasoning_delta_streaming(&delta.text);
                 } else {
-                    self.update_working_status_from_reasoning(&delta.text);
                     self.timeline.push_reasoning_delta_streaming(&delta.text);
                 }
             }

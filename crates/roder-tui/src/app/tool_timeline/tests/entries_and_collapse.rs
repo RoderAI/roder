@@ -1,17 +1,52 @@
 use super::*;
 
 #[test]
-fn native_resume_chrome_replaces_only_the_terminal_history_notices() {
+fn native_transcript_skips_terminal_notices_but_keeps_warnings_and_errors() {
     let mut timeline = TimelineState::default();
-    timeline.push_resume_notice("resumed thread abc with 3 saved items.");
+    timeline.push_terminal_notice("resumed thread abc with 3 saved items.");
+    timeline.push_terminal_notice("switched model to mock with reasoning ultra.");
+    timeline.push_terminal_notice("switched model to mock with reasoning medium.");
     timeline.push_system("Recovery warning");
+    timeline.push_error("model/select failed");
     let native = timeline.native_messages(dark_theme());
-    assert_eq!(native.len(), 1);
+    assert_eq!(native.len(), 2);
     assert_eq!(native[0].text, "Recovery warning");
+    assert_eq!(native[1].text, "model/select failed");
+    let terminal = rendered_lines(&mut timeline).join("\n");
+    assert!(terminal.contains("resumed thread abc"));
+    assert!(terminal.contains("reasoning ultra"));
+    assert!(terminal.contains("reasoning medium"));
+}
+
+#[test]
+fn native_transcript_skips_thinking_between_tools_and_preserves_assistant_text() {
+    let mut timeline = TimelineState::default();
+    timeline.prepend_history(vec![roder_protocol::Item::Reasoning {
+        id: "earlier".into(),
+        content: vec!["Earlier heading".into()],
+        summary: Vec::new(),
+        status: None,
+    }]);
+    record_tool(&mut timeline, "one", "read_file", "{}");
+    timeline.push_reasoning_delta("**Checking paths**\n\nComparing folders.");
+    record_tool(&mut timeline, "two", "read_file", "{}");
+    timeline.push_assistant_delta_immediate("Reasoning is a normal word.", None);
+
+    let rows = timeline.native_messages(dark_theme());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].tools.len(), 2);
+    assert_eq!(rows[0].tools[0].id, "one");
+    assert_eq!(rows[0].tools[1].id, "two");
+    assert_eq!(rows[1].role, "Roder");
+    assert_eq!(rows[1].text, "Reasoning is a normal word.");
+    assert_eq!(
+        timeline.latest_reasoning_heading().as_deref(),
+        Some("Checking paths")
+    );
     assert!(
         rendered_lines(&mut timeline)
             .iter()
-            .any(|line| line.contains("resumed thread abc"))
+            .any(|line| line.contains("Comparing folders."))
     );
 }
 

@@ -272,7 +272,7 @@ pub async fn run_provider_setup(
         return Ok(true);
     }
     let mut terminal = SetupTerminal::enter()?;
-    let theme = Theme::for_terminal_themed();
+    let theme = Theme::for_terminal_themed(&crate::theme::discovery::default_directories());
     let mut model = Model::new(initial);
     let mut reader = Some(EventStream::new());
     let mut worker = Worker::default();

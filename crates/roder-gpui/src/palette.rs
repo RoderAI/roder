@@ -1,5 +1,6 @@
 pub(crate) mod models;
 
+use crate::typography;
 use crate::{
     icons::Icon,
     theme,
@@ -118,7 +119,7 @@ pub fn panel(
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .text_size(px(14.))
+                                .text_size(px(typography::PRIMARY))
                                 .child(
                                     div()
                                         .flex_1()
@@ -132,7 +133,7 @@ pub fn panel(
                             d.child(
                                 div()
                                     .truncate()
-                                    .text_size(px(12.))
+                                    .text_size(px(typography::SMALL))
                                     .text_color(if p.selected == i {
                                         colors.selected_ink
                                     } else {
@@ -178,10 +179,10 @@ pub fn panel(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(16.))
+                        .text_size(px(typography::BODY))
                         .text_color(colors.ink)
                         .when(models, |d| {
-                            d.text_size(px(14.))
+                            d.text_size(px(typography::PRIMARY))
                                 .when(show_placeholder, |d| d.text_color(colors.muted))
                         })
                         .child(query),
@@ -189,7 +190,9 @@ pub fn panel(
                 .child(
                     control("dismiss", "Esc")
                         .aria_label(dismiss)
-                        .when(models, |d| d.text_color(colors.muted).text_size(px(12.)))
+                        .when(models, |d| {
+                            d.text_color(colors.muted).text_size(px(typography::SMALL))
+                        })
                         .on_click(cx.listener(|app, _, _, _| {
                             app.event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
                         })),
@@ -213,7 +216,7 @@ pub fn panel(
                         .when(count == 0, |d| {
                             d.justify_center()
                                 .px_2()
-                                .text_sm()
+                                .text_size(px(typography::PRIMARY))
                                 .text_color(colors.muted)
                                 .child(empty_message)
                         }),

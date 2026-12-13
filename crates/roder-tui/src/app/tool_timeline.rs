@@ -1,4 +1,5 @@
 mod args;
+mod history;
 #[cfg(test)]
 mod image_origin_tests;
 mod interaction;
@@ -13,7 +14,9 @@ mod shell_summary;
 pub(super) use shell_summary::command_display_lines;
 mod source_copy;
 mod stored_images;
-pub(in crate::app) use stored_images::{cache_attachment, cache_inline};
+pub(in crate::app) use stored_images::{
+    StoredImages, cache_attachment, cache_clipboard_image, cache_inline,
+};
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -103,7 +106,7 @@ enum TimelineItemKind {
     Assistant(AssistantMessage),
     Reasoning(AnimatedMessage),
     System(String),
-    ResumeNotice(String),
+    TerminalNotice(String),
     TurnCompleted(TurnCompletedSummary),
     Error(String),
     Shell(String),
@@ -345,6 +348,7 @@ pub(super) struct TimelineState {
     subagent_trace_indices: HashMap<SubagentTraceId, usize>,
     plan_review_indices: HashMap<String, usize>,
     render_cache: Option<TimelineRenderCache>,
+    native_cache: std::sync::Mutex<Option<native::Snapshot>>,
     render_dirty_from: Option<usize>,
     streaming_item: Option<usize>,
     selected: Option<usize>,

@@ -111,6 +111,7 @@ fn write_stdin_started_without_args_stays_hidden_and_updates_exec_row() {
 #[test]
 fn tool_approval_dialog_matches_only_matching_approval_id() {
     let approval = ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+        turn_id: "turn-1".into(),
         approval_id: "approval-1".to_string(),
         tool_name: "write_file".to_string(),
         reason: None,
@@ -356,7 +357,8 @@ fn reasoning_heading_parses_for_working_status_override() {
 fn working_footer_uses_override_until_turn_reset() {
     let mut app = test_app();
     app.active_turn_id = Some("turn-test".to_string());
-    app.update_working_status_from_reasoning("**Inspect recent changes**\n\nChecking files.");
+    app.working_status
+        .push_delta("**Inspect recent changes**\n\nChecking files.");
 
     let mut buffer = Buffer::empty(Rect::new(0, 0, 100, 1));
     app.footer().render(buffer.area, &mut buffer);
@@ -366,7 +368,7 @@ fn working_footer_uses_override_until_turn_reset() {
         .collect::<String>();
     assert!(line.contains("Inspect recent changes"));
 
-    app.working_status_override = None;
+    app.reset_active_turn_counters();
     let mut buffer = Buffer::empty(Rect::new(0, 0, 100, 1));
     app.footer().render(buffer.area, &mut buffer);
     let line = buffer_row_cells(&buffer, 0)

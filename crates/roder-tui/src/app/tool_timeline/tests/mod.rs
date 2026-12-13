@@ -2,6 +2,7 @@ mod diffs_and_markdown;
 mod entries_and_collapse;
 mod fuzz_rendering;
 mod interaction_and_shell;
+mod native_history;
 mod streaming_and_reasoning;
 mod virtualization_and_regions;
 

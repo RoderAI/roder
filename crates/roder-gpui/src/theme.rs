@@ -42,7 +42,7 @@ pub fn color(value: Color, default: u32) -> u32 {
     }
 }
 
-fn luminance(color: gpui::Rgba) -> f32 {
+pub(crate) fn luminance(color: gpui::Rgba) -> f32 {
     let linear = |channel: f32| {
         if channel <= 0.04045 {
             channel / 12.92
@@ -53,13 +53,17 @@ fn luminance(color: gpui::Rgba) -> f32 {
     0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
 }
 
-fn contrast(a: f32, b: f32) -> f32 {
+pub(crate) fn contrast(a: f32, b: f32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 // Retain the intended hue where possible. On mid-tone themes even the
 // higher-contrast variant can need some white or black to stay legible.
-fn readable_ink(background: gpui::Rgba, light: gpui::Rgba, dark: gpui::Rgba) -> gpui::Rgba {
+pub(crate) fn readable_ink(
+    background: gpui::Rgba,
+    light: gpui::Rgba,
+    dark: gpui::Rgba,
+) -> gpui::Rgba {
     let surface = luminance(background);
     let (ink, target) = if contrast(surface, 0.) > contrast(surface, 1.) {
         (dark, gpui::rgb(0))
@@ -90,7 +94,7 @@ pub struct ChromeColors {
 }
 impl ChromeColors {
     pub fn new(frame: Option<&roder_tui::NativeViewState>) -> Self {
-        if frame.is_none_or(|f| !f.custom_theme) {
+        if frame.is_none_or(|f| !f.custom_theme()) {
             return Self {
                 panel: gpui::rgb(0x252422),
                 border: gpui::rgb(0x403e3a),
@@ -119,6 +123,10 @@ impl ChromeColors {
         }
     }
 
+    pub(crate) fn composer_placeholder(self) -> gpui::Rgba {
+        readable_ink(self.selected, self.muted, self.muted)
+    }
+
     pub(crate) fn effort_color(self, effort: &str) -> gpui::Rgba {
         match effort {
             "ultra" => ultra_color(self.panel),
@@ -138,6 +146,21 @@ impl ChromeColors {
 mod tests {
     use super::{ChromeColors, contrast, luminance};
     use gpui::rgb;
+
+    #[test]
+    fn high_contrast_placeholder_stays_readable_on_a_white_composer() {
+        let colors = ChromeColors {
+            selected: rgb(0xffffff),
+            muted: rgb(0xffff00),
+            ..ChromeColors::new(None)
+        };
+        assert!(
+            contrast(
+                luminance(colors.composer_placeholder()),
+                luminance(colors.selected)
+            ) >= 4.5
+        );
+    }
 
     #[test]
     fn effort_labels_follow_the_background_of_each_surface() {

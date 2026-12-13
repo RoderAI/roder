@@ -1,12 +1,12 @@
 use roder_app_server::{AppServer, agent_node::server::NodeLocalControl};
 use roder_protocol::{JsonRpcError, JsonRpcRequest, JsonRpcResponse};
 use roder_tui::RemotePanelController;
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 use tokio::sync::Mutex;
 
 pub(super) struct DaemonPairing {
     panel: Mutex<RemotePanelController>,
-    queue: Arc<super::queue::Queue>,
+    pub(super) queue: super::queue::Queue,
 }
 impl DaemonPairing {
     pub async fn can_restart(&self) -> bool {
@@ -20,7 +20,7 @@ impl DaemonPairing {
                 == 0
     }
 
-    pub async fn new(server: Arc<AppServer>) -> anyhow::Result<Arc<Self>> {
+    pub async fn new(server: Arc<AppServer>, dir: &Path) -> anyhow::Result<Arc<Self>> {
         let mut panel = RemotePanelController::new(
             Some(server.clone()),
             Some(std::env::current_dir()?.display().to_string()),
@@ -32,7 +32,7 @@ impl DaemonPairing {
         }
         Ok(Arc::new(Self {
             panel: Mutex::new(panel),
-            queue: super::queue::Queue::new(server),
+            queue: super::queue::Queue::open(server, &dir.join("queue.sqlite3"))?,
         }))
     }
 }

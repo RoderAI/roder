@@ -1,5 +1,48 @@
 use super::*;
 
+/// Project identity for the controller. Only the terminal follows process cwd.
+#[derive(Default)]
+pub(super) enum ProjectRoot {
+    #[default]
+    Process,
+    Local(String),
+    Ssh(String),
+}
+
+impl ProjectRoot {
+    pub(super) fn cwd(&self) -> Option<&str> {
+        match self {
+            Self::Process => None,
+            Self::Local(path) | Self::Ssh(path) => Some(path),
+        }
+    }
+
+    pub(super) fn ssh_path(&self) -> Option<&str> {
+        match self {
+            Self::Ssh(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    pub(super) fn local_dir(&self) -> Option<PathBuf> {
+        match self {
+            Self::Process => std::env::current_dir().ok(),
+            Self::Local(path) => Some(PathBuf::from(path)),
+            Self::Ssh(_) => None,
+        }
+    }
+
+    pub(super) fn theme_directories(&self) -> Vec<PathBuf> {
+        let local = self.local_dir();
+        match self {
+            Self::Process => crate::theme::discovery::directories_for(local.as_deref()),
+            Self::Local(_) | Self::Ssh(_) => {
+                crate::theme::discovery::flash_directories(local.as_deref())
+            }
+        }
+    }
+}
+
 pub struct TuiApp<C>
 where
     C: AppClient,
@@ -7,16 +50,17 @@ where
     pub(in crate::app) client: C,
     pub(in crate::app) startup_events: Option<C::EventReceiver>,
     pub(in crate::app) thread_id: String,
+    pub(in crate::app) project: ProjectRoot,
     /// Workspace/root the TUI created at startup. Sent with `skills/list` so the
     /// server resolves the full workspace skill registry (not just the global
     /// snapshot, which only holds built-ins until a turn runs).
-    pub(in crate::app) ssh_workspace: Option<String>,
     pub(in crate::app) workspace_id: Option<String>,
     pub(in crate::app) root_id: Option<String>,
     pub(in crate::app) thread_title: Option<String>,
     pub(in crate::app) backend_ui: backend_ui::BackendUiState,
     pub(in crate::app) thread_message_count: usize,
     pub(in crate::app) active_turn_id: Option<String>,
+    pub(in crate::app) last_completed_turn: Option<String>,
     pub(in crate::app) pending_turn_requests: Vec<PendingTurnRequest>,
     pub(in crate::app) prompt_admission: PromptAdmission,
     pub(in crate::app) source_copy: source_copy::SourceCopyUi,
@@ -31,7 +75,7 @@ where
     pub(in crate::app) lagged_during_active_turn: bool,
     /// Drives the terminal's native OSC 9;4 progress indicator from turn state.
     pub(in crate::app) progress: ProgressReporter,
-    pub(in crate::app) working_status_override: Option<String>,
+    pub(in crate::app) working_status: surface::WorkingStatus,
     pub(in crate::app) current_turn_input_tokens: u32,
     pub(in crate::app) current_turn_output_tokens: u32,
     pub(in crate::app) current_turn_reasoning_tokens: Option<u32>,
@@ -204,6 +248,9 @@ pub(in crate::app) struct ResumeHistoryState {
     pub(in crate::app) total_items: usize,
     pub(in crate::app) before: Option<String>,
     pub(in crate::app) seen: HashSet<(String, String)>,
+    pub(in crate::app) consumed_cursors: HashSet<String>,
+    pub(in crate::app) revision: u64,
+    pub(in crate::app) error: Option<String>,
     pub(in crate::app) pending:
         Option<tokio::task::JoinHandle<anyhow::Result<roder_protocol::ThreadHistoryReadResult>>>,
 }
@@ -231,12 +278,15 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    pub(super) fn project_cwd(&self) -> Option<&str> {
+        self.project.cwd()
+    }
+
     pub fn enter_roadmap_mode(&mut self, path: Option<String>) {
         let label = path.clone().unwrap_or_else(|| "roadmap".to_string());
-        let workspace = std::env::current_dir();
+        let workspace = self.project.local_dir();
         let state = workspace
             .as_deref()
-            .ok()
             .and_then(|workspace| RoadmapModeState::load(workspace, path.clone()).ok())
             .unwrap_or_else(|| RoadmapModeState::new(path));
         self.roadmap_mode = Some(state);

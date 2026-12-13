@@ -63,10 +63,18 @@ impl roder_api::tools::ToolContributor for KnowledgeToolContributor {
     }
 }
 
-pub fn parse_scope(scope: Option<&str>) -> MemoryScope {
+pub fn parse_scope(scope: Option<&str>, ctx: &ToolExecutionContext) -> MemoryScope {
     match scope.unwrap_or("project") {
         "global" => MemoryScope::Global,
-        "project" => MemoryScope::Project(default_project_key()),
+        "project" => {
+            let workspace = ctx
+                .handles
+                .remote_workspace
+                .as_ref()
+                .map(|remote| remote.root.clone())
+                .or_else(|| ctx.handles.workspace.as_ref()?.workspace_root());
+            crate::context::project_scope(workspace.as_deref())
+        }
         value if value.starts_with("project:") => {
             MemoryScope::Project(value.trim_start_matches("project:").to_string())
         }
@@ -197,14 +205,14 @@ impl ToolExecutor for KnowledgeListTool {
 
     async fn execute(
         &self,
-        _ctx: ToolExecutionContext,
+        ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> anyhow::Result<ToolResult> {
         let args = parse::<ListArgs>(&call)?;
         let summaries = self
             .store
             .list(KnowledgeListQuery {
-                scope: Some(parse_scope(args.scope.as_deref())),
+                scope: Some(parse_scope(args.scope.as_deref(), &ctx)),
                 kind: args.kind.as_deref().map(KnowledgeKind::parse),
                 tag: args.tag,
                 status: args.status.as_deref().map(parse_status).transpose()?,
@@ -339,14 +347,14 @@ impl ToolExecutor for KnowledgeSearchTool {
 
     async fn execute(
         &self,
-        _ctx: ToolExecutionContext,
+        ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> anyhow::Result<ToolResult> {
         let args = parse::<SearchArgs>(&call)?;
         let results = self
             .store
             .search(KnowledgeQuery {
-                scope: Some(parse_scope(args.scope.as_deref())),
+                scope: Some(parse_scope(args.scope.as_deref(), &ctx)),
                 text: args.query,
                 kind: args.kind.as_deref().map(KnowledgeKind::parse),
                 limit: args.limit.unwrap_or(DEFAULT_SEARCH_LIMIT).min(25),

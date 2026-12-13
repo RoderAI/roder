@@ -1,5 +1,5 @@
 use gpui::{prelude::*, *};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct Picture {
     path: PathBuf,
@@ -46,7 +46,7 @@ pub fn thumbnail(id: impl Into<ElementId>, path: PathBuf, height: f32) -> Statef
         .child(
             img(crate::thumbnails::source(path))
                 .size_full()
-                .object_fit(ObjectFit::Contain),
+                .object_fit(ObjectFit::ScaleDown),
         )
 }
 
@@ -81,7 +81,7 @@ fn gallery_columns(count: usize, width: Pixels) -> usize {
         1
     } else if width < px(640.) || count <= 2 || count == 4 {
         2
-    } else if count > 6 && width >= px(800.) && count % 4 != 1 {
+    } else if count > 6 && count % 4 != 1 {
         4
     } else {
         3
@@ -89,21 +89,52 @@ fn gallery_columns(count: usize, width: Pixels) -> usize {
     limit.min(count)
 }
 
+/// Resumed image inputs have a generated, URL-safe SHA-256 cache name.
+/// Keep the real file for Finder drags and present its position in the gallery.
+pub(crate) fn caption(path: &Path, index: usize) -> String {
+    let cached = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|name| name.strip_prefix("image-"))
+        .is_some_and(|id| {
+            id.len() == 43
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        });
+    if cached {
+        format!("Image {}", index + 1)
+    } else {
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+fn gallery_size(columns: usize) -> (f32, f32) {
+    // Fixed slots prevent asynchronous image measurements from moving the
+    // transcript. Cap the width even when the message spans the entire pane.
+    let (width, height) = match columns {
+        1 => (180., 112.),
+        2 => (168., 104.),
+        3 => (152., 100.),
+        _ => (144., 92.),
+    };
+    (width * columns as f32 + 8. * (columns - 1) as f32, height)
+}
+
 pub(crate) fn gallery(
     paths: &[PathBuf],
     row: usize,
+    available: Pixels,
     colors: crate::theme::ChromeColors,
     composer: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let columns = gallery_columns(paths.len(), window.viewport_size().width);
-    let height = match columns {
-        1 => 180.,
-        2 => 145.,
-        3 => 124.,
-        _ => 96.,
-    };
+    let columns = gallery_columns(paths.len(), available);
+    let (width, height) = gallery_size(columns);
     let mut grid = div().flex().flex_col().gap_2().py_1().min_w_0();
     let mut taken = 0;
     let mut lines = paths.len().div_ceil(columns);
@@ -112,11 +143,7 @@ pub(crate) fn gallery(
         let count = (paths.len() - taken).div_ceil(lines);
         let mut line = div().flex().gap_2().w_full().min_w_0();
         for (index, path) in paths.iter().enumerate().skip(taken).take(count) {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
+            let name = caption(path, index);
             let dimensions = crate::thumbnails::dimensions(path, window, cx);
             let composer = composer.clone();
             let id = SharedString::from(format!("inline-{row}-{index}"));
@@ -203,13 +230,22 @@ pub(crate) fn gallery(
         taken += count;
         lines -= 1;
     }
-    grid.when(paths.len() == 1, |d| d.w(px(270.)).max_w_full())
+    grid.w(px(width)).max_w_full()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::gallery_columns;
+    use super::{caption, gallery_columns, gallery_size};
     use gpui::px;
+
+    #[test]
+    fn restored_names_are_filtered_without_hiding_regular_filenames() {
+        let cached = format!("image-{}_A-.png", "b".repeat(40));
+        assert_eq!(caption(cached.as_ref(), 1), "Image 2");
+        assert_eq!(caption("image-export.png".as_ref(), 0), "image-export.png");
+        assert_eq!(gallery_size(1), (180., 112.));
+        assert!(gallery_size(4).0 <= 640.);
+    }
 
     #[test]
     fn image_grid_adapts_to_window_and_batch_size() {

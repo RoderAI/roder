@@ -325,7 +325,8 @@ fn image_paste_detects_absolute_and_escaped_image_paths() {
         PathBuf::from("/tmp/second image.jpg"),
     );
 
-    let attachments = image_attachments_from_paste(paste).expect("expected image attachments");
+    let attachments =
+        image_attachments_from_paste(paste, None).expect("expected image attachments");
 
     assert_eq!(attachments.len(), 2);
     assert_eq!(attachments[0].path(), Some(first.as_path()));
@@ -345,14 +346,14 @@ fn image_paste_detects_file_uris() {
         PathBuf::from("/tmp/Screen Shot.webp"),
     );
 
-    let attachments = image_attachments_from_paste(paste).expect("expected image attachment");
+    let attachments = image_attachments_from_paste(paste, None).expect("expected image attachment");
 
     assert_eq!(attachments[0].path(), Some(path.as_path()));
 }
 
 #[test]
 fn image_paste_ignores_mixed_text() {
-    assert!(image_attachments_from_paste("look at /tmp/image.png please").is_none());
+    assert!(image_attachments_from_paste("look at /tmp/image.png please", None).is_none());
 }
 
 #[test]

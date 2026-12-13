@@ -1,0 +1,172 @@
+use super::{Bookmark, Layout, Layouts, Row, RowCache, Target, ThreadKey};
+use std::{rc::Rc, sync::Arc};
+
+fn key(id: &str) -> ThreadKey {
+    ThreadKey::new("roder", id)
+}
+
+fn bookmark(id: &str) -> Bookmark {
+    Bookmark {
+        key: key(id),
+        title: format!("Thread {id}"),
+    }
+}
+
+#[test]
+fn bookmarks_follow_live_history_and_offline_threads_by_backend() {
+    let mut layout = Layout::default();
+    layout.toggle(bookmark("a"));
+    layout.toggle(bookmark("b"));
+    let other = ThreadKey::new("another", "a");
+    let rows = layout.rows(&[(1, Some(other)), (2, Some(key("b")))], &[]);
+    assert_eq!(
+        &*rows,
+        &[
+            Row::Section("Bookmarked"),
+            Row::Saved(0),
+            Row::Open(2),
+            Row::Section("Threads"),
+            Row::Open(1)
+        ]
+    );
+    let history = [bookmark("a").thread(), bookmark("z").thread()];
+    let rows = layout.rows(&[(5, Some(key("b")))], &history);
+    assert_eq!(
+        &*rows,
+        &[
+            Row::Section("Bookmarked"),
+            Row::Recent(0),
+            Row::Open(5),
+            Row::Section("Recent"),
+            Row::Recent(1)
+        ]
+    );
+    layout.toggle(bookmark("a"));
+    assert!(!layout.bookmarked(&key("a")));
+    assert_eq!(
+        &*layout.rows(&[(5, Some(key("b")))], &history),
+        &[
+            Row::Section("Bookmarked"),
+            Row::Open(5),
+            Row::Section("Recent"),
+            Row::Recent(0),
+            Row::Recent(1)
+        ]
+    );
+}
+
+#[test]
+fn reordering_and_crossing_bookmark_boundary_survive_restart_by_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut layouts = Layouts::default();
+    let mut local = Layout::default();
+    let project = Target::Local("/src".into());
+    let remote = Target::Ssh("ssh://dev/src".into());
+    assert!(local.move_to(bookmark("c"), &key("a"), vec![key("a"), key("b"), key("c")]));
+    assert_eq!(local.order, [key("c")]);
+    let live = [(7, Some(key("a"))), (9, Some(key("b")))];
+    let recent = [bookmark("c").thread()];
+    assert_eq!(
+        &*local.rows(&live, &recent),
+        &[Row::Recent(0), Row::Open(7), Row::Open(9)]
+    );
+    local.toggle(bookmark("b"));
+    assert!(local.move_to(bookmark("a"), &key("b"), vec![key("c"), key("a")]));
+    assert_eq!(local.bookmarks, [bookmark("a"), bookmark("b")]);
+    assert!(local.move_to(bookmark("a"), &key("b"), vec![key("c")]));
+    assert_eq!(local.bookmarks, [bookmark("b"), bookmark("a")]);
+    assert!(local.move_to(bookmark("a"), &key("c"), vec![key("c")]));
+    assert_eq!(local.order, [key("c"), key("a")]);
+    assert_eq!(local.bookmarks, [bookmark("b")]);
+    layouts
+        .save(dir.path(), project.clone(), local.clone())
+        .unwrap();
+    let mut ssh = Layout::default();
+    ssh.toggle(bookmark("a"));
+    layouts
+        .save(dir.path(), remote.clone(), ssh.clone())
+        .unwrap();
+    let restored = Layouts::load(dir.path());
+    assert_eq!(restored.get(&remote), &ssh);
+    assert_eq!(restored.get(&project), &local);
+    let reopened = [
+        (23, Some(key("b"))),
+        (41, Some(key("a"))),
+        (12, Some(key("c"))),
+    ];
+    assert_eq!(
+        &*restored.get(&project).rows(&reopened, &[]),
+        &[
+            Row::Section("Bookmarked"),
+            Row::Open(23),
+            Row::Section("Threads"),
+            Row::Open(12),
+            Row::Open(41)
+        ]
+    );
+}
+
+#[test]
+fn reordered_history_stays_together_under_recent() {
+    let mut layout = Layout::default();
+    assert!(layout.move_to(bookmark("c"), &key("b"), vec![key("a"), key("b"), key("c")]));
+    let rows = layout.rows(
+        &[(1, Some(key("a")))],
+        &[bookmark("b").thread(), bookmark("c").thread()],
+    );
+    assert_eq!(
+        &*rows,
+        &[
+            Row::Open(1),
+            Row::Section("Recent"),
+            Row::Recent(1),
+            Row::Recent(0)
+        ]
+    );
+}
+
+#[test]
+fn live_reordering_does_not_erase_unloaded_history_or_accept_stale_targets() {
+    let mut layout = Layout {
+        order: vec![key("saved")],
+        ..Default::default()
+    };
+    let original = layout.clone();
+    assert!(!layout.move_to(bookmark("a"), &key("a"), vec![key("a")]));
+    assert!(!layout.move_to(bookmark("a"), &key("missing"), vec![key("a")]));
+    assert!(!layout.move_to(bookmark("missing"), &key("a"), vec![key("a")]));
+    assert_eq!(layout, original);
+    assert!(layout.move_to(bookmark("a"), &key("b"), vec![key("a"), key("b")]));
+    assert_eq!(layout.order, [key("b"), key("a"), key("saved")]);
+}
+
+#[test]
+fn streaming_reuses_rows_while_history_and_attachment_changes_rebuild_them() {
+    let cache = RowCache::default();
+    let mut layout = Layout::default();
+    let recent = Arc::from([bookmark("a").thread(), bookmark("b").thread()]);
+    let rows = cache.rows(vec![(3, None)], &recent, &layout);
+    assert!(Rc::ptr_eq(
+        &rows,
+        &cache.rows(vec![(3, None)], &recent, &layout)
+    ));
+    let history = Arc::from([bookmark("b").thread()]);
+    let live = vec![(3, Some(key("a")))];
+    let next = cache.rows(live.clone(), &history, &layout);
+    assert_eq!(
+        &*next,
+        &[Row::Open(3), Row::Section("Recent"), Row::Recent(0)]
+    );
+    layout.toggle(bookmark("b"));
+    cache.clear();
+    let next = cache.rows(live, &history, &layout);
+    assert_eq!(
+        &*next,
+        &[
+            Row::Section("Bookmarked"),
+            Row::Recent(0),
+            Row::Section("Threads"),
+            Row::Open(3)
+        ]
+    );
+}

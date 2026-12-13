@@ -1,19 +1,35 @@
 //! Application-level menu and shortcuts that must work regardless of focus.
-use gpui::{App, KeyBinding, Menu, MenuItem, actions};
+use gpui::{App, Global, KeyBinding, Menu, MenuItem, actions};
 
-actions!(flash, [OpenFolder, Quit]);
+actions!(flash, [OpenFolder, Quit, ToggleFps]);
+
+pub(crate) struct ShowFps;
+impl Global for ShowFps {}
 
 /// Without a bound action Cmd-Q reaches the workspace key handler, which
 /// forwards it to the thread as ordinary input and swallows it.
 pub(crate) fn install(cx: &mut App) {
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Quit, cx| crate::shutdown::quit(cx));
+    cx.on_action(|_: &ToggleFps, cx| {
+        if cx.has_global::<ShowFps>() {
+            cx.remove_global::<ShowFps>();
+        } else {
+            cx.set_global(ShowFps);
+        }
+        refresh(cx);
+        cx.refresh_windows();
+    });
     if cfg!(target_os = "macos") {
         cx.bind_keys([
             KeyBinding::new("cmd-o", OpenFolder, None),
             KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-shift-f", ToggleFps, None),
         ]);
     } else {
-        cx.bind_keys([KeyBinding::new("ctrl-o", OpenFolder, None)]);
+        cx.bind_keys([
+            KeyBinding::new("ctrl-o", OpenFolder, None),
+            KeyBinding::new("ctrl-shift-f", ToggleFps, None),
+        ]);
     }
     refresh(cx);
 }
@@ -27,5 +43,8 @@ pub(crate) fn refresh(cx: &App) {
     cx.set_menus([
         Menu::new("Roder Flash").items(items),
         Menu::new("File").items([MenuItem::action("Open Folder…", OpenFolder)]),
+        Menu::new("View").items([
+            MenuItem::action("Show FPS Counter", ToggleFps).checked(cx.has_global::<ShowFps>())
+        ]),
     ]);
 }

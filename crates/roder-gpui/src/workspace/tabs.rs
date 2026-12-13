@@ -1,151 +1,111 @@
+mod appearance;
+pub(super) mod menu;
+mod strip;
+
 use super::*;
 use crate::icons::{Icon, Tip, button};
+use crate::theme::ChromeColors;
+use crate::typography;
 
 impl Tab {
     pub(super) fn title(&self) -> String {
-        self.frame.as_ref().map_or_else(
-            || {
-                self.host
-                    .clone()
-                    .unwrap_or_else(|| format!("Thread {}", self.id))
-            },
-            |f| f.title.clone(),
-        )
+        if self.error.is_some() {
+            return "Connection failed".into();
+        }
+        let Some(frame) = &self.frame else {
+            return "Opening thread…".into();
+        };
+        if matches!(frame.title.as_str(), "New thread" | "Untitled thread") {
+            let text = frame
+                .messages
+                .iter()
+                .find(|m| m.role == "You")
+                .map_or(frame.composer.as_str(), |m| m.text.as_str());
+            if let Some(line) = text.trim().lines().next() {
+                return line.chars().take(120).collect();
+            }
+        }
+        frame.title.clone()
     }
 }
-impl Workspace {
-    pub(super) fn activate(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
-            if id != self.active {
-                self.leave_tab();
-            }
-            self.active = id;
-            self.selection.clear();
-            self.composition = None;
-            self.tab_scroll.scroll_to_item(i);
-            self.persist();
-            w.focus(&self.focus, cx);
-            cx.notify();
-        }
-    }
-    pub(super) fn adjacent(&mut self, step: isize, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(i) = self.tabs.iter().position(|t| t.id == self.active) {
-            let index = (i as isize + step).rem_euclid(self.tabs.len() as isize) as usize;
-            self.activate(self.tabs[index].id, w, cx);
-        }
-    }
-    pub(super) fn tab_bar(
-        &self,
-        c: crate::theme::ChromeColors,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> Div {
-        let mut strip = div()
-            .id("tabs")
-            .role(Role::TabList)
+
+struct MovingProject(usize);
+
+fn dropped_projects(paths: &[PathBuf]) -> impl Iterator<Item = Target> + '_ {
+    paths
+        .iter()
+        .filter(|path| path.is_dir())
+        .cloned()
+        .map(Target::local)
+}
+
+struct StripStyle {
+    active_id: usize,
+    focused: bool,
+    show_shortcuts: bool,
+    colors: ChromeColors,
+    surface: appearance::Surface,
+    max_width: Pixels,
+}
+
+struct DragPreview {
+    label: String,
+    remote: bool,
+    colors: ChromeColors,
+    width: Pixels,
+}
+
+impl Render for DragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let surface = appearance::Surface::new(self.colors);
+        div()
+            .relative()
+            .w(self.width)
+            .h(px(appearance::HEIGHT))
+            .px(px(9.))
             .flex()
             .items_center()
-            .gap_2()
-            .h_full()
-            .flex_1()
-            .min_w_0()
-            .overflow_x_scroll()
-            .track_scroll(&self.tab_scroll);
-        for (i, tab) in self.tabs.iter().enumerate() {
-            let id = tab.id;
-            let active = id == self.active;
-            let title = tab.title();
-            let tip = tab
-                .frame
-                .as_ref()
-                .and_then(|f| {
-                    f.messages.iter().find(|m| {
-                        m.role == "You"
-                            && m.text
-                                .starts_with(title.trim_end_matches("...").trim_end_matches('…'))
-                    })
-                })
-                .map_or_else(|| title.clone(), |m| m.text.clone());
-            let label = if let Some(host) = &tab.host {
-                format!(
-                    "{title} · {}",
-                    host.strip_prefix("ssh://")
-                        .unwrap_or(host)
-                        .split('/')
-                        .next()
-                        .unwrap_or(host)
-                        .trim_end_matches(':')
-                )
-            } else {
-                title.clone()
-            };
-            // Only empty chrome starts a native drag; tab/button mouse-down events
-            // must reach GPUI's click tracking unchanged.
-            strip = strip.child(
-                div()
-                    .id(("tab", id))
-                    .role(Role::Tab)
-                    .aria_selected(active)
-                    .aria_label(label.clone())
-                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
-                    .h(px(32.))
-                    .flex_none()
-                    .min_w(px(106.))
-                    .max_w(px(230.))
-                    .px_2()
-                    .gap_2()
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(gpui::transparent_black())
-                    .text_color(c.muted)
-                    .when(active, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD).text_color(c.ink)
-                    })
-                    .hover(|d| d.bg(c.selected.opacity(0.7)))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(c.muted)
-                            .child((i + 1).to_string()),
-                    )
-                    .child(div().flex_1().min_w_0().truncate().text_sm().child(label))
-                    .when(active, |d| {
-                        d.child(
-                            button(
-                                ("close-tab", id),
-                                Icon::Close,
-                                "Close tab",
-                                "Close tab (⌘W)",
-                                c,
-                            )
-                            .size(px(22.))
-                            .on_click(cx.listener(
-                                move |app, _, _, cx| {
-                                    cx.stop_propagation();
-                                    app.remove(id);
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    })
-                    .on_click(cx.listener(move |app, _, w, cx| app.activate(id, w, cx))),
-            );
+            .gap(px(3.))
+            .rounded_full()
+            .text_color(surface.ink)
+            .text_size(px(typography::UI))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(surface.pill())
+            .child(appearance::badge(
+                self.remote,
+                None,
+                surface.ink,
+                self.colors.selected,
+            ))
+            .child(div().min_w_0().truncate().child(self.label.clone()))
+    }
+}
+
+impl Workspace {
+    pub(super) fn move_active_project(&mut self, step: isize, cx: &mut Context<Self>) {
+        self.move_project_by(self.active_project_id(), step, cx);
+    }
+
+    fn move_project_by(&mut self, current: usize, step: isize, cx: &mut Context<Self>) {
+        if let Some(i) = self.projects.iter().position(|p| p.id == current) {
+            let target = (i as isize + step).rem_euclid(self.projects.len() as isize) as usize;
+            self.move_project(current, self.projects[target].id, cx);
         }
-        strip = strip.child(div().h_full().min_w(px(24.)).flex_1().when(
-            cfg!(target_os = "macos"),
-            |area| {
-                area.on_mouse_down(MouseButton::Left, |event, window, _| {
-                    if event.click_count == 2 {
-                        window.titlebar_double_click();
-                    } else {
-                        window.start_window_move();
-                    }
-                })
-            },
-        ));
+    }
+
+    pub(super) fn tab_bar(
+        &self,
+        c: ChromeColors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let fps = cx.has_global::<crate::app_menu::ShowFps>();
+        let available = window.viewport_size().width
+            - px(crate::titlebar::leading_inset(window.is_fullscreen()))
+            - px(if fps { 76. } else { 0. });
+        let compact = available < px(488.);
+        let tiny = available < px(308.);
+        let strip = self.project_strip(c, window, cx, tab_width(available));
         div()
             .flex()
             .flex_none()
@@ -158,39 +118,288 @@ impl Workspace {
             .bg(c.panel)
             .border_b_1()
             .border_color(c.border)
-            .child(
-                control("switcher", "⌘ K")
-                    .aria_label("Switch tabs or connect over SSH")
-                    .tooltip(move |_, cx| {
-                        cx.new(|_| Tip("Switch tabs or connect over SSH (⌘K)".into(), c))
-                            .into()
-                    })
-                    .text_color(c.muted)
-                    .mx_1()
-                    .on_click(cx.listener(|app, _, w, cx| app.open_switcher(w, cx))),
-            )
+            .on_drop(cx.listener(|app, paths: &ExternalPaths, window, cx| {
+                for project in dropped_projects(paths.paths()) {
+                    app.open_project(project, window, cx);
+                }
+            }))
+            .child(self.sidebar_button(c, cx))
+            .when(!tiny, |bar| {
+                bar.child(
+                    control("switcher", "⌘ K")
+                        .aria_label("Switch projects, threads or SSH hosts")
+                        .aria_keyshortcuts("Meta+K")
+                        .tooltip(move |_, cx| {
+                            cx.new(|_| Tip("Switch projects, threads or SSH hosts (⌘K)".into(), c))
+                                .into()
+                        })
+                        .text_color(c.muted)
+                        .mr_1()
+                        .on_click(cx.listener(|app, _, w, cx| app.open_switcher(w, cx))),
+                )
+            })
             .child(strip)
+            .when(fps, |bar| bar.child(super::fps::badge(c, window, cx)))
+            .when(!self.sidebar_visible && available >= px(250.), |bar| {
+                bar.child(
+                    button("new-tab", Icon::Plus, "New thread", "New thread (⌘T)", c)
+                        .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
+                )
+            })
+            .when(!compact, |bar| {
+                bar.child(
+                    button(
+                        "open-folder",
+                        Icon::Folder,
+                        "Open Folder",
+                        "Open folder (⌘O) or drop folders on the tab bar",
+                        c,
+                    )
+                    .on_click(cx.listener(|app, _, w, cx| app.open_folder(w, cx))),
+                )
+                .child(
+                    button(
+                        "bookmarks",
+                        Icon::Bookmarks,
+                        "Bookmarks",
+                        "Bookmarked projects",
+                        c,
+                    )
+                    .on_click(cx.listener(|app, _, w, cx| app.open_bookmarks(w, cx))),
+                )
+                .child(
+                    button("commands", Icon::Commands, "Commands", "Commands (⌃K)", c)
+                        .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
+                )
+            })
+    }
+
+    fn project_tab(&self, index: usize, style: &StripStyle, cx: &Context<Self>) -> Stateful<Div> {
+        let project = &self.projects[index];
+        let id = project.id;
+        let active = id == style.active_id;
+        let c = style.colors;
+        let surface = style.surface;
+        let label = project.tab_label(&self.projects);
+        let detail = project.detail();
+        let alert = self.alert_target(Some(id));
+        let working = self
+            .tabs
+            .iter()
+            .any(|tab| tab.project_id == id && tab.frame.as_ref().is_some_and(|f| f.working));
+        let bookmarked = project.bookmarked;
+        let (icon, action) = if bookmarked {
+            (Icon::Bookmarked, "Remove bookmark")
+        } else {
+            (Icon::Bookmark, "Bookmark project")
+        };
+        let bookmark_tip = if active {
+            format!("{action} (⌘D)")
+        } else {
+            action.into()
+        };
+        let close_tip = if active {
+            "Close project (⌘⇧W)"
+        } else {
+            "Close project"
+        };
+        let remote = matches!(project.target, Target::Ssh(_));
+        let ink = if active { surface.ink } else { c.ink };
+        let separator = !active && index > 0 && self.projects[index - 1].id != style.active_id;
+        let controls = ChromeColors { ink, ..c };
+        let scroll = self.tab_scroll.clone();
+        let preview = label.clone();
+        let mut description = detail;
+        if bookmarked {
+            description.push_str(" · Bookmarked");
+        }
+        if let Some((_, status)) = alert {
+            description.push_str(" · ");
+            description.push_str(status.label());
+        } else if working {
+            description.push_str(" · Working");
+        }
+        let number = if index < 8 {
+            Some(index + 1)
+        } else if index + 1 == self.projects.len() {
+            Some(9)
+        } else {
+            None
+        };
+        if let Some(n) = number {
+            description.push_str(&format!(" · ⌘{n}"));
+        }
+        div()
+            .id(("tab", id))
+            .role(Role::Tab)
+            .aria_selected(active)
+            .aria_label(label.clone())
+            .aria_description(description.clone())
+            .when(active && style.focused, |d| d.aria_active_descendant())
+            .when_some(number, |d, n| d.aria_keyshortcuts(format!("Meta+{n}")))
+            .tooltip(move |_, cx| cx.new(|_| Tip(description.clone(), c)).into())
+            .group("project-tab")
+            .relative()
+            .h(px(appearance::HEIGHT))
+            .min_w(px(144.).min(style.max_width))
+            .max_w(style.max_width)
+            .flex_none()
+            .pl(px(8.))
+            .pr(px(5.))
+            .gap(px(3.))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .rounded_full()
+            .border_1()
+            .border_color(transparent_black())
+            .text_color(c.muted)
+            .when(active, |d| {
+                d.font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ink)
+                    .child(surface.selected(id))
+                    .when(style.focused, |d| d.border_color(surface.focus))
+            })
+            .when(!active, |d| {
+                d.hover(|d| d.bg(c.ink.opacity(0.065)).text_color(ink))
+            })
+            .when(separator, |d| d.child(appearance::divider(c)))
+            .child(appearance::badge(
+                remote,
+                number.filter(|_| style.show_shortcuts),
+                ink,
+                if active {
+                    c.selected
+                } else {
+                    appearance::track(c)
+                },
+            ))
+            .child(
+                div()
+                    .flex_grow(1.)
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(typography::UI))
+                    .child(label),
+            )
+            .when_some(alert, |d, (tab, status)| {
+                d.child(status.project_button(tab, active, c, cx))
+            })
+            .when(working && alert.is_none(), |d| {
+                d.child(div().flex_none().size(px(6.)).rounded_full().bg(ink))
+            })
+            .child(
+                button(("bookmark-tab", id), icon, action, bookmark_tip, controls)
+                    .size(px(22.))
+                    .when(!active && !bookmarked, |d| {
+                        d.invisible().group_hover("project-tab", |d| d.visible())
+                    })
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.toggle_bookmark(id, cx);
+                    })),
+            )
             .child(
                 button(
-                    "open-folder",
-                    Icon::Folder,
-                    "Open Folder",
-                    "Open Folder (⌘O)",
-                    c,
+                    ("close-tab", id),
+                    Icon::Close,
+                    "Close project",
+                    close_tip,
+                    controls,
                 )
-                .on_click(cx.listener(|app, _, window, cx| app.open_folder(window, cx))),
+                .size(px(22.))
+                .when(!active, |d| {
+                    d.invisible().group_hover("project-tab", |d| d.visible())
+                })
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.close_project(id, w, cx);
+                })),
             )
-            .child(
-                button("new-tab", Icon::Plus, "New thread", "New thread (⌘T)", c)
-                    .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &MouseDownEvent, w, cx| {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    app.prefix = None;
+                    app.project_menu = Some(menu::Open::new(id, event.position));
+                    cx.notify();
+                }),
             )
-            .child(
-                button("threads", Icon::Threads, "Threads", "Browse threads", c)
-                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Threads))),
-            )
-            .child(
-                button("commands", Icon::Commands, "Commands", "Commands (⌃K)", c)
-                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
-            )
+            .on_drag(MovingProject(id), move |_, _, _, cx| {
+                let width = scroll
+                    .bounds_for_item(index)
+                    .map_or(px(144.), |b| b.size.width);
+                cx.new(|_| DragPreview {
+                    label: preview.clone(),
+                    remote,
+                    colors: c,
+                    width,
+                })
+            })
+            .drag_over::<MovingProject>(move |d, dragged, _, _| {
+                if dragged.0 != id {
+                    d.bg(c.selected)
+                        .text_color(c.selected_ink)
+                        .border_color(surface.focus)
+                } else {
+                    d
+                }
+            })
+            .on_drop(cx.listener(move |app, dragged: &MovingProject, _, cx| {
+                if dragged.0 != id {
+                    app.move_project(dragged.0, id, cx);
+                }
+            }))
+            .on_click(cx.listener(move |app, _, w, cx| app.activate_project(id, w, cx)))
+    }
+}
+
+// Leave room for the titlebar buttons, their gaps and the window drag area.
+// Folder, bookmark and command actions move into ⌘K at narrow widths.
+fn tab_width(available: Pixels) -> Pixels {
+    let reserved = if available >= px(488.) {
+        270.
+    } else if available >= px(308.) {
+        166.
+    } else if available >= px(250.) {
+        112.
+    } else {
+        78.
+    };
+    (available - px(reserved)).clamp(px(112.), px(228.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Target, dropped_projects, tab_width};
+    use gpui::px;
+
+    #[test]
+    fn compact_tab_fits_with_and_without_the_fps_counter() {
+        assert_eq!(tab_width(px(420. - 84.)), px(170.));
+        assert_eq!(tab_width(px(420. - 84. - 76.)), px(148.));
+        assert_eq!(tab_width(px(1080.)), px(228.));
+    }
+
+    #[test]
+    fn tab_bar_opens_only_dropped_directories_in_order() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("A Project");
+        let file = root.path().join("notes.txt");
+        let second = root.path().join("B");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::write(&file, "notes").unwrap();
+        std::fs::create_dir(&second).unwrap();
+        let drops = [
+            first.clone(),
+            file,
+            root.path().join("missing"),
+            second.clone(),
+        ];
+        assert_eq!(
+            dropped_projects(&drops).collect::<Vec<_>>(),
+            [Target::local(first), Target::local(second)]
+        );
     }
 }

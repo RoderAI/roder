@@ -44,7 +44,7 @@ impl ContextProvider for KnowledgeContextProvider {
         let search = self
             .store
             .search(KnowledgeQuery {
-                scope: Some(project_scope(query.workspace.as_deref())),
+                scope: Some(project_scope(query.workspace.as_deref().map(Path::new))),
                 text: query.prompt.clone(),
                 kind: None,
                 limit: self.recall_limit,
@@ -87,9 +87,9 @@ impl ContextProvider for KnowledgeContextProvider {
 
 /// Resolves the project scope from the turn workspace path (its directory
 /// name), matching the project key the knowledge tools default to.
-fn project_scope(workspace: Option<&str>) -> MemoryScope {
+pub(crate) fn project_scope(workspace: Option<&Path>) -> MemoryScope {
     let from_workspace = workspace.and_then(|workspace| {
-        Path::new(workspace)
+        workspace
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
     });
@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn project_scope_prefers_workspace_directory_name() {
         assert_eq!(
-            project_scope(Some("/tmp/demo-project")),
+            project_scope(Some(Path::new("/tmp/demo-project"))),
             MemoryScope::Project("demo-project".to_string())
         );
     }

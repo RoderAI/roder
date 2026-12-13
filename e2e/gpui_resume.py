@@ -35,7 +35,9 @@ def wait_label(window, label):
     until(observe, label)
 
 def act(window, label, action, **params):
-    window = dict(window, session=f"flash-act-{window['pid']}")
+    window = dict(window, session=window.get("session", f"flash-act-{window['pid']}"))
+    if action == "type_text":
+        params.setdefault("delay_ms", 1)
     def find():
         state = call("get_window_state", **window, include_screenshot=False, max_elements=700)
         match = re.search(r'\[(\d+)\] AX\w+ "' + re.escape(label) + r'"', state["tree_markdown"])
@@ -48,10 +50,35 @@ def key(window, text):
     call("press_key", **window, key=text)
 
 
+def queued_messages(window):
+    controls = call("get_window_state", **window, tree_format="elements",
+                    include_screenshot=False, max_elements=700)["elements"]
+    prefix = "Queued · "
+    rows = [item for item in controls if item.get("role") == "AXStaticText"
+            and item.get("label", "").startswith(prefix)]
+    return [item["label"][len(prefix):] for item in sorted(rows, key=lambda item: item["frame"]["y"])]
+
+
+def check_delivery(thread_dir, expected):
+    events = [json.loads(line) for line in (thread_dir/"events.jsonl").read_text().splitlines()]
+    starts = [event["turn_id"] for event in events if event["kind"] == "turn.started"]
+    finishes = [event["turn_id"] for event in events if event["kind"] == "turn.completed"]
+    assert len(set(starts)) == len(starts) == len(expected) and starts == finishes, (starts, finishes)
+    messages = []
+    for line in (thread_dir/"item_events.jsonl").read_text().splitlines():
+        record = json.loads(line)
+        event = record["event"]
+        item = event.get("item", {})
+        if event["type"] == "itemCompleted" and item.get("type") == "userMessage":
+            messages.append((record["turnId"], item["text"]))
+    assert messages == list(zip(starts, expected)), messages
+
+
 def run(binary, root, pi=False):
     config = root / "config"
     processes = []
-    env = dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="8500")
+    # Leave time for two queue actions and a cold relaunch during one mock turn.
+    env = dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="12000", RODER_DATA_DIR=str(config))
 
     options = ["--model", "roder/mock/mock"]
     if pi:
@@ -141,7 +168,8 @@ def run(binary, root, pi=False):
         act(window, "Search commands and threads", "type_text", text="theme")
         wait_label(window, "theme")
         act(window, "Close commands", "click")
-        act(window, "Threads", "click")
+        key(window, "super+b")
+        act(window, "Browse threads", "click")
         wait_label(window, "Close commands")
         key(window, "Escape")
         act(window, "Message", "type_text", text="/workflows", delay_ms=10)
@@ -150,6 +178,18 @@ def run(binary, root, pi=False):
         act(window, "Refresh", "click")
         act(window, "Back", "click")
         act(window, "Message", "type_text", text="discard this draft")
+        key(window, "super+k")
+        act(window, "Search projects, threads, commands, SSH hosts or paste a folder path", "type_text", text="them")
+        wait_label(window, 'AXButton "Change theme"')
+        wait_label(window, 'AXTextField "Message"')
+        wait_label(window, "discard this draft")
+        wait_label(window, "Browse threads")
+        key(window, "Return")
+        act(window, "Search themes", "type_text", text="midnight")
+        act(window, "Midnight", "click")
+        wait_label(window, "discard this draft")
+        state = config / "state.toml"
+        until(lambda: state.exists() and 'active_theme = "midnight"' in state.read_text(), "saved theme")
         key(window, "super+a")
         act(window, "Message", "type_text", text="/roadmap", delay_ms=10)
         key(window, "Return")
@@ -174,7 +214,15 @@ def run(binary, root, pi=False):
         wait_label(window, 'AXTextField "Message"')
         act(window, "Message", "type_text", text="Second thread", delay_ms=10)
         key(window, "Return")
+        wait_label(window, "Needs answer")
+        # Jump back to the outstanding question. The background reply must
+        # remain reachable while this thread is still waiting for an answer.
+        key(window, "super+shift+u")
+        wait_label(window, 'AXButton "fix-first"')
+        wait_label(window, "Unread reply")
+        key(window, "super+shift+u")
         wait_label(window, 'AXStaticText "hello from roder"')
+        wait_label(window, "Needs answer")
         key(window, "super+w")
         wait_label(window, 'AXButton "fix-first"')
         saved = json.loads(session.read_text())
@@ -187,6 +235,7 @@ def run(binary, root, pi=False):
         assert json.loads(session.read_text()) == saved, "closing the last tab erased the saved session"
         proc, window = open_client()
         wait_label(window, 'AXButton "fix-first"')
+        wait_label(window, "Needs answer")
         assert json.loads(endpoint.read_text()) == original
         assert json.loads(session.read_text()) == saved
         act(window, "fix-first", "click")
@@ -223,19 +272,28 @@ def run(binary, root, pi=False):
         assert any(r.get("artifact", {}).get("mediaType") == "application/json" for r in trace), "recorded view"
         wait_label(window, "Unsent local draft")
         key(window, "super+a")
-        act(window, "Message", "type_text", text="Continue while attaching")
+        current = "Continue while attaching"
+        followups = ["Live follow-up A", "Live follow-up B"]
+        act(window, "Message", "type_text", text=current)
         key(window, "Return")
         wait_label(window, 'AXButton "Queue"')
-        act(window, "Message", "type_text", text="Live follow-up")
-        act(window, "Queue", "click")
-        wait_label(window, 'AXStaticText "Queued · Live follow-up"')
-        proc.terminate()
+        for count, prompt in enumerate(followups, 1):
+            act(window, "Message", "type_text", text=prompt)
+            act(window, "Queue", "click")
+            until(lambda: queued_messages(window) == followups[:count], f"queued {prompt} before reload")
+        key(window, "super+q")
         proc.wait(timeout=15)
         proc, window = open_client()
-        wait_label(window, 'AXButton "Queue"')
+        until(lambda: queued_messages(window) == followups, "same pending follow-ups in order after reload")
+        restored = json.loads(session.read_text())
+        assert restored["tabs"][restored["active"]]["thread"] == queued_thread
         assert json.loads(endpoint.read_text()) == original
-        wait_label(window, 'AXStaticText "Live follow-up"')
-        wait_label(window, 'AXButton "Send')
+        for prompt in followups:
+            wait_label(window, f'AXStaticText "{prompt}"')
+        wait_label(window, 'AXButton "Send"')
+        assert not queued_messages(window)
+        check_delivery(config/"threads"/queued_thread,
+                       ["First background turn", "Queued follow-up", current, *followups])
         print(f"Passed. Daemon {original['pid']} completed turn {started[0]} on thread {thread}.")
     finally:
         for proc in processes:

@@ -471,6 +471,7 @@ pub(super) enum ConfirmDialog {
     Interrupt,
     Exit,
     ToolApproval {
+        turn_id: String,
         approval_id: String,
         tool_name: String,
         reason: Option<String>,

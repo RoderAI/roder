@@ -121,8 +121,15 @@ impl AgentActivityState {
             let transcript = agent
                 .timeline
                 .native_messages(theme)
-                .into_iter()
-                .map(|m| format!("{}  {}\n{}", m.role, m.text, m.detail.unwrap_or_default()))
+                .iter()
+                .map(|m| {
+                    format!(
+                        "{}  {}\n{}",
+                        m.role,
+                        m.text,
+                        m.detail.as_deref().unwrap_or_default()
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             let description = if transcript.trim().is_empty() {

@@ -260,7 +260,7 @@ where
             self.revert_theme_preview_in_place();
             return;
         };
-        let directories = crate::theme::discovery::default_directories();
+        let directories = self.project.theme_directories();
         if let Some(overrides) = crate::theme::load_theme_by_id(&directories, &id) {
             self.theme = Theme::for_terminal().with_overrides(&overrides);
             self.active_theme_id = Some(id);
@@ -287,7 +287,7 @@ where
     }
 
     pub(in crate::app) fn select_theme(&mut self, id: String) {
-        let directories = crate::theme::discovery::default_directories();
+        let directories = self.project.theme_directories();
         let Some(state_path) = crate::theme::state::state_file_path() else {
             self.record_error("could not resolve ~/.roder/state.toml".to_string());
             self.theme_preview_baseline = None;

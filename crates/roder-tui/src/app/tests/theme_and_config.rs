@@ -284,6 +284,7 @@ fn confirm_dialog_keeps_y_and_n_quickbinds() {
 #[test]
 fn approval_confirm_dialog_allows_policy_mode_shortcut() {
     let approval = ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+        turn_id: "turn-1".into(),
         approval_id: "approval-1".to_string(),
         tool_name: "write_file".to_string(),
         reason: None,

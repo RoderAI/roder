@@ -1,8 +1,27 @@
 //! The shared controller owns the editable document. GPUI shapes the text,
 //! places the caret and translates pointer positions into document coordinates.
+use crate::typography;
 use crate::workspace::Workspace;
 use gpui::{prelude::*, *};
 use roder_tui::{NativeInput, NativeViewState};
+use std::{cell::Cell, rc::Rc};
+
+type CaretPosition = (usize, Pixels, Size<Pixels>);
+
+#[derive(Default, Clone)]
+struct DraftScroll {
+    handle: ScrollHandle,
+    // Keep wheel scroll independent of repaints, including the activity animation.
+    last_caret: Rc<Cell<Option<CaretPosition>>>,
+}
+
+fn caret_scroll(y: Pixels, line: Pixels, height: Pixels) -> Pixels {
+    if y < px(0.) {
+        -y
+    } else {
+        (height - y - line).min(px(0.))
+    }
+}
 
 pub fn byte_offset(text: &str, position: (usize, usize)) -> usize {
     let mut line = 0;
@@ -27,9 +46,25 @@ pub fn field(
     muted: Rgba,
     accent: Rgba,
     editor: &Workspace,
-    cx: &Context<Workspace>,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
 ) -> Div {
-    let editing = state.palette.is_none() && state.panel.is_none();
+    let scroll = window
+        .use_keyed_state(
+            SharedString::from(format!("draft-scroll-{}", state.thread_id)),
+            cx,
+            |_, _| DraftScroll::default(),
+        )
+        .read(cx)
+        .clone();
+    let handle = scroll.handle.clone();
+    let queued = state.queued.len().min(3) as f32 * 35.;
+    let attachments = (state.attachments.len() as f32 * 48.).min(120.);
+    let height = window.viewport_size().height;
+    let limit = (height * 0.32)
+        .min(height - px(220. + queued + attachments))
+        .clamp(px(38.), px(264.));
+    let editing = editor.switcher.is_none() && state.palette.is_none() && state.panel.is_none();
     let (value, caret, mark) = if editing {
         editor.document()
     } else {
@@ -73,10 +108,10 @@ pub fn field(
     *editor.layout.borrow_mut() = Some(layout.clone());
     let hit = layout.clone();
     let thread = state.thread_id.clone();
-    div()
+    let content = div()
         .relative()
-        .text_size(px(14.))
-        .line_height(px(21.))
+        .text_size(px(typography::PRIMARY))
+        .line_height(px(typography::PRIMARY_LINE))
         .mx(px(6.))
         .min_h(px(38.))
         .text_color(if placeholder { muted } else { ink })
@@ -108,6 +143,17 @@ pub fn field(
                     |_, _, _| (),
                     move |_, (), window, _| {
                         if let Some(origin) = layout.position_for_index(cursor) {
+                            let view = scroll.handle.bounds();
+                            let offset = scroll.handle.offset();
+                            let y = origin.y - view.top();
+                            let caret = Some((cursor, y - offset.y, view.size));
+                            if scroll.last_caret.replace(caret) != caret {
+                                let delta = caret_scroll(y, layout.line_height(), view.size.height);
+                                if delta != px(0.) {
+                                    scroll.handle.set_offset(point(offset.x, offset.y + delta));
+                                    window.request_animation_frame();
+                                }
+                            }
                             window.paint_quad(fill(
                                 Bounds::new(origin, size(px(1.5), layout.line_height())),
                                 accent,
@@ -118,5 +164,27 @@ pub fn field(
                 .absolute()
                 .size_full(),
             )
-        })
+        });
+    div().child(
+        div()
+            .id("draft-scroll")
+            .max_h(limit)
+            .overflow_y_scroll()
+            .track_scroll(&handle)
+            .child(content),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::caret_scroll;
+    use gpui::px;
+
+    #[test]
+    fn scrolls_only_when_the_caret_leaves_the_draft() {
+        assert_eq!(caret_scroll(px(0.), px(19.), px(38.)), px(0.));
+        assert_eq!(caret_scroll(px(19.), px(19.), px(38.)), px(0.));
+        assert_eq!(caret_scroll(px(38.), px(19.), px(38.)), px(-19.));
+        assert_eq!(caret_scroll(px(-19.), px(19.), px(38.)), px(19.));
+    }
 }

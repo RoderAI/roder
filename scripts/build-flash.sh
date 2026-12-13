@@ -35,22 +35,5 @@ trap 'rm -rf "$stage"' EXIT
     --server "linux-x86_64=$target_dir/$linux_intel/debug/roder"
 codesign --force --sign - "$stage/$bundle"
 codesign --verify --deep --strict "$stage/$bundle"
-# Publish in one rename, including when replacing a populated app directory.
-"$python" - "$stage/$bundle" "bin/$bundle" <<'PYTHON'
-import ctypes
-import errno
-import os
-import sys
-
-source, destination = map(os.fsencode, sys.argv[1:])
-try:
-    os.rename(source, destination)
-except OSError as error:
-    if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-        raise
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.renamex_np(source, destination, 0x2) != 0:  # Darwin RENAME_SWAP
-        code = ctypes.get_errno()
-        raise OSError(code, os.strerror(code))
-PYTHON
-printf 'Built %s/bin/%s\n' "$PWD" "$bundle"
+# AppKit still looks up resources in the original bundle while Flash is running.
+"$python" scripts/finish_flash_build.py "$stage/$bundle"

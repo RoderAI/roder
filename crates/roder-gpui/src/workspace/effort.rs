@@ -2,6 +2,7 @@ mod track;
 
 use super::*;
 use crate::theme::ChromeColors;
+use crate::typography;
 use std::cell::Cell;
 use std::rc::Rc;
 use track::THUMB;
@@ -67,7 +68,8 @@ impl Workspace {
             .rounded_full()
             .px_2()
             .py_1()
-            .text_size(px(13.))
+            .text_size(px(typography::UI))
+            .line_height(px(20.))
             .text_color(colors.selected_ink)
             .cursor_pointer()
             .hover(|d| d.bg(highlight))
@@ -251,7 +253,7 @@ impl Workspace {
                     )
                     .child(
                         crate::conversation::label("effort-name", effort_name(current))
-                            .text_size(px(15.))
+                            .text_size(px(typography::BODY))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(accent),
                     ),
@@ -282,7 +284,7 @@ impl Workspace {
             .when(f.reasoning_options.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_xs()
+                        .text_size(px(typography::SMALL))
                         .text_color(colors.muted)
                         .child(f.palette.as_ref().unwrap().empty_message),
                 )

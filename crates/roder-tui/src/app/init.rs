@@ -1,4 +1,5 @@
 mod thread_parts;
+use super::state::ProjectRoot;
 use super::*;
 
 impl<C: LocalClient> TuiApp<C> {
@@ -35,6 +36,33 @@ where
         startup: TuiStartup,
         remote_panel_server: Option<Arc<dyn RemoteHost>>,
         workspace: Option<&str>,
+    ) -> anyhow::Result<Self> {
+        let project = workspace
+            .map(|cwd| ProjectRoot::Ssh(cwd.to_owned()))
+            .unwrap_or_default();
+        Self::start_in_project(client, model, startup, remote_panel_server, project).await
+    }
+
+    /// Attach a local Flash project without changing the process directory.
+    pub async fn new_in_local_project(
+        client: C,
+        model: String,
+        startup: TuiStartup,
+        root: &Path,
+    ) -> anyhow::Result<Self> {
+        let path = root
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Project path must be UTF-8"))?;
+        let project = ProjectRoot::Local(path.to_owned());
+        Self::start_in_project(client, model, startup, None, project).await
+    }
+
+    async fn start_in_project(
+        client: C,
+        model: String,
+        startup: TuiStartup,
+        remote_panel_server: Option<Arc<dyn RemoteHost>>,
+        project: ProjectRoot,
     ) -> anyhow::Result<Self> {
         // Pi emits extension UI updates during thread/start and thread/resume.
         // Keep the subscription alive until the event loop starts.
@@ -87,7 +115,7 @@ where
             let mut app = Self::from_thread_parts(
                 client,
                 remote_panel_server,
-                workspace,
+                project,
                 ThreadParts {
                     thread_id: member.thread_id.clone(),
                     provider,
@@ -149,7 +177,7 @@ where
             let mut app = Self::from_thread_parts(
                 client,
                 remote_panel_server,
-                workspace,
+                project,
                 ThreadParts {
                     thread_id: thread_id.clone(),
                     provider,
@@ -166,7 +194,7 @@ where
             return Ok(app);
         }
 
-        let cwd = match workspace {
+        let cwd = match project.cwd() {
             Some(path) => path.to_owned(),
             None => std::env::current_dir()?.display().to_string(),
         };
@@ -218,7 +246,7 @@ where
         } else {
             initial_model.clone()
         };
-        let image_origin = if workspace.is_some() {
+        let image_origin = if project.ssh_path().is_some() {
             media::ImageOrigin::Ssh
         } else {
             media::ImageOrigin::from_thread(&started.thread)
@@ -226,7 +254,7 @@ where
         let mut app = Self::from_thread_parts(
             client,
             remote_panel_server,
-            workspace,
+            project,
             ThreadParts {
                 thread_id: started.thread.id,
                 provider: started.model_provider,

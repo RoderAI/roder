@@ -326,7 +326,7 @@ where
                     &self.provider,
                     &self.model,
                 );
-                self.timeline.push_system(format!(
+                self.timeline.push_terminal_notice(format!(
                     "switched model to {selection_label} with reasoning {}.",
                     self.reasoning_effort
                 ));

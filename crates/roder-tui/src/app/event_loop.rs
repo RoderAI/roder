@@ -89,16 +89,7 @@ where
         result
     }
 
-    pub async fn run_native(
-        &mut self,
-        surface: &mut NativeSurface,
-        options: TuiRunOptions,
-    ) -> anyhow::Result<()> {
-        self.run_surface(surface::Surface::Native(surface), options)
-            .await
-    }
-
-    async fn run_surface(
+    pub(super) async fn run_surface(
         &mut self,
         mut surface: surface::Surface<'_>,
         options: TuiRunOptions,
@@ -140,10 +131,10 @@ where
             needs_redraw |= self.finish_turn_requests_if_ready().await;
             needs_redraw |= self.poll_prompt_receipt().await;
             needs_redraw |= self.poll_source_copy_completion().await;
-            needs_redraw |= self.poll_older_resume_history().await;
+            needs_redraw |= self.poll_older_resume_history(terminal).await;
             needs_redraw |= self.poll_native_models().await;
             needs_redraw |= self.poll_claude_menu(now).await;
-            if self.claude_menu.is_none() {
+            if self.claude_menu.is_none() || self.remote_panel.is_attached() {
                 needs_redraw |= self.submit_next_queued_prompt().await;
             }
             if terminal {
@@ -204,7 +195,10 @@ where
             // idle, block on input for longer instead of spinning. Backend
             // events are still drained within this interval, and any keystroke
             // wakes the poll immediately.
-            let poll_timeout = if self.claude_menu.is_some() {
+            let poll_timeout = if !terminal && self.resume_history.pending.is_some() {
+                // Deliver prefetched pages promptly even when a thread is otherwise idle.
+                Duration::from_millis(8)
+            } else if self.claude_menu.is_some() {
                 IDLE_POLL_TIMEOUT.min(Duration::from_millis(100))
             } else if !terminal && (self.is_ui_live() || self.native_models.loading) {
                 Duration::from_millis(30)
@@ -259,6 +253,9 @@ where
         }
 
         self.voice.cancel();
+        if !terminal && self.remote_panel.is_attached() {
+            self.flush_desktop_queue().await;
+        }
         // Ask the backend to stop any in-flight turn before we tear
         // the terminal down. Providers (e.g. Claude Code) spawn a CLI subprocess
         // whose runtime tasks would otherwise keep the process alive after exit,
@@ -397,12 +394,7 @@ where
         self.lagged_during_active_turn = false;
         self.active_turn_timer.reset();
         self.progress.set(TerminalProgress::Idle);
-        self.current_turn_input_tokens = 0;
-        self.current_turn_output_tokens = 0;
-        self.current_turn_reasoning_tokens = None;
-        self.current_turn_total_tokens = 0;
-        self.clear_compaction_progress();
-        self.working_status_override = None;
+        self.reset_active_turn_counters();
         self.timeline.push_system(
             "recovered UI after a dropped turn-completion event (the backend turn may still be running)"
                 .to_string(),
@@ -415,12 +407,6 @@ where
             changed |= timeline.tick_streaming_animation(now, width);
         }
         changed
-    }
-
-    pub(in crate::app) fn update_working_status_from_reasoning(&mut self, delta: &str) {
-        if let Some(heading) = reasoning_heading_from_delta(delta) {
-            self.working_status_override = Some(heading);
-        }
     }
 
     pub(in crate::app) fn has_streaming_animation(&self) -> bool {

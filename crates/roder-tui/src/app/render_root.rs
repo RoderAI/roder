@@ -143,7 +143,9 @@ where
                 slash_command_preview_height(slash_matches.as_deref()),
             )
         };
-        let mention_render = self.mention_matches();
+        let mention_render = self
+            .mention_matches()
+            .map(|(kind, items, selected)| (kind, items.to_vec(), selected));
         let inline_matches = self.inline_completion_matches();
         let inline_height = inline_completion_height_when_mentions_hidden(
             inline_matches.as_deref(),

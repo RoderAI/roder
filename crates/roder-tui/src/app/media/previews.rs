@@ -249,10 +249,10 @@ impl ImagePreviews {
         changed
     }
 
-    pub fn prepend(&mut self) {
+    pub fn prepend(&mut self, count: usize) {
         self.entries = std::mem::take(&mut self.entries)
             .into_iter()
-            .map(|(index, entries)| (index + 1, entries))
+            .map(|(index, entries)| (index + count, entries))
             .collect();
     }
 
@@ -387,16 +387,16 @@ mod tests {
             ..ImagePreviews::default()
         };
         previews.attach(1, [PathBuf::from("/tmp/picture\x1b.png")]);
-        previews.prepend();
+        previews.prepend(120);
         let mut lines = Vec::new();
-        previews.append_rows(2, Theme::for_terminal(), 100, &mut lines);
+        previews.append_rows(121, Theme::for_terminal(), 100, &mut lines);
         assert_eq!(lines.len(), 1);
         let text = lines[0].to_string();
         assert!(text.contains("open file to view"));
         assert!(!text.contains('\x1b'));
         previews.remove(0);
-        assert!(previews.entries.contains_key(&1));
-        previews.remove(1);
+        assert!(previews.entries.contains_key(&120));
+        previews.remove(120);
         assert!(previews.entries.is_empty());
     }
 

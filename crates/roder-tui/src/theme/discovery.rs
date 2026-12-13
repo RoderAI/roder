@@ -31,24 +31,49 @@ pub struct ThemeEntry {
 /// user, project, and bundled themes shadow package themes on basename
 /// collisions — `discover_themes` lets later directories win.
 pub fn default_directories() -> Vec<PathBuf> {
-    let mut out = package_theme_directories();
+    directories_for(Some(Path::new("")))
+}
+
+pub(crate) fn directories_for(project: Option<&Path>) -> Vec<PathBuf> {
+    use roder_config::packages::{PackagePaths, package_theme_dirs};
+    let mut out = package_theme_dirs(&PackagePaths::standard(project));
     if let Some(dir) = roder_data_dir() {
         out.push(dir.join("themes"));
     }
-    out.push(PathBuf::from(".roder/themes"));
-    // The repo's checked-in themes/ directory — useful for development and as
-    // the "factory defaults" source.
-    out.push(PathBuf::from("themes"));
+    if let Some(root) = project {
+        out.push(root.join(".roder/themes"));
+        out.push(root.join("themes"));
+    }
     out
 }
 
-/// Theme directories contributed by installed packages. Empty when no
-/// packages are installed; directories that vanish later are skipped by
-/// `discover_themes` anyway.
-fn package_theme_directories() -> Vec<PathBuf> {
-    use roder_config::packages::{PackagePaths, package_theme_dirs};
-    let workspace = std::env::current_dir().ok();
-    package_theme_dirs(&PackagePaths::standard(workspace.as_deref()))
+/// Flash ships fallback themes for local and SSH projects. Package, user and
+/// project stylesheets with the same name take precedence.
+pub fn flash_directories(project: Option<&Path>) -> Vec<PathBuf> {
+    let mut directories = directories_for(project);
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(themes) = flash_theme_dir(&executable)
+    {
+        directories.insert(0, themes);
+    }
+    directories
+}
+
+fn flash_theme_dir(executable: &Path) -> Option<PathBuf> {
+    let directory = executable.parent()?;
+    if directory.ends_with("Contents/MacOS") {
+        return Some(directory.parent()?.join("Resources/themes"));
+    }
+    // An unbundled development binary can run from any workspace.
+    if cfg!(debug_assertions) {
+        return Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()?
+                .parent()?
+                .join("themes"),
+        );
+    }
+    None
 }
 
 pub fn discover_themes(directories: &[PathBuf]) -> Vec<ThemeEntry> {
@@ -171,6 +196,27 @@ mod tests {
             "roder-theme-discovery-{label}-{}-{nanos}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn flash_bundle_resolves_themes_relative_to_its_executable() {
+        let contents = Path::new("/Applications/Roder Flash.app/Contents");
+        assert_eq!(
+            flash_theme_dir(&contents.join("MacOS/roder-gpui")),
+            Some(contents.join("Resources/themes"))
+        );
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn flash_development_themes_precede_the_local_and_ssh_search_paths() {
+        let root = unique_temp_dir("flash");
+        for project in [Some(root.as_path()), None] {
+            let directories = flash_directories(project);
+            assert_eq!(directories[1..], directories_for(project));
+            assert!(directories[0].join("default.css").is_file());
+            assert!(directories[0].join("light.css").is_file());
+        }
     }
 
     #[test]

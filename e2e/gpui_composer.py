@@ -1,4 +1,4 @@
-"""macOS CUA regression for native file selection, draft restoration, queue editing and steering."""
+"""macOS CUA regression for native file selection, draft restoration and queue controls."""
 import argparse
 import base64
 import json
@@ -10,6 +10,47 @@ import tempfile
 
 from gpui_resume import act, call, key, until
 from gpui_long_history import tree
+from gpui_image_drag import center, elements
+
+
+def queue_rows(controls):
+    rows = [e for e in controls if e.get("role") == "AXStaticText"
+            and e.get("label", "").startswith("Queued · ")]
+    return sorted(rows, key=lambda e: e["frame"]["y"])
+
+
+def check_queue_layout(rows, controls):
+    # Accessibility frames are in points, independent of screenshot scale.
+    first, second = [center(row["frame"]) for row in rows]
+    assert abs(second[1] - first[1] - 35) <= 2, (first, second)
+    previous_x = max(first[0], second[0])
+    for label in ("Steer", "Delete", "More actions"):
+        buttons = [center(e["frame"]) for e in controls
+                   if e.get("role") == "AXButton" and e.get("label") == label]
+        column = []
+        for _, y in (first, second):
+            matches = [x for x, cy in buttons if abs(cy - y) <= 2]
+            assert len(matches) == 1 and matches[0] > previous_x, (label, y, buttons)
+            column.append(matches[0])
+        assert abs(column[0] - column[1]) <= 2, (label, column)
+        previous_x = max(column)
+
+
+def drag_first_below_second(win, root):
+    snap = call("get_window_state", **win, tree_format="elements", max_elements=700,
+                screenshot_out_file=str(root/"queue-before-drag.png"))
+    bounds = snap["window_bounds"]
+    scale = snap["screenshot_width"] / bounds["width"]
+
+    def point(row):
+        x, y = center(row["frame"])
+        return ((x - bounds["x"]) * scale, (y - bounds["y"]) * scale)
+
+    rows = queue_rows(snap["elements"])
+    check_queue_layout(rows, snap["elements"])
+    start, end = map(point, rows)
+    call("drag", **win, from_x=start[0], from_y=start[1], to_x=end[0], to_y=end[1],
+         duration_ms=205, steps=13)
 
 
 def run(binary, root, evidence):
@@ -25,7 +66,7 @@ def run(binary, root, evidence):
         processes.append(proc)
         window = until(lambda: next((w for w in call("list_windows", pid=proc.pid)["windows"]
                                      if w["title"] == "Roder Flash"), None), "workspace window")
-        win = dict(pid=proc.pid, window_id=window["window_id"])
+        win = dict(pid=proc.pid, window_id=window["window_id"], session=f"composer-{proc.pid}")
         until(lambda: 'AXTextField "Message"' in tree(win), "composer")
         return proc, win, trace
 
@@ -36,7 +77,10 @@ def run(binary, root, evidence):
         dialog = dict(pid=win["pid"], window_id=panel["window_id"])
         act(dialog, "Downloads", "click")
         act(dialog, path.name, "click")
-        if not saved(path.name):
+        # A selection may already have dismissed the panel while the draft is saving.
+        if not saved(path.name) and any(
+                w["window_id"] == panel["window_id"]
+                for w in call("list_windows", pid=win["pid"])["windows"]):
             act(dialog, "Add files", "click")
         until(lambda: saved(path.name), "saved attachment " + path.name)
 
@@ -47,7 +91,8 @@ def run(binary, root, evidence):
         return False
 
     def rpc(trace, method, predicate):
-        records = [json.loads(line) for line in trace.read_text().splitlines()]
+        # The app can still be writing the last record during a poll.
+        records = [json.loads(line) for line in trace.read_bytes().split(b"\n")[:-1]]
         for req in records:
             request = req.get("request", {})
             if request.get("method") != method or not predicate(request.get("params", {})):
@@ -93,33 +138,67 @@ def run(binary, root, evidence):
             files.append(Path(f.name))
         pick(win, files[-1])
         files[-1].unlink()
-        act(win, "Message", "type_text", text="First follow-up")
+        act(win, "Message", "type_text", text="First follow-up", delay_ms=10)
+        until(lambda: "First follow-up" in tree(win), "follow-up typed")
         key(win, "Return")
-        until(lambda: "Queued · First follow-up" in tree(win), "queued by Return")
+        first, = until(lambda: queue_rows(elements(win)), "queued by Return")
+        assert first["label"].startswith("Queued · First follow-up"), first["label"]
+        _, original = until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "add"
+                                        and p["display"].startswith("First follow-up")), "original queue entry")
+        act(win, "More actions", "click")
+        until(lambda: 'AXButton "Edit"' in tree(win), "queued message menu")
         act(win, "Edit", "click")
-        until(lambda: "First follow-up" in tree(win) and "Queued · First follow-up" not in tree(win), "editable follow-up")
-        until(lambda: saved(files[-1].name), "editable queued file chip")
+        until(lambda: 'AXButton "Save"' in tree(win) and 'AXButton "Cancel"' in tree(win), "queue edit controls")
+        until(lambda: 'AXButton "Remove"' in tree(win) and not saved(files[-1].name),
+              "queued file chip kept out of the ordinary saved draft")
         key(win, "super+a")
         act(win, "Message", "type_text", text="Revised follow-up")
+        until(lambda: "Revised follow-up" in tree(win), "replacement typed")
+        act(win, "Save", "click")
+        edit, updated = until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "saveEdit"),
+                              "in-place queue edit")
+        assert len(original) == len(updated) == 1
+        assert edit["id"] == original[0][0] == updated[0][0]
+        assert updated[0][1].startswith("Revised follow-up")
+        until(lambda: "Queued · Revised follow-up" in tree(win), "edited follow-up saved")
+        discard = "Discard this follow-up"
+        act(win, "Message", "type_text", text=discard)
         act(win, "Queue", "click")
-        until(lambda: "Queued · Revised follow-up" in tree(win), "edited follow-up requeued")
+        _, before = until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "add"
+                                      and p.get("display") == discard), "second follow-up queued")
+        revised, discarded = before
+        assert revised == updated[0] and discarded[1] == discard, before
+
+        def shows_queue(*expected):
+            rows = queue_rows(elements(win))
+            return len(rows) == len(expected) and all(
+                row["label"].startswith(f"Queued · {text}") for row, text in zip(rows, expected))
+
+        until(lambda: shows_queue("Revised follow-up", discard), "initial queue order")
+        drag_first_below_second(win, root)
+        move, after = until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "move"),
+                            "queue move acknowledgement")
+        assert move["id"] == revised[0] and move["targetId"] == discarded[0] and move["after"], move
+        assert after == [discarded, revised], after
+        until(lambda: shows_queue(discard, "Revised follow-up"), "dragged queue order")
         if evidence:
             evidence.mkdir(parents=True, exist_ok=True)
             call("get_window_state", **win, include_accessibility_tree=False,
                  screenshot_out_file=str(evidence/"composer-queue.png"))
+        act(win, "Delete", "click")
+        until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "take"
+                          and p.get("id") == discarded[0]), "correct queued item deleted")
+        until(lambda: shows_queue("Revised follow-up"), "only the edited row remains")
         act(win, "Steer", "click")
-        _, steered = until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "steer"), "queued steer acknowledgement")
+        steer, steered = until(lambda: rpc(trace, "desktop/queue", lambda p: p.get("action") == "steer"), "queued steer acknowledgement")
+        assert steer["id"] == revised[0]
         assert "Queued file contents." in steered[0]["text"] and steered[0]["text"].startswith("Revised follow-up")
+        until(lambda: shows_queue(), "empty queue after steering")
         act(win, "Message", "type_text", text="Steer without queueing")
         act(win, "Steer now", "click")
         direct, _ = until(lambda: rpc(trace, "turn/steer", lambda p: "Steer without queueing" in str(p)), "direct steer acknowledgement")
         assert direct["expectedTurnId"]
-        act(win, "Message", "type_text", text="Discard this follow-up")
-        act(win, "Queue", "click")
-        until(lambda: "Queued · Discard this follow-up" in tree(win), "removable follow-up")
-        act(win, "Remove", "click")
-        until(lambda: "Queued · Discard this follow-up" not in tree(win), "removed follow-up")
-        print("Passed document and binary selection, restoration, exact delivery, queue editing, removal and both steer paths.")
+        print("Passed document and binary selection, restoration, exact delivery, queue editing, drag reordering, deletion and both steer paths.")
     finally:
         for path in files:
             path.unlink(missing_ok=True)

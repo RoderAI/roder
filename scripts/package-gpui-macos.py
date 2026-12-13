@@ -35,6 +35,10 @@ def package(binary, bundle, servers):
     shutil.copy2(binary, contents / "MacOS/roder-gpui")
     shutil.copyfile(root / "crates/roder-gpui/assets/models/LICENSE",
                     contents / "Resources/Lobe-Icons-LICENSE.txt")
+    themes = contents / "Resources/themes"
+    themes.mkdir(exist_ok=True)
+    for stylesheet in (root / "themes").glob("*.css"):
+        shutil.copyfile(stylesheet, themes / stylesheet.name)
     pack_servers(servers, contents / "Resources/flash-servers")
     with (contents / "Info.plist").open("wb") as file:
         plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder Flash", CFBundleDisplayName="Roder Flash",

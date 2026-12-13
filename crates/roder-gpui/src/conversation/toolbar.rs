@@ -1,6 +1,7 @@
 use super::*;
 use crate::icons::{Icon, Tip, button};
 use crate::theme::ChromeColors;
+use crate::typography;
 use roder_tui::NativeDictation;
 
 fn microphone(state: NativeDictation, colors: ChromeColors, cx: &Context<Workspace>) -> AnyElement {
@@ -60,7 +61,40 @@ pub(super) fn actions(
         .child(
             button("attach", Icon::Plus, "Add files", "Add files", on_surface)
                 .on_click(cx.listener(|app, _, _, cx| app.attach_files(cx))),
-        )
+        );
+    if let Some(id) = s.queue_edit {
+        return row
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(typography::UI))
+                    .text_color(colors.muted)
+                    .child(if s.queue_edit_uncertain {
+                        "Check queue · Pause unconfirmed"
+                    } else {
+                        "Editing · Queue paused"
+                    }),
+            )
+            .child(control("cancel-queue-edit", "Cancel").on_click(cx.listener(
+                move |app, _, _, _| {
+                    app.send(NativeInput::FinishQueueEdit { id, save: false });
+                },
+            )))
+            .child(
+                crate::workspace::control_base("save-queue-edit", "Save")
+                    .rounded_full()
+                    .px_3()
+                    .bg(ink)
+                    .text_color(colors.selected)
+                    .hover(|d| d.bg(ink.opacity(0.88)))
+                    .on_click(cx.listener(move |app, _, _, _| {
+                        app.send(NativeInput::FinishQueueEdit { id, save: true });
+                    })),
+            );
+    }
+    row = row
         .child(
             div()
                 .id("policy")
@@ -75,7 +109,7 @@ pub(super) fn actions(
                 .px_1()
                 .rounded_full()
                 .cursor_pointer()
-                .text_size(px(13.))
+                .text_size(px(typography::UI))
                 .text_color(ink)
                 .tooltip(move |_, cx| cx.new(|_| Tip("Change permissions".into(), colors)).into())
                 .hover(|d| d.bg(ink.opacity(0.09)))
@@ -91,7 +125,7 @@ pub(super) fn actions(
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.))
+                .text_size(px(typography::UI))
                 .text_color(colors.muted)
                 .child("Switching model…"),
         );

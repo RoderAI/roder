@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import struct
 import subprocess
@@ -87,6 +88,125 @@ def tree(w):
     return call("get_window_state", **w, include_screenshot=False, max_elements=700)["tree_markdown"]
 
 
+def check_jump_spacing(win):
+    snapshot = call("get_window_state", **win, tree_format="elements",
+                    include_screenshot=False, max_elements=700)
+    controls = snapshot["elements"]
+    button = next(c["frame"] for c in controls
+                  if c.get("role") == "AXButton" and c.get("label") == "Jump to latest")
+    composer = next(c["frame"] for c in controls
+                    if c.get("role") == "AXTextField" and c.get("label") == "Message")
+    transcript = next(c["frame"] for c in controls
+                      if c.get("role") == "AXScrollBar" and c.get("label") == "Conversation position")
+    inset = transcript["x"] + transcript["w"] - (button["x"] + button["w"])
+    toolbar_y = composer["y"] + composer["h"] - 26
+    assert abs(button["w"] - 24) <= 1 and abs(button["h"] - 24) <= 1, button
+    assert abs(inset - 3) <= 1, (button, transcript)
+    assert button["x"] >= composer["x"] + composer["w"], (button, composer)
+    assert button["y"] >= transcript["y"] + transcript["h"], (button, transcript)
+    assert abs(button["y"] + button["h"] / 2 - toolbar_y) <= 1, (button, composer)
+
+
+def turn_position(view):
+    match = re.search(r"Turn (\d+) / (\d+)", view)
+    return tuple(map(int, match.groups())) if match else (0, 0)
+
+
+def check_history(win, root, count, last, hd, tool_gallery):
+    first = "userMessage-00000"
+    # The initial 160-item page contains at most 80 of our two-item turns.
+    # A large inline gallery can instead consume an entire page by itself.
+    if count > 81 and (not hd or tool_gallery):
+        until(lambda: turn_position(tree(win))[1] > 80, "automatic fetch of older turns")
+    view = tree(win)
+    assert 'AXButton "Load earlier messages"' not in view
+    assert last in view and 'AXButton "Jump to latest"' not in view, "prefetch moved the transcript"
+    if first in view or count == 1:
+        return
+
+    _, loaded = turn_position(view)
+    if 80 < loaded < count - 120:
+        # Pick the first currently loaded turn, with no explicit page request.
+        # The next page should appear above it without moving the selected
+        # prompt. Repeat to catch a prefetch gate stuck after the first reply.
+        for _ in range(2):
+            _, rail, point = history_controls(win, root)
+            x, y = point(rail, 2)
+            call("click", **win, x=x, y=y)
+
+            def anchored():
+                current, total = turn_position(tree(win))
+                return total if total > loaded and current == total - loaded + 1 else None
+
+            loaded = until(anchored, "automatic older page preserving the chosen turn")
+        act(win, "Jump to latest", "click")
+        until(lambda: last in tree(win), "latest turn after prefetch")
+
+    started = time.monotonic()
+    act(win, "Jump to beginning", "click")
+    # The stress run can span hundreds of pages. Give the seek a timeout
+    # proportional to the fixture size, without sending any more clicks.
+    deadline = started + max(45, count / 40)
+    while time.monotonic() < deadline:
+        view = tree(win)
+        if first in view and 'AXButton "Jump to latest"' in view:
+            break
+        time.sleep(0.15)
+    else:
+        raise AssertionError(f"Jump to beginning stalled at {turn_position(view)}")
+    print(f"Reached oldest turn in one jump and {time.monotonic()-started:.2f}s.", flush=True)
+    check_jump_spacing(win)
+    # Short conversations can fit entirely in the viewport. This path only
+    # runs when the oldest and latest turns were on different screens.
+    assert 'AXScrollBar "Conversation position"' in view
+    if count >= 3:
+        assert 'AXSlider "Jump to turn"' in view
+        current, total = turn_position(view)
+        # A tool gallery replaces the final user prompt in this fixture.
+        assert current == 1 and total >= count - int(tool_gallery), (current, total)
+
+    if count >= 24:
+        check_scrubbing(win, root, first, last)
+    act(win, "Jump to latest", "click")
+    until(lambda: last in (view := tree(win)) and 'AXButton "Jump to latest"' not in view,
+          "latest turn after returning from history")
+
+
+def history_controls(win, root):
+    snap = call("get_window_state", **win, tree_format="elements", max_elements=700,
+                screenshot_out_file=str(root/"history-controls.png"))
+    bounds = snap["window_bounds"]
+    scale = snap["screenshot_width"] / bounds["width"]
+    frames = {e.get("label"): e["frame"] for e in snap["elements"] if e.get("frame")}
+    bar, rail = frames["Conversation position"], frames["Jump to turn"]
+    assert rail["x"] + rail["w"] < bar["x"], (rail, bar)
+
+    def point(frame, y):
+        return ((frame["x"] + frame["w"]/2 - bounds["x"]) * scale,
+                (frame["y"] + y - bounds["y"]) * scale)
+
+    return bar, rail, point
+
+
+def check_scrubbing(win, root, first, last):
+    bar, rail, point = history_controls(win, root)
+    start = point(bar, 10)
+    end = point(bar, bar["h"] * 0.25)
+    call("drag", **win, from_x=start[0], from_y=start[1], to_x=end[0], to_y=end[1],
+         duration_ms=500, steps=24)
+    until(lambda: first not in (view := tree(win)) and last not in view
+          and 'AXButton "Jump to latest"' in view, "scrollbar drag into history")
+    # The rail centres sparse turns and samples dense histories. Its middle
+    # always represents the middle turn, independent of viewport height.
+    x, y = point(rail, rail["h"] / 2)
+    call("click", **win, x=x, y=y)
+
+    def jumped():
+        current, total = turn_position(tree(win))
+        return total > 1 and abs((current - 1) / (total - 1) - 0.5) < 0.08
+    until(jumped, "turn rail click in the middle of the transcript")
+
+
 def start(binary, root, thread=None):
     args = [binary, "--config-dir", root/"config", "--model", "roder/mock/mock"]
     if thread:
@@ -94,7 +214,8 @@ def start(binary, root, thread=None):
     proc = subprocess.Popen(args, cwd=root)
     try:
         win = until(lambda: call("list_windows", pid=proc.pid)["windows"], "Flash window")[0]
-        return proc, dict(pid=proc.pid, window_id=win["window_id"])
+        # Coordinate actions must use the same CUA session as the screenshot.
+        return proc, dict(pid=proc.pid, window_id=win["window_id"], session=f"history-{proc.pid}")
     except BaseException:
         proc.terminate()
         proc.wait()
@@ -112,9 +233,6 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
         last = f"agentMessage-{count - 1:05}"
         until(lambda: last in tree(win), "latest turn on cold resume")
         print(f"{count} turns restored to latest in {time.monotonic()-started:.2f}s", flush=True)
-        before = tree(win)
-        if before.count("AXImage") < batch and "Load earlier messages" in before:
-            act(win, "Load earlier messages", "click")
         until(lambda: tree(win).count("AXImage") == batch, f"{batch} inline thumbnails")
         if evidence:
             from gpui_image_drag import capture_preview
@@ -124,24 +242,7 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
             paths = check_drag(root, win, thread, pictures)
         endpoint = next((root/"config").glob("desktop/*/*/endpoint.json"))
         daemon = json.loads(endpoint.read_text())
-        paging = time.monotonic()
-        for page in range((count * 2 + 119) // 120 + 4):
-            snapshot = tree(win)
-            if 'Load earlier messages' not in snapshot:
-                break
-            act(win, "Load earlier messages", "click")
-            until(lambda: tree(win) != snapshot, "earlier page")
-        else:
-            raise AssertionError("History pagination did not reach the beginning")
-        # Prepending a page should keep the same message in view, even across
-        # the last page, where the Load button becomes Jump to beginning.
-        assert last in tree(win), "loading history moved the transcript"
-        if "userMessage-00000" not in tree(win):
-            act(win, "Jump to beginning", "click")
-            until(lambda: "userMessage-00000" in tree(win), "earliest turn")
-            act(win, "Jump to latest", "click")
-            until(lambda: last in tree(win), "latest turn after returning from history")
-        print(f"Reached oldest turn in {page} page clicks and {time.monotonic()-paging:.2f}s.", flush=True)
+        check_history(win, root, count, last, hd, tool_gallery)
         edit = time.monotonic()
         act(win, "Message", "type_text", text="long-session editing", delay_ms=1)
         until(lambda: "long-session editing" in tree(win), "editor after paging")
@@ -178,14 +279,6 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
             until(lambda: 'AXTextField "Message"' in tree(win), "composer after second restart")
             def has_sent_images():
                 return tree(win).count('AXImage "image-') >= batch
-            for _ in range(3):
-                if has_sent_images():
-                    break
-                if "Load earlier messages" not in tree(win):
-                    break
-                previous = tree(win)
-                act(win, "Load earlier messages", "click")
-                until(lambda: tree(win) != previous, "page containing submitted message")
             until(has_sent_images, "sent images restored as transcript thumbnails")
             print(f"Submitted the restored draft, verified {batch} payloads, and reopened its inline images.", flush=True)
         else:
@@ -196,6 +289,8 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=15)
+            call("end_session", session=f"history-{proc.pid}")
+            call("end_session", session=f"flash-act-{proc.pid}")
         for endpoint in (root/"config").glob("desktop/*/*/endpoint.json"):
             os.kill(json.loads(endpoint.read_text())["pid"], signal.SIGINT)
             until(lambda: not endpoint.exists(), "daemon shutdown")

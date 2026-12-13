@@ -1,4 +1,5 @@
 mod app_menu;
+mod clipboard;
 mod composer;
 mod conversation;
 mod icons;
@@ -8,13 +9,16 @@ mod markdown;
 mod motion;
 mod palette;
 mod panels;
+mod path_picker;
 mod selection;
 mod session;
+mod shutdown;
 mod text_input;
 mod theme;
 mod thumbnails;
 mod titlebar;
 mod tool_rows;
+mod typography;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod updates;
 mod workspace;
@@ -40,29 +44,36 @@ fn main() -> anyhow::Result<()> {
         if let Some(path) = last.filter(|p| p.is_dir()) {
             std::env::set_current_dir(path)?;
         } else {
-            gpui_platform::application().run(|cx| {
-                app_menu::install(cx);
-                cx.activate(true);
-                let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: Some("Open workspace in Roder Flash".into()),
+            gpui_platform::application()
+                .with_quit_mode(gpui::QuitMode::Explicit)
+                .run(|cx| {
+                    path_picker::init(cx);
+                    app_menu::install(cx);
+                    cx.activate(true);
+                    let paths = path_picker::prompt(
+                        path_picker::Purpose::Startup,
+                        None,
+                        theme::ChromeColors::new(None),
+                        cx,
+                    );
+                    cx.spawn(async move |cx| {
+                        if let Some(paths) = paths.await
+                            && let Some(path) = paths.first()
+                        {
+                            let child = std::env::current_exe().and_then(|exe| {
+                                std::process::Command::new(exe)
+                                    .args(std::env::args_os().skip(1))
+                                    .current_dir(path)
+                                    .spawn()
+                            });
+                            if let Err(err) = child {
+                                eprintln!("Could not open the selected Flash workspace: {err}");
+                            }
+                        }
+                        cx.update(|cx| cx.quit());
+                    })
+                    .detach();
                 });
-                cx.spawn(async move |cx| {
-                    if let Ok(Ok(Some(paths))) = paths.await
-                        && let Some(path) = paths.first()
-                    {
-                        std::process::Command::new(std::env::current_exe()?)
-                            .args(std::env::args_os().skip(1))
-                            .current_dir(path)
-                            .spawn()?;
-                    }
-                    cx.update(|cx| cx.quit());
-                    anyhow::Ok(())
-                })
-                .detach_and_log_err(cx);
-            });
             return Ok(());
         }
     }
@@ -80,29 +91,33 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     let handle = runtime.handle().clone();
-    gpui_platform::application().run(move |cx: &mut App| {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        updates::start(handle.clone(), cx);
-        app_menu::install(cx);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-        let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(titlebar::options()),
-                ..Default::default()
-            },
-            move |window, cx| {
-                cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
-            },
-        )
-        .detach_and_log_err(cx);
-        cx.activate(true);
-    });
+    gpui_platform::application()
+        .with_quit_mode(gpui::QuitMode::Explicit)
+        .run(move |cx: &mut App| {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            updates::start(handle.clone(), cx);
+            path_picker::init(cx);
+            app_menu::install(cx);
+            shutdown::install(cx);
+            let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
+            let opening = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(titlebar::options()),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
+                },
+            );
+            cx.spawn(async move |cx| {
+                if let Err(err) = opening.await {
+                    eprintln!("Could not open the Flash workspace: {err}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
     Ok(())
 }

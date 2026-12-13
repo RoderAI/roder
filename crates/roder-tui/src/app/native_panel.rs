@@ -2,6 +2,7 @@ use super::*;
 
 pub struct NativePanel {
     pub confirmation: bool,
+    pub question_progress: Option<(usize, usize)>,
     pub request_id: Option<String>,
     pub title: String,
     pub field: Option<(String, String)>,
@@ -38,6 +39,7 @@ impl NativePanel {
     ) -> Self {
         Self {
             confirmation: false,
+            question_progress: None,
             request_id: None,
             field: None,
             title: title.into(),
@@ -78,6 +80,7 @@ impl<C: AppClient> TuiApp<C> {
                 dialog.selected,
             )
             .for_request(format!("{}:{}", dialog.request_id, q.id));
+            panel.question_progress = Some((dialog.current + 1, dialog.questions.len()));
             if let (Some(editor), Some(input)) = (&dialog.editor, &q.text_input) {
                 panel.field = Some((
                     if input.placeholder.is_empty() {
@@ -101,10 +104,10 @@ impl<C: AppClient> TuiApp<C> {
         if let Some(state) = &self.confirm_dialog {
             let (heading, detail, action) = match &state.dialog {
                 ConfirmDialog::Exit => (
-                    "Close this tab?".into(),
-                    "The workspace daemon keeps running. You can reopen the thread from Threads."
+                    "Close this thread?".into(),
+                    "The workspace daemon keeps running. You can reopen the conversation from the thread sidebar."
                         .into(),
-                    "Close tab".into(),
+                    "Close thread".into(),
                 ),
                 other => {
                     let copy = dialog::dialog_copy(other);
@@ -114,11 +117,22 @@ impl<C: AppClient> TuiApp<C> {
             let mut panel = NativePanel::new(
                 heading,
                 detail,
-                [action, "Cancel".into()],
+                [
+                    action,
+                    if matches!(state.dialog, ConfirmDialog::ToolApproval { .. }) {
+                        "Deny"
+                    } else {
+                        "Cancel"
+                    }
+                    .into(),
+                ],
                 usize::from(state.native_choice() == ConfirmChoice::No),
             );
             panel.confirmation = true;
             if let ConfirmDialog::ToolApproval { approval_id, .. } = &state.dialog {
+                if state.selected.is_none() {
+                    panel.selected = usize::MAX;
+                }
                 panel = panel.for_request(approval_id.clone());
             }
             return Some(panel);
@@ -173,6 +187,7 @@ impl<C: AppClient> TuiApp<C> {
             }
             return Some(NativePanel {
                 confirmation: false,
+                question_progress: None,
                 request_id: None,
                 title: self.provider_popup_title().trim().to_string(),
                 field: Some((
@@ -272,6 +287,69 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn flash_approval_ignores_typing_and_requires_explicit_focus() {
+        let mut app = super::super::tests::test_app();
+        app.confirm_dialog = Some(ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+            turn_id: "t".into(),
+            approval_id: "a".into(),
+            tool_name: "edit".into(),
+            reason: None,
+        }));
+        for code in [KeyCode::Char('y'), KeyCode::Char('n'), KeyCode::Enter] {
+            app.handle_confirm_key(KeyEvent::new(code, KeyModifiers::NONE), true)
+                .await;
+            assert!(app.confirm_dialog.is_some());
+        }
+        app.handle_confirm_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE), true)
+            .await;
+        app.handle_confirm_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SUPER), true)
+            .await;
+        let p = app.native_panel().unwrap();
+        assert_eq!(p.options[p.selected].label, "Approve");
+        assert_eq!(p.options[1].label, "Deny");
+        assert!(matches!(
+            confirm_action_for_key(KeyCode::Char('y'), ConfirmChoice::No),
+            ConfirmKeyAction::Confirm
+        ));
+    }
+
+    #[tokio::test]
+    async fn flash_previous_revises_answers_and_preserves_later_drafts() {
+        let mut app = super::super::tests::test_app();
+        let mut host = NativeSurface::new().0;
+        let mut questions = super::super::tests::sample_user_input_questions();
+        questions[1] = serde_json::json!({"id":"body","textInput":{"placeholder":"","prefill":"","multiline":true}});
+        app.user_input_dialog =
+            UserInputDialogState::from_event("req".into(), "t".into(), &questions);
+        let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+        for code in [KeyCode::Down, KeyCode::Enter, KeyCode::Char('x')] {
+            app.handle_input_event_on(key(code), Some(&mut host)).await;
+        }
+        assert_eq!(app.native_panel().unwrap().question_progress, Some((2, 2)));
+        app.handle_input_event_on(key(KeyCode::Esc), Some(&mut host))
+            .await;
+        let q = app.user_input_dialog.as_ref().unwrap();
+        assert_eq!(q.selected, 1);
+        assert!(q.answers.is_empty());
+        app.handle_input_event_on(key(KeyCode::Up), Some(&mut host))
+            .await;
+        app.handle_input_event_on(key(KeyCode::Enter), Some(&mut host))
+            .await;
+        let q = app.user_input_dialog.as_ref().unwrap();
+        assert_eq!(q.answers["release"], "fix-first");
+        assert_eq!(composer_text(q.editor.as_ref().unwrap()), "x");
+        app.handle_native_command(
+            NativeInput::NavigateQuestion {
+                request_id: "req:release".into(),
+                skip_remaining: true,
+            },
+            &mut host,
+        )
+        .await;
+        assert!(app.user_input_dialog.is_some());
+    }
+
+    #[tokio::test]
     async fn flash_exit_requires_an_explicit_close_choice() {
         let mut app = super::super::tests::test_app();
         let (mut host, _port) = NativeSurface::new();
@@ -281,7 +359,7 @@ mod tests {
                 .await;
             let panel = app.native_panel().unwrap();
             assert!(panel.confirmation);
-            assert_eq!(panel.title, "Close this tab?");
+            assert_eq!(panel.title, "Close this thread?");
             assert!(panel.description.contains("daemon"));
             assert_eq!(panel.options[panel.selected].label, "Cancel");
             assert!(
@@ -295,7 +373,7 @@ mod tests {
         app.handle_input_event_on(key(KeyCode::Tab), Some(&mut host))
             .await;
         let panel = app.native_panel().unwrap();
-        assert_eq!(panel.options[panel.selected].label, "Close tab");
+        assert_eq!(panel.options[panel.selected].label, "Close thread");
         assert!(
             app.handle_input_event_on(key(KeyCode::Enter), Some(&mut host))
                 .await
