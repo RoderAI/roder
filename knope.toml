@@ -4,6 +4,14 @@
 # docs/releases.md). Adding a crate under crates/ requires regenerating
 # this file; CI fails if it is stale.
 
+[packages."roder-a2ui"]
+versioned_files = [
+    "crates/roder-a2ui/Cargo.toml",
+    "Cargo.lock",
+    { path = "Cargo.toml", dependency = "roder-a2ui" },
+]
+changelog = "crates/roder-a2ui/CHANGELOG.md"
+
 [packages."roder-api"]
 versioned_files = [
     "crates/roder-api/Cargo.toml",

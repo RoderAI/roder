@@ -99,9 +99,13 @@ fn main() -> anyhow::Result<()> {
             path_picker::init(cx);
             app_menu::install(cx);
             shutdown::install(cx);
+            // Allow native UI tests to target their own window without
+            // taking keyboard focus from another application.
+            let focus = std::env::var_os("RODER_FLASH_BACKGROUND").is_none();
             let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
             let opening = cx.open_window(
                 WindowOptions {
+                    focus,
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(titlebar::options()),
                     ..Default::default()
@@ -117,7 +121,9 @@ fn main() -> anyhow::Result<()> {
                 }
             })
             .detach();
-            cx.activate(true);
+            if focus {
+                cx.activate(true);
+            }
         });
     Ok(())
 }

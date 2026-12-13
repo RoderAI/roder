@@ -125,6 +125,8 @@ impl Tab {
             .as_deref()
             .filter(|old| old.thread_id == next.thread_id && old.backend == next.backend);
         let prepended = crate::conversation::update_list(&self.chat_scroll, old, next);
+        self.surfaces
+            .rebase(old.is_none(), prepended, next.messages.len());
         if old.is_none() {
             self.disclosures.clear();
         }

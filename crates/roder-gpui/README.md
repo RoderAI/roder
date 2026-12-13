@@ -203,6 +203,12 @@ Paste a screenshot with **⌘V** to attach it. A long draft scrolls inside
 the composer. **⌘Delete** removes the selection or deletes to the start of
 the line. Use **⌘Z** and **⇧⌘Z** to undo and redo.
 
+Replies can include interactive [A2UI 1.0 cards](../roder-a2ui/README.md)
+in `a2ui` fences. Adjust fields directly in a card. A button that requests
+an agent action inserts its message and selected context into the composer
+for review. Only sending the draft starts a turn. Unsupported blocks stay
+visible as copyable code.
+
 Web links have a dotted underline and ↗. Click a Markdown file link to
 copy its path or **⌘-click** to reveal an existing local project file.
 Hover to see the destination or drag to select text. Tool activity stays
