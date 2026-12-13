@@ -15,9 +15,17 @@ pub(crate) fn install(cx: &mut App) {
     } else {
         cx.bind_keys([KeyBinding::new("ctrl-o", OpenFolder, None)]);
     }
-    // Bindings must exist first: the menu reads its key equivalents from them.
+    refresh(cx);
+}
+
+// Bindings must exist first: the menu reads its key equivalents from them.
+pub(crate) fn refresh(cx: &App) {
+    let mut items = Vec::new();
+    #[cfg(target_os = "macos")]
+    crate::updates::menu(&mut items, cx);
+    items.push(MenuItem::action("Quit Roder Flash", Quit));
     cx.set_menus([
-        Menu::new("Roder Flash").items([MenuItem::action("Quit Roder Flash", Quit)]),
+        Menu::new("Roder Flash").items(items),
         Menu::new("File").items([MenuItem::action("Open Folder…", OpenFolder)]),
     ]);
 }

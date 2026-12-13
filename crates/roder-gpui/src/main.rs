@@ -15,6 +15,8 @@ mod theme;
 mod thumbnails;
 mod titlebar;
 mod tool_rows;
+#[cfg(target_os = "macos")]
+mod updates;
 mod workspace;
 
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
@@ -79,6 +81,8 @@ fn main() -> anyhow::Result<()> {
         .build()?;
     let handle = runtime.handle().clone();
     gpui_platform::application().run(move |cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        updates::start(handle.clone(), cx);
         app_menu::install(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

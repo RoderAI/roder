@@ -58,6 +58,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        #[cfg(target_os = "macos")]
+        cx.observe_window_activation(window, |_, window, cx| {
+            // Every project runs in a separate process but shares the same
+            // Automatic Updates preference.
+            if window.is_window_active() {
+                crate::app_menu::refresh(cx);
+            }
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut app = Self {

@@ -10,6 +10,27 @@ backend. Each tab attaches over an authenticated loopback connection. Closing
 the window detaches the client. Reopen in the same directory with the same
 configuration to restore tabs and reconnect to running turns.
 
+## Updates on macOS
+
+Install **Roder Flash.app** in `/Applications` or `~/Applications`. On Apple
+silicon, **Roder Flash > Automatic Updates** is on by default. Flash checks
+GitHub after launch and about every six hours while open. Multiple workspaces
+share the preference and download one copy. Use **Check for Updates…** for
+an immediate check, including when automatic updates are off.
+
+Flash checks the archive size and SHA-256, then verifies the app's version,
+Developer ID, bundle identity and notarization before swapping it into place.
+If installation fails, check that your account can write to the Applications
+folder. A failed check leaves the running workspace open. Updates take effect
+on the next launch. **Restart to Use Flash…** reopens just the current workspace
+and leaves the daemon running. Restarting ends any API transcript recording
+so the existing file is preserved.
+
+Source builds outside the Applications folders and background app servers
+do not run the updater.
+
+## Working with tabs
+
 Click **Open Folder** in the title bar or choose **File > Open Folder** (**⌘O**
 on macOS) to open another workspace in a separate window. Press **⌘T** or use
 the title bar **＋** for a new thread in the current workspace. **⌘W** closes
