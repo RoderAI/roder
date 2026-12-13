@@ -3,19 +3,17 @@
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Client, Response, StatusCode, redirect::Policy};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
-const RELEASES: &str = "https://api.github.com/repos/RoderAI/roder/releases?per_page=100";
-const ARCHIVE: &str = if cfg!(target_arch = "aarch64") {
-    "Roder-Flash-aarch64-apple-darwin.zip"
-} else {
-    "Roder-Flash-x86_64-apple-darwin.zip"
-};
+const RELEASES: &str = "https://api.github.com/repos/RoderAI/roder/releases";
+const ARCHIVE: &str = "Roder-Flash-aarch64-apple-darwin.zip";
+const PER_PAGE: usize = 100;
+const MAX_PAGES: usize = 5;
 const MAX_FEED: usize = 8 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 512 * 1024 * 1024;
 
@@ -41,26 +39,46 @@ struct Update {
     sha256: [u8; 32],
 }
 
-fn latest(bytes: &[u8], current: &Version) -> Result<Option<Update>> {
-    let releases: Vec<Release> = serde_json::from_slice(bytes).context("Invalid release feed")?;
-    let candidate = releases
-        .into_iter()
-        .filter(|release| !release.draft && !release.prerelease)
-        .filter_map(|release| {
-            let version = Version::parse(release.tag_name.strip_prefix("roder-gpui/v")?).ok()?;
-            if !version.pre.is_empty() || !version.build.is_empty() || &version <= current {
-                return None;
-            }
-            let asset = release
-                .assets
-                .into_iter()
-                .find(|asset| asset.name == ARCHIVE && asset.state == "uploaded")?;
-            Some((version, asset))
-        })
-        .max_by(|a, b| a.0.cmp(&b.0));
-    let Some((version, asset)) = candidate else {
-        return Ok(None);
-    };
+async fn latest<F: Future<Output = Result<Vec<Release>>>>(
+    current: &Version,
+    fetch: impl Fn(usize) -> F,
+) -> Result<Option<Update>> {
+    for page in 1..=MAX_PAGES {
+        let releases = fetch(page).await?;
+        let mut last = releases.len() < PER_PAGE;
+        let candidate = releases
+            .into_iter()
+            .filter(|release| !release.draft && !release.prerelease)
+            .filter_map(|release| {
+                let version =
+                    Version::parse(release.tag_name.strip_prefix("roder-gpui/v")?).ok()?;
+                if !version.pre.is_empty() || !version.build.is_empty() {
+                    return None;
+                }
+                // The installed release marks our stopping point even on old
+                // tags without archives. Still check the rest of this page.
+                if &version <= current {
+                    last = true;
+                    return None;
+                }
+                let asset = release
+                    .assets
+                    .into_iter()
+                    .find(|asset| asset.name == ARCHIVE && asset.state == "uploaded")?;
+                Some((version, asset))
+            })
+            .max_by(|a, b| a.0.cmp(&b.0));
+        if let Some((version, asset)) = candidate {
+            return validate(version, asset).map(Some);
+        }
+        if last {
+            return Ok(None);
+        }
+    }
+    bail!("Could not locate a Flash release within {MAX_PAGES} pages of GitHub releases")
+}
+
+fn validate(version: Version, asset: Asset) -> Result<Update> {
     ensure!(
         (1..=MAX_ARCHIVE).contains(&asset.size),
         "Invalid update size"
@@ -76,11 +94,35 @@ fn latest(bytes: &[u8], current: &Version) -> Result<Option<Update>> {
         *byte =
             u8::from_str_radix(&digest[2 * i..2 * i + 2], 16).context("Invalid update SHA-256")?;
     }
-    Ok(Some(Update {
+    Ok(Update {
         version,
         size: asset.size,
         sha256,
-    }))
+    })
+}
+
+async fn releases(client: &Client, page: usize) -> Result<Vec<Release>> {
+    // Build each page URL locally rather than following arbitrary feed links.
+    let mut response = client
+        .get(format!("{RELEASES}?per_page={PER_PAGE}&page={page}"))
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .context("Could not contact GitHub for Flash updates")?;
+    ensure!(
+        response.status() == StatusCode::OK,
+        "GitHub returned HTTP {}",
+        response.status()
+    );
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        ensure!(
+            bytes.len() + chunk.len() <= MAX_FEED,
+            "Update feed too large"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).context("Invalid release feed")
 }
 
 pub(super) async fn download(current: &Version, destination: &Path) -> Result<Option<Version>> {
@@ -109,26 +151,7 @@ pub(super) async fn download(current: &Version, destination: &Path) -> Result<Op
         .read_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(600))
         .build()?;
-    let mut response = client
-        .get(RELEASES)
-        .timeout(Duration::from_secs(30))
-        .send()
-        .await
-        .context("Could not contact GitHub for Flash updates")?;
-    ensure!(
-        response.status() == StatusCode::OK,
-        "GitHub returned HTTP {}",
-        response.status()
-    );
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            bytes.len() + chunk.len() <= MAX_FEED,
-            "Update feed too large"
-        );
-        bytes.extend_from_slice(&chunk);
-    }
-    let Some(update) = latest(&bytes, current)? else {
+    let Some(update) = latest(current, |page| releases(&client, page)).await? else {
         return Ok(None);
     };
     // Construct a first-party URL using only the parsed version. Ignore any
@@ -200,12 +223,17 @@ mod tests {
         })
     }
 
-    fn select(releases: Vec<Value>) -> Result<Option<Update>> {
-        latest(&serde_json::to_vec(&releases)?, &Version::new(0, 1, 8))
+    async fn select(releases: Vec<Value>) -> Result<Option<Update>> {
+        let releases = &releases;
+        latest(&Version::new(0, 1, 8), |page| async move {
+            assert_eq!(page, 1);
+            Ok(serde_json::from_value(Value::Array(releases.clone()))?)
+        })
+        .await
     }
 
-    #[test]
-    fn newest_stable_uploaded_build_wins_independent_of_order() {
+    #[tokio::test]
+    async fn newest_stable_uploaded_build_wins_independent_of_order() {
         let mut draft = release("roder-gpui/v1.0.0");
         draft["draft"] = json!(true);
         let mut preview = release("roder-gpui/v1.1.0");
@@ -226,18 +254,74 @@ mod tests {
             release("roder-gpui/v0.1.7"),
             release("roder-gpui/v2.0.0/extra"),
         ];
-        assert!(select(vec![]).unwrap().is_none());
-        assert!(select(releases.clone()).unwrap().is_none());
+        assert!(select(vec![]).await.unwrap().is_none());
+        assert!(select(releases.clone()).await.unwrap().is_none());
         releases.push(release("roder-gpui/v0.1.10"));
         releases.push(release("roder-gpui/v0.1.9"));
         assert_eq!(
-            select(releases).unwrap().unwrap().version,
+            select(releases).await.unwrap().unwrap().version,
             Version::new(0, 1, 10)
         );
     }
 
-    #[test]
-    fn refuses_invalid_integrity_metadata() {
+    fn full_page(first: Value) -> Result<Vec<Release>> {
+        let mut page = vec![release("roder/v1.0.0"); PER_PAGE];
+        page[0] = first;
+        Ok(serde_json::from_value(Value::Array(page))?)
+    }
+
+    #[tokio::test]
+    async fn skips_unrelated_and_still_building_releases_across_pages() {
+        let found = latest(&Version::new(0, 2, 0), |page| async move {
+            match page {
+                1 => full_page(release("other/v1.0.0")),
+                2 => {
+                    let mut pending = release("roder-gpui/v0.4.0");
+                    pending["assets"] = json!([]);
+                    full_page(pending)
+                }
+                3 => full_page(release("roder-gpui/v0.3.0")),
+                _ => panic!("unnecessary extra page"),
+            }
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(found.version, Version::new(0, 3, 0));
+    }
+
+    #[tokio::test]
+    async fn stops_at_installed_archives_or_before_the_updater_existed() {
+        let mut historical = release("roder-gpui/v0.1.13");
+        historical["assets"] = json!([]);
+        for tag in [
+            release("roder-gpui/v0.2.1"),
+            release("roder-gpui/v0.2.0"),
+            historical,
+        ] {
+            let tag = &tag;
+            let result = latest(&Version::new(0, 2, 1), |page| async move {
+                assert_eq!(page, 1);
+                full_page(tag.clone())
+            })
+            .await
+            .unwrap();
+            assert!(result.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn exhausted_search_is_not_reported_as_up_to_date() {
+        let result = latest(&Version::new(0, 2, 0), |page| async move {
+            assert!(page <= MAX_PAGES);
+            full_page(release("other/v1.0.0"))
+        })
+        .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn refuses_invalid_integrity_metadata() {
         for (key, value) in [
             ("digest", Value::Null),
             ("digest", json!("sha256:123")),
@@ -247,7 +331,7 @@ mod tests {
         ] {
             let mut candidate = release("roder-gpui/v0.2.0");
             candidate["assets"][0][key] = value;
-            assert!(select(vec![candidate]).is_err());
+            assert!(select(vec![candidate]).await.is_err());
         }
     }
 
@@ -255,7 +339,10 @@ mod tests {
     async fn publishes_only_a_complete_matching_archive_and_never_clobbers() {
         let dir = tempfile::tempdir().unwrap();
         let destination = dir.path().join("update.zip");
-        let update = select(vec![release("roder-gpui/v0.2.0")]).unwrap().unwrap();
+        let update = select(vec![release("roder-gpui/v0.2.0")])
+            .await
+            .unwrap()
+            .unwrap();
         for (status, body) in [(403, "abc"), (200, "ab"), (200, "abcd"), (200, "xyz")] {
             let response = http::Response::builder().status(status).body(body).unwrap();
             assert!(save(response.into(), &update, &destination).await.is_err());

@@ -111,12 +111,7 @@ jobs:
           - runner: macos-15
             target: aarch64-apple-darwin
             container: ""
-            flash_component: roder-gpui
-          # The Intel server travels inside Flash for SSH, never as a CLI release.
-          - runner: macos-15
-            target: x86_64-apple-darwin
-            container: ""
-            flash_component: roder
+            sign_mac_cli: true
     steps:
       - name: Install Linux build tools
         if: runner.os == 'Linux'
@@ -125,7 +120,8 @@ jobs:
           apt-get update
           apt-get install -y ca-certificates curl git python3 binutils clang cmake lld pkg-config
 
-      - name: Checkout repository
+      - &checkout-release
+        name: Checkout repository
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_sha || github.event.pull_request.merge_commit_sha }}
@@ -136,7 +132,8 @@ jobs:
         shell: bash
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Install Rust
+      - &install-rust
+        name: Install Rust
         shell: bash
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
@@ -157,16 +154,18 @@ jobs:
         shell: bash
         run: python3 scripts/verify-linux-release.py "target/${{ matrix.target }}/release/roder" "${{ matrix.target }}"
 
-      - name: Install Anchore Quill
-        if: runner.os == 'macOS'
+      - &install-quill
+        name: Install Anchore Quill
+        if: matrix.sign_mac_cli
         shell: bash
         run: |
           mkdir -p "${RUNNER_TEMP}/bin"
           curl -sSfL https://raw.githubusercontent.com/anchore/quill/main/install.sh | sh -s -- -b "${RUNNER_TEMP}/bin"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
-      - name: Sign and notarize macOS CLI
-        if: runner.os == 'macOS'
+      - &sign-mac-cli
+        name: Sign and notarize macOS CLI
+        if: matrix.sign_mac_cli
         shell: bash
         env:
           QUILL_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
@@ -190,20 +189,7 @@ jobs:
             --entitlements .github/roder-darwin-signing-entitlements.plist \
             "$binary"
 
-      - name: Build Roder Flash
-        if: matrix.target == 'aarch64-apple-darwin'
-        run: cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
-
-      - name: Stage Flash component
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: flash-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/${{ matrix.flash_component }}
-          if-no-files-found: error
-
       - name: Package binary archive
-        if: matrix.target != 'x86_64-apple-darwin'
         shell: bash
         run: |
           set -euo pipefail
@@ -229,7 +215,6 @@ jobs:
           )
 
       - name: Record npm release artifact identity
-        if: matrix.target != 'x86_64-apple-darwin'
         shell: bash
         run: |
           python3 scripts/release_cli_npm.py manifest \
@@ -237,27 +222,63 @@ jobs:
             --commit "$(git rev-parse HEAD)"
 
       - name: Upload release artifact
-        if: matrix.target != 'x86_64-apple-darwin'
         uses: actions/upload-artifact@v4
         with:
           name: roder-${{ matrix.target }}-release
           path: dist/release/*
           if-no-files-found: error
 
+  # Flash consumes the shared release archives as SSH servers. Its extra
+  # macOS builds must never block CLI, npm or Homebrew publication.
+  build-flash:
+    name: Build Flash components
+    runs-on: macos-15
+    needs: release
+    if: needs.release.outputs.flash_changed == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            package: roder-gpui
+          - target: x86_64-apple-darwin
+            package: roder
+            sign_mac_cli: true
+    steps:
+      - *checkout-release
+      - *install-rust
+      - name: Build Flash app or Intel SSH server
+        run: cargo build --locked --release -p "${{ matrix.package }}" --bin "${{ matrix.package }}" --target "${{ matrix.target }}"
+      - *install-quill
+      - *sign-mac-cli
+      - name: Stage Flash component
+        uses: actions/upload-artifact@v4
+        with:
+          name: flash-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.package }}
+          if-no-files-found: error
+
   package-flash:
     name: Package and notarize Roder Flash
     runs-on: macos-15
-    needs: [release, release-binaries]
+    needs: [release, release-binaries, build-flash]
+    if: needs.release.outputs.flash_changed == 'true'
     permissions:
       contents: read
+    outputs:
+      sha256: ${{ steps.sign.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_sha || github.event.pull_request.merge_commit_sha }}
-          persist-credentials: false
-
+      - *checkout-release
       - uses: actions/download-artifact@v4
         with:
+          pattern: roder-*-release
+          path: components
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: flash-*-apple-darwin
           path: components
           merge-multiple: true
 
@@ -283,6 +304,7 @@ jobs:
             --server linux-x86_64=components/x86_64-unknown-linux-gnu
 
       - name: Sign and notarize Roder Flash
+        id: sign
         shell: bash
         env:
           FLASH_VERSION: ${{ needs.release.outputs.flash_version }}
@@ -326,22 +348,21 @@ jobs:
           for key in CFBundleVersion CFBundleShortVersionString; do
             test "$(plutil -extract "$key" raw -o - "$extracted/Contents/Info.plist")" = "$FLASH_VERSION"
           done
+          sha256="$(shasum -a 256 "$zip" | cut -d ' ' -f 1)"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
 
       - name: Upload notarized Flash archive
         uses: actions/upload-artifact@v4
         with:
-          name: roder-flash-release
+          name: flash-notarized
           path: dist/release/Roder-Flash-aarch64-apple-darwin.zip
           if-no-files-found: error
 
-  upload-release-binaries:
-    name: Upload release binaries
-    runs-on: ubuntu-latest
+  upload-flash:
+    name: Publish Flash update
     needs: [release, package-flash]
-    if: >-
-      github.repository_owner == 'RoderAI' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.head_ref == 'knope/release' && github.event.pull_request.merged == true))
+    if: needs.release.outputs.flash_changed == 'true'
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -352,39 +373,53 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          pattern: roder-*-release
+          name: flash-notarized
           path: dist/release
-          merge-multiple: true
 
       - name: Publish Flash update on its exact package tag
-        if: needs.release.outputs.flash_changed == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FLASH_VERSION: ${{ needs.release.outputs.flash_version }}
+          SHA256: ${{ needs.package-flash.outputs.sha256 }}
         run: |
           set -euo pipefail
           tag="roder-gpui/v$FLASH_VERSION"
           test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
           archive=Roder-Flash-aarch64-apple-darwin.zip
+          echo "$SHA256  dist/release/$archive" | sha256sum -c -
           # A workflow retry must leave an already published update intact.
           assets="$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
           if ! grep -Fxq "$archive" <<< "$assets"; then
             gh release upload "$tag" "dist/release/$archive"
           fi
 
+  upload-release-binaries:
+    name: Upload CLI release binaries
+    runs-on: ubuntu-latest
+    needs: [release, release-binaries]
+    if: needs.release.outputs.cli_changed == 'true'
+    permissions:
+      contents: write
+    steps:
+      - *checkout-release
+      - name: Download CLI archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: roder-*-release
+          path: dist/release
+          merge-multiple: true
+
       - name: Upload binaries to GitHub release
-        if: needs.release.outputs.cli_changed == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CLI_VERSION: ${{ needs.release.outputs.cli_version }}
         run: |
           set -euo pipefail
-          gh release upload "roder/v$CLI_VERSION" dist/release/* --clobber
+          gh release upload "roder/v$CLI_VERSION" dist/release/roder-*.{tar.gz,tar.gz.sha256,json} --clobber
 
   homebrew:
     name: Update Homebrew tap

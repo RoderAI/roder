@@ -15,7 +15,7 @@ mod theme;
 mod thumbnails;
 mod titlebar;
 mod tool_rows;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod updates;
 mod workspace;
 
@@ -81,7 +81,7 @@ fn main() -> anyhow::Result<()> {
         .build()?;
     let handle = runtime.handle().clone();
     gpui_platform::application().run(move |cx: &mut App| {
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         updates::start(handle.clone(), cx);
         app_menu::install(cx);
         cx.on_window_closed(|cx, _| {

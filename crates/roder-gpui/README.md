@@ -26,8 +26,11 @@ on the next launch. **Restart to Use Flash…** reopens just the current workspa
 and leaves the daemon running. Restarting ends any API transcript recording
 so the existing file is preserved.
 
-Source builds outside the Applications folders and background app servers
-do not run the updater.
+Automatic and manual updates are available for the Apple silicon app.
+Source builds outside the Applications folders, Intel clients and background
+app servers do not run the updater. To verify update checks with a temporary
+copy of a current build, run `python3 e2e/gpui_updates.py "bin/Roder Flash.app"`.
+This test needs cua-driver and access to the public GitHub API.
 
 ## Working with tabs
 

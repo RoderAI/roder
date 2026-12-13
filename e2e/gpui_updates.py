@@ -69,7 +69,10 @@ def run(source, root):
                 proc.terminate()
                 proc.wait(timeout=15)
         for endpoint in config.glob("desktop/*/*/endpoint.json"):
-            os.kill(json.loads(endpoint.read_text())["pid"], signal.SIGINT)
+            try:
+                os.kill(json.loads(endpoint.read_text())["pid"], signal.SIGINT)
+            except (ProcessLookupError, FileNotFoundError):
+                continue
             until(lambda: not endpoint.exists(), "test daemon shutdown")
 
 
