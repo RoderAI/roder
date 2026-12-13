@@ -1,3 +1,11 @@
+## 0.3.2 (2026-12-13)
+
+### Fixes
+
+#### Keep project knowledge with the active workspace
+
+Knowledge tools now save, list and search documents in the current thread’s project by default, including when several projects share one Flash daemon. Explicit scopes still take precedence.
+
 ## 0.3.1 (2026-11-30)
 
 ### Fixes
