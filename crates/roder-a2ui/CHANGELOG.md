@@ -1,8 +1,7 @@
----
-roder-a2ui: minor
-roder-gpui: minor
----
+## 0.1.1 (2026-12-13)
 
-# Render interactive A2UI surfaces natively in Roder Flash
+### Features
+
+#### Render interactive A2UI surfaces natively in Roder Flash
 
 Use the new roder-a2ui crate to render CopilotKit v2 operations and bind form controls to a surface data model. Flash renders a2ui blocks in replies and puts requested actions in the composer for review.

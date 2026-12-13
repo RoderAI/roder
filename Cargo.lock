@@ -7421,7 +7421,7 @@ dependencies = [
 
 [[package]]
 name = "roder-a2ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8986,7 +8986,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "crossterm",
