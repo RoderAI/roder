@@ -130,7 +130,7 @@ roder-ext-google-images = { path = "crates/roder-ext-google-images", version = "
 roder-ext-honcho = { path = "crates/roder-ext-honcho", version = "0.3.1" }
 roder-ext-inference-router = { path = "crates/roder-ext-inference-router", version = "0.3.3" }
 roder-ext-jsonl-thread-store = { path = "crates/roder-ext-jsonl-thread-store", version = "0.3.3" }
-roder-ext-knowledge-md = { path = "crates/roder-ext-knowledge-md", version = "0.3.1" }
+roder-ext-knowledge-md = { path = "crates/roder-ext-knowledge-md", version = "0.3.2" }
 roder-ext-kimi-code = { path = "crates/roder-ext-kimi-code", version = "0.3.3" }
 roder-ext-browser-use = { path = "crates/roder-ext-browser-use", version = "0.2.0" }
 roder-ext-mcp = { path = "crates/roder-ext-mcp", version = "0.3.1" }
@@ -188,7 +188,7 @@ roder-skills = { path = "crates/roder-skills", version = "0.3.1" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
 roder-tools = { path = "crates/roder-tools", version = "0.4.0" }
-roder-tui = { path = "crates/roder-tui", version = "0.4.35" }
+roder-tui = { path = "crates/roder-tui", version = "0.4.36" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 
 [profile.dev]

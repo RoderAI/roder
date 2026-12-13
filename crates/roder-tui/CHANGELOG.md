@@ -1,3 +1,59 @@
+## 0.4.36 (2026-12-13)
+
+### Fixes
+
+#### Find skills, plugins and files in the Flash composer
+
+Type `$` to search skills or `@` to find installed plugins and workspace files. Browse suggestions with the arrow keys and insert a match with a click, Tab or Return. Escape keeps the typed text. Completion preserves surrounding spaces and ignores prices and email addresses.
+
+#### Scroll continuously through long Flash conversations
+
+Flash loads older messages as you scroll up and keeps your place and text selection as they arrive. Tighter spacing lets you see more messages, tool calls and threads at once. Drag the scrollbar to move through loaded history, or hover over the marks on the left to preview a turn and click to jump. The counter shows your current turn and how many are loaded.
+
+Use **⌘⌥↑** and **⌘⌥↓** to step between turns. **⌘Home** jumps to the beginning, **Esc** cancels the jump, and **⌘End** follows the latest reply. Flash reuses unchanged messages when editing or streaming, and both Flash and the terminal insert older history in batches.
+
+#### More compact conversations in Roder Flash
+
+Flash uses smaller text across messages, the composer and controls. Markdown tables have aligned columns, clear headers and tab-separated copying. Lists wrap under their text and keep nested items indented. Code blocks highlight common languages, and wide code and tables scroll sideways within the conversation.
+
+#### Keep model changes out of the Flash conversation
+
+Changing the model or reasoning effort updates the composer without adding a System message to the thread. Flash still shows errors when a change fails.
+
+#### Organize Flash by project
+
+Open local folders and SSH workspaces side by side. Drag project tabs to reorder them, bookmark projects for quick access, and use the collapsible sidebar to switch between open and recent threads in the active project. Flash restores the layout, selected threads and drafts on relaunch. The conversation no longer repeats the project name and branch above messages.
+
+#### Drag queued follow-ups into order in Flash
+
+Flash shows queued messages and image thumbnails just above the composer. Drag a message to reorder it or use the **…** menu to edit or move it. Its attachments move with it, and the daemon keeps the new order when you close Flash. Steer or delete a follow-up directly from its row.
+
+#### Resume queued Flash messages after a restart
+
+Flash restores each thread’s queued messages, attachments and ordering when you reopen it. The daemon also recovers pending work after a restart. If delivery was interrupted before it could be confirmed, the message stays visible for review so it isn’t automatically sent twice.
+
+#### Choose a theme from ⌘K in Flash
+
+Search for **Change theme** to browse colors and select a theme with the keyboard or mouse. Flash includes ten built-in themes and remembers the selection. Changing themes keeps unsent drafts and selections intact.
+
+#### Follow turn progress above the Flash composer
+
+Flash shows a short reasoning summary or progress caption above the input while a turn runs. Reasoning stays out of the conversation, including when you reopen a thread. A subtle sheen moves across the text until work pauses or finishes, and respects Reduce Motion. The terminal and Flash can now recognize headings that arrive across multiple streaming updates.
+
+While you read earlier messages, a down arrow appears beside the composer in the bottom-right corner. Click it to return to the latest reply.
+
+#### See which Flash threads need attention
+
+Flash marks unread replies with a blue dot and shows **Needs approval** or **Needs answer** beside pending requests. Click a project indicator or press **⌘⇧U** to jump to the thread. Unread replies stay marked across restarts.
+
+#### Recover closed drafts and edit queued messages in place
+
+New project tabs start with the thread sidebar closed. Flash remembers each tab’s choice across restarts and preserves unsent text and attachments when you close a thread. Search for a draft, a bookmarked thread or a recent conversation with **⌘K**. Exact SSH aliases take priority over partial host matches.
+
+Edit a queued message without losing its position. Save replaces the message and Cancel keeps the original. You can also revise earlier answers to questions. Approvals now require a deliberate choice.
+
+Paste screenshots directly into the composer, scroll long drafts and undo edits. History controls open reliably in debug builds. Copy selections across distant messages, follow project file links and inspect full patches. Tool summaries distinguish failed operations from completed work.
+
 ## 0.4.35 (2026-12-13)
 
 ### Fixes
