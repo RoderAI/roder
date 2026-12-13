@@ -159,14 +159,18 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let colors = crate::theme::ChromeColors::new(Some(frame));
-        let anchor = self.model_anchor.get();
+
         let size = window.viewport_size();
         let effort = kind == "effort";
         let modes = kind == "modes";
         let width = px(if effort { 256. } else { 370. }).min(size.width - px(24.));
-        let edge = ((size.width - px(846.)) / 2.).max(px(0.)) + px(32.);
+        let anchor = if modes {
+            self.policy_anchor.get()
+        } else {
+            self.model_anchor.get()
+        };
         let left = if modes {
-            edge + px(36.)
+            anchor.left()
         } else {
             anchor.right() - width
         };

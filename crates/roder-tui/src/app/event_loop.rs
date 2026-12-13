@@ -151,8 +151,10 @@ where
                 needs_redraw |= self.timeline.set_image_previews_visible(images_visible);
                 needs_redraw |= self.timeline.update_image_previews(self.last_frame_width);
             }
-            self.stop_idle_voice_recording(now).await;
+            let prior_dictation = self.voice.dictation();
+            self.poll_voice_recording(now);
             self.finish_voice_transcription_if_ready().await;
+            needs_redraw |= self.voice.dictation() != prior_dictation;
             // Reflect the latest turn state onto the terminal's native progress
             // indicator (OSC 9;4). No-op when the state is unchanged.
             if let surface::Surface::Terminal(session) = &mut surface {
@@ -256,6 +258,7 @@ where
             }
         }
 
+        self.voice.cancel();
         // Ask the backend to stop any in-flight turn before we tear
         // the terminal down. Providers (e.g. Claude Code) spawn a CLI subprocess
         // whose runtime tasks would otherwise keep the process alive after exit,

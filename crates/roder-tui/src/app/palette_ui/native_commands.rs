@@ -6,6 +6,10 @@ impl<C: AppClient> TuiApp<C> {
         command: NativeInput,
         host: &mut NativeSurface,
     ) {
+        if matches!(command, NativeInput::CancelDictation) {
+            self.voice.cancel();
+            return;
+        }
         if self.confirm_dialog.is_some()
             || self.user_input_dialog.is_some()
             || self.tool_detail_modal.is_some()
@@ -13,6 +17,9 @@ impl<C: AppClient> TuiApp<C> {
             return;
         }
         match command {
+            NativeInput::ToggleDictation if !self.show_palette && self.native_panel().is_none() => {
+                self.toggle_dictation();
+            }
             NativeInput::SteerComposer(turn) if self.active_turn_id.as_ref() == Some(&turn) => {
                 if let Some(pending) = self.take_prepared_prompt() {
                     self.steer_prepared_prompt(pending);
@@ -31,6 +38,7 @@ impl<C: AppClient> TuiApp<C> {
                 }
             }
             NativeInput::TeamMember(id) => {
+                self.voice.cancel();
                 self.save_focused_team_timeline();
                 self.team_ui.focus_member(&id);
                 self.load_focused_team_timeline();

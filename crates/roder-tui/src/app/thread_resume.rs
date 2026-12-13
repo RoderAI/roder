@@ -94,6 +94,7 @@ where
         let thread_id = thread.id.clone();
         let active_turn_id = thread.status.active_turn_id.clone();
         if self.thread_id != thread_id {
+            self.voice.cancel();
             self.confirm_dialog = None;
             self.user_input_dialog = None;
             self.desktop_queue = Default::default();

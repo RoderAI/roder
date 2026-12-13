@@ -22,6 +22,13 @@ pub enum NativeTabLocation {
     },
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeDictation {
+    Idle,
+    Recording,
+    Transcribing,
+}
+
 pub struct NativeViewState {
     pub branch: Option<String>,
     pub remote_workspace: Option<String>,
@@ -51,7 +58,7 @@ pub struct NativeViewState {
     pub older_history: bool,
     pub loaded_history_items: usize,
     pub mentions: Vec<(String, String)>,
-    pub voice: Option<String>,
+    pub dictation: NativeDictation,
     pub goal: Option<String>,
     pub team: Vec<(String, String, bool)>,
     pub events: Vec<String>,
@@ -224,7 +231,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
                     .collect()
             },
             team: self.team_ui.native_members(),
-            voice: self.voice.footer_hint(self.composer.is_empty()),
+            dictation: self.voice.dictation(),
             older_history: self.resume_history.has_older_items(),
             loaded_history_items: self.resume_history.loaded_items,
             goal: self.current_goal.as_ref().map(|g| {
@@ -292,6 +299,8 @@ pub enum NativeQueueAction {
 }
 
 pub enum NativeInput {
+    ToggleDictation,
+    CancelDictation,
     Event(Event),
     PanelAction {
         request_id: Option<String>,

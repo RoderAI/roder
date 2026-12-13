@@ -19,7 +19,9 @@ def run(binary, root, evidence):
         trace = root/f"client-{len(processes)}.jsonl"
         proc = subprocess.Popen([binary, "--config-dir", config, "--record-api-transcript", trace,
                                  "--model", "roder/mock/mock"], cwd=root,
-                                env=dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="60000"))
+                                # A pipe-backed stand-in waits for Stop without accessing audio hardware.
+                                env=dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="60000",
+                                         RODER_VOICE_RECORD_COMMAND="/bin/cat"))
         processes.append(proc)
         window = until(lambda: next((w for w in call("list_windows", pid=proc.pid)["windows"]
                                      if w["title"] == "Roder Flash"), None), "workspace window")
@@ -58,6 +60,15 @@ def run(binary, root, evidence):
     files = []
     try:
         proc, win, trace = launch()
+        controls = call("get_window_state", **win, tree_format="elements", include_screenshot=False)["elements"]
+        composer = next(c["frame"] for c in controls if c.get("label") == "Message")
+        assert 0 < composer["h"] <= 100 and 0 < composer["w"] <= 736, composer
+        for name in ("Add files", "Dictate", "Send", "Threads", "Commands", "Open Folder"):
+            assert any(c.get("label") == name and c["role"] == "AXButton" for c in controls), name
+        act(win, "Dictate", "click")
+        until(lambda: 'AXButton "Stop dictation"' in tree(win), "active recording")
+        key(win, "Escape")
+        until(lambda: 'AXButton "Dictate"' in tree(win), "cancelled dictation")
         for suffix, content in [(".txt", b"retry_window = 42"), (".bin", b"\x00\xff\x13")]:
             with tempfile.NamedTemporaryFile(prefix="000-Flash-context-", suffix=suffix,
                                              dir=Path.home()/"Downloads", delete=False) as f:

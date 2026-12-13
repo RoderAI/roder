@@ -292,6 +292,12 @@ impl AppClient for RecordingClient {
     async fn send_request(&self, request: JsonRpcRequest) -> JsonRpcResponse {
         let id = request.id.clone();
         let result = match request.method.as_str() {
+            "speech/transcribe" => Some(serde_json::json!({
+                "provider": "mock",
+                "model": "mock-stt",
+                "text": "dictated text",
+                "segments": [],
+            })),
             "thread/resume" if let Some(thread) = &self.pi_resume_thread => {
                 use roder_api::backend::{BackendUiAction, BackendUiUpdate};
                 let event = RoderEvent::BackendUiUpdated(BackendUiUpdate {

@@ -27,6 +27,7 @@ struct Tab {
 }
 
 pub struct Workspace {
+    pub(crate) policy_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     model_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     tabs: Vec<Tab>,
     active: usize,
@@ -60,6 +61,7 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut app = Self {
+            policy_anchor: Default::default(),
             model_anchor: Default::default(),
             project: std::env::current_dir()
                 .ok()
@@ -137,6 +139,10 @@ impl Workspace {
             .and_then(|t| t.host.clone());
         self.add(host, None, window, cx);
     }
+    fn leave_tab(&self) {
+        // Queue after any mic click, even if its recording frame hasn't arrived.
+        self.send(NativeInput::CancelDictation);
+    }
     fn add(
         &mut self,
         host: Option<String>,
@@ -144,6 +150,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_tab();
         let id = self.next_id;
         self.next_id += 1;
         let (surface, port) = NativeSurface::new();

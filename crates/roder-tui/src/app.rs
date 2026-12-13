@@ -22,8 +22,8 @@ mod native_roadmap;
 mod surface;
 pub use native_panel::{NativeOption, NativePanel};
 pub use surface::{
-    NativeInput, NativeMessage, NativePalette, NativeQueueAction, NativeSurface, NativeTabLocation,
-    NativeToolCall, NativeViewState, NativeWindowPort,
+    NativeDictation, NativeInput, NativeMessage, NativePalette, NativeQueueAction, NativeSurface,
+    NativeTabLocation, NativeToolCall, NativeViewState, NativeWindowPort,
 };
 pub use tool_timeline::ToolTimelineStatus;
 mod file_context;
