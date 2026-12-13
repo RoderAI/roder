@@ -27,6 +27,21 @@ fn benchmark_table_keeps_header_alignment_formatting_and_empty_cells() {
 }
 
 #[test]
+fn tables_have_a_single_larger_gap_on_either_side() {
+    let blocks = parse(
+        "Before\n\nA | B\n---|---\n1 | 2\n\nAfter\n\nMore text",
+        rgb(0),
+    );
+    let [before, table, after, more] = blocks.as_slice() else {
+        panic!("expected a table between paragraphs")
+    };
+    assert_eq!(table.gap_before(before), 12.);
+    assert_eq!(after.gap_before(table), 12.);
+    assert_eq!(table.gap_before(table), 12.);
+    assert_eq!(more.gap_before(after), 6.);
+}
+
+#[test]
 fn streaming_table_closes_cleanly_at_partial_row() {
     let blocks = parse("A | B\n---|---\nfirst | second\nnew", rgb(0));
     let Kind::Table(t) = &blocks[0].kind else {

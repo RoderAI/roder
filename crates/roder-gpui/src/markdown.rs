@@ -83,7 +83,9 @@ impl Block {
     }
 
     fn gap_before(&self, previous: &Block) -> f32 {
-        if matches!(self.kind, Kind::Heading(_)) {
+        if matches!(self.kind, Kind::Table(_)) || matches!(previous.kind, Kind::Table(_)) {
+            12.
+        } else if matches!(self.kind, Kind::Heading(_)) {
             9.
         } else if matches!(previous.kind, Kind::Heading(_)) {
             3.
