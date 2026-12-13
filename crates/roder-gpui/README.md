@@ -47,6 +47,9 @@ sidebar and draft stay in place. Click outside to dismiss the palette or use
 Open one or more folders with **⌘O** or drag them from Finder onto the tab bar.
 You can also paste a folder path such as `~/work/project` into **⌘K** and press
 **Return**. Press **⌘T** to start a thread in the current project.
+The new thread shows the project name, folder and available Git branch.
+Select one of the five most recent threads to resume it, or choose **View all**
+to search the project's history. The sidebar can stay closed.
 
 If the system dialog is unavailable, Flash opens its own picker for folders
 and attachments. Click a folder to browse it, press **⌘↑** to go up, or use

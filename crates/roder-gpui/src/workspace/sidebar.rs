@@ -115,6 +115,20 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn refresh_visible_history(&mut self) {
+        // Claim the surface's initial result before its first frame arrives,
+        // even when the sidebar is closed. Later selections can reuse history
+        // until a view that shows it becomes visible.
+        if self.sidebar_visible
+            || self
+                .tabs
+                .iter()
+                .any(|t| t.id == self.active && t.frame.as_deref().is_none_or(Self::shows_welcome))
+        {
+            self.refresh_history();
+        }
+    }
+
     pub(super) fn refresh_history(&mut self) {
         let Some(tab) = self
             .tabs
@@ -152,7 +166,6 @@ impl Workspace {
                             Some(Ok(threads)) => {
                                 p.history = threads;
                                 p.error = None;
-                                app.hide_attached_threads(project_id);
                             }
                             Some(Err(message)) => p.error = Some(message),
                             None => p.history = Default::default(),
@@ -171,26 +184,13 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn hide_attached_threads(&mut self, project_id: usize) {
-        let opened: std::collections::HashSet<_> = self
-            .tabs
-            .iter()
-            .filter(|t| t.project_id == project_id)
-            .filter_map(|t| {
-                t.saved
+    pub(super) fn attached_thread(&self, project: usize, thread: &NativeThread) -> Option<&Tab> {
+        self.tabs.iter().find(|t| {
+            t.project_id == project
+                && t.saved
                     .as_ref()
-                    .map(|s| (s.backend.as_str(), s.thread.as_str()))
-            })
-            .collect();
-        let is_open = |t: &NativeThread| opened.contains(&(t.backend.as_str(), t.id.as_str()));
-        if let Some(p) = self.projects.iter_mut().find(|p| p.id == project_id)
-            && p.history.iter().any(is_open)
-        {
-            p.history = p.history.iter().filter(|t| !is_open(t)).cloned().collect();
-            if self.active_project_id() == project_id {
-                self.sidebar_cursor = None;
-            }
-        }
+                    .is_some_and(|s| s.thread == thread.id && s.backend == thread.backend)
+        })
     }
 
     pub(super) fn open_history_thread(
@@ -203,36 +203,29 @@ impl Workspace {
         if self.active_project_id() != project {
             return;
         }
-        if let Some(t) = self.tabs.iter().find(|t| {
-            t.project_id == project
-                && t.saved
-                    .as_ref()
-                    .is_some_and(|s| s.thread == thread.id && s.backend == thread.backend)
-        }) {
-            self.activate(t.id, w, cx);
-        } else {
-            let target = self.project_mut(project).target.clone();
-            let host = match &target {
-                Target::Ssh(host) => Some(host.clone()),
-                Target::Local(_) => None,
-            };
-            let saved =
-                projects::take_draft(&mut self.drafts, &target, &thread.backend, &thread.id)
-                    .unwrap_or_else(|| SavedTab {
-                        thread: thread.id.clone(),
-                        backend: thread.backend.clone(),
-                        completion: Default::default(),
-                        host,
-                        folder: None,
-                        selected: false,
-                        location: roder_tui::NativeTabLocation::Thread,
-                        draft: String::new(),
-                        images: Vec::new(),
-                    });
-            self.add(project, Some(saved), w, cx);
-            self.hide_attached_threads(project);
-            self.persist();
+        if let Some(t) = self.attached_thread(project, thread) {
+            self.open_thread_row(t.id, w, cx);
+            return;
         }
+        let target = self.project_mut(project).target.clone();
+        let host = match &target {
+            Target::Ssh(host) => Some(host.clone()),
+            Target::Local(_) => None,
+        };
+        let saved = projects::take_draft(&mut self.drafts, &target, &thread.backend, &thread.id)
+            .unwrap_or_else(|| SavedTab {
+                thread: thread.id.clone(),
+                backend: thread.backend.clone(),
+                completion: Default::default(),
+                host,
+                folder: None,
+                selected: false,
+                location: roder_tui::NativeTabLocation::Thread,
+                draft: String::new(),
+                images: Vec::new(),
+            });
+        self.add(project, Some(saved), w, cx);
+        self.persist();
         self.hide_compact_sidebar(w, cx);
     }
 
@@ -416,7 +409,7 @@ impl Workspace {
     }
 }
 
-fn elapsed(timestamp: i64) -> String {
+pub(super) fn elapsed(timestamp: i64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

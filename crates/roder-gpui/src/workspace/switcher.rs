@@ -312,7 +312,6 @@ impl Workspace {
                         projects::take_draft(&mut self.drafts, &p.target, &backend, &thread)
                 {
                     self.add(project, Some(draft), w, cx);
-                    self.hide_attached_threads(project);
                     self.persist();
                 }
             }

@@ -10,6 +10,7 @@ mod surfaces;
 mod switcher;
 mod tabs;
 mod transcript;
+mod welcome;
 use crate::session::{self, SavedSession, SavedTab, Target};
 use crate::{input, theme::GROUND};
 use crossterm::event::{Event, KeyEventKind};
@@ -91,9 +92,7 @@ impl Workspace {
             if window.is_window_active() {
                 crate::motion::refresh(cx);
                 app.reload_bookmarks();
-                if app.sidebar_visible {
-                    app.refresh_history();
-                }
+                app.refresh_visible_history();
                 cx.notify();
                 // Automatic Updates is shared across project processes.
                 #[cfg(target_arch = "aarch64")]
@@ -201,7 +200,6 @@ impl Workspace {
         self.next_id += 1;
         let (mut surface, port) = NativeSurface::new();
         let project = self.project_mut(project_id);
-        let first = project.selected == 0;
         project.selected = id;
         let host = match &project.target {
             Target::Local(folder) => {
@@ -231,9 +229,6 @@ impl Workspace {
             saved: saved.clone(),
         });
         self.select_thread(id);
-        if first && self.sidebar_visible {
-            self.refresh_history();
-        }
         let args = self.args.clone();
         let handle = self.runtime.clone();
         let recording = self.recording.clone();
@@ -372,12 +367,10 @@ impl Workspace {
                             if frame.as_ref().and_then(|f| f.composer_picker()) != Some("effort") {
                                 tab.effort = Default::default();
                             }
-                            let thread_changed = tab.frame.as_ref().map(|f| &f.session_thread_id)
-                                != frame.as_ref().map(|f| &f.session_thread_id);
                             tab.frame = frame;
                             let alert_changed = previous_alert != tab.alert();
-                            if thread_changed {
-                                app.hide_attached_threads(project_id);
+                            if changed_session && app.active_project_id() == project_id {
+                                app.sidebar_cursor = None;
                             }
                             if changed {
                                 app.persist();

@@ -24,6 +24,8 @@ pub(crate) enum Icon {
     Plus,
     Close,
     Folder,
+    Branch,
+    Conversation,
     Terminal,
     Threads,
     Sidebar,
@@ -78,6 +80,12 @@ impl Icon {
             Self::Terminal => line!("M4 5L11 12L4 19M13 19H21"),
             Self::Folder => {
                 line!("M4 5H9L12 8H20Q22 8 22 10V17Q22 20 19 20H5Q2 20 2 17V7Q2 5 4 5ZM2 11H22")
+            }
+            Self::Branch => line!(
+                "M6 3V15M6 21a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9C18 15 9 11 7 15"
+            ),
+            Self::Conversation => {
+                line!("M8 18L3.5 21V7Q3.5 4 7 4H17Q20.5 4 20.5 7V15Q20.5 18 17 18Z")
             }
             Self::Threads => line!("M3 3V8H8M3 8A9.2 9.2 0 1 1 3 15M12 7V12L15 14"),
             Self::Sidebar => line!(

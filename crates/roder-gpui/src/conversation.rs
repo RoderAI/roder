@@ -101,15 +101,8 @@ pub(crate) fn conversation(
         }
         timeline = timeline.child(centered().child(team));
     }
-    if s.messages.is_empty() && !s.working && s.composer_picker().is_none() {
-        timeline = timeline.child(div().flex_1()).child(
-            centered().flex().justify_end().child(
-                control("welcome-threads", "Resume a thread")
-                    .border_1()
-                    .border_color(colors.border)
-                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Threads))),
-            ),
-        );
+    if Workspace::shows_welcome(s) {
+        timeline = timeline.child(editor.welcome(s, colors, cx));
     }
     if !s.messages.is_empty() {
         let rows = frame.clone();

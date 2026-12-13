@@ -208,11 +208,12 @@ impl Workspace {
 
     pub(super) fn select_thread(&mut self, id: usize) {
         let previous_project = self.active_project_id();
+        let changed = self.active != id;
         self.prefix = None;
         self.sidebar_cursor = None;
         self.project_menu = None;
         self.sidebar_peek = Default::default();
-        if self.active != id {
+        if changed {
             self.cancel_history_jump();
             self.leave_tab();
         }
@@ -229,16 +230,15 @@ impl Workspace {
         if project != 0 {
             self.project_mut(project).selected = id;
             self.reveal_selection();
+            if changed {
+                self.refresh_visible_history();
+            }
         }
     }
 
     pub(super) fn activate(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.iter().any(|t| t.id == id) {
-            let changed = self.active != id;
             self.select_thread(id);
-            if changed && self.sidebar_visible {
-                self.refresh_history();
-            }
             self.persist();
             w.focus(&self.focus, cx);
             cx.notify();
@@ -329,7 +329,6 @@ impl Workspace {
         }
         if id == self.active {
             self.select_thread(next);
-            self.refresh_history();
         } else if self.project_mut(project_id).selected == id {
             self.project_mut(project_id).selected = next;
         } else if self.active_project_id() == project_id {
@@ -366,9 +365,6 @@ impl Workspace {
                 .or(self.projects.last())
                 .map_or(0, |p| p.selected);
             self.select_thread(next);
-            if self.sidebar_visible {
-                self.refresh_history();
-            }
         }
         self.persist();
     }
