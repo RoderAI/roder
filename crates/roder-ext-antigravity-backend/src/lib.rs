@@ -2,6 +2,7 @@
 mod backend;
 mod history;
 mod mapping;
+mod prompt;
 pub mod runtime;
 mod transport;
 

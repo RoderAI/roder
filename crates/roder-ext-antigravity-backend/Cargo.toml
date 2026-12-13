@@ -11,6 +11,7 @@ readme = "README.md"
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+base64.workspace = true
 dirs.workspace = true
 flate2.workspace = true
 reqwest.workspace = true

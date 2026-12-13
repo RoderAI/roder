@@ -8,10 +8,11 @@ use roder_api::backend::{
     BackendThreadSnapshot,
 };
 use roder_api::policy_mode::PolicyMode;
+use roder_api::transcript::UserMessage;
 use serde_json::{Value, json};
 
 use crate::transport::{CANCEL_TIMEOUT, RPC_TIMEOUT, STARTUP_RPC_TIMEOUT, Transport, result};
-use crate::{history, mapping};
+use crate::{history, mapping, prompt};
 
 pub(crate) fn rpc_timeout(method: &str) -> Duration {
     match method {
@@ -356,9 +357,24 @@ impl AgentBackendSession for Session {
         model: Option<String>,
         reasoning: Option<String>,
     ) -> anyhow::Result<String> {
+        self.send_message(UserMessage::text(text), policy, model, reasoning)
+            .await
+    }
+
+    async fn send_message(
+        &mut self,
+        message: UserMessage,
+        policy: Option<PolicyMode>,
+        model: Option<String>,
+        reasoning: Option<String>,
+    ) -> anyhow::Result<String> {
         if self.prompt.is_some() {
             bail!("Antigravity already has an active turn");
         }
+        if !message.images.is_empty() && !prompt::supports_images(&self.capabilities) {
+            bail!("Installed Antigravity CLI does not accept image prompts");
+        }
+        let blocks = prompt::blocks(&message)?;
         if let Some(policy) = policy {
             self.configure_policy(policy).await?;
         }
@@ -375,9 +391,7 @@ impl AgentBackendSession for Session {
             .transport
             .request(
                 "session/prompt",
-                json!({
-                    "sessionId":self.id,"prompt":[{"type":"text","text":text}]
-                }),
+                json!({"sessionId": self.id, "prompt": blocks}),
             )
             .await?;
         self.prompt = Some(id);
@@ -386,7 +400,7 @@ impl AgentBackendSession for Session {
         self.events.push_back(BackendEvent::TurnStarted {
             turn_id: id.to_string(),
         });
-        self.snapshot.preview = text.chars().take(160).collect();
+        self.snapshot.preview = message.text.chars().take(160).collect();
         self.snapshot.turns.push(BackendHistoryTurn {
             usage: None,
             id: id.to_string(),
@@ -395,8 +409,8 @@ impl AgentBackendSession for Session {
             completed_at: None,
             items: vec![BackendHistoryItem::User {
                 id: format!("{id}-user"),
-                text,
-                images: Vec::new(),
+                text: message.text,
+                images: message.images,
             }],
         });
         Ok(id.to_string())
