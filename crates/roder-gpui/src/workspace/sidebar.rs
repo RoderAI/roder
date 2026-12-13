@@ -272,7 +272,7 @@ impl Workspace {
     fn floating_thread_pane(&self, p: &Project, c: ChromeColors, cx: &Context<Self>) -> Div {
         self.pane_contents(p, true, c, cx)
             .relative()
-            .w(px(300.))
+            .w(px(peek::PANE_WIDTH))
             .max_w_full()
             .max_h_full()
             .rounded(px(16.))

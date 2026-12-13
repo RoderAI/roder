@@ -24,7 +24,7 @@ impl Workspace {
             return true;
         }
         if key == "escape" && self.sidebar_peek.captures_escape() {
-            self.dismiss_peek(cx);
+            self.slide_peek_out(cx);
             return true;
         }
         if m.platform && key == "k" {

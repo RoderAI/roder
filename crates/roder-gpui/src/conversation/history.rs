@@ -15,8 +15,7 @@ const ESTIMATED_ROW_HEIGHT: f32 = 74.;
 pub(super) fn viewport(
     list: impl IntoElement,
     frame: Arc<NativeViewState>,
-    history: &History,
-    scroll: &ListState,
+    viewport: &Viewport<'_>,
     colors: ChromeColors,
     window: &mut Window,
     cx: &mut Context<Workspace>,
@@ -29,7 +28,7 @@ pub(super) fn viewport(
         .min_h_0()
         .w_full()
         .child(list)
-        .child(rail::view(frame, history, scroll, colors, window, cx))
+        .child(rail::view(frame, viewport, colors, window, cx))
 }
 
 // Normal scrolling and prefetching never reserve space above the composer.

@@ -30,6 +30,7 @@ pub(crate) fn label(id: impl Into<ElementId>, text: String) -> Stateful<Div> {
 pub(crate) struct Viewport<'a> {
     pub scroll: &'a ListState,
     pub history: &'a crate::workspace::History,
+    pub rail_inset: Pixels,
     pub width: Pixels,
 }
 
@@ -45,6 +46,7 @@ pub(crate) fn conversation(
         scroll,
         history,
         width,
+        ..
     } = viewport;
     let s = &*frame;
     let colors = theme::ChromeColors::new(Some(s));
@@ -221,8 +223,7 @@ pub(crate) fn conversation(
         timeline = timeline.child(history::viewport(
             list,
             frame.clone(),
-            history,
-            scroll,
+            &viewport,
             colors,
             window,
             cx,

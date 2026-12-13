@@ -4,6 +4,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prepare_transcript();
         let sidebar = self.sidebar_layout(window, cx);
+        let peek = self.peek_layout(window);
         let modal_threads = self.compact_threads();
         if modal_threads && !self.sidebar_focus.is_focused(window) {
             window.focus(&self.sidebar_focus, cx);
@@ -68,6 +69,7 @@ impl Render for Workspace {
                         crate::conversation::Viewport {
                             scroll: &t.chat_scroll,
                             history: &t.history,
+                            rail_inset: px(peek.map_or(0., |_| sidebar::Peek::RAIL_INSET)),
                             width: window.viewport_size().width
                                 - if sidebar.overlay {
                                     px(0.)
@@ -167,8 +169,8 @@ impl Render for Workspace {
                 )
             })
             .children(picker.filter(|_| !modal_threads))
-            .when_some(current, |body, project| {
-                self.with_thread_peek(body, project, colors, cx)
+            .when_some(current.zip(peek), |body, (project, progress)| {
+                self.with_thread_peek(body, project, colors, progress, cx)
             })
             .when(self.switcher.is_some(), |body| {
                 let overlay =

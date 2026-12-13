@@ -95,15 +95,17 @@ impl Hover {
 
 pub(super) fn view(
     frame: Arc<NativeViewState>,
-    history: &crate::workspace::History,
-    scroll: &ListState,
+    viewport: &super::Viewport<'_>,
     colors: ChromeColors,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let history = viewport.history;
+    let scroll = viewport.scroll;
     let turns = history.turns.clone();
     let count = turns.len();
-    let parent = div().absolute().inset_0();
+    // The hover card and its ticks share the space below the sidebar handle.
+    let parent = div().absolute().inset_0().top(viewport.rail_inset);
     if count < 2 {
         return parent;
     }

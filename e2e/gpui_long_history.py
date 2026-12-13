@@ -196,6 +196,8 @@ def history_controls(win, root):
     assert abs(bar["y"] + bar["h"] - bounds["y"] - bounds["height"]) <= 1, (bar, bounds)
     assert rail["y"] + rail["h"] <= frames["Message"]["y"], rail
     assert rail["x"] + rail["w"] < bar["x"], (rail, bar)
+    preview = frames["Preview threads"]
+    assert preview["y"] + preview["h"] < rail["y"], (preview, rail)
 
     def point(frame, y):
         return ((frame["x"] + frame["w"]/2 - bounds["x"]) * scale,
@@ -260,6 +262,10 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
         started = time.monotonic()
         proc, win = start(binary, root, thread)
         processes.append(proc)
+        if os.environ.get("RODER_FLASH_BACKGROUND"):
+            # Keep the first tick just below the preview button at a known
+            # window size before taking the first accessibility snapshot.
+            call("set_window_frame", **win, x=16, y=56, width=950, height=684)
         last = f"agentMessage-{count - 1:05}"
         until(lambda: last in tree(win), "latest turn on cold resume")
         print(f"{count} turns restored to latest in {time.monotonic()-started:.2f}s", flush=True)

@@ -29,6 +29,7 @@ pub(crate) enum Icon {
     Terminal,
     Threads,
     Sidebar,
+    SidebarPeek,
     Refresh,
     Bookmark,
     Bookmarked,
@@ -89,6 +90,9 @@ impl Icon {
             Self::Threads => line!("M3 3V8H8M3 8A9.2 9.2 0 1 1 3 15M12 7V12L15 14"),
             Self::Sidebar => line!(
                 "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM9 4V20M5.2 8H5.8M5.2 11H5.8"
+            ),
+            Self::SidebarPeek => line!(
+                "M5 3.5H19Q22 3.5 22 6.5V17.5Q22 20.5 19 20.5H5Q2 20.5 2 17.5V6.5Q2 3.5 5 3.5ZM8 4V20M13.5 9L16.5 12L13.5 15"
             ),
             Self::Refresh => {
                 line!("M21 4V10H15M20.5 10A8.8 8.8 0 0 0 4 8M3 20V14H9M3.5 14A8.8 8.8 0 0 0 20 16")

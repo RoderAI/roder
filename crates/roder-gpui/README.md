@@ -62,9 +62,10 @@ right-click any tab to bookmark, move or close it without switching to it.
 
 New projects start with the thread list closed. Use **⌘B** or the sidebar
 button to toggle it. Flash remembers the choice for each project tab when
-you switch tabs, reorder them or restart the app. Hover over the
-button or the left edge of the window to open a floating list. Pick a thread
-to switch and dismiss the list, or click **Dock threads** to keep it open.
+you switch tabs, reorder them or restart the app. Hover over the small
+sidebar arrow below the tabs to slide the thread list into view. The toolbar
+button and left edge also work. Pick a thread to switch and dismiss the list,
+or click **Dock threads** to keep it open.
 Moving the pointer away or pressing **Escape** dismisses the floating list.
 In narrow windows the thread list opens over the conversation. Use the
 arrow keys and **Return** to select a thread. Dismissing the list leaves
