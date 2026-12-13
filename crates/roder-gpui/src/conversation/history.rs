@@ -8,7 +8,7 @@ use crate::workspace::{History, Jump};
 use std::sync::Arc;
 
 mod rail;
-mod scrollbar;
+pub(super) mod scrollbar;
 
 const ESTIMATED_ROW_HEIGHT: f32 = 74.;
 
@@ -29,13 +29,6 @@ pub(super) fn viewport(
         .min_h_0()
         .w_full()
         .child(list)
-        .child(scrollbar::view(
-            &frame.thread_id,
-            scroll,
-            colors,
-            window,
-            cx,
-        ))
         .child(rail::view(frame, history, scroll, colors, window, cx))
 }
 

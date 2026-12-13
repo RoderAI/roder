@@ -404,10 +404,20 @@ pub(crate) fn conversation(
                 .items_end()
                 .w_full()
                 .pb_3()
-                .pl(px(GUTTER))
+                .pl(px(GUTTER + history::scrollbar::WIDTH))
+                .pr(px(history::scrollbar::WIDTH))
                 .child(footer.child(composer))
                 .child(history::jump_gutter(scroll, colors, cx)),
         )
+        .when(!s.messages.is_empty(), |d| {
+            d.child(history::scrollbar::view(
+                &s.thread_id,
+                scroll,
+                colors,
+                window,
+                cx,
+            ))
+        })
 }
 
 fn scrollbar(scroll: UniformListScrollHandle, viewport: Pixels, ink: Rgba) -> impl IntoElement {

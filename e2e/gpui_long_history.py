@@ -96,14 +96,14 @@ def check_jump_spacing(win):
                   if c.get("role") == "AXButton" and c.get("label") == "Jump to latest")
     composer = next(c["frame"] for c in controls
                     if c.get("role") == "AXTextField" and c.get("label") == "Message")
-    transcript = next(c["frame"] for c in controls
-                      if c.get("role") == "AXScrollBar" and c.get("label") == "Conversation position")
-    inset = transcript["x"] + transcript["w"] - (button["x"] + button["w"])
+    bar = next(c["frame"] for c in controls
+               if c.get("role") == "AXScrollBar" and c.get("label") == "Conversation position")
+    inset = bar["x"] - (button["x"] + button["w"])
     toolbar_y = composer["y"] + composer["h"] - 26
     assert abs(button["w"] - 24) <= 1 and abs(button["h"] - 24) <= 1, button
-    assert abs(inset - 3) <= 1, (button, transcript)
+    assert abs(inset - 3) <= 1, (button, bar)
     assert button["x"] >= composer["x"] + composer["w"], (button, composer)
-    assert button["y"] >= transcript["y"] + transcript["h"], (button, transcript)
+    assert button["y"] + button["h"] <= bar["y"] + bar["h"], (button, bar)
     assert abs(button["y"] + button["h"] / 2 - toolbar_y) <= 1, (button, composer)
 
 
@@ -179,9 +179,10 @@ def history_controls(win, root):
     scale = snap["screenshot_width"] / bounds["width"]
     frames = {e.get("label"): e["frame"] for e in snap["elements"] if e.get("frame")}
     bar, rail = frames["Conversation position"], frames["Jump to turn"]
-    # The fixture has no goal or team header. The scrollable viewport
-    # should start at the bottom of the 48 pt project bar.
+    # Only the right scrollbar extends past the transcript alongside the composer.
     assert abs(bar["y"] - bounds["y"] - 48) <= 1, bar
+    assert abs(bar["y"] + bar["h"] - bounds["y"] - bounds["height"]) <= 1, (bar, bounds)
+    assert rail["y"] + rail["h"] <= frames["Message"]["y"], rail
     assert rail["x"] + rail["w"] < bar["x"], (rail, bar)
 
     def point(frame, y):
@@ -193,12 +194,24 @@ def history_controls(win, root):
 
 def check_scrubbing(win, root, first, last):
     bar, rail, point = history_controls(win, root)
-    start = point(bar, 10)
-    end = point(bar, bar["h"] * 0.25)
-    call("drag", **win, from_x=start[0], from_y=start[1], to_x=end[0], to_y=end[1],
-         duration_ms=500, steps=24)
+
+    def drag(start, end):
+        call("drag", **win, from_x=start[0], from_y=start[1], to_x=end[0], to_y=end[1],
+             duration_ms=185, steps=14)
+
+    def at_latest():
+        view = tree(win)
+        return last in view and 'AXButton "Jump to latest"' not in view
+
+    # Hit the thumb just above the macOS corner resize target.
+    bottom = point(bar, bar["h"] - 18)
+    drag(point(bar, 14), bottom)
+    until(at_latest, "scrollbar drag from the first turn to the last")
+    drag(bottom, point(bar, bar["h"] * 0.25))
     until(lambda: first not in (view := tree(win)) and last not in view
-          and 'AXButton "Jump to latest"' in view, "scrollbar drag into history")
+          and 'AXButton "Jump to latest"' in view, "dragging the thumb from the window bottom")
+    call("click", **win, x=bottom[0], y=bottom[1])
+    until(at_latest, "scrollbar click beside the composer returns to latest")
     # The rail centres sparse turns and samples dense histories. Its middle
     # always represents the middle turn, independent of viewport height.
     x, y = point(rail, rail["h"] / 2)
