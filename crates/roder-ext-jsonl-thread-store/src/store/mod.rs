@@ -1,18 +1,17 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::Context;
 use roder_api::events::{EventEnvelope, RoderEvent, ThreadId};
 use roder_api::extension_state::ExtensionStateRecord;
 use roder_api::thread::{
     ThreadItemEvent, ThreadListOptions, ThreadListPage, ThreadMetadata, ThreadSnapshot,
     ThreadStore, ThreadStoreFactory, project_turns_from_events, validate_thread_workspace,
 };
-use tokio::fs;
 
 mod checkpoints;
 mod index;
 mod reader;
+mod removal;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -38,9 +37,7 @@ impl JsonlThreadStore {
     }
 
     pub(super) fn ensure_thread_not_archived(&self, thread_id: &ThreadId) -> anyhow::Result<()> {
-        if self.archived_thread_dir(thread_id).exists()
-            && !self.thread_dir(thread_id).join("metadata.json").exists()
-        {
+        if self.archived_thread_dir(thread_id).try_exists()? {
             anyhow::bail!("thread {thread_id} has been archived");
         }
         Ok(())
@@ -67,6 +64,7 @@ impl ThreadStore for JsonlThreadStore {
     ) -> anyhow::Result<ThreadMetadata> {
         validate_thread_workspace(&metadata.workspace)?;
         self.mutate_thread_index(move |store| async move {
+            store.ensure_thread_not_archived(&metadata.thread_id)?;
             let metadata_path = store.thread_dir(&metadata.thread_id).join("metadata.json");
             write_metadata_file(&metadata_path, &metadata).await?;
             let change = ThreadIndexChange::upsert(&metadata);
@@ -140,35 +138,22 @@ impl ThreadStore for JsonlThreadStore {
         self.read_extension_states(thread_id).await
     }
 
+    async fn validate_thread_mutation(
+        &self,
+        id: &ThreadId,
+        mutation: roder_api::thread::ThreadMutation,
+    ) -> anyhow::Result<()> {
+        self.check_thread_mutation(id, mutation).await
+    }
+
     async fn archive_thread(&self, thread_id: &ThreadId) -> anyhow::Result<bool> {
-        let thread_id = thread_id.clone();
-        self.mutate_thread_index(move |store| async move {
-            let source = store.thread_dir(&thread_id);
-            if !source.exists() {
-                return Ok((false, ThreadIndexChange::None));
-            }
-            let archive_root = archived_threads_root(&store.base_path);
-            fs::create_dir_all(&archive_root).await.with_context(|| {
-                format!(
-                    "create archived threads directory {}",
-                    archive_root.display()
-                )
-            })?;
-            let destination = store.archived_thread_dir(&thread_id);
-            if destination.exists() {
-                anyhow::bail!("archived thread already exists: {}", destination.display());
-            }
-            fs::rename(&source, &destination).await.with_context(|| {
-                format!(
-                    "archive thread {} from {} to {}",
-                    thread_id,
-                    source.display(),
-                    destination.display()
-                )
-            })?;
-            Ok((true, ThreadIndexChange::Remove(thread_id)))
-        })
-        .await
+        self.remove_saved_thread(thread_id, removal::Disposition::Archive)
+            .await
+    }
+
+    async fn delete_thread(&self, thread_id: &ThreadId) -> anyhow::Result<bool> {
+        self.remove_saved_thread(thread_id, removal::Disposition::Delete)
+            .await
     }
 
     async fn append_event(
@@ -230,6 +215,7 @@ impl ThreadStore for JsonlThreadStore {
         thread_id: &ThreadId,
         record: &ExtensionStateRecord,
     ) -> anyhow::Result<()> {
+        self.ensure_thread_not_archived(thread_id)?;
         let file_path = self.thread_dir(thread_id).join("extension_state.jsonl");
         append_jsonl_line(&file_path, record, true, "extension state").await
     }

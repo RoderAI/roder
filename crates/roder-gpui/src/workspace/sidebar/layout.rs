@@ -29,7 +29,7 @@ impl ThreadKey {
         Some(Self::new(&saved.backend, &saved.thread))
     }
 
-    fn pair(&self) -> (&str, &str) {
+    pub(in crate::workspace) fn pair(&self) -> (&str, &str) {
         (&self.backend, &self.thread)
     }
 }
@@ -42,7 +42,7 @@ pub(in crate::workspace) struct Bookmark {
 
 impl Bookmark {
     // Also available before history refreshes, or for a different backend.
-    pub(super) fn thread(&self) -> NativeThread {
+    pub(in crate::workspace) fn thread(&self) -> NativeThread {
         NativeThread {
             id: self.key.thread.clone(),
             backend: self.key.backend.clone(),
@@ -58,6 +58,8 @@ impl Bookmark {
 pub(super) struct Layout {
     pub bookmarks: Vec<Bookmark>,
     pub order: Vec<ThreadKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<Bookmark>,
 }
 
 #[derive(Default)]
@@ -80,6 +82,7 @@ impl Layouts {
         static EMPTY: Layout = Layout {
             bookmarks: Vec::new(),
             order: Vec::new(),
+            removed: Vec::new(),
         };
         self.0
             .iter()
@@ -97,7 +100,7 @@ impl Layouts {
         // which is also written on each draft edit.
         let mut entries = self.0.clone();
         entries.retain(|(t, _)| *t != target);
-        if !layout.bookmarks.is_empty() || !layout.order.is_empty() {
+        if layout != Layout::default() {
             entries.push((target, layout));
         }
         session::save_json(dir, FILE, &entries)?;

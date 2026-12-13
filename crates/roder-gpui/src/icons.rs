@@ -46,6 +46,14 @@ pub(crate) enum Icon {
     TurnRight,
     More,
     Pencil,
+    Pin,
+    Fork,
+    Copy,
+    Archive,
+    MoveFolder,
+    RemoveFolder,
+    Open,
+    Back,
     Up,
     Down,
     Grip,
@@ -74,6 +82,24 @@ impl Icon {
         }
         let data = match self {
             Self::Plus => line!("M4 12H20M12 4V20"),
+            Self::Pin => line!(
+                "M15 3L21 9L19 11L17 10L12 15L12 19L10 20L4 14L5 12L9 12L14 7L13 5Z M8 16L3 21"
+            ),
+            Self::Fork => line!("M3 12H8Q11 12 13 10L20 3M13 3H20V10M12 14L20 21M13 21H20V14"),
+            Self::Copy => line!(
+                "M7 8H13Q16 8 16 11V18Q16 21 13 21H6Q3 21 3 18V11Q3 8 7 8ZM8 8V6Q8 3 11 3H18Q21 3 21 6V13Q21 16 18 16H16"
+            ),
+            Self::Archive => {
+                line!("M5 4H19Q21 4 21 6V9H3V6Q3 4 5 4ZM4 9V18Q4 21 7 21H17Q20 21 20 18V9M10 13H14")
+            }
+            Self::MoveFolder => line!(
+                "M9 19H5Q3 19 3 16V6Q3 4 5 4H10L13 7H19Q21 7 21 9V12M3 10H21M13 18H21M18 15L21 18L18 21"
+            ),
+            Self::RemoveFolder => line!(
+                "M9 19H5Q3 19 3 16V6Q3 4 5 4H10L13 7H19Q21 7 21 9V12M3 10H21M15 15L21 21M21 15L15 21"
+            ),
+            Self::Open => line!("M5 19L19 5M7 5H19V17"),
+            Self::Back => line!("M15 5L8 12L15 19"),
             Self::Close => line!("M6 6L18 18M6 18L18 6"),
             Self::Question => line!(
                 "M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14M12 17v.1"

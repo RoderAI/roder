@@ -2045,6 +2045,15 @@
       ]
     },
     {
+      "method": "thread/delete",
+      "paramsType": "ThreadDeleteParams",
+      "resultType": "ThreadDeleteResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "thread/events/cancel",
       "paramsType": "ThreadEventsCancelParams",
       "resultType": "ThreadEventsCancelResult",
@@ -2166,6 +2175,15 @@
       "featureGroup": "thread",
       "idempotency": "idempotent",
       "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/move",
+      "paramsType": "ThreadMoveParams",
+      "resultType": "ThreadMoveResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "localState"
     },
     {
       "method": "thread/queue_modes",

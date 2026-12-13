@@ -40,7 +40,11 @@ setup and the Bypass policy requirement.
 | `thread/resume` | thread switch | Resume a persisted thread with an initial bounded page. | Returns `thread`, lifecycle, and a cursor for `thread/history/read`. |
 | `thread/history/read` | older history | Fetch a bounded page using the previous page's `before` cursor. | Chronological items. Merge using turn and item IDs. |
 | `thread/read` | snapshot inspection | Read stored metadata or the complete transcript when `includeTurns` is true. | Returns `thread: null` when missing, plus the latest durable lifecycle record per turn and a redacted corrupt-record count. |
-| `thread/archive` | archive/delete thread action | Archive a persisted thread and remove in-memory protocol state for that thread. | `thread/list` no longer returns archived threads. |
+| `thread/rename` | rename | Set the saved name of an idle thread. | Returns the trimmed name. |
+| `thread/branch` | fork conversation | Copy user messages and final answers in the same workspace. | Returns a new `thread` and emits `thread/started`. |
+| `thread/move` | move to project | Select another registered workspace and optional root for future turns. | Returns the new `cwd` with the same thread ID. |
+| `thread/archive` | archive | Archive an idle conversation and release its live state. | `thread/list` no longer returns archived threads. |
+| `thread/delete` | delete | Permanently remove saved JSONL data after user confirmation. | Returns `deleted`. Leaves worktrees and project files intact. |
 | `turn/start` | send prompt | Start a Roder turn on `threadId`, or queue same-turn steering when a turn is already active. Accepts protocol `input` text blocks and temporary `prompt` fallback. | Emits turn and item notifications for new turns; active-turn steering continues the existing turn. |
 | `turn/steer` | steer active turn | Send additional user input to the active turn, enforcing `expectedTurnId` when provided. | Requires an active turn. |
 | `turn/interrupt` | stop button | Interrupt the active turn for a thread; `turnId` is optional when there is a single active turn. | Uses the runtime interrupt path. |

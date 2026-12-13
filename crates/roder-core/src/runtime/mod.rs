@@ -25,6 +25,7 @@ mod service_tier;
 mod stream_accumulator;
 mod team_lifecycle;
 mod team_mailbox;
+mod thread_actions;
 mod thread_admission;
 mod thread_history;
 mod thread_policy;

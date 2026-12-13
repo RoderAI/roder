@@ -12,7 +12,7 @@ use super::outbound::{OutboundMessage, OutboundQueue};
 
 pub(super) fn denies_local_workspace(request: &JsonRpcRequest) -> bool {
     match request.method.as_str() {
-        "workspace/create" => true,
+        "workspace/create" | "thread/move" => true,
         "thread/start" => request
             .params
             .as_ref()
@@ -46,7 +46,7 @@ pub(super) fn send_error(
 /// Lifecycle methods that fan out to tenant hooks.
 pub(super) fn hook_event_kind(method: &str) -> Option<&'static str> {
     match method {
-        "thread/start" | "thread/fork" => Some("thread.started"),
+        "thread/start" | "thread/fork" | "thread/branch" => Some("thread.started"),
         "turn/start" => Some("turn.started"),
         _ => None,
     }

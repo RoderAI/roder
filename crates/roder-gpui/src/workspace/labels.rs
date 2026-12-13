@@ -106,6 +106,32 @@ impl Labels {
             .map(|a| a.color)
     }
 
+    pub(super) fn retire(
+        &mut self,
+        dir: &Path,
+        from: &Target,
+        key: &ThreadKey,
+        destination: Option<&Target>,
+    ) -> anyhow::Result<()> {
+        let mut saved = Self::read(dir)?;
+        if let Some(color) = saved.color(from, Some(key)) {
+            saved.0.retain(|a| {
+                a.thread.as_ref() != Some(key)
+                    || (&a.project != from && Some(&a.project) != destination)
+            });
+            if let Some(to) = destination {
+                saved.0.push(Assignment {
+                    project: to.clone(),
+                    thread: Some(key.clone()),
+                    color,
+                });
+            }
+            session::save_json(dir, FILE, &saved)?;
+        }
+        *self = saved;
+        Ok(())
+    }
+
     fn set(
         &mut self,
         dir: &Path,
@@ -196,6 +222,29 @@ mod tests {
         assert_eq!(second.color(&local, Some(&thread)), None);
         assert_eq!(second.color(&local, Some(&other)), Some(Label::Gray));
         assert_eq!(second.color(&remote, None), Some(Label::Orange));
+    }
+
+    #[test]
+    fn moving_then_retiring_a_thread_leaves_the_project_label_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let source = Target::Local("/source".into());
+        let destination = Target::Local("/destination".into());
+        let thread = ThreadKey::new("roder", "one");
+        let mut labels = Labels::default();
+        labels.set(dir, &source, None, Some(Label::Orange)).unwrap();
+        labels
+            .set(dir, &source, Some(&thread), Some(Label::Red))
+            .unwrap();
+        labels
+            .retire(dir, &source, &thread, Some(&destination))
+            .unwrap();
+        let mut saved = Labels::read(dir).unwrap();
+        assert_eq!(saved.color(&source, Some(&thread)), None);
+        assert_eq!(saved.color(&destination, Some(&thread)), Some(Label::Red));
+        saved.retire(dir, &destination, &thread, None).unwrap();
+        assert_eq!(saved.color(&source, None), Some(Label::Orange));
+        assert_eq!(Labels::read(dir).unwrap().0.len(), 1);
     }
 
     #[test]

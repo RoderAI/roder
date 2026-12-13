@@ -226,7 +226,7 @@ impl Render for Workspace {
                     && tab.and_then(|t| t.frame.as_ref()?.composer_picker()) != Some("effort"),
                 |d| d.child(input),
             )
-            .map(|root| self.project_menu_overlay(root, colors, cx))
+            .map(|root| self.project_menu_overlay(root, colors, window, cx))
     }
 }
 

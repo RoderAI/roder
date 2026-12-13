@@ -38,6 +38,15 @@ impl Runtime {
     ) -> BoxFuture<'_, anyhow::Result<Option<TurnId>>> {
         Box::pin(async move {
             let _thread_admission = self.thread_admission(&req.thread_id).await;
+            // A saved conversation may have moved since the caller resolved
+            // its root. Never steer or execute a stale request in another project.
+            if should_persist_thread_event(&req.thread_id)
+                && let Some(metadata) = self.load_thread_metadata(&req.thread_id).await?
+                && metadata.workspace_id.is_some()
+                && metadata.workspace != req.workspace
+            {
+                anyhow::bail!("thread workspace changed, refresh the thread before continuing");
+            }
             let event_only = event_subscription.is_some();
             // One turn per thread. A host's idle check can race a turn that
             // registered while this request waited for admission (for example a

@@ -257,6 +257,10 @@ impl AgentBackendBridge {
             "thread/export" => self.export_backend(params).await,
             "thread/compact" => self.compact_backend(params).await,
             "thread/archive" => self.archive(params).await,
+            "thread/delete" | "thread/move" => Err(anyhow::anyhow!(
+                "{} is unsupported by this backend",
+                req.method
+            )),
             "thread/list" => self.list(params).await,
             "turn/start" => self.turn_start(params).await,
             "turn/steer" => self.turn_steer(params).await,

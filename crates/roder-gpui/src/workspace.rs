@@ -10,6 +10,7 @@ mod sidebar;
 mod surfaces;
 mod switcher;
 mod tabs;
+mod thread_actions;
 mod transcript;
 mod welcome;
 use crate::session::{self, SavedSession, SavedTab, Target};
@@ -63,11 +64,13 @@ pub struct Workspace {
     open_sidebars: Vec<Target>,
     sidebar_compact: bool,
     sidebar_cursor: Option<usize>,
+    sidebar_hover: Option<(usize, usize)>,
     sidebar_focus: FocusHandle,
     sidebar_visible: bool,
     sidebar_slide: Option<(std::time::Instant, f32)>,
     sidebar_peek: sidebar::Peek,
     thread_layouts: sidebar::Layouts,
+    pending_threads: std::collections::HashSet<(usize, sidebar::ThreadKey)>,
     runtime: Handle,
     recording: Option<roder::DesktopRecording>,
     focus: FocusHandle,
@@ -130,11 +133,13 @@ impl Workspace {
             open_sidebars: saved.open_sidebars,
             sidebar_compact: sidebar::compact(window),
             sidebar_cursor: None,
+            sidebar_hover: None,
             sidebar_focus: cx.focus_handle().tab_stop(true),
             sidebar_visible: false,
             sidebar_slide: None,
             sidebar_peek: Default::default(),
             thread_layouts: sidebar::Layouts::load(&dir),
+            pending_threads: Default::default(),
             labels: labels::Labels::default(),
             tabs: Vec::new(),
             active: 0,

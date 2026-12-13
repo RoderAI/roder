@@ -1,4 +1,8 @@
+mod commands;
+mod dispatch;
 mod palette;
+use crate::{icons::Icon, session::Target, theme::readable_ink};
+use commands::Command;
 
 use crate::{
     theme::ChromeColors,
@@ -12,6 +16,9 @@ pub(in crate::workspace) struct Open {
     thread: Option<Bookmark>,
     anchor: Point<Pixels>,
     selected: Selection,
+    page: Option<Command>,
+    destinations: Vec<Target>,
+    scroll: ScrollHandle,
 }
 
 impl Open {
@@ -21,47 +28,14 @@ impl Open {
             thread: None,
             anchor,
             selected: Selection::Action(Command::Bookmark),
+            page: None,
+            destinations: vec![],
+            scroll: Default::default(),
         }
     }
 
     pub(in crate::workspace) fn is_thread(&self) -> bool {
         self.thread.is_some()
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Command {
-    Bookmark,
-    Left,
-    Right,
-    Close,
-}
-
-impl Command {
-    fn available(count: usize, thread: bool) -> &'static [Self] {
-        if thread {
-            &[Self::Bookmark]
-        } else if count > 1 {
-            &[Self::Bookmark, Self::Left, Self::Right, Self::Close]
-        } else {
-            &[Self::Bookmark, Self::Close]
-        }
-    }
-
-    fn caption(self, bookmarked: bool, thread: bool) -> (&'static str, &'static str) {
-        match self {
-            Self::Bookmark => (
-                if bookmarked {
-                    "Remove Bookmark"
-                } else {
-                    "Bookmark"
-                },
-                if thread { "⇧⌘D" } else { "⌘D" },
-            ),
-            Self::Left => ("Move Tab Left", "⌥⌘["),
-            Self::Right => ("Move Tab Right", "⌥⌘]"),
-            Self::Close => ("Close Tab", "⇧⌘W"),
-        }
     }
 }
 
@@ -120,10 +94,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.prefix = None;
-        self.project_menu = Some(Open {
+        let mut open = Open {
             thread: Some(bookmark),
             ..Open::new(project, position)
-        });
+        };
+        if let Some(p) = self.projects.iter().find(|p| p.id == project) {
+            open.selected = Selection::Action(open.actions(p, self.projects.len())[0]);
+        }
+        self.project_menu = Some(open);
         cx.notify();
     }
 
@@ -131,6 +109,7 @@ impl Workspace {
         &self,
         root: T,
         colors: ChromeColors,
+        window: &Window,
         cx: &Context<Self>,
     ) -> T {
         let Some(open) = &self.project_menu else {
@@ -140,7 +119,7 @@ impl Workspace {
             return root;
         };
         let thread = open.is_thread();
-        let items = Command::available(self.projects.len(), thread);
+        let items = open.actions(project, self.projects.len());
         let bookmarked = open.thread.as_ref().map_or(project.bookmarked, |b| {
             self.thread_bookmarked(project.id, &b.key)
         });
@@ -156,7 +135,10 @@ impl Workspace {
             .occlude()
             .flex()
             .flex_col()
-            .w(px(234.))
+            .w(px(if thread { 246. } else { 234. }))
+            .max_h(window.viewport_size().height - px(16.))
+            .overflow_y_scroll()
+            .track_scroll(&open.scroll)
             .p(px(5.))
             .rounded(px(12.))
             .bg(colors.panel.blend(colors.ink.opacity(0.045)))
@@ -173,54 +155,68 @@ impl Workspace {
                     cx.stop_propagation();
                 }
             }));
-        for &command in items {
-            if matches!(command, Command::Left | Command::Close) {
-                popup = popup.child(divider(colors));
-            }
-            let (label, shortcut) = command.caption(bookmarked, thread);
+        for (i, &command) in items.iter().enumerate() {
+            let (label, icon, shortcut) = command.details(open, project, bookmarked);
             let choice = Selection::Action(command);
-            popup = popup.child(
-                div()
-                    .id(("project-action", command as usize))
-                    .role(Role::MenuItem)
-                    .aria_label(label)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .h(px(28.))
-                    .px(px(9.))
-                    .rounded(px(7.))
-                    .text_size(px(typography::PRIMARY))
-                    .text_color(colors.ink)
-                    .when(open.selected == choice, |d| {
-                        d.aria_active_descendant()
-                            .bg(colors.ink.opacity(0.10))
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .on_hover(cx.listener(move |app, hovered: &bool, _, cx| {
-                        if *hovered {
-                            app.select_action(choice, cx);
-                        }
-                    }))
-                    .child(label)
-                    .child(
+            let ink = if command == Command::Delete {
+                readable_ink(colors.panel, rgb(0xff7873), rgb(0xbe2926))
+            } else {
+                colors.ink
+            };
+            let row = div()
+                .id(("project-action", i))
+                .role(Role::MenuItem)
+                .aria_label(label.clone())
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .h(px(28.))
+                .px(px(9.))
+                .rounded(px(7.))
+                .text_size(px(typography::PRIMARY))
+                .text_color(ink)
+                .when(open.selected == choice, |d| {
+                    d.aria_active_descendant()
+                        .bg(colors.ink.opacity(0.10))
+                        .font_weight(FontWeight::MEDIUM)
+                })
+                .on_hover(cx.listener(move |app, hovered: &bool, _, cx| {
+                    if *hovered {
+                        app.select_action(choice, cx);
+                    }
+                }))
+                .when_some(icon, |d, icon| d.child(icon.draw(ink).size(px(15.))))
+                .child(div().min_w_0().flex_1().truncate().child(label))
+                .when(command.submenu(), |d| {
+                    d.child(Icon::ChevronRight.draw(colors.muted).size(px(14.)))
+                })
+                .when(!shortcut.is_empty(), |d| {
+                    d.child(
                         div()
                             .text_color(colors.muted)
                             .text_size(px(typography::UI))
                             .child(shortcut),
                     )
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.run_action(choice, w, cx);
-                        cx.stop_propagation();
-                    })),
+                })
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    app.run_action(choice, w, cx);
+                    cx.stop_propagation();
+                }));
+            popup = popup.child(
+                div()
+                    .flex_none()
+                    .when(command.divider(), |d| d.child(divider(colors)))
+                    .child(row),
             );
         }
-        let popup = popup.child(divider(colors)).child(palette::palette(
-            open.selected,
-            current,
-            colors,
-            cx,
-        ));
+        if open.page.is_none() {
+            popup = popup.child(
+                div()
+                    .flex_none()
+                    .child(divider(colors))
+                    .child(palette::palette(open.selected, current, colors, cx)),
+            );
+        }
         let menu = anchored()
             .position(open.anchor)
             .anchor(Anchor::TopLeft)
@@ -239,32 +235,49 @@ impl Workspace {
                     cx.notify();
                     return;
                 }
-                match key {
+                let sub = menu.page.is_some();
+                let action = match key {
                     "up" | "down" | "tab" => {
                         let reverse = key == "up" || (key == "tab" && m.shift);
-                        app.select_action(selected.next(items, current, reverse), cx);
+                        let next = if sub {
+                            let at = items
+                                .iter()
+                                .position(|a| Selection::Action(*a) == selected)
+                                .unwrap_or(0);
+                            let step = if reverse { items.len() - 1 } else { 1 };
+                            Selection::Action(items[(at + step) % items.len()])
+                        } else {
+                            selected.next(&items, current, reverse)
+                        };
+                        let index = items
+                            .iter()
+                            .position(|a| Selection::Action(*a) == next)
+                            .unwrap_or(items.len());
+                        menu.scroll.scroll_to_item(index);
+                        app.select_action(next, cx);
+                        None
                     }
-                    "left" | "right" => app.select_action(selected.horizontal(key == "left"), cx),
-                    "enter" | "space" => app.run_action(selected, w, cx),
-                    // Keep shortcuts local to the right-clicked background project or thread.
-                    "d" if m.platform && m.shift == thread => {
-                        app.run_action(Selection::Action(Command::Bookmark), w, cx)
+                    "escape" | "left" if sub => Some(Selection::Action(Command::Back)),
+                    "right" if matches!(selected, Selection::Action(a) if a.submenu()) => {
+                        Some(selected)
                     }
-                    "w" if m.platform && m.shift && !thread => {
-                        app.run_action(Selection::Action(Command::Close), w, cx)
+                    "left" | "right" if !sub => {
+                        menu.scroll.scroll_to_item(items.len());
+                        app.select_action(selected.horizontal(key == "left"), cx);
+                        None
                     }
-                    "[" if m.platform && m.alt && !thread => {
-                        app.run_action(Selection::Action(Command::Left), w, cx)
-                    }
-                    "]" if m.platform && m.alt && !thread => {
-                        app.run_action(Selection::Action(Command::Right), w, cx)
-                    }
+                    "enter" | "space" => Some(selected),
                     "escape" => {
                         app.project_menu = None;
                         cx.notify();
+                        None
                     }
-                    // Never forward a menu keystroke to a different project's composer.
-                    _ => {}
+                    _ => Command::shortcut(key, m, thread)
+                        .filter(|action| items.contains(action))
+                        .map(Selection::Action),
+                };
+                if let Some(choice) = action {
+                    app.run_action(choice, w, cx);
                 }
                 w.prevent_default();
                 cx.stop_propagation();
@@ -277,37 +290,6 @@ impl Workspace {
         {
             open.selected = choice;
             cx.notify();
-        }
-    }
-
-    fn run_action(&mut self, choice: Selection, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.project_menu.take() else {
-            return;
-        };
-        let id = open.id;
-        cx.notify();
-        match choice {
-            Selection::Color(color) => {
-                let key = open.thread.as_ref().map(|b| &b.key);
-                let current = self.color_for(id, key);
-                let next = color.filter(|&label| Some(label) != current);
-                if let Err(err) = self.set_color(id, key, next) {
-                    drop(w.prompt(
-                        PromptLevel::Warning,
-                        "Could not save color label",
-                        Some(&err.to_string()),
-                        &[PromptButton::ok("OK")],
-                        cx,
-                    ));
-                }
-            }
-            Selection::Action(Command::Bookmark) => match open.thread {
-                Some(thread) => self.toggle_thread_bookmark(id, thread, cx),
-                None => self.toggle_bookmark(id, cx),
-            },
-            Selection::Action(Command::Close) => self.close_project(id, w, cx),
-            Selection::Action(Command::Left) => self.move_project_by(id, -1, cx),
-            Selection::Action(Command::Right) => self.move_project_by(id, 1, cx),
         }
     }
 }
@@ -341,7 +323,7 @@ mod tests {
     fn keyboard_reaches_every_label_then_clear_in_both_menus() {
         for thread in [false, true] {
             let actions = Command::available(2, thread);
-            let first = Action(Bookmark);
+            let first = Action(actions[0]);
             let mut cursor = first.next(actions, None, true);
             for color in Label::ALL {
                 assert_eq!(cursor, Color(Some(color)));
@@ -357,13 +339,14 @@ mod tests {
     }
 
     #[test]
-    fn thread_menu_only_offers_bookmark_and_labels() {
+    fn thread_menu_keeps_tab_actions_out_and_labels_reachable() {
         let actions = Command::available(3, true);
-        assert_eq!(actions, &[Bookmark]);
-        let red = Action(Bookmark).next(actions, None, false);
+        assert!(!actions.contains(&Close));
+        assert_eq!(Action(Rename).next(actions, None, false), Action(Bookmark));
+        let red = Action(OpenIn).next(actions, None, false);
         assert_eq!(red.horizontal(false), Color(Some(Label::Orange)));
         assert_eq!(red.horizontal(true), Color(None));
         assert_eq!(Color(None).horizontal(false), red);
-        assert_eq!(red.next(actions, None, false), Action(Bookmark));
+        assert_eq!(red.next(actions, None, false), Action(Rename));
     }
 }

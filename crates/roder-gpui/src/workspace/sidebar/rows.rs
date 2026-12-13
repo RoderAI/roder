@@ -40,7 +40,12 @@ pub(in crate::workspace) fn with_thread_menu(
         cx.listener(move |app, e: &MouseDownEvent, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
-            app.open_thread_menu(project, bookmark.clone(), e.position, cx);
+            app.open_thread_menu(
+                project,
+                bookmark.clone(),
+                e.position + point(px(0.), px(17.)),
+                cx,
+            );
         }),
     )
 }
@@ -141,9 +146,23 @@ impl Workspace {
         let ink = if active { c.selected_ink } else { c.ink };
         let background = if active { c.selected } else { c.panel };
         let color = key.as_ref().and_then(|key| self.thread_color(project, key));
+        // Group hover styles are applied after layout. Decide which controls
+        // need space before measuring the title, including during a drag.
+        let row_id = (project, index);
+        let hovered = self.sidebar_hover == Some(row_id);
+        let show_actions = hovered || (active && alert.is_none());
         let mut item = div()
             .id(("thread", index))
-            .group("thread")
+            .on_hover(cx.listener(move |app, inside: &bool, _, cx| {
+                if *inside {
+                    app.sidebar_hover = Some(row_id);
+                } else if app.sidebar_hover == Some(row_id) {
+                    app.sidebar_hover = None;
+                } else {
+                    return;
+                }
+                cx.notify();
+            }))
             .role(Role::Button)
             .aria_label(title.clone())
             .aria_selected(active)
@@ -184,27 +203,51 @@ impl Workspace {
             };
             item = drag::draggable(item, project, &key, title.clone(), color, c, cx);
             let bookmark = Bookmark { key, title };
-            item = with_thread_menu(item, project, bookmark.clone(), cx).child(
-                button(
-                    ("bookmark-thread", index),
-                    icon,
-                    label,
-                    hint,
-                    ChromeColors { ink, ..c },
+            let menu_item = bookmark.clone();
+            item = with_thread_menu(item, project, bookmark.clone(), cx)
+                .child(
+                    button(
+                        ("thread-actions", index),
+                        Icon::More,
+                        "More thread actions",
+                        "Thread actions (⇧F10)",
+                        ChromeColors { ink, ..c },
+                    )
+                    .size(px(21.))
+                    .when(!show_actions, |d| d.hidden())
+                    .on_mouse_down(MouseButton::Left, |_, w, cx| {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .on_click(cx.listener(
+                        move |app, event: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            let anchor = event.position() + point(px(12.), -px(12.));
+                            app.open_thread_menu(project, menu_item.clone(), anchor, cx);
+                        },
+                    )),
                 )
-                .size(px(21.))
-                .when(active, |d| d.aria_keyshortcuts("Meta+Shift+D"))
-                .when(!saved && (!active || alert.is_some()), reveal_on_hover)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    cx.stop_propagation();
-                    app.toggle_thread_bookmark(project, bookmark.clone(), cx);
-                })),
-            );
+                .child(
+                    button(
+                        ("bookmark-thread", index),
+                        icon,
+                        label,
+                        hint,
+                        ChromeColors { ink, ..c },
+                    )
+                    .size(px(21.))
+                    .when(active, |d| d.aria_keyshortcuts("Meta+Shift+D"))
+                    .when(!saved && !show_actions, |d| d.hidden())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.toggle_thread_bookmark(project, bookmark.clone(), cx);
+                    })),
+                );
         }
         let item = if let Some(tab) = open {
             let id = tab.id;
-            item.when(draft && !active && alert.is_none(), |d| {
+            item.when(draft && !active && !hovered && alert.is_none(), |d| {
                 d.child(secondary("Draft".into(), c))
             })
             .child(
@@ -220,7 +263,7 @@ impl Workspace {
                     ChromeColors { ink, ..c },
                 )
                 .size(px(21.))
-                .when(!active || alert.is_some(), reveal_on_hover)
+                .when(!show_actions, |d| d.hidden())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
@@ -231,7 +274,7 @@ impl Workspace {
             )
             .on_click(cx.listener(move |app, _, w, cx| app.open_thread_row(id, w, cx)))
         } else if let Some(thread) = recent {
-            item.when(thread.updated_at > 0 && alert.is_none(), |d| {
+            item.when(thread.updated_at > 0 && !hovered && alert.is_none(), |d| {
                 d.child(secondary(elapsed(thread.updated_at), c))
             })
             .on_click(
@@ -240,25 +283,17 @@ impl Workspace {
         } else {
             item
         };
-        item.when_some(alert, |d, alert| d.child(alert.badge(background)))
-            .into_any_element()
+        item.when_some(alert.filter(|_| !hovered), |d, alert| {
+            d.child(alert.badge(background))
+        })
+        .into_any_element()
     }
-}
-
-// GPUI can change group hover between prepaint and paint during a drag.
-// Keep controls and status text in the layout tree so both are prepainted.
-fn reveal_on_hover(control: Stateful<Div>) -> Stateful<Div> {
-    control
-        .invisible()
-        .max_w_0()
-        .group_hover("thread", |d| d.visible().max_w(px(21.)))
 }
 
 fn secondary(text: String, c: ChromeColors) -> Div {
     div()
         .text_size(px(typography::SMALL))
         .text_color(c.muted)
-        .group_hover("thread", |d| d.invisible().max_w_0())
         .child(text)
 }
 

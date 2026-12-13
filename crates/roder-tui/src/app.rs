@@ -24,7 +24,8 @@ pub use native_panel::{NativeOption, NativePanel};
 pub use surface::{
     NativeAttention, NativeCompletedReply, NativeDictation, NativeInput, NativeMessage,
     NativePalette, NativePrompt, NativeQueueAction, NativeSurface, NativeTabLocation, NativeThread,
-    NativeThreadHistory, NativeThreadRefresh, NativeToolCall, NativeViewState, NativeWindowPort,
+    NativeThreadAction, NativeThreadHistory, NativeThreadOutcome, NativeThreadRefresh,
+    NativeToolCall, NativeViewState, NativeWindowPort,
 };
 pub use tool_timeline::ToolTimelineStatus;
 mod file_context;

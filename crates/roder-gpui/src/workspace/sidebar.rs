@@ -2,6 +2,7 @@ mod actions;
 mod compact;
 mod drag;
 mod layout;
+mod organize;
 mod peek;
 mod rows;
 
@@ -172,7 +173,8 @@ impl Workspace {
                         p.loading = result.is_none();
                         match result {
                             Some(Ok(threads)) => {
-                                p.history = threads;
+                                p.history =
+                                    app.thread_layouts.get(&p.target).visible_history(threads);
                                 p.error = None;
                             }
                             Some(Err(message)) => p.error = Some(message),

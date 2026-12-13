@@ -86,6 +86,25 @@ Use **Browse threads** to search the project history.
 **⌘K** also finds recent and bookmarked threads in open projects. Search
 for **Reopen draft** to recover a closed thread with unsent text or files.
 
+Hover over a sidebar thread and click **…**, or right-click a sidebar or
+recent thread. With the menu open, press **R** to rename, **P** to pin or
+unpin, or **A** to archive. Pinning uses the same **Bookmarked** section.
+Use **Return** or **→** to enter a submenu and **Esc** or **←** to go back.
+Available actions depend on the backend.
+
+- **Fork** opens a separate conversation with a copy of the saved history.
+- **Copy** copies the title, thread ID or a shell command to resume the
+  conversation. Run an SSH thread’s command on its host.
+- **Open in** switches to the thread in Flash or opens its local project
+  folder in Finder or Terminal.
+- **Move to project** changes the working folder of an idle local Roder
+  thread. Pick an open project, a bookmarked project or another folder.
+  The thread keeps its history, draft, pin and color. Project files stay in place.
+- **Remove from** hides the thread in this Flash workspace. Search for
+  **Restore thread** in **⌘K** with that project open to bring it back.
+- **Archive** moves a local Roder thread into the archive. **Delete** asks
+  for confirmation before permanently removing the conversation and draft.
+
 Click a tab’s bookmark icon or press **⌘D** to save the project. The
 **Bookmarks** button beside the folder icon lets you reopen a closed project
 or remove a bookmark. Bookmarks are shared across Flash windows. Drafts and
