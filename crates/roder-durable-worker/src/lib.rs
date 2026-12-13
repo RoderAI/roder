@@ -99,8 +99,7 @@ impl Pending<'_> {
         }
         target.check_runner().await?;
         // Recheck ownership after potentially slow host authorization.
-        lease = self.queue.renew(lease).await?;
-        lease = self.queue.reserve(lease).await?;
+        lease = self.queue.reserve_and_renew(lease).await?;
         let execute = target
             .runtime
             .execute_durable_effect(&target.thread, &target.turn, effect);

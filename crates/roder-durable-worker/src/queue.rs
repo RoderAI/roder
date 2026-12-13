@@ -32,24 +32,44 @@ impl Queue {
     }
 
     pub async fn claim(&self) -> Result<Option<Pending<'_>>> {
-        let job = match self {
-            Self::Sqlite(path) => sqlite(path.clone(), |db| db.claim(SECONDS)).await?,
-            Self::Postgres(db) => db.claim(SECONDS).await?,
-        };
-        Ok(job.map(|job| Pending { queue: self, job }))
+        Ok(self.claim_batch(1).await?.pop())
     }
 
-    pub(crate) async fn reserve(&self, lease: Lease) -> Result<Lease> {
+    /// Claim only as many jobs as the host can immediately dispatch.
+    pub async fn claim_batch(&self, limit: usize) -> Result<Vec<Pending<'_>>> {
+        anyhow::ensure!((1..=64).contains(&limit), "invalid batch size");
+        let jobs = match self {
+            Self::Sqlite(path) => {
+                sqlite(path.clone(), move |db| {
+                    let mut jobs = Vec::with_capacity(limit);
+                    for _ in 0..limit {
+                        let Some(job) = db.claim(SECONDS)? else { break };
+                        jobs.push(job);
+                    }
+                    Ok(jobs)
+                })
+                .await?
+            }
+            Self::Postgres(db) => db.claim_batch(SECONDS, limit).await?,
+        };
+        Ok(jobs
+            .into_iter()
+            .map(|job| Pending { queue: self, job })
+            .collect())
+    }
+
+    pub(crate) async fn reserve_and_renew(&self, lease: Lease) -> Result<Lease> {
         match self {
             Self::Sqlite(path) => {
                 sqlite(path.clone(), move |db| {
+                    db.renew(&lease, SECONDS)?;
                     db.reserve(&lease)?;
                     Ok(lease)
                 })
                 .await
             }
             Self::Postgres(db) => {
-                db.reserve(&lease).await?;
+                db.reserve_and_renew(&lease, SECONDS).await?;
                 Ok(lease)
             }
         }

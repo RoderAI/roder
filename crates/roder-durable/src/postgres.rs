@@ -1,14 +1,12 @@
 //! Distributed checkpoint and work queue. PostgreSQL owns the lease clock.
 
 use anyhow::{Result, anyhow, ensure};
-use futures::TryStreamExt;
 use roder_api::inference::AgentInferenceRequest;
 use roder_api::transcript::TranscriptItem;
-use sqlx_core::{pool::Pool, query::query, raw_sql::raw_sql, row::Row};
-use sqlx_postgres::{PgPoolOptions, Postgres};
-use uuid::Uuid;
+use sqlx_core::{connection::Connection, pool::Pool, query::query, raw_sql::raw_sql, row::Row};
+use sqlx_postgres::{PgPoolOptions, PgRow, Postgres};
 
-use crate::store::{initial_state, meter};
+use crate::store::{Metered, initial_state, meter};
 use crate::{Effect, Event, Job, Lease, State, Status};
 
 #[derive(Clone)]
@@ -18,7 +16,19 @@ pub struct PostgresStore {
 
 impl PostgresStore {
     pub async fn connect(url: &str) -> Result<Self> {
-        let pool = PgPoolOptions::new().max_connections(5).connect(url).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .test_before_acquire(false)
+            .before_acquire(|conn, meta| {
+                Box::pin(async move {
+                    if meta.idle_for.as_secs() >= 30 {
+                        conn.ping().await?;
+                    }
+                    Ok(true)
+                })
+            })
+            .connect(url)
+            .await?;
         let mut tx = pool.begin().await?;
         // Serialize schema initialization when multiple workers start together.
         query("SELECT pg_advisory_xact_lock(hashtext('roder_durable_schema')::bigint)")
@@ -72,6 +82,34 @@ impl PostgresStore {
         Ok(())
     }
 
+    /// Enqueue a burst of independent turns for one tenant in one atomic insert.
+    pub async fn start_batch_for(
+        &self,
+        tenant: &str,
+        mut turns: Vec<(&str, AgentInferenceRequest)>,
+    ) -> Result<()> {
+        let n = turns.len();
+        ensure!((1..=64).contains(&n), "invalid batch size");
+        ensure!(!tenant.trim().is_empty(), "empty tenant");
+        if n == 1 {
+            let (id, request) = turns.remove(0);
+            return self.start_for(tenant, id, request).await;
+        }
+        let mut ids = Vec::with_capacity(n);
+        let mut requests = Vec::with_capacity(n);
+        let mut states = Vec::with_capacity(n);
+        for (id, request) in turns {
+            ensure!(!id.trim().is_empty(), "empty run id");
+            ids.push(id);
+            states.push(serde_json::to_string(&initial_state(&request)?)?);
+            requests.push(serde_json::to_string(&request)?);
+        }
+        query("INSERT INTO roder_durable_runs(tenant,id,request,state)
+               SELECT $1,id,request,state FROM unnest($2::text[],$3::text[],$4::text[]) AS b(id,request,state)")
+            .bind(tenant).bind(ids).bind(requests).bind(states).execute(&self.pool).await?;
+        Ok(())
+    }
+
     pub async fn status(&self, id: &str) -> Result<Status> {
         let row = query(
             "SELECT state, revision,
@@ -90,68 +128,84 @@ impl PostgresStore {
     }
 
     pub async fn claim(&self, seconds: u32) -> Result<Option<Job>> {
+        Ok(self.claim_batch(seconds, 1).await?.pop())
+    }
+
+    /// Claim up to `limit` independent jobs. Only claim available dispatch capacity.
+    pub async fn claim_batch(&self, seconds: u32, limit: usize) -> Result<Vec<Job>> {
         ensure!((1..=86400).contains(&seconds), "invalid lease duration");
-        let token = Uuid::new_v4().to_string();
-        let row = query(
+        ensure!((1..=64).contains(&limit), "invalid batch size");
+        let rows = query(
             "WITH next_run AS (
                 SELECT id FROM roder_durable_runs WHERE ready_at <= statement_timestamp()
-                ORDER BY ready_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+                ORDER BY ready_at,id LIMIT $1 FOR UPDATE SKIP LOCKED
              )
              UPDATE roder_durable_runs r
-             SET token=$1, ready_at=clock_timestamp() + $2 * interval '1 second'
-             FROM next_run WHERE r.id=next_run.id RETURNING r.id,r.revision,r.state",
+             SET token=gen_random_uuid()::text, ready_at=clock_timestamp() + $2 * interval '1 second'
+             FROM next_run WHERE r.id=next_run.id
+             RETURNING r.id,r.revision,r.state,r.token,
+               CASE WHEN r.state::json->'pending'->0 IS NULL THEN r.request END AS request,
+               CASE WHEN r.revision>0 AND r.state::json->'pending'->0 IS NULL THEN
+                 (SELECT string_agg(items,chr(10) ORDER BY t.revision)
+                  FROM roder_durable_transitions t WHERE t.run=r.id AND t.revision<r.revision)
+               END AS history",
         )
-        .bind(&token)
+        .bind(i64::try_from(limit)?)
         .bind(f64::from(seconds))
-        .fetch_optional(&self.pool)
+        .fetch_all(&self.pool)
         .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
+        rows.into_iter().map(Self::decode_job).collect()
+    }
+
+    fn decode_job(row: PgRow) -> Result<Job> {
+        let raw: &str = row.try_get("state")?;
         let lease = Lease {
             run: row.try_get("id")?,
             revision: row.try_get("revision")?,
-            token,
+            token: row.try_get("token")?,
+            // Don't pin large pending tool arguments across a network wait.
+            checkpoint: (raw.len() <= 4096).then(|| raw.into()),
         };
-        let mut state: State = serde_json::from_str(row.try_get("state")?)?;
+        let mut state: State = serde_json::from_str(raw)?;
         let effect = if let Some(call) = state.pending.pop_front() {
             Effect::Tool(call)
         } else {
-            // Immutable request and transcript prefix: no locks during replay.
-            let row = query("SELECT request FROM roder_durable_runs WHERE id=$1")
-                .bind(&lease.run)
-                .fetch_one(&self.pool)
-                .await?;
             let mut request: AgentInferenceRequest = serde_json::from_str(row.try_get("request")?)?;
-            let mut rows = query(
-                "SELECT items FROM roder_durable_transitions
-                 WHERE run=$1 AND revision<$2 ORDER BY revision",
-            )
-            .bind(&lease.run)
-            .bind(lease.revision)
-            .fetch(&self.pool);
-            while let Some(row) = rows.try_next().await? {
-                request
-                    .transcript
-                    .extend(serde_json::from_str::<Vec<TranscriptItem>>(
-                        row.try_get("items")?,
-                    )?);
+            // meter() writes compact JSON: embedded newlines are escaped.
+            if let Some(history) = row.try_get::<Option<&str>, _>("history")? {
+                for items in history.lines() {
+                    request
+                        .transcript
+                        .extend(serde_json::from_str::<Vec<TranscriptItem>>(items)?);
+                }
             }
             Effect::Infer(Box::new(request))
         };
-        Ok(Some(Job { lease, effect }))
+        Ok(Job { lease, effect })
     }
 
     /// Reserve this logical operation once, even across lease changes.
     pub async fn reserve(&self, lease: &Lease) -> Result<()> {
+        self.reserve_for(lease, None).await
+    }
+
+    /// Fence, reserve and refresh a lease atomically before external dispatch.
+    pub async fn reserve_and_renew(&self, lease: &Lease, seconds: u32) -> Result<()> {
+        ensure!((1..=86400).contains(&seconds), "invalid lease duration");
+        self.reserve_for(lease, Some(seconds)).await
+    }
+
+    async fn reserve_for(&self, lease: &Lease, seconds: Option<u32>) -> Result<()> {
         let changed = query(
-            "UPDATE roder_durable_runs SET reserved_revision=revision
+            "UPDATE roder_durable_runs SET reserved_revision=revision,
+               ready_at=coalesce(clock_timestamp() + $4 * interval '1 second',ready_at)
              WHERE id=$1 AND revision=$2 AND token=$3 AND ready_at>clock_timestamp()
                AND reserved_revision<revision",
         )
         .bind(&lease.run)
         .bind(lease.revision)
         .bind(&lease.token)
+        .bind(seconds.map(f64::from))
         .execute(&self.pool)
         .await?;
         ensure!(
@@ -178,18 +232,88 @@ impl PostgresStore {
         Ok(())
     }
 
-    pub async fn complete(&self, lease: &Lease, event: Event) -> Result<()> {
-        let row = query(
-            "SELECT state FROM roder_durable_runs
+    async fn prepare(&self, lease: &Lease, event: Event) -> Result<Metered> {
+        if let Some(raw) = lease.checkpoint.as_deref() {
+            meter(raw, event)
+        } else {
+            let row = query(
+                "SELECT state FROM roder_durable_runs
              WHERE id=$1 AND revision=$2 AND token=$3 AND ready_at>clock_timestamp()",
+            )
+            .bind(&lease.run)
+            .bind(lease.revision)
+            .bind(&lease.token)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| anyhow!("stale lease"))?;
+            meter(row.try_get("state")?, event)
+        }
+    }
+
+    /// Commit a bounded group atomically. A stale or duplicate lease rolls back
+    /// the entire group. Retry verified results, never re-run external effects.
+    pub async fn complete_batch(&self, mut jobs: Vec<(&Lease, Event)>) -> Result<()> {
+        let n = jobs.len();
+        ensure!((1..=64).contains(&n), "invalid batch size");
+        if n == 1 {
+            let (lease, event) = jobs.remove(0);
+            return self.complete(lease, event).await;
+        }
+        let mut runs = Vec::with_capacity(n);
+        let mut revisions = Vec::with_capacity(n);
+        let mut tokens = Vec::with_capacity(n);
+        let mut states = Vec::with_capacity(n);
+        let mut finished = Vec::with_capacity(n);
+        let mut items = Vec::with_capacity(n);
+        let mut cpu = Vec::with_capacity(n);
+        let mut usage = Vec::with_capacity(n);
+        for (lease, event) in jobs {
+            let delta = self.prepare(lease, event).await?;
+            runs.push(lease.run.as_str());
+            revisions.push(lease.revision);
+            tokens.push(lease.token.as_str());
+            states.push(delta.checkpoint);
+            finished.push(delta.finished);
+            items.push(delta.items);
+            cpu.push(delta.cpu_ns);
+            usage.push(delta.usage);
+        }
+        let mut tx = self.pool.begin().await?;
+        let changed = query(
+            "WITH advanced AS (
+                UPDATE roder_durable_runs r
+                SET state=b.state, revision=r.revision+1, token=NULL,
+                    ready_at=CASE WHEN b.finished THEN NULL ELSE clock_timestamp() END
+                FROM unnest($1::text[], $2::bigint[], $3::text[], $4::text[],
+                            $5::boolean[], $6::text[], $7::bigint[], $8::text[])
+                    AS b(id,revision,token,state,finished,items,cpu_ns,usage)
+                WHERE r.id=b.id AND r.revision=b.revision AND r.token=b.token
+                    AND r.ready_at>clock_timestamp()
+                RETURNING r.id,b.revision,b.items,b.cpu_ns,b.usage
+             )
+             INSERT INTO roder_durable_transitions(run,revision,items,cpu_ns,usage)
+             SELECT * FROM advanced",
         )
-        .bind(&lease.run)
-        .bind(lease.revision)
-        .bind(&lease.token)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| anyhow!("stale lease"))?;
-        let delta = meter(row.try_get("state")?, event)?;
+        .bind(runs)
+        .bind(revisions)
+        .bind(tokens)
+        .bind(states)
+        .bind(finished)
+        .bind(items)
+        .bind(cpu)
+        .bind(usage)
+        .execute(&mut *tx)
+        .await?;
+        ensure!(
+            changed.rows_affected() == n as u64,
+            "stale or duplicate batch lease"
+        );
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn complete(&self, lease: &Lease, event: Event) -> Result<()> {
+        let delta = self.prepare(lease, event).await?;
         // Fence again after computation. The checkpoint and ledger commit together.
         let changed = query(
             "WITH advanced AS (

@@ -64,6 +64,29 @@ async fn target() -> Result<Target> {
 }
 
 #[tokio::test]
+async fn bounded_claim_returns_only_ready_turns() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let queue = Queue::Sqlite(dir.path().join("batch.db"));
+    let mut target = target().await?;
+    for id in ["one", "two", "three"] {
+        target.turn = id.into();
+        target
+            .start(&queue, "tenant".into(), "hello".into())
+            .await?;
+    }
+    assert!(queue.claim_batch(0).await.is_err());
+    assert!(queue.claim_batch(65).await.is_err());
+    let mut jobs = queue.claim_batch(2).await?;
+    assert_eq!(jobs.len(), 2);
+    jobs.extend(queue.claim_batch(2).await?);
+    let mut ids: Vec<_> = jobs.iter().map(|job| job.run()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["one", "three", "two"]);
+    assert!(queue.claim().await?.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn dispatches_through_registered_provider() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = dir.path().join("worker.db");

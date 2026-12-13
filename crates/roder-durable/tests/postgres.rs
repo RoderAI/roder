@@ -58,7 +58,7 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
 
     let (left, right) = tokio::try_join!(a.claim(30), b.claim(30))?;
     let old = left.xor(right).expect("exactly one claim");
-    a.reserve(&old.lease).await?;
+    a.reserve_and_renew(&old.lease, 60).await?;
     assert_eq!(old.lease.run, first);
     a.renew(&old.lease, 60).await?;
     query("UPDATE roder_durable_runs SET ready_at=clock_timestamp() WHERE id=$1")
@@ -84,22 +84,26 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
     .await?;
     let tool = a.claim(30).await?.unwrap();
     assert!(matches!(tool.effect, Effect::Tool(_)));
+    let mut serialized = serde_json::to_value(&tool.lease)?;
+    assert!(serialized.get("checkpoint").is_none());
+    serialized["checkpoint"] = json!("invalid");
+    let cold = serde_json::from_value(serialized)?;
     a.complete(
-        &tool.lease,
+        &cold,
         Event::Tool {
             id: "a".into(),
-            result: "found".into(),
+            result: "found\nsecond line".into(),
             is_error: false,
         },
     )
     .await?;
     let reopened = PostgresStore::connect(&url).await?;
     let last = reopened.claim(30).await?.unwrap();
-    let Effect::Infer(request) = last.effect else {
+    let Effect::Infer(replay) = last.effect else {
         panic!("expected inference")
     };
     assert!(
-        matches!(request.transcript.last(), Some(TranscriptItem::ToolResult(r)) if r.result=="found")
+        matches!(replay.transcript.last(), Some(TranscriptItem::ToolResult(r)) if r.result=="found\nsecond line")
     );
 
     // Force a ledger conflict to verify that checkpoint advancement rolls back.
@@ -156,5 +160,40 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
     assert_eq!(x.micro_usd + y.micro_usd, status.cpu_ns);
     assert_eq!(x, reopened.settle_cpu(&first, "a", 1_000_000_000).await?);
     assert!(a.settle_cpu(&first, "a", 42).await.is_err());
+    assert!(a.claim_batch(30, 65).await.is_err());
+    let ids = [0, 1, 2].map(|i| format!("{first}-{i}"));
+    assert!(
+        a.start_batch_for(&first, vec![(&ids[0], request()), (&first, request())])
+            .await
+            .is_err()
+    );
+    a.start_batch_for(
+        &first,
+        ids.iter().map(|id| (id.as_str(), request())).collect(),
+    )
+    .await?;
+    let batch = a.claim_batch(30, 8).await?;
+    assert_eq!(batch.len(), 3);
+    assert!(b.claim_batch(30, 8).await?.is_empty());
+    let good = &batch[0].lease;
+    let stale = &batch[1].lease;
+    b.complete(stale, finish()).await?;
+    assert!(
+        a.complete_batch(vec![(good, finish()), (stale, finish())])
+            .await
+            .is_err()
+    );
+    assert!(
+        a.complete_batch(vec![(good, finish()), (good, finish())])
+            .await
+            .is_err()
+    );
+    assert_eq!(a.status(&good.run).await?.revision, 0);
+    a.complete_batch(vec![
+        (good, finish()),
+        (&batch[2].lease, Event::Failed("cancel".into())),
+    ])
+    .await?;
+    assert_eq!(a.settle_cpu(&first, "batch", 1).await?.transitions, 3);
     Ok(())
 }

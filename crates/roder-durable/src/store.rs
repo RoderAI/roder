@@ -170,6 +170,7 @@ impl Store {
             run,
             revision,
             token,
+            checkpoint: None,
         };
         let mut state: State = serde_json::from_str(&raw)?;
         let effect = if let Some(call) = state.pending.pop_front() {

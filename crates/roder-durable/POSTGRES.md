@@ -13,7 +13,8 @@ is for billing, not authorization: this is a trusted internal queue, and
 
 1. Call `claim(lease_seconds)` with a duration of 1–86,400 seconds. If `None`,
    back off with jitter. A locked row is skipped, not waited on.
-2. Dispatch the returned effect outside the store. While waiting, renew the
+2. Use `reserve_and_renew(&lease, lease_seconds)` before dispatch. Stop on
+   rejection and reconcile prior attempts. While waiting, renew the
    lease before expiry with `renew(&lease, lease_seconds)`. No database lock
    or connection is held across external execution.
 3. Submit the result with `complete(&lease, event)`. One SQL statement
@@ -26,6 +27,28 @@ after its deadline. Old tokens cannot complete a reclaimed revision. Delivery
 is **at least once**: pass `lease.operation_id()` to a deduplicating runner
 or reconcile ambiguous outcomes before replaying external operations.
 Accounting covers committed transitions, not abandoned computation or waits.
+
+## Reducing round trips
+
+Claim returns the lease, checkpoint and, for inference only, the immutable
+request and ordered transcript prefix in one statement. In-process leases
+retain at most 4 KiB of checkpoint data to skip a read on completion. Larger
+or deserialized leases read state from the database. The final SQL update
+always checks the run, revision, token and expiration regardless of caching.
+
+For bursts of independent jobs, use `start_batch_for(tenant, turns)`,
+`claim_batch(seconds, limit)` and `complete_batch(results)`. Each accepts
+1-64 entries. Claims may be partial, unordered or empty. Limit the count to
+available dispatch slots and memory: each inference job materializes its
+transcript. Use single claims for large histories. Do not wait for a full
+batch on latency-sensitive paths.
+
+Batch insertion and completion are each all-or-nothing. A duplicate, stale or
+invalid completion rolls back every update and ledger entry in that batch.
+On failure, check committed revisions and retry only verified results with
+valid leases, individually if necessary. Never reissue remote actions just
+because their completion transaction failed. Reservations and renewals remain
+per-job. See [the benchmark](BENCHMARK.md) for the measured store-only path.
 
 ## Integration test
 

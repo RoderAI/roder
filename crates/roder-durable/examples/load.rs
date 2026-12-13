@@ -2,7 +2,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use futures::{StreamExt, TryStreamExt, future::join_all, stream};
 use roder_api::inference::{AgentInferenceRequest, ModelSelection};
 use roder_api::tools::{ToolChoice, ToolSpec};
@@ -71,6 +71,15 @@ fn response(revision: i64) -> Result<Event> {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let url = std::env::var("RODER_DURABLE_LOAD_POSTGRES_URL")?;
+    let batch = std::env::args()
+        .nth(1)
+        .map(|v| v.parse::<usize>())
+        .transpose()?
+        .unwrap_or(1);
+    ensure!(
+        (1..=64).contains(&batch) && AGENTS.is_multiple_of(batch),
+        "batch must divide {AGENTS} and be 1..=64"
+    );
     let store = PostgresStore::connect(&url).await?;
     let check = PgPoolOptions::new()
         .max_connections(1)
@@ -87,22 +96,35 @@ async fn main() -> Result<()> {
 
     let tenant = format!("load-{}", Uuid::new_v4());
     let ids: HashSet<_> = (0..AGENTS).map(|n| format!("{tenant}-{n}")).collect();
-    println!("tenant={tenant} agents={AGENTS} in_flight={IN_FLIGHT}");
+    println!("tenant={tenant} agents={AGENTS} in_flight={IN_FLIGHT} batch={batch}");
     let start = Instant::now();
     let cpu = process_cpu()?;
-    stream::iter(&ids)
-        .map(|id| store.start_for(&tenant, id, request()))
+    stream::iter(ids.iter().map(String::as_str))
+        .chunks(batch)
+        .map(|ids| {
+            store.start_batch_for(&tenant, ids.into_iter().map(|id| (id, request())).collect())
+        })
         .buffer_unordered(IN_FLIGHT)
         .try_collect::<Vec<_>>()
         .await?;
-    println!("enqueue={:?}", start.elapsed());
+    println!(
+        "enqueue={:?} cpu={:?}",
+        start.elapsed(),
+        process_cpu()? - cpu
+    );
 
     let mut waits = Duration::ZERO;
     let mut wait_cpu = Duration::ZERO;
     for (revision, delay) in [(0, 1000), (1, 100), (2, 1000)] {
-        let leases = stream::iter(0..AGENTS)
-            .map(|_| async {
-                let job = store.claim(120).await?.context("missing job")?;
+        let ids = &ids;
+        let phase = Instant::now();
+        let phase_cpu = process_cpu()?;
+        let leases = stream::iter(0..AGENTS/batch)
+            .map(|_| store.claim_batch(120,batch))
+            .buffer_unordered(IN_FLIGHT)
+            .map_ok(|jobs|stream::iter(jobs.into_iter().map(Ok::<_,anyhow::Error>)))
+            .try_flatten()
+            .and_then(|job| async move {
                 ensure!(job.lease.revision == revision && ids.contains(&job.lease.run));
                 match (revision, job.effect) {
                     (0, Effect::Infer(r)) => ensure!(r.transcript.len() == 1),
@@ -114,12 +136,16 @@ async fn main() -> Result<()> {
                 }
                 Ok::<_, anyhow::Error>(job.lease)
             })
-            .buffer_unordered(IN_FLIGHT)
             .try_collect::<Vec<_>>()
             .await?;
         ensure!(leases.iter().map(|l| &l.run).collect::<HashSet<_>>().len() == AGENTS);
+        println!(
+            "claim[{revision}]={:?} cpu={:?}",
+            phase.elapsed(),
+            process_cpu()? - phase_cpu
+        );
 
-        // Retain lease metadata only; no requests, DB connections or per-agent threads.
+        // Retain leases only; no requests, DB connections or per-agent threads.
         let barrier = Barrier::new(AGENTS);
         let wait_start = Instant::now();
         let before = process_cpu()?;
@@ -132,11 +158,24 @@ async fn main() -> Result<()> {
         wait_cpu += process_cpu()? - before;
         waits += wait_start.elapsed();
 
-        stream::iter(&resumed)
-            .map(|lease| async { store.complete(lease, response(revision)?).await })
+        let phase = Instant::now();
+        let phase_cpu = process_cpu()?;
+        stream::iter(resumed.chunks(batch))
+            .map(|leases| async {
+                let jobs = leases
+                    .iter()
+                    .map(|lease| Ok((lease, response(revision)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                store.complete_batch(jobs).await
+            })
             .buffer_unordered(IN_FLIGHT)
             .try_collect::<Vec<_>>()
             .await?;
+        println!(
+            "complete[{revision}]={:?} cpu={:?}",
+            phase.elapsed(),
+            process_cpu()? - phase_cpu
+        );
     }
     let elapsed = start.elapsed();
     let process = process_cpu()? - cpu;

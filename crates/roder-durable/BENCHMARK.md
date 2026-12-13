@@ -7,14 +7,19 @@ completed rows in place. Use a fresh database for comparisons.
 
 ```sh
 RODER_DURABLE_LOAD_POSTGRES_URL=postgres://localhost/roder_load \
-  cargo run -p roder-durable --example load
+  cargo run -p roder-durable --example load -- 32
 ```
+
+The optional batch size defaults to 1; use powers of two up to 64. The
+example groups enqueue, claim and completion separately. Batches don't change
+the agent count, the timer workload or the number of ledger entries.
 
 The benchmark enqueues 2,048 turns, then processes three waves: simulated
 inference requesting a tool (1 s), tool result (100 ms), and final inference
 (1 s). Each wave claims all turns with 120-second leases, discards the
 requests, and synchronizes **2,048 async timer futures** at a barrier. Only
-lease metadata is needed to resume. The program submits completions after
+leases (including up to 4 KiB of cached checkpoint each) are needed to resume.
+The program submits completions after
 all timers finish. It limits database operations to 16 in flight through
 one five-connection pool. There are no live provider or tool calls.
 
@@ -24,7 +29,37 @@ checkpoints and ledger writes. The example checks unique leases per wave,
 tool dispatch and replay, then independently reads every status outside the
 timed interval to verify revision 3, two inference rounds and final text.
 
-## One measured run
+## PostgreSQL round-trip comparison
+
+Medians of three alternating baseline, single-job and batch-32 dev runs
+on macOS arm64 with PostgreSQL 17 in Docker and `pg_stat_statements` enabled.
+Each run used a fresh database in the same container. Baseline was `cabd4305`
+with phase timers. The time interval includes enqueue and simulated waits,
+but not the final verification queries.
+
+| Metric | Baseline | Single job | Batch of 32 |
+| --- | ---: | ---: | ---: |
+| Wall time | 7.329 s | 6.168 s | 2.726 s |
+| Transitions/s | 838 | 996 | 2,254 |
+| Rust process CPU | 3,241 ms | 2,449 ms | 392 ms |
+| Metered kernel CPU | 51.4 ms | 80.6 ms | 74.1 ms |
+| Process CPU minus kernel CPU | 3,190 ms | 2,366 ms | 318 ms |
+| Store data statements | 28,672 | 14,336 | 448 |
+
+Statement counts exclude health checks, initialization, verification and
+transaction control. The batched run also has 192 BEGIN/COMMIT pairs.
+Independent SQL checks found 2,048 completed runs and 6,144 ledger rows
+per run. Kernel CPU increased despite lower overall CPU. The meter still
+covers the same transition code; these results do not show a reduction in
+customer-metered CPU. Measure optimized builds and real transcripts before
+using the figures for pricing.
+
+These are store measurements, not end-to-end worker measurements. No real
+inference, remote execution, reservation or heartbeat is simulated. The
+worker supports batched claims but commits external results individually.
+The burst case uses the store's atomic batch completion API directly.
+
+## Earlier single run (different session)
 
 Dev profile, Rust 1.100.0, macOS arm64, PostgreSQL 17.12 in local Docker.
 

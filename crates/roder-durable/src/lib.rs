@@ -15,11 +15,23 @@ use serde::{Deserialize, Serialize};
 pub use kernel::{Event, Outcome, State};
 pub use store::{Status, Store};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Lease {
     pub run: String,
     pub revision: i64,
     token: String,
+    // Optional, trusted in-process hint only. Never accept state from a wire lease.
+    #[serde(skip)]
+    checkpoint: Option<Box<str>>,
+}
+
+impl std::fmt::Debug for Lease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lease")
+            .field("run", &self.run)
+            .field("revision", &self.revision)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Lease {

@@ -30,6 +30,13 @@ job.dispatch(&target, Duration::from_secs(120))
     .await.with_context(|| format!("reconcile {op} on failure"))?;
 ```
 
+For bursts, `queue.claim_batch(free_slots).await?` returns up to 64 jobs.
+Use only immediately available slots: the lease starts at claim, not dispatch.
+Process each job independently through the same target and authorization checks.
+PostgreSQL combines the claims in one statement and refreshes the lease in
+the reservation statement. SQLite shares a connection across individual claims.
+The worker commits individual results promptly, without waiting to fill a batch.
+
 Dispatch checks lease ownership after host authorization and reserves the
 operation in the queue's database before calling the provider or runner.
 Reservations prevent duplicate dispatch across workers and restarts, even
