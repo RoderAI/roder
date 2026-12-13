@@ -1,22 +1,28 @@
 # Roder Flash
 
 A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app in Applications and run `roder flash` from your project. From a source checkout,
-run `cargo run -p roder-gpui`. Use **＋** in the tab strip to start another thread and
-the **Threads** history icon to open saved conversations. The **⌘** button
-opens the command palette. Hover over any toolbar icon to see its action.
+run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
+Hover over a toolbar icon to see its action.
 
-The first tab starts a local app-server daemon for the workspace and selected
-backend. Each tab attaches over an authenticated loopback connection. Closing
-the window detaches the client. Reopen in the same directory with the same
-configuration to restore tabs and reconnect to running turns.
+On macOS, `make flash` prints the path to the local app. If a window is
+using `bin/Roder Flash.app`, the builder leaves that copy in place and uses
+the first available preview directory under `bin/`. This keeps the system
+file picker working in the open window.
+
+Flash starts a persistent app-server daemon for each local project and backend.
+Each conversation attaches over an authenticated loopback connection. Closing
+the window detaches the client. Reopen from the same directory to restore the
+project order, selected threads, drafts and sidebar visibility. When opened
+from Finder, the packaged app uses the last launch directory.
 
 ## Updates on macOS
 
 Install **Roder Flash.app** in `/Applications` or `~/Applications`. On Apple
 silicon, **Roder Flash > Automatic Updates** is on by default. Flash checks
 GitHub after launch and about every six hours while open. Multiple workspaces
-share the preference and download one copy. Use **Check for Updates…** for
-an immediate check, including when automatic updates are off.
+share the preference and download one copy. Press **⌘K**, type `update` and
+choose **Check for Updates…** to check immediately, even when automatic
+updates are off. When a new version is ready the same search offers to restart.
 
 Flash checks the archive size and SHA-256, then verifies the app's version,
 Developer ID, bundle identity and notarization before swapping it into place.
@@ -32,17 +38,92 @@ app servers do not run the updater. To verify update checks with a temporary
 copy of a current build, run `python3 e2e/gpui_updates.py "bin/Roder Flash.app"`.
 This test needs cua-driver and access to the public GitHub API.
 
-## Working with tabs
+## Projects and threads
 
-Click **Open Folder** in the title bar or choose **File > Open Folder** (**⌘O**
-on macOS) to open another workspace in a separate window. Press **⌘T** or use
-the title bar **＋** for a new thread in the current workspace. **⌘W** closes
-the active tab. Closing the last tab keeps that thread and its draft available
-on the next launch. The packaged app remembers the last workspace when opened
-from Finder. Use **Queue** to run a follow-up after the current turn or
-**Steer now** to send it into the current turn.
+**⌘K** opens a search palette over the current workspace. Your conversation,
+sidebar and draft stay in place. Click outside to dismiss the palette or use
+**Escape** to go back one level at a time.
 
-**⌘K** opens the tab and SSH picker. Search for a tab, choose **Connect via SSH**, pick an SSH config
+Open one or more folders with **⌘O** or drag them from Finder onto the tab bar.
+You can also paste a folder path such as `~/work/project` into **⌘K** and press
+**Return**. Press **⌘T** to start a thread in the current project.
+
+If the system dialog is unavailable, Flash opens its own picker for folders
+and attachments. Click a folder to browse it, press **⌘↑** to go up, or use
+**⌘V** to paste a path. **⌘-click** selects multiple items. **Esc** cancels.
+
+Each folder gets a project tab in the same window.
+Local projects have a folder icon and SSH projects have a terminal
+icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
+right-click any tab to bookmark, move or close it without switching to it.
+
+Use **⌘B** or the sidebar button to collapse the thread list. Hover over the
+button or the left edge of the window to open a floating list. Pick a thread
+to switch and dismiss the list, or click **Dock threads** to keep it open.
+Moving the pointer away or pressing **Escape** dismisses the floating list.
+In narrow windows the thread list opens over the conversation. Use the
+arrow keys and **Return** to select a thread. Dismissing the list leaves
+your wide-window docking preference intact.
+
+Hover over any open or recent thread and click its bookmark to keep it at
+the top. Drag a row to reorder it. Dragging onto a bookmarked thread adds it
+to **Bookmarked** and dragging back out removes the bookmark. Flash saves
+the order and bookmarks separately for each project in this workspace.
+Use **Browse threads** to search the project history.
+**⌘K** also finds recent and bookmarked threads in open projects. Search
+for **Reopen draft** to recover a closed thread with unsent text or files.
+
+Click a tab’s bookmark icon or press **⌘D** to save the project. The
+**Bookmarks** button beside the folder icon lets you reopen a closed project
+or remove a bookmark. Bookmarks are shared across Flash windows. Drafts and
+the selected thread are saved in the window that opened the project.
+
+| Action | macOS shortcut |
+| --- | --- |
+| Show or hide the thread sidebar | **⌘B** |
+| Start a thread in this project | **⌘T** |
+| Bookmark or unbookmark the current thread | **⌘⇧D** |
+| Move the current thread up or down among open threads | **⌘⌥⇧[** or **⌘⌥⇧]** |
+| Cycle open threads in this project | **⌘⇧[** or **⌘⇧]** |
+| Jump to a pending request or unread reply across open projects | **⌘⇧U** |
+| Previous or next turn | **⌘⌥↑** or **⌘⌥↓** |
+| Scroll one screen | **Page Up** or **Page Down** |
+| Jump to the beginning or follow the latest reply | **⌘Home** or **⌘End** |
+| Close the current thread | **⌘W** |
+| Close the project and detach its threads | **⌘⇧W** |
+| Jump to a project | **⌘1–8** or **⌘9** for the last project |
+| Cycle projects | **⌘[**, **⌘]**, **Ctrl-Tab** or **Ctrl-Shift-Tab** |
+| Move the current project | **⌘⌥[** or **⌘⌥]** |
+
+With focus in the project strip, **←** and **→** switch projects and
+**Shift** with either arrow moves the current tab. **Shift-F10** opens the
+current tab’s menu. **Escape** dismisses the menu or returns to
+the composer. The **Ctrl-A** prefix accepts **C** for a new thread and
+**N** or **P** for the next or previous project.
+
+A blue dot marks an unread reply. Flash remembers it across restarts until
+the latest reply is in view. **Needs approval** and **Needs answer** stay on
+the thread until the request is resolved. Click the matching indicator in a
+project tab to go straight to that thread, even with the sidebar hidden.
+You can also search **approval**, **question** or **unread** in **⌘K**.
+
+To approve or deny a tool request, click the action or select it using
+**Tab** or the arrow keys and press **Return**. Typing **Y** or **N** has
+no effect. For questions, **Previous** or **Esc** revisits the prior answer.
+**Skip remaining** submits only the answers before the current question.
+
+Closing the last thread also closes its project. Closing the last project
+keeps its threads for the next launch. Use **Queue** to run a follow-up after
+the current turn or **Steer now** to send it into the current turn.
+
+**⌘K** searches open projects, bookmarks, threads, commands and SSH hosts.
+Type **theme** and choose **Change theme**. Search by name or use the arrow
+keys, then press **Return** or click a theme to apply it. **Esc** goes back
+without changing colors. Flash saves the choice for future launches and
+updates open tabs that have that theme. Project and user CSS files take
+precedence over the bundled themes.
+
+To open a remote project, choose **Connect via SSH**, pick an SSH config
 alias, or enter `ssh://user@host:port/absolute/workspace`. Use the arrow keys
 and Return to select. The remote login needs a trusted host key, key or agent
 authentication, a writable home directory, gzip and either sha256sum or shasum.
@@ -52,14 +133,30 @@ The bundled Linux builds require glibc 2.35 or newer and system CA certificates.
 The host can start without Roder installed. Opening a connection from an
 updated Flash stages its matching build. A managed workspace daemon switches
 builds once clients detach and active turns and queued work finish.
-An independently started daemon keeps serving until its normal restart. **Threads** opens saved conversations on the active host.
-**⌘T** inherits the active host. Choose **New local tab** in the picker to
-return to a local workspace. Successful destinations remain in the picker.
+An independently started daemon keeps serving until its normal restart.
+**⌘T** inherits the active host. Select a local folder in the strip or
+the switcher to return to a local workspace. Successful destinations stay
+in the picker.
 
-**⌘1–8** selects a numbered tab, **⌘9** selects the last tab, and **Ctrl-Tab**
-and **Ctrl-Shift-Tab** cycle in either direction. **⌘[** and **⌘]** also cycle.
-The Rex-style **Ctrl-A** prefix accepts **C** (new), **N** (next), or **P**
-(previous).
+Type `$` at the start of a word to find skills by name or description.
+Type `@` to search installed plugins and workspace files on the active host.
+Use **↑** and **↓** to browse, then **Tab**, **Return** or a click to insert
+the selected reference. **Esc** dismisses suggestions and keeps the text.
+During a turn, **Return** accepts a visible match before it can queue a message.
+
+While a turn runs, Flash shows its reasoning summary or progress caption
+only above the composer. The summary disappears when the turn ends and
+stays out of the conversation when you reopen it. If no summary or caption
+is available, the line says **Thinking**. A soft sheen moves
+across the text while the turn runs. It stops for questions and approvals
+and stays off when Reduce Motion is enabled.
+
+Choose **View → Show FPS Counter** or press **⌘⇧F** (**Ctrl-Shift-F** on
+Linux) to see workspace redraws per second and the longest gap between
+redraws in the tab bar. Scroll a transcript or open the Ultra picker to
+measure motion. The counter samples the last half second and shows **Idle**
+when drawing stops. It measures GPUI redraws, which can be less frequent
+than the display refresh rate.
 
 Pass `--record-api-transcript FILE` to record traffic from all tabs into a
 single JSONL file. With `--record-ui-frames`, it also saves semantic views
@@ -89,26 +186,73 @@ An explicit microphone click works even when the Space shortcut is off.
 During a turn, the split arrow steers, the list with a plus queues a follow-up,
 and the square stops the turn.
 
-**Load earlier messages** keeps the current message in view. Use **Jump to
-latest** to follow new output again. Web links have a dotted underline and ↗.
+Scroll up to read earlier messages. Flash fetches older pages ahead of the
+viewport and keeps your place when they arrive. Drag the right scrollbar or
+click its track to move through loaded messages. Hover over the ticks on the
+left to preview a prompt and reply. Scroll over the ticks for finer control,
+then click to jump. The counter says **loaded** while older turns are still
+available. The percentage also refers to the loaded portion of the thread.
+
+**Jump to beginning** fetches back to the first saved message. **Esc** stops
+the jump. **Retry history** retries a failed page. Click the down arrow in
+the bottom-right corner or press **⌘End** to follow new output again.
+
+Paste a screenshot with **⌘V** to attach it. A long draft scrolls inside
+the composer. **⌘Delete** removes the selection or deletes to the start of
+the line. Use **⌘Z** and **⇧⌘Z** to undo and redo.
+
+Web links have a dotted underline and ↗. Click a Markdown file link to
+copy its path or **⌘-click** to reveal an existing local project file.
 Hover to see the destination or drag to select text. Tool activity stays
 on one line until you expand it. Hover for the full summary or click to
-inspect individual calls, diffs and raw input or output.
+inspect individual calls, diffs and raw input or output. For long edits
+you can expand the full patch or copy it.
 **F6** moves focus between the composer and the image
 gallery. Use **Tab** to move between images and **Return** to open one.
 
-Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. During a turn, **Return** queues a follow-up. Use **Edit**, **Remove**, or **Steer** on a queued item. Click a thumbnail for a
+During a turn, **Return** queues a follow-up above the composer. Each row
+previews the message and its first attached image. Drag the message or its
+grip onto another row to change the order. Hold near the top or bottom to
+scroll a longer queue. **Esc** cancels the drag.
+
+The daemon saves queued messages, attachments and their order for each
+thread in the project's private backend directory. You can quit Flash while
+work continues. Reopening the thread shows the remaining queue. If the
+daemon itself restarts, it picks up the queue as soon as the thread is idle.
+If it stopped during delivery and couldn't confirm whether the message
+was accepted, the row says **Delivery interrupted**. Check the conversation,
+then delete the row if it was sent or edit and resubmit it if needed.
+
+Use **Steer** to send a follow-up into the running turn, or the trash icon
+to delete it. Click the text to edit it in an empty composer. The **…** menu
+also offers **Edit**, **Move up** and **Move down** where available.
+
+Editing pauses dispatch for that thread. **Save** or **Return** replaces
+the queued message and attachments in their original slot. **Cancel** or
+**Esc** leaves the original unchanged. Closing the thread or quitting Flash
+also cancels unsaved edits. A disconnected window releases its hold after
+60 seconds without a queue refresh. Restarting the daemon releases the hold
+immediately. If Flash loses the save acknowledgement, check the queue and
+conversation before sending again.
+
+Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. Click a thumbnail for a
 full-size window, drag it to the composer to reuse it, or drag it to Finder to
 copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.
 
 To stress paginated history and image restoration on macOS, run
 `python3 e2e/gpui_long_history.py /path/to/roder-gpui /path/to/roder --turns 8192 --hd --tool-gallery --finder`.
-The test seeds a temporary thread, uses the native UI to load older messages,
+The test seeds a temporary thread, checks prefetch, scrubbing and turn jumps,
 drags high-resolution PNGs to and from Finder, kills and reopens Flash, and
 compares the submitted images with the originals. The Finder checks move the
 pointer and activate temporary windows. Pass `--evidence DIR` to save gallery
 and preview screenshots.
+
+To exercise project selection after replacing a running build, run
+`python3 e2e/gpui_open_folder.py /path/to/roder-gpui --replace-copy`.
+The test replaces only a temporary copy, cancels and reopens the Flash
+picker, opens a second project, and switches folders by path with **⌘K**.
+Omit `--replace-copy` to exercise the system picker.
 
 Validate the SSH flow on macOS with
 `python3 e2e/gpui_ssh.py /path/to/roder-gpui /path/to/roder`. This test starts

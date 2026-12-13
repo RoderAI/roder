@@ -70,11 +70,7 @@ pub(super) fn render(
     let mut body = div().flex().flex_col().gap_1();
     // Open only paths resolved from the timeline's explicit local media records.
     for (i, path) in images.iter().enumerate() {
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        let name = crate::images::caption(path, i);
         let path = path.clone();
         let dimensions = crate::thumbnails::dimensions(&path, window, cx);
         body = body.child(

@@ -1,8 +1,20 @@
-//! Render CommonMark into GPUI text runs and native code blocks.
+//! CommonMark is laid out as native GPUI text, lists, code and tables.
+mod code;
 mod links;
-use crate::theme::ChromeColors;
+mod parse;
+mod table;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    selection::{self, Selection},
+    theme::ChromeColors,
+    typography,
+    workspace::Workspace,
+};
 use gpui::{prelude::*, *};
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeStream};
+use parse::parse;
+use pulldown_cmark::{Alignment, HeadingLevel};
 use std::ops::Range;
 
 #[cfg(target_os = "macos")]
@@ -10,16 +22,53 @@ pub(crate) const MONO: &str = "Menlo";
 #[cfg(not(target_os = "macos"))]
 pub(crate) const MONO: &str = "monospace";
 
-#[derive(Default)]
+#[derive(Clone)]
+struct Table {
+    alignments: Vec<Alignment>,
+    rows: Vec<Vec<Block>>,
+}
+
+impl Table {
+    fn column_count(&self) -> usize {
+        self.rows
+            .iter()
+            .map(Vec::len)
+            .max()
+            .unwrap_or(0)
+            .max(self.alignments.len())
+    }
+}
+
+#[derive(Clone, Default)]
+enum Kind {
+    #[default]
+    Prose,
+    Heading(HeadingLevel),
+    Code(String),
+    Table(Table),
+    Rule,
+}
+
+#[derive(Clone, Default)]
 struct Block {
+    kind: Kind,
     text: String,
     runs: Vec<(Range<usize>, HighlightStyle)>,
     fonts: Vec<(Range<usize>, SharedString)>,
     links: Vec<links::Link>,
-    code: bool,
-    heading: bool,
+    quote_depth: usize,
+    indent: f32,
+    gutter: f32,
+    marker: Option<String>,
 }
+
 impl Block {
+    fn trim_code_terminator(&mut self) {
+        if self.text.ends_with('\n') {
+            self.text.pop();
+        }
+    }
+
     fn append(&mut self, value: &str, style: HighlightStyle, mono: bool) {
         if value.is_empty() {
             return;
@@ -32,169 +81,192 @@ impl Block {
         }
         self.runs.push((range, style));
     }
-    fn finish(&mut self, blocks: &mut Vec<Self>) {
-        if !self.text.is_empty() {
-            blocks.push(std::mem::take(self));
+
+    fn gap_before(&self, previous: &Block) -> f32 {
+        if matches!(self.kind, Kind::Heading(_)) {
+            12.
+        } else if matches!(previous.kind, Kind::Heading(_)) {
+            5.
+        } else if self.gutter > 0. && previous.gutter > 0. {
+            3.
+        } else if self.quote_depth > 0 && previous.quote_depth > 0 {
+            0.
+        } else {
+            8.
         }
     }
 }
-fn parse(source: &str, accent: Rgba) -> Vec<Block> {
-    let mut blocks = Vec::new();
-    let mut block = Block::default();
-    let (mut bold, mut italic, mut strike) = (0usize, 0usize, 0usize);
-    let mut lists = Vec::<Option<u64>>::new();
-    let mut link = None;
-    for event in TextMergeStream::new(Parser::new_ext(
-        source,
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS,
-    )) {
-        match event {
-            Event::Start(Tag::Strong) => bold += 1,
-            Event::End(TagEnd::Strong) => bold = bold.saturating_sub(1),
-            Event::Start(Tag::Emphasis) => italic += 1,
-            Event::End(TagEnd::Emphasis) => italic = italic.saturating_sub(1),
-            Event::Start(Tag::Strikethrough) => strike += 1,
-            Event::End(TagEnd::Strikethrough) => strike = strike.saturating_sub(1),
-            Event::Start(Tag::Heading { .. }) => {
-                block.finish(&mut blocks);
-                block.heading = true;
-            }
-            Event::Start(Tag::CodeBlock(_)) => {
-                block.finish(&mut blocks);
-                block.code = true;
-            }
-            Event::Start(Tag::List(start)) => lists.push(start),
-            Event::End(TagEnd::List(_)) => {
-                lists.pop();
-            }
-            Event::Start(Tag::Item) => {
-                block.finish(&mut blocks);
-                let prefix = match lists.last_mut() {
-                    Some(Some(n)) => {
-                        let s = format!("{n}. ");
-                        *n += 1;
-                        s
-                    }
-                    _ => "• ".into(),
-                };
-                block.text.push_str(&prefix);
-            }
-            Event::Start(Tag::Link { dest_url, .. }) => {
-                link = Some((block.text.len(), dest_url.to_string()))
-            }
-            Event::End(TagEnd::Link) => {
-                if let Some((start, url)) = link.take() {
-                    block.finish_link(start, url);
-                }
-            }
-            Event::End(
-                TagEnd::Heading(_)
-                | TagEnd::Paragraph
-                | TagEnd::CodeBlock
-                | TagEnd::Item
-                | TagEnd::TableRow
-                | TagEnd::TableHead,
-            ) => block.finish(&mut blocks),
-            Event::End(TagEnd::TableCell) => block.text.push_str("    "),
-            Event::SoftBreak => block.text.push(' '),
-            Event::HardBreak => block.text.push('\n'),
-            Event::TaskListMarker(checked) => {
-                block.text.push_str(if checked { "☑ " } else { "☐ " })
-            }
-            Event::Rule => {
-                block.finish(&mut blocks);
-                block.text.push('─');
-                block.finish(&mut blocks);
-            }
-            Event::Code(text) => block.append(
-                &text,
-                HighlightStyle {
-                    color: Some(accent.into()),
-                    background_color: Some(accent.opacity(0.12).into()),
-                    ..Default::default()
-                },
-                true,
-            ),
-            Event::Text(ref text) | Event::Html(ref text) | Event::InlineHtml(ref text) => {
-                let style = HighlightStyle {
-                    font_weight: (bold > 0).then_some(FontWeight::BOLD),
-                    font_style: (italic > 0).then_some(FontStyle::Italic),
-                    strikethrough: (strike > 0).then_some(StrikethroughStyle {
-                        thickness: px(1.),
-                        color: None,
-                    }),
-                    ..Default::default()
-                };
-                if block.code || link.is_some() || !matches!(event, Event::Text(_)) {
-                    block.append(text, style, false);
-                } else {
-                    block.prose(text, style);
-                }
-            }
-            _ => {}
-        }
+
+fn heading_metrics(level: HeadingLevel) -> (f32, f32) {
+    match level {
+        HeadingLevel::H1 => (16., 23.),
+        HeadingLevel::H2 => (typography::TITLE, 22.),
+        HeadingLevel::H3 => (14., typography::BODY_LINE),
+        _ => (typography::BODY, typography::BODY_LINE),
     }
-    block.finish(&mut blocks);
-    blocks
+}
+
+// Each shaped run of text gets a position in reading order, including list
+// markers and individual cells. The same order is used for drag selection.
+struct Renderer<'a> {
+    message: usize,
+    next: usize,
+    accent: Rgba,
+    colors: ChromeColors,
+    selection: &'a Selection,
+    cx: &'a Context<'a, Workspace>,
+}
+
+impl Renderer<'_> {
+    fn text(&mut self, block: Block, row: Div) -> AnyElement {
+        let index = self.next;
+        self.next += 1;
+        let id = (self.message, index);
+        let highlights = self
+            .selection
+            .highlights(id, &block.text, block.runs, self.accent);
+        let len = block.text.len();
+        let styled = StyledText::new(block.text)
+            .with_highlights(highlights)
+            .with_font_family_overrides(block.fonts);
+        let row = selection::selectable(row, id, len, styled.layout().clone(), self.cx);
+        links::inline(row, index, styled, block.links, self.colors, self.cx).into_any_element()
+    }
+
+    fn block(&mut self, mut block: Block, index: usize, gap: f32) -> Div {
+        let colors = self.colors;
+        let mut row = div()
+            .mt(px(gap))
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_start()
+            .pl(px(block.indent));
+        let marker = block.marker.take();
+        if block.gutter > 0. {
+            let mut slot = div()
+                .flex_none()
+                .w(px(block.gutter))
+                .flex()
+                .pr(px(6.))
+                .justify_end()
+                .text_color(colors.muted);
+            if let Some(text) = marker {
+                let label = Block {
+                    text,
+                    ..Default::default()
+                };
+                slot = slot.child(self.text(label, div().whitespace_nowrap()));
+            }
+            row = row.child(slot);
+        }
+        let body = div().flex_1().min_w_0().when(block.quote_depth > 0, |d| {
+            d.border_l_2()
+                .border_color(colors.border)
+                .pl(px(10. * block.quote_depth.min(4) as f32))
+                .py(px(3.))
+                .text_color(colors.muted)
+        });
+        let element = match std::mem::take(&mut block.kind) {
+            Kind::Table(table) => self.table(table, index).into_any_element(),
+            Kind::Code(language) => self.code(block, language, index),
+            Kind::Rule => div()
+                .h(px(1.))
+                .w_full()
+                .my_1()
+                .bg(colors.border)
+                .into_any_element(),
+            Kind::Heading(level) => {
+                let (size, height) = heading_metrics(level);
+                let heading = div()
+                    .text_size(px(size))
+                    .line_height(px(height))
+                    .font_weight(FontWeight::SEMIBOLD);
+                self.text(block, heading)
+            }
+            Kind::Prose => self.text(block, div()),
+        };
+        row.child(body.child(element))
+    }
 }
 
 pub fn render(
     message: usize,
-    source: &str,
+    row: &std::sync::Arc<roder_tui::NativeMessage>,
     accent: Rgba,
     colors: ChromeColors,
-    selection: &crate::selection::Selection,
-    cx: &Context<crate::workspace::Workspace>,
+    selection: &Selection,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
 ) -> Div {
+    // The virtual list repaints visible messages during scrolling. Keep parsed
+    // blocks only while the row is on screen. Holding the immutable row in the
+    // state keeps its key unique across prepends, streaming edits and themes.
+    let key = ("parsed-markdown", std::sync::Arc::as_ptr(row) as usize);
+    let cached =
+        window.use_keyed_state(key, cx, |_, _| (row.clone(), parse(&row.text, colors.ink)));
+    let blocks = cached.read(cx).1.clone();
+    let mut renderer = Renderer {
+        message,
+        next: 0,
+        accent,
+        colors,
+        selection,
+        cx,
+    };
     let mut body = div()
         .id(("markdown", message))
         .role(Role::Label)
-        .aria_label(source.to_owned())
+        .aria_label(row.text.clone())
+        .w_full()
+        .min_w_0()
         .flex()
-        .flex_col()
-        .gap(px(10.));
-    for (i, b) in parse(source, accent).into_iter().enumerate() {
-        let decorations = b
-            .links
-            .iter()
-            .map(links::Link::decoration)
-            .filter(|r| !r.is_empty())
-            .collect();
-        let styled = StyledText::new(b.text.clone())
-            .with_highlights(selection.highlights(
-                (message, i),
-                &b.text,
-                b.runs,
-                decorations,
-                accent,
-            ))
-            .with_font_family_overrides(b.fonts);
-        let layout = styled.layout().clone();
-        let mut row = crate::selection::selectable((message, i), b.text.len(), layout, cx).when(
-            b.heading,
-            |d| {
-                d.text_size(px(18.))
-                    .line_height(px(25.))
-                    .font_weight(FontWeight::SEMIBOLD)
-            },
-        );
-        if b.code {
-            row = row
-                .font_family(MONO)
-                .text_size(px(13.))
-                .line_height(px(19.))
-                .bg(colors.panel)
-                .rounded_md()
-                .p_3()
-                .child(
-                    crate::workspace::control(("copy-code", i), "Copy code").on_click(
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(b.text.clone()))
-                        },
-                    ),
-                );
-        }
-        body = body.child(links::inline(row, i, styled, b.links, colors, cx));
+        .flex_col();
+    let mut gap = 0.;
+    let mut blocks = blocks.into_iter().peekable();
+    let mut index = 0;
+    while let Some(block) = blocks.next() {
+        let next_gap = blocks.peek().map_or(0., |next| next.gap_before(&block));
+        body = body.child(renderer.block(block, index, gap));
+        gap = next_gap;
+        index += 1;
     }
-    div().child(body)
+    div().w_full().min_w_0().child(body)
+}
+
+/// Emit exactly one block per Renderer::text call, including list markers and
+/// individual table cells. No text shaping or window state is needed for copy.
+pub(crate) fn copy_blocks(source: &str, mut append: impl FnMut(&str, &str, &[Range<usize>])) {
+    let mut decorations = Vec::new();
+    for mut block in parse(source, rgb(0)) {
+        let separator = if let Some(marker) = block.marker.take() {
+            append(&marker, "\n", &[]);
+            " "
+        } else {
+            "\n"
+        };
+        let mut emit = |b: &Block, separator: &str| {
+            decorations.clear();
+            decorations.extend(b.links.iter().map(links::Link::decoration));
+            append(&b.text, separator, &decorations);
+        };
+        match &block.kind {
+            Kind::Table(table) => {
+                let empty = Block::default();
+                let width = table.column_count();
+                for row in &table.rows {
+                    for i in 0..width {
+                        let separator = if i == 0 { "\n" } else { "\t" };
+                        emit(row.get(i).unwrap_or(&empty), separator);
+                    }
+                }
+            }
+            Kind::Code(_) => {
+                block.trim_code_terminator();
+                emit(&block, "\n");
+            }
+            Kind::Prose | Kind::Heading(_) => emit(&block, separator),
+            Kind::Rule => {}
+        }
+    }
 }

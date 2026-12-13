@@ -265,7 +265,7 @@ fn active_agent_mode_label_includes_ultra() {
 async fn dollar_opens_skill_mention_popup() {
     let mut app = test_app();
     app.composer.insert_str("$");
-    app.update_mention_popup().await;
+    app.update_mention_popup(false).await;
     assert!(
         app.mention.popup.is_some(),
         "typing $ should open a mention popup"
@@ -285,7 +285,7 @@ async fn dollar_opens_skill_mention_popup() {
 async fn at_opens_file_mention_popup() {
     let mut app = test_app();
     app.composer.insert_str("@");
-    app.update_mention_popup().await;
+    app.update_mention_popup(false).await;
     assert!(
         app.mention.popup.is_some(),
         "typing @ should open a file mention popup"

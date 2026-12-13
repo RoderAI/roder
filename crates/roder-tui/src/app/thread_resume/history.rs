@@ -1,15 +1,48 @@
 use super::*;
 
-pub(super) fn take_unseen_items(turns: &[Turn], seen: &mut HashSet<(String, String)>) -> Vec<Item> {
-    turns
-        .iter()
-        .flat_map(|turn| {
-            turn.items
+fn completed_from_history(thread: &Thread) -> Option<&str> {
+    thread.turns.as_deref()?.iter().rev().find_map(|turn| {
+        (turn.status == "completed"
+            && turn.error.is_none()
+            && thread.status.active_turn_id.as_ref() != Some(&turn.id))
+        .then_some(turn.id.as_str())
+    })
+}
+
+pub(super) fn last_completed_turn(
+    thread: &Thread,
+    lifecycle: &TurnLifecycleSnapshot,
+) -> Option<String> {
+    // The first history page can contain only the current, still-running turn.
+    completed_from_history(thread)
+        .or_else(|| {
+            lifecycle
+                .records
                 .iter()
-                .map(move |item| ((turn.id.clone(), resume_item_id(item).to_string()), item))
+                .filter(|record| {
+                    record.thread_id == thread.id
+                        && record.state == TurnLifecycleState::Completed
+                        && thread.status.active_turn_id.as_ref() != Some(&record.turn_id)
+                })
+                .max_by_key(|record| record.timestamp)
+                .map(|record| record.turn_id.as_str())
         })
-        .filter_map(|(key, item)| seen.insert(key).then(|| item.clone()))
-        .collect()
+        .map(str::to_owned)
+}
+
+pub(super) fn take_unseen_items(
+    turns: Vec<Turn>,
+    seen: &mut HashSet<(String, String)>,
+) -> Vec<Item> {
+    let mut items = Vec::new();
+    for turn in turns {
+        for item in turn.items {
+            if seen.insert((turn.id.clone(), resume_item_id(&item).to_owned())) {
+                items.push(item);
+            }
+        }
+    }
+    items
 }
 
 pub(super) fn resume_item_id(item: &Item) -> &str {
@@ -47,7 +80,7 @@ pub(super) fn split_resume_items(
     (older, visible)
 }
 
-pub(super) fn reasoning_blocks_text(blocks: &[String]) -> String {
+pub(in crate::app) fn reasoning_blocks_text(blocks: &[String]) -> String {
     blocks
         .iter()
         .filter(|block| !block.is_empty())
@@ -56,7 +89,7 @@ pub(super) fn reasoning_blocks_text(blocks: &[String]) -> String {
         .join("\n\n")
 }
 
-pub(super) fn routing_decision_summary(
+pub(in crate::app) fn routing_decision_summary(
     decision: &roder_protocol::InferenceRoutingDecisionEvent,
 ) -> String {
     let selected = format!(

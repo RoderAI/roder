@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{io::Write, path::PathBuf};
 
 #[derive(Debug, Default)]
-pub(super) struct StoredImages(Option<tempfile::TempDir>);
+pub(in crate::app) struct StoredImages(Option<tempfile::TempDir>);
 
 impl StoredImages {
     pub(super) fn paths(&mut self, images: &[InputImage]) -> Vec<PathBuf> {
@@ -16,7 +16,7 @@ impl StoredImages {
             .collect()
     }
 
-    fn materialize(&mut self, url: &str) -> Option<PathBuf> {
+    pub(in crate::app) fn materialize(&mut self, url: &str) -> Option<PathBuf> {
         let (mime, encoded) = url.strip_prefix("data:image/")?.split_once(";base64,")?;
         let extension = match mime {
             "jpeg" => "jpg",
@@ -46,19 +46,35 @@ impl StoredImages {
 /// A dropped file may belong to another app's temporary drag session. Snapshot
 /// it while it exists so editing or reopening the draft always uses those bytes.
 pub(in crate::app) fn cache_attachment(source: &std::path::Path) -> anyhow::Result<PathBuf> {
-    use std::io::Read;
     let name = source
         .file_name()
         .ok_or_else(|| anyhow::anyhow!("Missing attachment filename"))?;
-    let root = roder_config::config_dir()
-        .join("desktop")
-        .join("attachments");
-    std::fs::create_dir_all(&root)?;
     anyhow::ensure!(
         std::fs::metadata(source)?.is_file(),
         "Expected a regular file"
     );
-    let mut input = std::fs::File::open(source)?;
+    cache_bytes(name, std::fs::File::open(source)?)
+}
+
+pub(in crate::app) fn cache_clipboard_image(
+    extension: &str,
+    bytes: &[u8],
+) -> anyhow::Result<PathBuf> {
+    anyhow::ensure!(
+        !bytes.is_empty() && extension.bytes().all(|ch| ch.is_ascii_alphanumeric()),
+        "Invalid clipboard image"
+    );
+    cache_bytes(
+        std::ffi::OsStr::new(&format!("Clipboard.{extension}")),
+        bytes,
+    )
+}
+
+fn cache_bytes(name: &std::ffi::OsStr, mut input: impl std::io::Read) -> anyhow::Result<PathBuf> {
+    let root = roder_config::config_dir()
+        .join("desktop")
+        .join("attachments");
+    std::fs::create_dir_all(&root)?;
     let mut copy = tempfile::NamedTempFile::new_in(&root)?;
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 32 * 1024];

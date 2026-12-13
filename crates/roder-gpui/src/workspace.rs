@@ -1,25 +1,35 @@
+mod alerts;
 mod disclosures;
 mod effort;
+mod fps;
 mod keyboard;
+mod projects;
 mod render;
+mod sidebar;
 mod switcher;
 mod tabs;
-use crate::session::{SavedSession, SavedTab};
+mod transcript;
+use crate::session::{self, SavedSession, SavedTab, Target};
 use crate::{input, theme::GROUND};
 use crossterm::event::{Event, KeyEventKind};
 use gpui::{prelude::*, *};
+use projects::Project;
 use roder_tui::{NativeInput, NativeSurface, NativeViewState};
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use tokio::runtime::Handle;
+pub(crate) use transcript::{History, Jump};
 
 struct Tab {
     effort: effort::EffortState,
     id: usize,
+    project_id: usize,
+    history_refresh: roder_tui::NativeThreadRefresh,
     host: Option<String>,
     input: mpsc::Sender<NativeInput>,
     frame: Option<Arc<NativeViewState>>,
     error: Option<String>,
+    history: History,
     chat_scroll: ListState,
     disclosures: std::collections::HashSet<String>,
     saved: Option<SavedTab>,
@@ -35,11 +45,24 @@ pub struct Workspace {
     hosts: Vec<String>,
     next_id: usize,
     tab_scroll: ScrollHandle,
+    project_menu: Option<tabs::menu::Open>,
     pub(crate) switcher: Option<switcher::Switcher>,
-    prefix: bool,
+    prefix: Option<std::time::Instant>,
     args: Vec<String>,
     dir: PathBuf,
-    project: String,
+    launch: Target,
+    projects: Vec<Project>,
+    bookmarks: Vec<Target>,
+    closed: Vec<SavedTab>,
+    drafts: Vec<SavedTab>,
+    sidebar_docked: bool,
+    sidebar_compact: bool,
+    sidebar_cursor: Option<usize>,
+    sidebar_focus: FocusHandle,
+    sidebar_visible: bool,
+    sidebar_slide: Option<(std::time::Instant, f32)>,
+    sidebar_peek: sidebar::Peek,
+    thread_layouts: sidebar::Layouts,
     runtime: Handle,
     recording: Option<roder::DesktopRecording>,
     focus: FocusHandle,
@@ -62,32 +85,60 @@ impl Workspace {
         #[cfg(target_os = "macos")]
         crate::motion::refresh(cx);
         #[cfg(target_os = "macos")]
-        cx.observe_window_activation(window, |_, window, cx| {
+        cx.observe_window_activation(window, |app, window, cx| {
             if window.is_window_active() {
                 crate::motion::refresh(cx);
+                app.reload_bookmarks();
+                if app.sidebar_visible {
+                    app.refresh_history();
+                }
+                cx.notify();
                 // Automatic Updates is shared across project processes.
                 #[cfg(target_arch = "aarch64")]
                 crate::app_menu::refresh(cx);
+            } else {
+                app.prefix = None;
+                app.dismiss_peek(cx);
+                if app.project_menu.take().is_some() {
+                    cx.notify();
+                }
             }
         })
         .detach();
         let focus = cx.focus_handle();
+        cx.observe_window_visibility(window, |_, visibility, _, cx| {
+            if visibility.is_visible() {
+                cx.notify();
+            }
+        })
+        .detach();
         window.focus(&focus, cx);
         let mut app = Self {
             policy_anchor: Default::default(),
             model_anchor: Default::default(),
             ultra_track: cx.new(|_| effort::UltraTrack),
-            project: std::env::current_dir()
-                .ok()
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .unwrap_or_else(|| "Workspace".into()),
+            launch: Target::local(std::env::current_dir().expect("workspace directory")),
+            projects: Vec::new(),
+            bookmarks: session::bookmarks(dir.parent().expect("workspace state directory"))
+                .unwrap_or_default(),
+            closed: saved.closed,
+            drafts: saved.drafts,
+            sidebar_docked: !saved.sidebar_hidden,
+            sidebar_compact: sidebar::compact(window),
+            sidebar_cursor: None,
+            sidebar_focus: cx.focus_handle(),
+            sidebar_visible: !saved.sidebar_hidden && !sidebar::compact(window),
+            sidebar_slide: None,
+            sidebar_peek: Default::default(),
+            thread_layouts: sidebar::Layouts::load(&dir),
             tabs: Vec::new(),
             active: 0,
             hosts: saved.hosts,
             next_id: 1,
             tab_scroll: Default::default(),
+            project_menu: None,
             switcher: None,
-            prefix: false,
+            prefix: None,
             recording,
             args,
             dir,
@@ -98,18 +149,34 @@ impl Workspace {
             scroll: Default::default(),
             selection: Default::default(),
         };
-        if saved.tabs.is_empty() || app.args.iter().any(|arg| arg == "resume") {
-            app.add(None, None, window, cx);
+        if app.args.iter().any(|arg| arg == "resume") {
+            let project = app.project_for(app.launch.clone());
+            app.add(project, None, window, cx);
+        } else if saved.tabs.is_empty() {
+            app.open_project(app.launch.clone(), window, cx);
         } else {
+            let mut selected = Vec::new();
             for tab in saved.tabs {
-                app.add(tab.host.clone(), Some(tab), window, cx);
+                let project = app.project_for(tab.target(&app.launch));
+                if tab.selected {
+                    selected.push((project, app.next_id));
+                }
+                app.add(project, Some(tab), window, cx);
             }
-            app.active = app.tabs[saved.active.min(app.tabs.len() - 1)].id;
+            for (project, id) in selected {
+                app.project_mut(project).selected = id;
+            }
+            let id = app.tabs[saved.active.min(app.tabs.len() - 1)].id;
+            app.select_thread(id);
         }
         app
     }
 
     pub(crate) fn editor(&self) -> Option<&NativeViewState> {
+        // The composer layout describes the draft, never the switcher query.
+        if self.switcher.is_some() {
+            return None;
+        }
         self.tabs
             .iter()
             .find(|t| t.id == self.active)?
@@ -117,79 +184,59 @@ impl Workspace {
             .as_deref()
             .filter(|f| f.panel.is_none() && f.palette.is_none())
     }
-    fn persist(&self) {
-        let tabs = self
-            .tabs
-            .iter()
-            .filter_map(|t| t.saved.clone())
-            .collect::<Vec<_>>();
-        // Closing the last tab closes the window. Keep its last attached
-        // thread and draft so reopening can restore a pending daemon request.
-        if tabs.is_empty() {
-            return;
-        }
-        let active = self
-            .tabs
-            .iter()
-            .take_while(|t| t.id != self.active)
-            .filter(|t| t.saved.is_some())
-            .count()
-            .min(tabs.len().saturating_sub(1));
-        if let Err(e) = (SavedSession {
-            hosts: self.hosts.clone(),
-            tabs,
-            active,
-        })
-        .save(&self.dir)
-        {
-            eprintln!("Save workspace: {e}");
-        }
-    }
-    fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let host = self
-            .tabs
-            .iter()
-            .find(|t| t.id == self.active)
-            .and_then(|t| t.host.clone());
-        self.add(host, None, window, cx);
-    }
     fn leave_tab(&self) {
         // Queue after any mic click, even if its recording frame hasn't arrived.
         self.send(NativeInput::CancelDictation);
     }
     fn add(
         &mut self,
-        host: Option<String>,
+        project_id: usize,
         saved: Option<SavedTab>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.leave_tab();
         let id = self.next_id;
         self.next_id += 1;
-        let (surface, port) = NativeSurface::new();
+        let (mut surface, port) = NativeSurface::new();
+        let project = self.project_mut(project_id);
+        let first = project.selected == 0;
+        project.selected = id;
+        let host = match &project.target {
+            Target::Local(folder) => {
+                surface.set_local_project(folder.clone());
+                None
+            }
+            Target::Ssh(host) => Some(host.clone()),
+        };
+        let (history_refresh, history) = surface.thread_history();
+        self.watch_history(id, history, cx);
         self.tabs.push(Tab {
             effort: Default::default(),
             id,
+            project_id,
+            history_refresh,
             host: host.clone(),
             input: port.input,
             frame: None,
             error: None,
             disclosures: Default::default(),
+            history: Default::default(),
             chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
             restoring_draft: saved
                 .as_ref()
                 .is_some_and(|s| !s.draft.is_empty() || !s.images.is_empty()),
             saved: saved.clone(),
         });
-        self.selection.clear();
-        self.composition = None;
-        self.active = id;
-        self.tab_scroll.scroll_to_item(self.tabs.len() - 1);
+        self.select_thread(id);
+        if first && self.sidebar_visible {
+            self.refresh_history();
+        }
         let args = self.args.clone();
         let handle = self.runtime.clone();
         let recording = self.recording.clone();
+        let controller = crate::shutdown::track_controller(cx);
         let worker = self.runtime.spawn_blocking(move || {
+            let _controller = controller;
             handle.block_on(roder::attach_desktop_tab(
                 args,
                 saved.map(|t| (t.backend, t.thread, t.location)),
@@ -212,6 +259,33 @@ impl Workspace {
                             eprintln!("Recording desktop frame: {error}");
                         }
                         if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id) {
+                            // Browse Threads can change the session on an existing surface.
+                            let changed_session = frame.as_ref().is_some_and(|f| {
+                                tab.frame.as_ref().is_none_or(|prev| {
+                                    prev.session_thread_id != f.session_thread_id
+                                        || prev.backend != f.backend
+                                })
+                            });
+                            if changed_session
+                                && !app.drafts.is_empty()
+                                && let Some(f) = &frame
+                                && f.composer.is_empty()
+                                && f.attachments.is_empty()
+                                && let Some(project) =
+                                    app.projects.iter().find(|p| p.id == project_id)
+                                && let Some(saved) = projects::take_draft(
+                                    &mut app.drafts,
+                                    &project.target,
+                                    &f.backend,
+                                    &f.session_thread_id,
+                                )
+                            {
+                                tab.saved = Some(saved);
+                                tab.restoring_draft = true;
+                            }
+                            let previous_alert = tab.alert();
+                            let status_changed = tab.frame.as_ref().map(|f| f.working)
+                                != frame.as_ref().map(|f| f.working);
                             let changed_title = tab.frame.as_ref().map(|f| &f.title)
                                 != frame.as_ref().map(|f| &f.title);
                             let selection = |f: &NativeViewState| {
@@ -233,7 +307,7 @@ impl Workspace {
                             {
                                 if f.session_thread_id == saved.thread
                                     && f.composer.is_empty()
-                                    && tab.frame.is_none()
+                                    && changed_session
                                 {
                                     let _ = tab.input.send(NativeInput::RestoreDraft {
                                         thread: saved.thread.clone(),
@@ -246,10 +320,15 @@ impl Workspace {
                             }
                             let save = frame.as_ref().map(|f| SavedTab {
                                 host: tab.host.clone(),
+                                folder: None,
+                                selected: false,
                                 backend: f.backend.clone(),
+                                completion: tab.completion_for(f),
                                 location: f.location.clone(),
                                 thread: f.session_thread_id.clone(),
-                                images: if tab.restoring_draft {
+                                images: if f.queue_edit.is_some() {
+                                    Vec::new()
+                                } else if tab.restoring_draft {
                                     tab.saved
                                         .as_ref()
                                         .map(|s| s.images.clone())
@@ -260,7 +339,9 @@ impl Workspace {
                                         .filter_map(|(_, p, _)| p.clone())
                                         .collect()
                                 },
-                                draft: if tab.restoring_draft {
+                                draft: if f.queue_edit.is_some() {
+                                    String::new()
+                                } else if tab.restoring_draft {
                                     tab.saved
                                         .as_ref()
                                         .map(|s| s.draft.clone())
@@ -280,35 +361,26 @@ impl Workspace {
                                 tab.saved = save;
                             }
                             if let Some(next) = &frame {
-                                if tab
-                                    .frame
-                                    .as_ref()
-                                    .is_some_and(|old| old.thread_id != next.thread_id)
-                                {
-                                    tab.disclosures.clear();
-                                }
-                                if app.active == id
-                                    && tab.frame.as_ref().is_some_and(|f| {
-                                        f.thread_id != next.thread_id
-                                            || next.loaded_history_items > f.loaded_history_items
-                                    })
-                                {
-                                    app.selection.clear();
-                                }
-                                crate::conversation::update_list(
-                                    &tab.chat_scroll,
-                                    tab.frame.as_deref(),
+                                tab.update_transcript(
                                     next,
+                                    (app.active == id).then_some(&mut app.selection),
                                 );
                             }
                             if frame.as_ref().and_then(|f| f.composer_picker()) != Some("effort") {
                                 tab.effort = Default::default();
                             }
+                            let thread_changed = tab.frame.as_ref().map(|f| &f.session_thread_id)
+                                != frame.as_ref().map(|f| &f.session_thread_id);
                             tab.frame = frame;
+                            let alert_changed = previous_alert != tab.alert();
+                            if thread_changed {
+                                app.hide_attached_threads(project_id);
+                            }
                             if changed {
                                 app.persist();
                             }
-                            if app.active == id || changed_title {
+                            if app.active == id || changed_title || status_changed || alert_changed
+                            {
                                 cx.notify();
                             }
                         }
@@ -323,6 +395,10 @@ impl Workspace {
                 if let Err(err) = result {
                     if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id) {
                         tab.error = Some(format!("{err:#}"));
+                        let project = app.project_mut(project_id);
+                        if project.history_owner == id {
+                            project.loading = false;
+                        }
                     }
                 } else {
                     app.remove(id);
@@ -335,17 +411,6 @@ impl Workspace {
         cx.notify();
     }
 
-    fn remove(&mut self, id: usize) {
-        if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
-            self.selection.clear();
-            self.composition = None;
-            self.tabs.remove(i);
-            if self.active == id {
-                self.active = self.tabs.get(i).or(self.tabs.last()).map_or(0, |t| t.id);
-            }
-            self.persist();
-        }
-    }
     pub(crate) fn send(&self, event: NativeInput) {
         if let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) {
             let _ = tab.input.send(event);
@@ -353,6 +418,30 @@ impl Workspace {
     }
     pub(crate) fn event(&self, event: Event) {
         self.send(NativeInput::Event(event));
+    }
+
+    fn pick_paths(
+        &self,
+        purpose: crate::path_picker::Purpose,
+        cx: &mut App,
+    ) -> Task<Option<Vec<PathBuf>>> {
+        let base = self
+            .projects
+            .iter()
+            .find(|p| p.id == self.active_project_id())
+            .and_then(|project| match &project.target {
+                Target::Local(path) if purpose == crate::path_picker::Purpose::Projects => {
+                    path.parent().map(ToOwned::to_owned)
+                }
+                Target::Local(path) => Some(path.clone()),
+                Target::Ssh(_) => None,
+            });
+        let frame = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active)
+            .and_then(|t| t.frame.as_deref());
+        crate::path_picker::prompt(purpose, base, crate::theme::ChromeColors::new(frame), cx)
     }
 
     pub(crate) fn attach_files(&mut self, cx: &mut Context<Self>) {
@@ -364,54 +453,25 @@ impl Workspace {
         else {
             return;
         };
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Add files".into()),
-        });
+        let paths = self.pick_paths(crate::path_picker::Purpose::Attachments, cx);
         cx.spawn(async move |_, _| {
-            if let Ok(Ok(Some(paths))) = paths.await {
+            if let Some(paths) = paths.await {
                 let _ = port.send(NativeInput::AttachFiles(paths));
             }
         })
         .detach();
     }
-    fn open_folder(&self, window: &Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Open workspace in Roder Flash".into()),
-        });
-        window
-            .spawn(cx, async move |cx| {
-                let result = async {
-                    if let Some(path) = paths.await??.and_then(|paths| paths.into_iter().next()) {
-                        std::process::Command::new(std::env::current_exe()?)
-                            .args(std::env::args_os().skip(1))
-                            .current_dir(path)
-                            .spawn()?;
-                    }
-                    anyhow::Ok(())
-                }
-                .await;
-                if let Err(error) = result {
-                    let _ = cx
-                        .prompt(
-                            PromptLevel::Warning,
-                            "Could not open folder",
-                            Some(&format!("{error:#}")),
-                            &[PromptButton::ok("OK")],
-                        )
-                        .await;
-                }
-            })
-            .detach();
-    }
 }
 
 pub(crate) fn control(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    control_base(id, label).hover(|d| d.bg(rgba(0x88888830)))
+}
+
+// GPUI accepts one hover style per element. Filled buttons supply their own.
+pub(crate) fn control_base(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
     let label = label.into();
     div()
         .id(id)
@@ -422,7 +482,7 @@ pub(crate) fn control(id: impl Into<ElementId>, label: impl Into<SharedString>) 
         .px_2()
         .py_1()
         .cursor_pointer()
-        .text_size(px(13.))
-        .hover(|d| d.bg(rgba(0x88888830)))
+        .text_size(px(crate::typography::UI))
+        .line_height(px(20.))
         .child(label)
 }

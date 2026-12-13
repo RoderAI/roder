@@ -41,47 +41,9 @@ impl TimelineState {
                 swarm_progress: None,
             }),
         });
-        self.invalidate_render_cache();
+        self.invalidate_after_append();
         self.tool_indices.insert(tool_id, index);
         self.follow_live_updates_from_composer();
-    }
-
-    pub fn prepend_saved_tool(
-        &mut self,
-        tool_id: String,
-        entry: ToolTimelineEntry,
-        status: roder_protocol::ThreadItemStatus,
-        output: Option<String>,
-    ) {
-        let paths = if status == roder_protocol::ThreadItemStatus::Completed {
-            tool_image_paths(
-                &self.image_origin,
-                &entry.name,
-                &entry.arguments,
-                output.as_deref(),
-            )
-        } else {
-            Vec::new()
-        };
-        let status = match status {
-            roder_protocol::ThreadItemStatus::InProgress => ToolTimelineStatus::Running,
-            roder_protocol::ThreadItemStatus::Completed => ToolTimelineStatus::Completed,
-            roder_protocol::ThreadItemStatus::Failed => ToolTimelineStatus::Failed,
-        };
-        // History items carry no real timing; pin them so the row doesn't count up
-        // from load time. A later live update re-opens the clock if still running.
-        let started_at = local_now();
-        let finished_at = Some(started_at);
-        self.prepend_item(TimelineItemKind::Tool(ToolTimelineTool {
-            tool_id,
-            entry,
-            status,
-            output,
-            started_at,
-            finished_at,
-            swarm_progress: None,
-        }));
-        self.image_previews.attach(0, paths);
     }
 
     pub fn remove_tool(&mut self, tool_id: &str) -> bool {
@@ -252,7 +214,7 @@ impl TimelineState {
         self.items.push(TimelineItem {
             kind: TimelineItemKind::SubagentTrace(Box::new(SubagentTraceRow::new(summary))),
         });
-        self.invalidate_render_cache();
+        self.invalidate_after_append();
         self.follow_live_updates_from_composer();
     }
 
@@ -299,7 +261,7 @@ impl TimelineState {
         self.items.push(TimelineItem {
             kind: TimelineItemKind::PlanReview(Box::new(PlanReviewRow::new(review))),
         });
-        self.invalidate_render_cache();
+        self.invalidate_after_append();
         self.follow_live_updates_from_composer();
     }
 

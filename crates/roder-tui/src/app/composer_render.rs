@@ -92,6 +92,11 @@ pub(super) fn apply_composer_style(composer: &mut TextArea<'static>, chrome: Com
 
     let text_style = chrome.theme.text().patch(surface);
     composer.set_style(text_style);
+    composer.set_cursor_style(
+        Style::default()
+            .fg(chrome.theme.text)
+            .bg(super::composer::cursor_color(chrome.theme)),
+    );
     composer.set_cursor_line_style(text_style);
     let placeholder = if chrome.mode.is_shell() {
         chrome.theme.shell()

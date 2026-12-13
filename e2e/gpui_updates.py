@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from gpui_resume import act, call, until
+from gpui_resume import act, call, key, until
 
 
 def run(source, root):
@@ -50,12 +50,22 @@ def run(source, root):
         menu(first, "Automatic Updates")
         until(disabled.exists, "automatic checks disabled")
         checked.unlink()
-        menu(first, "Check for Updates…")
+        draft = "Keep this draft while searching"
+        act(first, "Message", "type_text", text=draft)
+        until(lambda: draft in tree(first), "composer draft")
+        key(first, "super+k")
+        act(first, "Search projects, threads, commands, SSH hosts or paste a folder path", "type_text", text="upda")
+        until(lambda: 'AXButton "Check for Updates…"' in tree(first), "update command")
+        state = tree(first)
+        assert draft in state and 'AXTextField "Message"' in state, state
+        assert "Connect to upda" not in state, state
+        key(first, "Return")
         until(lambda: "AXSheet" in tree(first), "update status")
         state = tree(first)
         assert "Roder Flash is up to date" in state and checked.exists(), state
         act(first, "OK", "click")
         until(lambda: "AXSheet" not in tree(first), "status dismissed")
+        assert draft in tree(first)
         processes[0].terminate()
         processes[0].wait(timeout=15)
         second = launch()

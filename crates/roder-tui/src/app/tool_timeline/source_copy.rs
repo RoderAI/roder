@@ -36,7 +36,12 @@ mod tests {
         // Removing unrelated items is not a source mutation.
         timeline.items.pop();
         timeline.push_assistant_delta_immediate("\r\n```\n", None);
-        timeline.prepend_assistant("older source", None);
+        timeline.prepend_history(vec![roder_protocol::Item::AgentMessage {
+            id: "older".into(),
+            text: "older source".into(),
+            phase: None,
+            status: None,
+        }]);
         timeline.sync_source_copy(&mut mode);
         assert_eq!(mode.selected_id(), selected);
         assert_eq!(mode.selected_text(), Some("x  \r\n"));

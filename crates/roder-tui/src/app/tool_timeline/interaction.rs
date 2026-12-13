@@ -357,7 +357,7 @@ impl TimelineState {
                 kind:
                     TimelineItemKind::User(_, _)
                     | TimelineItemKind::Assistant(_)
-                    | TimelineItemKind::ResumeNotice(_)
+                    | TimelineItemKind::TerminalNotice(_)
                     | TimelineItemKind::System(_)
                     | TimelineItemKind::Error(_)
                     | TimelineItemKind::Shell(_)

@@ -1,14 +1,46 @@
 use super::*;
+const PREFIX_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 impl Workspace {
-    fn navigation(&mut self, k: &Keystroke, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn navigation(
+        &mut self,
+        k: &Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let m = k.modifiers;
         let key = k.key.as_str();
+        let prefix = self
+            .prefix
+            .take()
+            .is_some_and(|start| start.elapsed() < PREFIX_TIMEOUT);
+        if prefix {
+            cx.notify();
+            if key == "escape" {
+                return true;
+            }
+        }
+        // Cancelling a drag must not also interrupt the running turn.
+        if key == "escape" && cx.stop_active_drag(w) {
+            return true;
+        }
+        if key == "escape" && self.sidebar_peek.captures_escape() {
+            self.dismiss_peek(cx);
+            return true;
+        }
         if m.platform && key == "k" {
             self.open_switcher(w, cx);
             return true;
         }
+        if m.platform && key == "b" {
+            self.toggle_sidebar(w, cx);
+            return true;
+        }
         if self.switcher.is_some() {
             return false;
+        }
+        if self.compact_threads() {
+            self.compact_thread_key(k, w, cx);
+            return true;
         }
         if key == "f6" && m == Modifiers::default() && self.editor().is_some() {
             if self.focus.is_focused(w) {
@@ -18,8 +50,7 @@ impl Workspace {
             }
             return true;
         }
-        if self.prefix {
-            self.prefix = false;
+        if prefix && m == Modifiers::default() {
             match key {
                 "n" => self.adjacent(1, w, cx),
                 "p" => self.adjacent(-1, w, cx),
@@ -27,27 +58,58 @@ impl Workspace {
                 _ => return false,
             }
         } else if m.control && key == "a" {
-            self.prefix = true;
+            let start = std::time::Instant::now();
+            self.prefix = Some(start);
+            cx.notify();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PREFIX_TIMEOUT).await;
+                let _ = this.update(cx, |app, cx| {
+                    if app.prefix == Some(start) {
+                        app.prefix = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         } else if m.control && key == "tab" {
             self.adjacent(if m.shift { -1 } else { 1 }, w, cx);
         } else if m.platform {
             match key {
                 "t" => self.new_tab(w, cx),
+                "u" if m.shift => {
+                    if let Some((tab, _)) = self.alert_target(None) {
+                        self.open_thread_row(tab.id, w, cx);
+                    }
+                }
+                "d" if m.shift => self.toggle_active_thread_bookmark(cx),
+                "d" => self.toggle_bookmark(self.active_project_id(), cx),
+                "w" if m.shift => self.close_project(self.active_project_id(), w, cx),
                 "w" => {
                     self.remove(self.active);
+                    w.focus(&self.focus, cx);
                     cx.notify();
                 }
-                "[" | "{" => self.adjacent(-1, w, cx),
-                "]" | "}" => self.adjacent(1, w, cx),
+                "[" | "]" | "{" | "}" => {
+                    let step = if matches!(key, "[" | "{") { -1 } else { 1 };
+                    if m.alt && m.shift {
+                        self.move_active_thread(step, cx);
+                    } else if m.alt {
+                        self.move_active_project(step, cx);
+                    } else if m.shift || matches!(key, "{" | "}") {
+                        self.adjacent_thread(step, w, cx);
+                    } else {
+                        self.adjacent(step, w, cx);
+                    }
+                }
                 "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
                     let n = (key.as_bytes()[0] - b'1') as usize;
                     let tab = if n == 8 {
-                        self.tabs.last()
+                        self.projects.last()
                     } else {
-                        self.tabs.get(n)
+                        self.projects.get(n)
                     };
                     if let Some(t) = tab {
-                        self.activate(t.id, w, cx);
+                        self.activate_project(t.id, w, cx);
                     }
                 }
                 _ => return false,
@@ -71,18 +133,7 @@ impl Workspace {
             }
             return;
         }
-        if self.effort_key(&k.key, cx) {
-            cx.stop_propagation();
-            w.prevent_default();
-            return;
-        }
-        if k.key == "enter"
-            && k.modifiers == Modifiers::default()
-            && self
-                .editor()
-                .is_some_and(|f| f.working && f.suggestions.is_empty() && f.mentions.is_empty())
-        {
-            self.send(NativeInput::QueueComposer);
+        if self.history_key(k, cx) || self.effort_key(&k.key, cx) {
             cx.stop_propagation();
             w.prevent_default();
             return;
@@ -90,10 +141,13 @@ impl Workspace {
         if k.modifiers.platform {
             match k.key.as_str() {
                 "a" => {
+                    self.selection.clear();
                     self.send(NativeInput::SelectComposer);
                     return;
                 }
-                "c" if let Some(text) = self.selection.copy() => {
+                "c" if let Some(text) =
+                    self.editor().and_then(|f| self.selection.copy(&f.messages)) =>
+                {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     return;
                 }
@@ -119,20 +173,34 @@ impl Workspace {
                     }
                     return;
                 }
-                "v" if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) => {
-                    self.event(Event::Paste(text));
+                "v" if let Some(item) = cx.read_from_clipboard() => {
+                    if self.editor().is_some() {
+                        self.selection.clear();
+                        for input in crate::clipboard::paste(item) {
+                            self.send(input);
+                        }
+                    } else if let Some(text) = item.text() {
+                        self.event(Event::Paste(text));
+                    }
+                    cx.stop_propagation();
+                    w.prevent_default();
                     return;
                 }
                 _ => {}
             }
         }
         if let Some(event) = input::key(k, KeyEventKind::Press) {
+            // Some layouts produce @ or $ with Option. Let the text input
+            // handler commit those characters instead of sending Alt shortcuts.
             if matches!(&event, Event::Key(e) if matches!(e.code,crossterm::event::KeyCode::Char(_)))
                 && !k.modifiers.control
                 && !k.modifiers.platform
-                && !k.modifiers.alt
+                && (!k.modifiers.alt || matches!(k.key_char.as_deref(), Some("@" | "$")))
             {
                 return;
+            }
+            if self.editor().is_some() {
+                self.selection.clear();
             }
             self.event(event);
             cx.stop_propagation();

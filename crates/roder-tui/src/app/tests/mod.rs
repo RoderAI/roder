@@ -14,6 +14,7 @@ mod approvals_and_dialogs;
 mod completions_and_slash;
 mod context_and_usage;
 mod picker_and_models;
+mod project_paths;
 mod prompt_and_resume;
 mod rendering_and_widgets;
 mod roadmap_and_teams;
@@ -35,7 +36,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
 ) -> TuiApp<C> {
     let theme = Theme::for_dark_background(true);
     TuiApp {
-        ssh_workspace: None,
+        project: Default::default(),
         client,
         startup_events: None,
         thread_id: "thread-test".to_string(),
@@ -45,6 +46,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         backend_ui: backend_ui::BackendUiState::default(),
         thread_message_count: 0,
         active_turn_id: None,
+        last_completed_turn: None,
         pending_turn_requests: Vec::new(),
         prompt_admission: PromptAdmission::default(),
         source_copy: source_copy::SourceCopyUi::default(),
@@ -52,7 +54,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         last_event_at: Instant::now(),
         lagged_during_active_turn: false,
         progress: ProgressReporter::default(),
-        working_status_override: None,
+        working_status: Default::default(),
         current_turn_input_tokens: 0,
         current_turn_output_tokens: 0,
         current_turn_reasoning_tokens: None,

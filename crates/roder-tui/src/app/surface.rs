@@ -1,4 +1,12 @@
 //! Frame and input boundary shared by terminal and native window hosts.
+mod history;
+mod input;
+mod status;
+pub use history::{NativeThread, NativeThreadHistory, NativeThreadRefresh};
+pub use input::{NativeInput, NativeQueueAction};
+pub(super) use status::WorkingStatus;
+
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -6,7 +14,7 @@ use crossterm::event::Event;
 
 use tokio::sync::watch;
 
-use super::{CrosstermInputSource, TerminalSession, TuiInputSource};
+use super::{CrosstermInputSource, TerminalSession, TuiInputSource, WaitKind};
 
 #[derive(Clone, Default, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "view", rename_all = "camelCase")]
@@ -29,6 +37,13 @@ pub enum NativeDictation {
     Transcribing,
 }
 
+/// A pending request from the session that needs a user response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeAttention {
+    Approval,
+    Question,
+}
+
 pub struct NativeViewState {
     pub branch: Option<String>,
     pub remote_workspace: Option<String>,
@@ -36,13 +51,19 @@ pub struct NativeViewState {
     pub thread_id: String,
     pub session_thread_id: String,
     pub backend: String,
-    pub messages: Vec<NativeMessage>,
+    pub messages: Arc<[Arc<NativeMessage>]>,
     pub composer: String,
     pub selection: Option<((usize, usize), (usize, usize))>,
     pub cursor: (usize, usize),
     pub working: bool,
     pub active_turn: Option<String>,
+    /// Most recent successful turn in this session, including on resume.
+    /// Kept across new turn starts so coalesced frames retain the completion.
+    pub last_completed_turn: Option<String>,
+    pub attention: Option<NativeAttention>,
     pub status: String,
+    /// A live progress indicator, distinct from a turn paused for user input.
+    pub status_running: bool,
     pub reasoning: String,
     pub model_switch_pending: bool,
     pub model_label: String,
@@ -50,13 +71,23 @@ pub struct NativeViewState {
     pub mode: String,
     pub tokens: u64,
     pub suggestions: Vec<String>,
+    /// Selection in the visible mention or slash-command list.
     pub selected_suggestion: usize,
     pub plan_steps: Vec<String>,
     pub plan_count: usize,
     pub widgets: Vec<String>,
     pub queued: Vec<(u64, String)>,
+    pub queue_edit: Option<u64>,
+    pub queue_edit_uncertain: bool,
+    /// First image per queued message. Paths are always local to this client.
+    pub queued_previews: std::collections::HashMap<u64, PathBuf>,
     pub older_history: bool,
     pub loaded_history_items: usize,
+    pub history_loading: bool,
+    pub history_error: Option<String>,
+    /// Advances on every settled page, even if it contributed no visible rows.
+    pub history_revision: u64,
+    /// Insertion text and a two-line label (name, then detail).
     pub mentions: Vec<(String, String)>,
     pub dictation: NativeDictation,
     pub goal: Option<String>,
@@ -71,7 +102,7 @@ pub struct NativeViewState {
     pub selection_fg: ratatui::style::Color,
     pub muted: ratatui::style::Color,
     pub user_background: ratatui::style::Color,
-    pub custom_theme: bool,
+    pub theme_id: Option<String>,
     pub title: String,
     pub model: String,
     pub accent: ratatui::style::Color,
@@ -79,7 +110,7 @@ pub struct NativeViewState {
     pub palette: Option<NativePalette>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct NativeMessage {
     pub tools: Vec<NativeToolCall>,
     pub images: Vec<std::path::PathBuf>,
@@ -89,7 +120,7 @@ pub struct NativeMessage {
     pub detail: Option<String>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct NativeToolCall {
     pub id: String,
     pub title: String,
@@ -114,12 +145,32 @@ pub struct NativePalette {
 }
 
 impl NativeViewState {
+    pub fn custom_theme(&self) -> bool {
+        self.theme_id.as_deref().is_some_and(|id| id != "default")
+    }
+
     pub fn composer_picker(&self) -> Option<&'static str> {
         self.palette.as_ref()?.picker
     }
 }
 
 impl<C: super::AppClient> super::TuiApp<C> {
+    pub async fn run_native(
+        &mut self,
+        surface: &mut NativeSurface,
+        options: super::TuiRunOptions,
+    ) -> anyhow::Result<()> {
+        let history = surface.serve_thread_history(self);
+        let result = self.run_surface(Surface::Native(surface), options).await;
+        if let Some(task) = history {
+            // Stop the old client's history stream before a backend switch
+            // reuses the same native window.
+            task.abort();
+            let _ = task.await;
+        }
+        result
+    }
+
     pub(super) fn publish_switching_model(&self, host: &mut NativeSurface) {
         let mut frame = self.native_view_state();
         frame.model_switch_pending = true;
@@ -166,9 +217,25 @@ impl<C: super::AppClient> super::TuiApp<C> {
             }
         });
         let (model_label, reasoning, reasoning_options) = self.native_model_details();
+        let panel = self.native_panel();
+        let mut mentions = Vec::new();
+        let mut selected_suggestion = self.slash_command_selection;
+        if palette.is_none()
+            && panel.is_none()
+            && let Some((kind, matches, selection)) = self.mention_matches()
+        {
+            selected_suggestion = selection;
+            mentions = matches
+                .iter()
+                .map(|m| (m.insert.clone(), m.native_label(kind)))
+                .collect();
+        }
+        let wait = self.pending_prompt_wait(None);
+        let (status, status_running) = self.native_status(wait);
+        let history = (self.focused_thread_id() == self.thread_id).then_some(&self.resume_history);
         NativeViewState {
             branch: None,
-            remote_workspace: self.ssh_workspace.clone(),
+            remote_workspace: self.project.ssh_path().map(str::to_owned),
             location: if let Some(roadmap) = &self.roadmap_mode {
                 NativeTabLocation::Roadmap {
                     path: roadmap.selected_plan.clone(),
@@ -183,38 +250,31 @@ impl<C: super::AppClient> super::TuiApp<C> {
             composer: super::composer_text(&self.composer),
             selection: self.composer.selection_range(),
             cursor: self.composer.cursor(),
-            status: if self.compaction_active {
-                "Compacting context".into()
-            } else if let Some(label) = &self.working_status_override {
-                label.clone()
-            } else {
-                match self.progress.desired() {
-                    super::TerminalProgress::Paused(super::WaitKind::Question) => "Awaiting answer",
-                    super::TerminalProgress::Paused(super::WaitKind::Permission) => {
-                        "Awaiting approval"
-                    }
-                    super::TerminalProgress::Error => "Turn failed",
-                    super::TerminalProgress::Working => "Working",
-                    _ if !self.pending_turn_requests.is_empty() => "Starting",
-                    _ => "Ready",
-                }
-                .into()
-            },
+            status: status.into(),
+            status_running,
             active_turn: self.active_turn_id.clone(),
-            working: self.active_turn_id.is_some() || !self.pending_turn_requests.is_empty(),
+            last_completed_turn: self.last_completed_turn.clone(),
+            attention: wait.map(|kind| match kind {
+                WaitKind::Permission => NativeAttention::Approval,
+                WaitKind::Question => NativeAttention::Question,
+            }),
+            working: self.active_turn_id.is_some() || self.turn_request_pending(),
             reasoning,
             model_label,
             reasoning_options,
             model_switch_pending: false,
             mode: super::pretty_policy_mode_label(self.policy_mode).into(),
             tokens: self.thread_tokens,
-            suggestions: self
-                .slash_command_matches()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|c| c.name.clone())
-                .collect(),
-            selected_suggestion: self.slash_command_selection,
+            suggestions: if mentions.is_empty() && self.desktop_queue.editing().is_none() {
+                self.slash_command_matches()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|c| c.name.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            selected_suggestion,
             plan_steps: self.plan_panel.native_steps(),
             plan_count: self.plan_panel.len(),
             widgets: self
@@ -223,6 +283,8 @@ impl<C: super::AppClient> super::TuiApp<C> {
                 .into_iter()
                 .chain(self.backend_queue_label())
                 .collect(),
+            queue_edit: self.desktop_queue.editing(),
+            queue_edit_uncertain: self.desktop_queue.edit_uncertain(),
             queued: if self.remote_panel.is_attached() {
                 self.desktop_queue.rows.clone()
             } else {
@@ -230,26 +292,33 @@ impl<C: super::AppClient> super::TuiApp<C> {
                     .map(|(_, p)| (p.client_id, p.display.clone()))
                     .collect()
             },
+            queued_previews: if self.remote_panel.is_attached() {
+                self.desktop_queue.previews.clone()
+            } else {
+                self.visible_queued_prompts()
+                    .filter_map(|(_, p)| Some((p.client_id, p.preview_paths.first()?.clone())))
+                    .collect()
+            },
             team: self.team_ui.native_members(),
             dictation: self.voice.dictation(),
-            older_history: self.resume_history.has_older_items(),
-            loaded_history_items: self.resume_history.loaded_items,
+            older_history: history.is_some_and(|history| history.has_older_items()),
+            loaded_history_items: history.map_or(0, |history| history.loaded_items),
+            history_loading: history.is_some_and(|history| history.pending.is_some()),
+            history_error: history.and_then(|history| history.error.clone()),
+            history_revision: self.resume_history.revision,
             goal: self.current_goal.as_ref().map(|g| {
                 format!(
                     "{:?} goal · {} · {} tokens used",
                     g.status, g.objective, g.tokens_used
                 )
             }),
-            mentions: self
-                .mention_matches()
-                .map(|(_, items, _)| items.into_iter().map(|m| (m.insert, m.title)).collect())
-                .unwrap_or_default(),
+            mentions,
             events: if self.show_event_log {
                 self.events.clone()
             } else {
                 Vec::new()
             },
-            panel: self.native_panel(),
+            panel,
             text: self.theme.text,
             attachments: self
                 .image_attachments
@@ -268,10 +337,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
             selection_fg: self.theme.selection_fg,
             muted: self.theme.muted,
             user_background: self.theme.user_message_bg,
-            custom_theme: self
-                .active_theme_id
-                .as_deref()
-                .is_some_and(|id| id != "default"),
+            theme_id: self.active_theme_id.clone(),
             title: self
                 .thread_title
                 .clone()
@@ -286,61 +352,11 @@ impl<C: super::AppClient> super::TuiApp<C> {
 
 pub struct NativeSurface {
     pub branch: Option<String>,
+    local_project: Option<PathBuf>,
+    history: history::ThreadHistory,
     cols: u16,
     frames: watch::Sender<Option<Arc<NativeViewState>>>,
     input: mpsc::Receiver<NativeInput>,
-}
-
-#[derive(Clone, Copy)]
-pub enum NativeQueueAction {
-    Edit,
-    Remove,
-    Steer,
-}
-
-pub enum NativeInput {
-    ToggleDictation,
-    CancelDictation,
-    Event(Event),
-    PanelAction {
-        request_id: Option<String>,
-        title: String,
-        label: String,
-        index: usize,
-    },
-    PositionComposer {
-        thread: String,
-        line: usize,
-        column: usize,
-        extend: bool,
-    },
-    TeamMember(String),
-    MoreHistory,
-    OpenTool(String),
-    Mention(String),
-    Queue(u64, NativeQueueAction),
-    Models,
-    ClosePicker,
-    Effort,
-    Permissions,
-    SteerComposer(String),
-    QueueComposer,
-    RestoreDraft {
-        paths: Vec<std::path::PathBuf>,
-        thread: String,
-        text: String,
-    },
-    SelectComposer,
-    AttachFiles(Vec<std::path::PathBuf>),
-    RemoveAttachment(usize, String),
-    Suggestion(String),
-    Threads,
-    Commands,
-    Filter(Option<String>),
-    Select {
-        source: String,
-        id: String,
-    },
 }
 
 pub struct NativeWindowPort {
@@ -349,6 +365,14 @@ pub struct NativeWindowPort {
 }
 
 impl NativeSurface {
+    pub fn set_local_project(&mut self, path: PathBuf) {
+        self.local_project = Some(path);
+    }
+
+    pub fn local_project(&self) -> Option<&Path> {
+        self.local_project.as_deref()
+    }
+
     pub(super) fn publish(&mut self, mut state: NativeViewState) {
         state.branch.clone_from(&self.branch);
         self.frames.send_replace(Some(Arc::new(state)));
@@ -359,6 +383,8 @@ impl NativeSurface {
         (
             Self {
                 branch: None,
+                local_project: None,
+                history: history::ThreadHistory::default(),
                 cols: 100,
                 frames,
                 input: events,

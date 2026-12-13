@@ -1,0 +1,260 @@
+//! Saved positions use backend + thread id. Live tab ids only last for one launch.
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc};
+
+const FILE: &str = "thread-layouts.json";
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+pub(super) struct ThreadKey {
+    backend: String,
+    thread: String,
+}
+
+impl ThreadKey {
+    pub(super) fn new(backend: &str, thread: &str) -> Self {
+        Self {
+            backend: backend.into(),
+            thread: thread.into(),
+        }
+    }
+
+    pub(super) fn for_tab(tab: &Tab) -> Option<Self> {
+        let saved = tab.saved.as_ref()?;
+        Some(Self::new(&saved.backend, &saved.thread))
+    }
+
+    fn pair(&self) -> (&str, &str) {
+        (&self.backend, &self.thread)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Bookmark {
+    pub key: ThreadKey,
+    pub title: String,
+}
+
+impl Bookmark {
+    // Also available before history refreshes, or for a different backend.
+    pub(super) fn thread(&self) -> NativeThread {
+        NativeThread {
+            id: self.key.thread.clone(),
+            backend: self.key.backend.clone(),
+            title: self.title.clone(),
+            attention: None,
+            working: false,
+            updated_at: 0,
+        }
+    }
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Layout {
+    pub bookmarks: Vec<Bookmark>,
+    pub order: Vec<ThreadKey>,
+}
+
+#[derive(Default)]
+pub(in crate::workspace) struct Layouts(Vec<(Target, Layout)>);
+
+impl Layouts {
+    pub(in crate::workspace) fn load(dir: &Path) -> Self {
+        match std::fs::read(dir.join(FILE)) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(layouts) => return Self(layouts),
+                Err(err) => eprintln!("Read Flash thread layouts: {err}"),
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => eprintln!("Read Flash thread layouts: {err}"),
+        }
+        Self::default()
+    }
+
+    pub(super) fn get(&self, target: &Target) -> &Layout {
+        static EMPTY: Layout = Layout {
+            bookmarks: Vec::new(),
+            order: Vec::new(),
+        };
+        self.0
+            .iter()
+            .find(|(t, _)| t == target)
+            .map_or(&EMPTY, |(_, l)| l)
+    }
+
+    pub(super) fn save(
+        &mut self,
+        dir: &Path,
+        target: Target,
+        layout: Layout,
+    ) -> anyhow::Result<()> {
+        // Sidebar edits are infrequent. Keep the historical order out of tabs.json,
+        // which is also written on each draft edit.
+        let mut entries = self.0.clone();
+        entries.retain(|(t, _)| *t != target);
+        if !layout.bookmarks.is_empty() || !layout.order.is_empty() {
+            entries.push((target, layout));
+        }
+        session::save_json(dir, FILE, &entries)?;
+        self.0 = entries;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Row {
+    Section(&'static str),
+    Open(usize),
+    Recent(usize),
+    Saved(usize),
+}
+
+type Live = (usize, Option<ThreadKey>);
+
+struct Cached {
+    live: Vec<Live>,
+    history: Arc<[NativeThread]>,
+    rows: Rc<[Row]>,
+}
+
+#[derive(Default)]
+pub(in crate::workspace) struct RowCache(RefCell<Option<Cached>>);
+
+impl RowCache {
+    pub(super) fn clear(&self) {
+        self.0.take();
+    }
+
+    pub(super) fn rows(
+        &self,
+        live: Vec<Live>,
+        history: &Arc<[NativeThread]>,
+        layout: &Layout,
+    ) -> Rc<[Row]> {
+        let mut cache = self.0.borrow_mut();
+        if let Some(last) = &*cache
+            && last.live == live
+            && Arc::ptr_eq(history, &last.history)
+        {
+            return last.rows.clone();
+        }
+        let rows = layout.rows(&live, history);
+        *cache = Some(Cached {
+            live,
+            history: history.clone(),
+            rows: rows.clone(),
+        });
+        rows
+    }
+}
+
+impl Layout {
+    pub(super) fn bookmarked(&self, key: &ThreadKey) -> bool {
+        self.bookmarks.iter().any(|b| &b.key == key)
+    }
+
+    pub(super) fn toggle(&mut self, item: Bookmark) {
+        if self.bookmarked(&item.key) {
+            self.bookmarks.retain(|b| b.key != item.key);
+        } else {
+            self.order.retain(|k| *k != item.key);
+            self.bookmarks.push(item);
+        }
+    }
+
+    // Rebuild only on attachment, history or preference changes, not on every
+    // streaming token. Keep the long tail of history as indices for uniform_list.
+    fn rows(&self, live: &[Live], history: &[NativeThread]) -> Rc<[Row]> {
+        let pinned = self.bookmarks.len();
+        let mut positions: HashMap<_, _> = self
+            .bookmarks
+            .iter()
+            .map(|b| &b.key)
+            .chain(&self.order)
+            .enumerate()
+            .map(|(i, k)| (k.pair(), i))
+            .collect();
+        let mut placed = vec![None; pinned + self.order.len()];
+        let mut attached = Vec::new();
+        let mut recent = Vec::new();
+        for (id, key) in live {
+            if let Some(index) = key.as_ref().and_then(|key| positions.remove(&key.pair())) {
+                placed[index] = Some(Row::Open(*id));
+            } else {
+                attached.push(Row::Open(*id));
+            }
+        }
+        for (i, thread) in history.iter().enumerate() {
+            if let Some(index) = positions.remove(&(thread.backend.as_str(), thread.id.as_str())) {
+                placed[index] = Some(Row::Recent(i));
+            } else {
+                recent.push(Row::Recent(i));
+            }
+        }
+        let mut rows = Vec::new();
+        if pinned > 0 {
+            rows.push(Row::Section("Bookmarked"));
+            for (index, slot) in placed[..pinned].iter().enumerate() {
+                rows.push(slot.unwrap_or(Row::Saved(index)));
+            }
+        }
+        let regular = rows.len();
+        rows.extend(placed[pinned..].iter().flatten().copied());
+        rows.extend(attached);
+        // Keep manually reordered history under one heading. A recent thread
+        // explicitly placed between open threads stays in that position.
+        let split = rows[regular..]
+            .iter()
+            .rposition(|r| matches!(r, Row::Open(_)))
+            .map_or(regular, |i| regular + i + 1);
+        if split < rows.len() || !recent.is_empty() {
+            rows.insert(split, Row::Section("Recent"));
+        }
+        if pinned > 0 && split > regular {
+            rows.insert(regular, Row::Section("Threads"));
+        }
+        rows.extend(recent);
+        rows.into()
+    }
+
+    pub(super) fn move_to(
+        &mut self,
+        item: Bookmark,
+        to: &ThreadKey,
+        mut regular: Vec<ThreadKey>,
+    ) -> bool {
+        if &item.key == to {
+            return false;
+        }
+        if let Some(dest) = self.bookmarks.iter().position(|b| &b.key == to) {
+            self.bookmarks.retain(|b| b.key != item.key);
+            self.order.retain(|k| *k != item.key);
+            self.bookmarks.insert(dest, item);
+            return true;
+        }
+        let Some(dest) = regular.iter().position(|k| k == to) else {
+            return false;
+        };
+        let was_pinned = self.bookmarked(&item.key);
+        if was_pinned {
+            self.bookmarks.retain(|b| b.key != item.key);
+        } else if let Some(index) = regular.iter().position(|key| key == &item.key) {
+            regular.remove(index);
+        } else {
+            return false;
+        }
+        let insert = dest + usize::from(was_pinned);
+        regular.insert(insert, item.key);
+        // Save only the affected prefix. Unseen threads (e.g. history still
+        // loading) retain their relative order, and new history stays recent.
+        regular.truncate(self.order.len().max(insert + 1));
+        let prefix: std::collections::HashSet<_> = regular.iter().collect();
+        self.order.retain(|k| !prefix.contains(k));
+        regular.append(&mut self.order);
+        self.order = regular;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

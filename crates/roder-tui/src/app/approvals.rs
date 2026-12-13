@@ -35,6 +35,8 @@ pub(in crate::app) struct UserInputDialogState {
     /// Accumulated answers: question id -> chosen option label.
     pub(in crate::app) answers: serde_json::Map<String, serde_json::Value>,
     pub(in crate::app) editor: Option<TextArea<'static>>,
+    // Keep edits to a later question while the user revises an earlier one.
+    drafts: HashMap<usize, (usize, Option<TextArea<'static>>)>,
 }
 
 impl UserInputDialogState {
@@ -61,6 +63,7 @@ impl UserInputDialogState {
             selected: 0,
             answers: serde_json::Map::new(),
             editor,
+            drafts: HashMap::new(),
         })
     }
 
@@ -84,6 +87,23 @@ impl UserInputDialogState {
         self.selected = (self.selected + 1) % len;
     }
 
+    pub(super) fn previous(&mut self) {
+        if let Some(index) = self.current.checked_sub(1) {
+            self.visit(index);
+            self.answers.remove(&self.questions[index].id);
+        }
+    }
+
+    fn visit(&mut self, index: usize) {
+        self.drafts
+            .insert(self.current, (self.selected, self.editor.take()));
+        self.current = index;
+        (self.selected, self.editor) = self
+            .drafts
+            .remove(&index)
+            .unwrap_or_else(|| (0, dialog::user_input_editor(self.current_question())));
+    }
+
     /// Records the highlighted option as the answer to the current question and
     /// advances. Returns `true` when every question has been answered, leaving
     /// `answers` ready to send.
@@ -97,9 +117,7 @@ impl UserInputDialogState {
                 .insert(question.id.clone(), Value::String(option.label.clone()));
         }
         if self.current + 1 < self.questions.len() {
-            self.current += 1;
-            self.selected = 0;
-            self.editor = dialog::user_input_editor(self.current_question());
+            self.visit(self.current + 1);
             false
         } else {
             true
@@ -233,6 +251,31 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    /// The window presents requests from delegated turns too. Only a request
+    /// for the active turn should pause its work timer.
+    pub(super) fn pending_prompt_wait(&self, turn: Option<&str>) -> Option<WaitKind> {
+        let matches_turn = |id: &str| turn.is_none_or(|active| active == id);
+        if self
+            .user_input_dialog
+            .as_ref()
+            .is_some_and(|q| matches_turn(&q.turn_id))
+        {
+            Some(WaitKind::Question)
+        } else if self
+            .pending_plan_exit
+            .as_ref()
+            .is_some_and(|plan| matches_turn(&plan.turn_id))
+            || matches!(
+                self.confirm_dialog.as_ref().map(|state| &state.dialog),
+                Some(ConfirmDialog::ToolApproval { turn_id, .. }) if matches_turn(turn_id)
+            )
+        {
+            Some(WaitKind::Permission)
+        } else {
+            None
+        }
+    }
+
     pub(in crate::app) async fn handle_confirm_key(
         &mut self,
         key: crossterm::event::KeyEvent,
@@ -246,7 +289,17 @@ where
         } else {
             state.terminal_choice()
         };
-        let action = if native && matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+        // A prompt can appear while the user is typing in the composer.
+        // Printable keys and modified Return must never answer it in Flash.
+        let action = if native
+            && (matches!(key.code, KeyCode::Char(_))
+                || (key.code == KeyCode::Enter
+                    && (!key.modifiers.is_empty()
+                        || (matches!(state.dialog, ConfirmDialog::ToolApproval { .. })
+                            && state.selected.is_none()))))
+        {
+            ConfirmKeyAction::Ignore
+        } else if native && matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
             ConfirmKeyAction::Select(match selected {
                 ConfirmChoice::Yes => ConfirmChoice::No,
                 ConfirmChoice::No => ConfirmChoice::Yes,
@@ -276,6 +329,7 @@ where
                 }
             }
             ConfirmKeyAction::Cancel => {
+                self.confirm_dialog = None;
                 match state.dialog {
                     ConfirmDialog::ToolApproval { approval_id, .. } => {
                         self.resolve_tool_approval(approval_id, false).await;
@@ -291,7 +345,6 @@ where
                     | ConfirmDialog::Interrupt
                     | ConfirmDialog::Exit => {}
                 }
-                self.confirm_dialog = None;
             }
             ConfirmKeyAction::Ignore => {}
         }
@@ -360,7 +413,22 @@ where
         }
     }
 
-    pub(in crate::app) fn clear_user_input_for_turn(&mut self, turn_id: &str) {
+    /// A terminal event can arrive without a separate request resolution,
+    /// for example when another client interrupts a turn during approval.
+    pub(in crate::app) fn clear_prompts_for_turn(&mut self, turn_id: &str) {
+        if matches!(
+            self.confirm_dialog.as_ref().map(|state| &state.dialog),
+            Some(ConfirmDialog::ToolApproval { turn_id: pending, .. }) if pending == turn_id
+        ) {
+            self.confirm_dialog = None;
+        }
+        if self
+            .pending_plan_exit
+            .as_ref()
+            .is_some_and(|plan| plan.turn_id == turn_id)
+        {
+            self.pending_plan_exit = None;
+        }
         if self
             .user_input_dialog
             .as_ref()
@@ -391,6 +459,7 @@ where
             }
             Err(err) => self.record_error(format!("thread/resolve_user_input failed: {err}")),
         }
+        self.sync_active_turn_wait(Instant::now());
     }
 
     pub(in crate::app) async fn resolve_tool_approval(
@@ -416,6 +485,7 @@ where
             Ok(_) => self.record_error(format!("approval not pending: {}", short_id(&approval_id))),
             Err(err) => self.record_error(format!("thread/resolve_approval failed: {err}")),
         }
+        self.sync_active_turn_wait(Instant::now());
     }
 
     pub(in crate::app) fn render_confirm_dialog(

@@ -4,6 +4,24 @@ use std::collections::HashSet;
 
 pub(super) fn single(call: &NativeToolCall, nested: bool) -> String {
     use ToolTimelineStatus::*;
+    // The diff headline describes the proposed changes, even when a patch
+    // failed before touching a file. Keep the path, drop the success wording.
+    if !call.diff.is_empty() && call.status != Completed {
+        let target = call
+            .title
+            .rsplit_once(" (+")
+            .map_or(call.title.as_str(), |(s, _)| s);
+        for (past, action) in [
+            ("Edited ", "Edit"),
+            ("Added ", "Add"),
+            ("Deleted ", "Delete"),
+            ("Wrote ", "Write"),
+        ] {
+            if let Some(path) = target.strip_prefix(past) {
+                return format!("{action} {path}");
+            }
+        }
+    }
     if let Some(name) = call.integration_name() {
         if nested {
             return format!("{name} · {}", call.subject);
@@ -50,7 +68,12 @@ pub(super) fn group(calls: &[NativeToolCall]) -> String {
     let mut commands = 0;
     let mut changes = 0;
     let mut other = 0;
-    for call in calls {
+    // The disclosure has a separate failure badge. Never count an unsuccessful
+    // operation towards a claim like "Made 2 edits".
+    for call in calls
+        .iter()
+        .filter(|c| c.status == ToolTimelineStatus::Completed)
+    {
         if let Some(name) = call.integration_name() {
             if integrations.insert(name) {
                 parts.push(format!("Used {name} integration"));
@@ -81,7 +104,11 @@ pub(super) fn group(calls: &[NativeToolCall]) -> String {
             parts.push(format!("{verb} {count} {noun}{plural}"));
         }
     }
-    parts.join(" · ")
+    if parts.is_empty() {
+        "Tool calls".into()
+    } else {
+        parts.join(" · ")
+    }
 }
 
 #[cfg(test)]
@@ -124,6 +151,19 @@ mod tests {
         assert_eq!(group(&calls), "Read 2 files · Searched 1 pattern");
         calls[2].status = ToolTimelineStatus::Running;
         assert_eq!(group(&calls), "Running tools · 3 calls");
+    }
+
+    #[test]
+    fn failed_changes_are_never_claimed_as_completed() {
+        let mut edit = call("Edited src/main.rs (+3 -2)", "");
+        edit.diff
+            .push(("src/main.rs".into(), ratatui::style::Color::Reset));
+        edit.status = ToolTimelineStatus::Failed;
+        assert_eq!(single(&edit, true), "Edit src/main.rs");
+        assert_eq!(group(&[call("Read", "README"), edit]), "Read 1 file");
+        let mut integration = call("GitHub integration", "Fetch commit");
+        integration.status = ToolTimelineStatus::Failed;
+        assert_eq!(group(&[integration]), "Tool calls");
     }
 
     #[test]

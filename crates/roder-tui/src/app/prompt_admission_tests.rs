@@ -127,6 +127,9 @@ async fn pending_start_and_accepted_receipt_hold_the_next_prompt() {
     app.start_prepared_prompt(prompt("second")).await;
     assert_eq!(app.pending_turn_requests.len(), 1);
     assert_eq!(app.queued_prompts.len(), 1);
+    let frame = app.native_view_state();
+    assert_eq!(frame.status, "Starting");
+    assert!(frame.status_running);
     replies
         .pop_front()
         .unwrap()
@@ -135,8 +138,12 @@ async fn pending_start_and_accepted_receipt_hold_the_next_prompt() {
     settle(&mut app).await;
     assert!(!app.submit_next_queued_prompt().await);
     assert!(app.active_turn_id.is_none());
+    let frame = app.native_view_state();
+    assert!(frame.working && frame.status_running);
+    assert_eq!(frame.status, "Starting");
     app.prompt_admission
         .note_completed("thread-test", "turn-first");
+    assert!(!app.native_view_state().status_running);
     assert!(app.submit_next_queued_prompt().await);
     assert!(!app.submit_next_queued_prompt().await);
     replies
@@ -225,6 +232,8 @@ async fn rejected_steer_recovers_its_own_payload_without_discarding_later_queue(
     settle(&mut app).await;
 }
 
+#[path = "native_queue_tests.rs"]
+mod native_queue;
 #[path = "prompt_recovery_tests.rs"]
 mod recovery;
 

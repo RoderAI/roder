@@ -6,8 +6,37 @@ impl<C: AppClient> TuiApp<C> {
         command: NativeInput,
         host: &mut NativeSurface,
     ) {
+        // A theme change is independent of the focused dialog or running turn.
+        if let NativeInput::SetTheme(id) = command {
+            self.load_session_theme(&id);
+            return;
+        }
         if matches!(command, NativeInput::CancelDictation) {
             self.voice.cancel();
+            return;
+        }
+        // Background prefetch is independent of any modal that opened in the meantime.
+        if let NativeInput::MoreHistory { thread } = command {
+            if thread == self.thread_id {
+                self.load_older_resume_history();
+            }
+            return;
+        }
+        if let NativeInput::NavigateQuestion {
+            request_id,
+            skip_remaining,
+        } = command
+        {
+            if self.native_panel().is_some_and(|p| {
+                p.question_progress.is_some() && p.request_id.as_ref() == Some(&request_id)
+            }) {
+                if skip_remaining {
+                    self.handle_user_input_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+                        .await;
+                } else if let Some(dialog) = &mut self.user_input_dialog {
+                    dialog.previous();
+                }
+            }
             return;
         }
         if self.confirm_dialog.is_some()
@@ -16,7 +45,25 @@ impl<C: AppClient> TuiApp<C> {
         {
             return;
         }
+        if self.desktop_queue.editing().is_some()
+            && matches!(
+                command,
+                NativeInput::Queue(_, _)
+                    | NativeInput::SteerComposer(_)
+                    | NativeInput::QueueComposer
+                    | NativeInput::TeamMember(_)
+                    | NativeInput::Threads
+                    | NativeInput::Commands
+                    | NativeInput::ToggleDictation
+                    | NativeInput::Suggestion(_)
+            )
+        {
+            return;
+        }
         match command {
+            NativeInput::FinishQueueEdit { id, save } => {
+                self.finish_queue_edit(id, save).await;
+            }
             NativeInput::ToggleDictation if !self.show_palette && self.native_panel().is_none() => {
                 self.toggle_dictation();
             }
@@ -28,7 +75,6 @@ impl<C: AppClient> TuiApp<C> {
             NativeInput::QueueComposer => {
                 self.queue_or_start_current_prompt().await;
             }
-            NativeInput::MoreHistory => self.load_older_resume_history(),
             NativeInput::OpenTool(id) => {
                 if let Some(detail) = self.timeline.detail_for_tool_id(&id) {
                     self.tool_detail_modal = Some(crate::app::ToolDetailModal::new(
@@ -53,20 +99,26 @@ impl<C: AppClient> TuiApp<C> {
                     self.accept_mention();
                 }
             }
-            NativeInput::Queue(id, action) if self.remote_panel.is_attached() => {
-                self.change_desktop_queue(id, action).await
-            }
             NativeInput::Queue(id, action) => {
-                let index = self
-                    .visible_queued_prompts()
-                    .find(|(_, p)| p.client_id == id)
-                    .map(|(i, _)| i);
-                if let Some(i) = index {
-                    match action {
-                        crate::app::NativeQueueAction::Edit => self.edit_queued_prompt_by_index(i),
-                        crate::app::NativeQueueAction::Remove => self.delete_queued_prompt(i),
-                        crate::app::NativeQueueAction::Steer => self.steer_queued_prompt(i),
-                    };
+                if matches!(action, NativeQueueAction::Edit) && self.has_prepared_prompt() {
+                    self.record_error(
+                        "Send or clear the current draft before editing a queued message.".into(),
+                    );
+                } else if self.remote_panel.is_attached() {
+                    self.change_desktop_queue(id, action).await;
+                } else {
+                    self.change_local_queue(id, action);
+                }
+            }
+            NativeInput::PasteImage { extension, bytes } => {
+                match crate::app::tool_timeline::cache_clipboard_image(extension, &bytes) {
+                    Ok(path) => {
+                        let image = crate::app::PromptAttachment::new(path);
+                        if !self.image_attachments.contains(&image) {
+                            self.image_attachments.push(image);
+                        }
+                    }
+                    Err(error) => self.record_error(format!("Paste image: {error}")),
                 }
             }
             NativeInput::AttachFiles(paths) => {
@@ -97,6 +149,7 @@ impl<C: AppClient> TuiApp<C> {
                 text,
                 paths,
             } if thread == self.thread_id && self.composer.is_empty() => {
+                self.mention.popup = None;
                 self.composer.insert_str(text);
                 if self.image_attachments.is_empty() {
                     self.image_attachments
@@ -104,6 +157,7 @@ impl<C: AppClient> TuiApp<C> {
                 }
             }
             NativeInput::SelectComposer if self.native_panel().is_none() && !self.show_palette => {
+                self.mention.popup = None;
                 self.composer.select_all()
             }
             NativeInput::PositionComposer {
@@ -126,6 +180,7 @@ impl<C: AppClient> TuiApp<C> {
                     line.min(u16::MAX as usize) as u16,
                     column.min(u16::MAX as usize) as u16,
                 ));
+                self.update_mention_popup(true).await;
             }
             NativeInput::Suggestion(name)
                 if self
@@ -144,6 +199,7 @@ impl<C: AppClient> TuiApp<C> {
             NativeInput::ClosePicker if self.native_models.picker.is_some() => {
                 self.close_palette();
             }
+            NativeInput::ClosePicker => self.mention.popup = None,
             NativeInput::Models => self.open_native_model_picker("models"),
             NativeInput::Effort => self.open_native_model_picker("effort"),
             NativeInput::Permissions => self.open_native_permissions(),

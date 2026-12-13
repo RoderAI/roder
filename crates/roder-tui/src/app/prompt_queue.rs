@@ -1,147 +1,7 @@
+mod paste;
+
 use super::*;
-
-pub(in crate::app) fn image_attachments_from_paste(text: &str) -> Option<Vec<PromptAttachment>> {
-    let tokens = shell_like_tokens(text);
-    if tokens.is_empty() {
-        return None;
-    }
-    let mut attachments = Vec::new();
-    for token in tokens {
-        let path = image_path_from_token(&token)?;
-        if !attachments
-            .iter()
-            .any(|existing: &PromptAttachment| existing.path() == Some(path.as_path()))
-        {
-            attachments.push(PromptAttachment::new(path));
-        }
-    }
-    (!attachments.is_empty()).then_some(attachments)
-}
-
-pub(in crate::app) fn image_path_from_token(token: &str) -> Option<PathBuf> {
-    let path = if let Some(uri) = token.strip_prefix("file://") {
-        path_from_file_uri(uri)?
-    } else {
-        expand_home_path(token)
-    };
-    is_image_path(&path).then_some(path)
-}
-
-pub(in crate::app) fn path_from_file_uri(uri: &str) -> Option<PathBuf> {
-    let decoded = percent_decode(uri)?;
-    #[cfg(windows)]
-    {
-        let path = decoded.strip_prefix('/').filter(|path| {
-            let bytes = path.as_bytes();
-            bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
-        });
-        Some(PathBuf::from(path.unwrap_or(&decoded)))
-    }
-    #[cfg(not(windows))]
-    {
-        Some(PathBuf::from(decoded))
-    }
-}
-
-pub(in crate::app) fn is_image_path(path: &Path) -> bool {
-    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
-        return false;
-    };
-    let image_ext = matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "png"
-            | "jpg"
-            | "jpeg"
-            | "gif"
-            | "webp"
-            | "bmp"
-            | "tif"
-            | "tiff"
-            | "heic"
-            | "heif"
-            | "avif"
-            | "svg"
-    );
-    if !image_ext {
-        return false;
-    }
-    path.is_absolute()
-        || path.exists()
-        || path.starts_with(".")
-        || path.starts_with("..")
-        || path.to_string_lossy().starts_with('~')
-}
-
-pub(in crate::app) fn shell_like_tokens(text: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut quote = None;
-    let mut chars = text.trim().chars().peekable();
-    while let Some(ch) = chars.next() {
-        match (ch, quote) {
-            ('\\', _) => {
-                if chars.peek().is_some_and(|next| shell_escape_char(*next)) {
-                    let next = chars.next().expect("peeked next shell escape");
-                    current.push(next);
-                } else {
-                    current.push(ch);
-                }
-            }
-            ('\'' | '"', None) => quote = Some(ch),
-            ('\'' | '"', Some(active)) if active == ch => quote = None,
-            (ch, None) if ch.is_whitespace() => {
-                if !current.is_empty() {
-                    tokens.push(std::mem::take(&mut current));
-                }
-            }
-            _ => current.push(ch),
-        }
-    }
-    if !current.is_empty() {
-        tokens.push(current);
-    }
-    tokens
-}
-
-pub(in crate::app) fn shell_escape_char(ch: char) -> bool {
-    ch.is_whitespace() || matches!(ch, '\\' | '\'' | '"')
-}
-
-pub(in crate::app) fn percent_decode(value: &str) -> Option<String> {
-    let bytes = value.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = bytes.get(i + 1).copied()?;
-            let lo = bytes.get(i + 2).copied()?;
-            decoded.push(hex_value(hi)? * 16 + hex_value(lo)?);
-            i += 3;
-        } else {
-            decoded.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(decoded).ok()
-}
-
-pub(in crate::app) fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-pub(in crate::app) fn expand_home_path(value: &str) -> PathBuf {
-    if let Some(stripped) = value.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return PathBuf::from(home).join(stripped);
-    }
-    PathBuf::from(value)
-}
+pub(in crate::app) use paste::{image_attachments_from_paste, is_image_path};
 
 pub(in crate::app) fn image_inputs_from_attachments(
     attachments: &[PromptAttachment],
@@ -214,11 +74,18 @@ pub(in crate::app) fn plural_s(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
-pub(in crate::app) async fn run_shell_command(command: String) -> anyhow::Result<String> {
+pub(in crate::app) async fn run_shell_command(
+    command: String,
+    root: Option<&Path>,
+) -> anyhow::Result<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+    let mut process = Command::new(shell);
+    if let Some(root) = root {
+        process.current_dir(root);
+    }
     let output = tokio::time::timeout(
         Duration::from_secs(120),
-        Command::new(shell).arg("-lc").arg(&command).output(),
+        process.arg("-lc").arg(&command).output(),
     )
     .await
     .map_err(|_| anyhow::anyhow!("timed out after 120s"))??;
@@ -281,6 +148,19 @@ where
     }
 
     pub(in crate::app) fn take_prepared_prompt(&mut self) -> Option<PendingPrompt> {
+        let pending = self.prepare_prompt()?;
+        self.clear_prepared_prompt();
+        Some(pending)
+    }
+
+    pub(super) fn clear_prepared_prompt(&mut self) {
+        self.image_attachments.clear();
+        self.composer = composer_textarea(self.theme);
+        self.slash_command_selection = 0;
+        self.mention.popup = None;
+    }
+
+    pub(super) fn prepare_prompt(&mut self) -> Option<PendingPrompt> {
         let text = composer_text(&self.composer).trim().to_string();
         if text.is_empty() && self.image_attachments.is_empty() {
             return None;
@@ -300,11 +180,8 @@ where
                 return None;
             }
         };
-        let attachments = std::mem::take(&mut self.image_attachments);
-        self.composer = composer_textarea(self.theme);
-        self.slash_command_selection = 0;
-        self.mention.popup = None;
-        let display = transcript_message_with_image_attachments(&text, &attachments);
+        let attachments = &self.image_attachments;
+        let display = transcript_message_with_image_attachments(&text, attachments);
         let message = self
             .roadmap_mode
             .as_ref()
@@ -354,8 +231,43 @@ where
         pending
             .thread_id
             .get_or_insert_with(|| self.focused_thread_id().to_string());
+        // A branch can supply only embedded images, without local file paths.
+        if pending.preview_paths.is_empty()
+            && let Some(image) = pending.images.first()
+            && let Some(path) = super::tool_timeline::cache_inline(image)
+        {
+            pending.preview_paths.push(path);
+        }
         self.queued_prompts.push(pending);
         self.push_event(queue_status(self.queued_prompt_count()));
+    }
+
+    pub(super) fn change_local_queue(&mut self, id: u64, action: NativeQueueAction) -> bool {
+        let position = |id| {
+            self.visible_queued_prompts()
+                .find(|(_, p)| p.client_id == id)
+                .map(|(i, _)| i)
+        };
+        let Some(index) = position(id) else {
+            return false;
+        };
+        match action {
+            NativeQueueAction::Edit => self.edit_queued_prompt_by_index(index),
+            NativeQueueAction::Remove => self.delete_queued_prompt(index),
+            NativeQueueAction::Steer => self.steer_queued_prompt(index),
+            NativeQueueAction::Move { target_id, after } => {
+                // Validate both IDs against the same thread before removing anything.
+                let Some(target) = position(target_id).filter(|&target| target != index) else {
+                    return false;
+                };
+                let destination = target - usize::from(index < target) + usize::from(after);
+                let Some(prompt) = self.queued_prompts.remove(index) else {
+                    return false;
+                };
+                self.queued_prompts.insert(destination, prompt);
+                true
+            }
+        }
     }
 
     pub(in crate::app) fn can_edit_queued_prompt(&self) -> bool {
@@ -445,7 +357,9 @@ where
             }
             return;
         }
-        if let Some(attachments) = image_attachments_from_paste(&text) {
+        if let Some(attachments) =
+            image_attachments_from_paste(&text, self.project.local_dir().as_deref())
+        {
             let mut added = 0usize;
             for attachment in attachments {
                 if !self
@@ -470,7 +384,7 @@ where
     pub(in crate::app) async fn run_shell_command(&mut self, command: String) {
         self.timeline.push_shell(command.clone());
         self.push_event(format!("shell command started: {command}"));
-        let result = if let Some(cwd) = &self.ssh_workspace {
+        let result = if let Some(cwd) = self.project.ssh_path() {
             let response=self.client.send_request(JsonRpcRequest{
                 jsonrpc:"2.0".into(),id:Some(1.into()),method:"command/exec".into(),
                 params:Some(serde_json::json!({"command":["sh","-lc",command],"cwd":cwd,"timeoutMs":120000,"outputBytesCap":16000})),
@@ -481,7 +395,7 @@ where
                 Ok(text)
             })
         } else {
-            run_shell_command(command.clone()).await
+            run_shell_command(command.clone(), self.project.local_dir().as_deref()).await
         };
         match result {
             Ok(output) => {

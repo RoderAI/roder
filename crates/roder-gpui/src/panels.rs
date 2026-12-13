@@ -1,4 +1,5 @@
 use crate::conversation::{key, label};
+use crate::typography;
 use crate::{
     theme,
     workspace::{Workspace, control},
@@ -84,13 +85,13 @@ pub fn confirmation(s: &NativeViewState, cx: &Context<Workspace>) -> Div {
                         .child(
                             label("confirmation-title", p.title.clone())
                                 .flex_none()
-                                .text_size(px(18.))
+                                .text_size(px(typography::TITLE))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
                             label("confirmation-detail", p.description.clone())
                                 .flex_none()
-                                .text_sm()
+                                .text_size(px(typography::PRIMARY))
                                 .text_color(colors.muted),
                         ),
                 )
@@ -116,12 +117,56 @@ pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) 
                 .child(
                     label("panel-title", p.title.clone())
                         .flex_1()
-                        .text_size(px(20.)),
+                        .text_size(px(typography::TITLE))
+                        .font_weight(FontWeight::SEMIBOLD),
                 )
-                .child(control("back", "Back").on_click(
-                    cx.listener(|app, _, _, _| app.event(key(KeyCode::Esc, KeyModifiers::NONE))),
+                .when(p.question_progress.is_none(), |d| {
+                    d.child(control("back", "Back").on_click(
+                        cx.listener(|app, _, _, _| {
+                            app.event(key(KeyCode::Esc, KeyModifiers::NONE))
+                        }),
+                    ))
+                }),
+        );
+    if let Some((current, total)) = p.question_progress
+        && let Some(request_id) = &p.request_id
+    {
+        let navigate = |id, title: &'static str, skip_remaining| {
+            let request_id = request_id.clone();
+            control(id, title).on_click(cx.listener(move |app, _, _, _| {
+                app.send(NativeInput::NavigateQuestion {
+                    request_id: request_id.clone(),
+                    skip_remaining,
+                });
+            }))
+        };
+        body = body.child(
+            div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(typography::UI))
+                        .text_color(colors.muted)
+                        .child(format!("Question {current} of {total}")),
+                )
+                .when(current > 1, |d| {
+                    d.child(navigate("previous", "Previous", false))
+                })
+                .child(navigate(
+                    "skip",
+                    if current == total {
+                        "Skip question"
+                    } else {
+                        "Skip remaining"
+                    },
+                    true,
                 )),
         );
+    }
     if !p.description.is_empty() {
         body = body.child(label("description", p.description.clone()));
     }
@@ -138,7 +183,9 @@ pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) 
                 .border_1()
                 .border_color(colors.border)
                 .cursor_text()
-                .font_family("monospace")
+                .font_family(crate::markdown::MONO)
+                .text_size(px(typography::CODE))
+                .line_height(px(typography::CODE_LINE))
                 .text_color(if value.is_empty() {
                     colors.muted
                 } else {
@@ -153,7 +200,9 @@ pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) 
     }
     for i in 0..p.options.len() {
         body = body.child(option(p, i, cx).when(i == p.selected, |d| {
-            d.bg(colors.selected).text_color(colors.selected_ink)
+            d.bg(colors.selected)
+                .text_color(colors.selected_ink)
+                .font_weight(FontWeight::SEMIBOLD)
         }));
     }
     div()

@@ -78,7 +78,11 @@ pub(in crate::app) fn walk_workspace_files(root: &Path) -> Vec<String> {
 /// Filtered, ranked file matches for `query`. Scores the full path and the
 /// basename (with a bonus) so `cargo` ranks `Cargo.toml` above a deep path that
 /// merely contains the substring.
-pub(in crate::app) fn file_matches(files: &[String], query: &str) -> Vec<MentionMatch> {
+pub(in crate::app) fn file_matches(
+    files: &[String],
+    query: &str,
+    limit: usize,
+) -> Vec<MentionMatch> {
     let query = query.trim();
     let mut scored: Vec<(i32, &String)> = files
         .iter()
@@ -91,7 +95,7 @@ pub(in crate::app) fn file_matches(files: &[String], query: &str) -> Vec<Mention
     });
     scored
         .into_iter()
-        .take(MAX_VISIBLE_MENTIONS)
+        .take(limit)
         .map(|(_, path)| MentionMatch {
             insert: format!("@{path}"),
             title: path.clone(),
@@ -100,7 +104,7 @@ pub(in crate::app) fn file_matches(files: &[String], query: &str) -> Vec<Mention
         .collect()
 }
 
-fn file_score(path: &str, query: &str) -> Option<i32> {
+pub(super) fn file_score(path: &str, query: &str) -> Option<i32> {
     if query.is_empty() {
         return Some(0);
     }
@@ -112,10 +116,11 @@ fn file_score(path: &str, query: &str) -> Option<i32> {
     best
 }
 
-/// Filtered, ranked skill matches for `query`.
-pub(in crate::app) fn skill_matches(
+/// Filtered, ranked skill or plugin matches for `query`.
+pub(in crate::app) fn candidate_matches(
     candidates: &[MentionCandidate],
     query: &str,
+    limit: usize,
 ) -> Vec<MentionMatch> {
     let query = query.trim();
     let mut scored: Vec<(i32, &MentionCandidate)> = candidates
@@ -125,7 +130,7 @@ pub(in crate::app) fn skill_matches(
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
     scored
         .into_iter()
-        .take(MAX_VISIBLE_MENTIONS)
+        .take(limit)
         .map(|(_, candidate)| MentionMatch {
             insert: candidate.insert.clone(),
             title: candidate.title.clone(),

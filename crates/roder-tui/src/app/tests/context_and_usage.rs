@@ -185,6 +185,14 @@ async fn model_picker_selection_updates_global_default_and_current_thread() {
     })
     .await;
 
+    let frame = app.native_view_state();
+    assert_eq!(frame.model, "alternate-mock-model");
+    assert_eq!(frame.reasoning, "none");
+    assert!(
+        frame.messages.is_empty(),
+        "model changes should leave the Flash transcript untouched"
+    );
+
     let initialized: roder_protocol::InitializeResult = decode_response(
         client
             .send_request(JsonRpcRequest {

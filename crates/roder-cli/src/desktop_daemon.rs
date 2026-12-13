@@ -39,7 +39,11 @@ struct Endpoint {
 }
 
 pub fn desktop_workspace_dir() -> Result<PathBuf> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    project_state_dir(&std::env::current_dir()?)
+}
+
+fn project_state_dir(project: &Path) -> Result<PathBuf> {
+    let cwd = project.canonicalize()?;
     let digest = Sha256::digest(cwd.as_os_str().as_encoded_bytes());
     Ok(roder_config::config_dir().join("desktop").join(
         digest
@@ -70,22 +74,28 @@ fn lock(path: &Path) -> Result<File> {
         .open(path)?)
 }
 
-fn config(args: &[String]) -> Result<(crate::CliOptions, roder_config::Config, PathBuf)> {
+fn config(
+    args: &[String],
+    project: &Path,
+) -> Result<(crate::CliOptions, roder_config::Config, PathBuf)> {
     let mut options = parse_cli_options(args)?;
     let cfg = roder_config::load_config()?;
     resolve_effective_backend_and_model(&mut options, &cfg)?;
-    let path = desktop_workspace_dir()?.join(options.backend.id());
+    let path = project_state_dir(project)?.join(options.backend.id());
     private_dir(&path)?;
     Ok((options, cfg, path))
 }
 
 pub(crate) async fn serve(args: &[String]) -> Result<()> {
-    let (options, cfg, dir) = config(args)?;
+    let (options, cfg, dir) = config(args, &std::env::current_dir()?)?;
     let owner = lock(&dir.join("daemon.lock"))?;
     owner
         .try_lock()
         .context("Workspace daemon already running")?;
     let backend = selected_agent_backend(options.backend)?;
+    let resume_backend = backend
+        .as_ref()
+        .is_some_and(|b| b.supports_thread_lifecycle());
     let (runtime, model) = crate::build_runtime_with_config(options.clone(), cfg).await?;
     let mut server =
         AppServer::with_feature_config(runtime, resolve_local_app_server_feature_config()?)
@@ -96,7 +106,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     let server = Arc::new(server);
     let identity =
         agent_node::load_or_generate_identity(&dir.join("client"), "Roder Flash client")?;
-    let pairing = pairing::DaemonPairing::new(server.clone()).await?;
+    let pairing = pairing::DaemonPairing::new(server.clone(), &dir).await?;
     let controller = agent_node::server::serve_agent_node_with_control(
         server.clone(),
         AgentNodeOptions {
@@ -127,8 +137,12 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     serde_json::to_writer(&mut file, &info)?;
     file.flush()?;
     file.persist(dir.join("endpoint.json"))?;
-    let replacement =
-        upgrade::wait(&dir, info.build.as_deref(), &server, &controller, &pairing).await?;
+    // Admit queued turns only while the daemon is serving. Never start another
+    // follow-up during shutdown or after releasing the workspace lock.
+    let replacement = tokio::select! {
+        result = upgrade::wait(&dir, info.build.as_deref(), &server, &controller, &pairing) => result?,
+        result = pairing.queue.run(resume_backend) => { result?; None }
+    };
     controller.stop().await?;
     server.shutdown_terminal_backends().await?;
     server.drain_runtime(Duration::from_secs(10)).await;
@@ -154,7 +168,11 @@ async fn connect(dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
     Ok((client, info))
 }
 
-async fn ensure_server(args: &[String], dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
+async fn ensure_server(
+    args: &[String],
+    dir: &Path,
+    project: &Path,
+) -> Result<(RemoteAppClient, Endpoint)> {
     if let Some(build) = upgrade::managed_build() {
         upgrade::request(dir, &build).await?;
     }
@@ -165,6 +183,7 @@ async fn ensure_server(args: &[String], dir: &Path) -> Result<(RemoteAppClient, 
     }
     let mut command = Command::new(std::env::current_exe()?);
     command
+        .current_dir(project)
         .args(["app-server", "--daemon"])
         .args(args)
         .stdin(Stdio::null())
@@ -218,10 +237,18 @@ pub async fn attach_desktop_tab(
     tab: usize,
     ssh_target: Option<String>,
 ) -> Result<()> {
+    // Each local project is attached independently. Never chdir the shared
+    // Flash process while an existing thread may still be working.
+    let project = match surface.local_project() {
+        Some(root) => root
+            .canonicalize()
+            .with_context(|| format!("Opening {}", root.display()))?,
+        None => std::env::current_dir()?,
+    };
     let mut resume = None;
     let mut roadmap = None;
     if let Some((backend, thread, location)) = saved {
-        let (current, _, _) = config(&args)?;
+        let (current, _, _) = config(&args, &project)?;
         if current.backend.id() != backend {
             args = crate::backend_relaunch::relaunch_args(&args, &backend, None);
             if backend == "roder" {
@@ -240,15 +267,15 @@ pub async fn attach_desktop_tab(
         });
     }
     loop {
-        let (options, _, dir) = config(&args)?;
+        let (options, _, dir) = config(&args, &project)?;
         let (client, info, remote_cwd) = if let Some(target) = &ssh_target {
             let (client, info, cwd, branch) =
                 ssh::connect_remote(target, options.backend.id()).await?;
             surface.branch = branch;
             (client, info, Some(cwd))
         } else {
-            let (client, info) = ensure_server(&args, &dir).await?;
-            surface.branch = ssh::current_branch().await;
+            let (client, info) = ensure_server(&args, &dir, &project).await?;
+            surface.branch = ssh::current_branch(&project).await;
             (client, info, None)
         };
         if args.iter().any(|arg| arg == "--chrome")
@@ -275,8 +302,7 @@ pub async fn attach_desktop_tab(
                 format!("gpui-{tab}"),
             );
             let app =
-                TuiApp::new_in_workspace(recorded, model, startup, None, remote_cwd.as_deref())
-                    .await?;
+                project_app(recorded, model, startup, &project, remote_cwd.as_deref()).await?;
             run_tab(
                 &mut surface,
                 client,
@@ -287,11 +313,11 @@ pub async fn attach_desktop_tab(
             )
             .await?
         } else {
-            let app = TuiApp::new_in_workspace(
+            let app = project_app(
                 client.clone(),
                 model,
                 startup,
-                None,
+                &project,
                 remote_cwd.as_deref(),
             )
             .await?;
@@ -308,6 +334,19 @@ pub async fn attach_desktop_tab(
         if switch.backend == AgentBackendChoice::Roder && switch.model_ref.is_none() {
             args.extend(["--backend".into(), "roder".into()]);
         }
+    }
+}
+
+async fn project_app<C: roder_app_server::AppClient>(
+    client: C,
+    model: String,
+    startup: TuiStartup,
+    local: &Path,
+    remote: Option<&str>,
+) -> Result<TuiApp<C>> {
+    match remote {
+        Some(path) => TuiApp::new_in_workspace(client, model, startup, None, Some(path)).await,
+        None => TuiApp::new_in_local_project(client, model, startup, local).await,
     }
 }
 
@@ -361,4 +400,26 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
     anyhow::bail!(
         "Install Roder Flash.app or place roder-gpui on PATH to open the native workspace"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flash_project_daemon_state_uses_canonical_path() {
+        let parent = tempfile::tempdir().unwrap();
+        let a = parent.path().join("one/repo");
+        let b = parent.path().join("two/repo");
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        assert_ne!(
+            project_state_dir(&a).unwrap(),
+            project_state_dir(&b).unwrap()
+        );
+        assert_eq!(
+            project_state_dir(&a).unwrap(),
+            project_state_dir(&a.join("../repo")).unwrap()
+        );
+    }
 }

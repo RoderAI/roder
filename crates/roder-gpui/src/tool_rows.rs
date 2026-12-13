@@ -1,7 +1,9 @@
 //! Native transcript disclosures for individual calls and contiguous tool activity.
 mod details;
+mod patch;
 mod summary;
 use crate::icons::{Icon, Tip};
+use crate::typography;
 use crate::{
     theme::{self, ChromeColors},
     workspace::Workspace,
@@ -26,7 +28,7 @@ pub fn activity(
         .min_w_0()
         .flex()
         .flex_col()
-        .text_size(px(14.));
+        .text_size(px(typography::PRIMARY));
     if calls.len() == 1 {
         return body.child(call_row(&calls[0], row, message, colors, app, window, cx));
     }
@@ -63,7 +65,7 @@ pub fn activity(
 fn call_row(
     call: &NativeToolCall,
     row: usize,
-    message: &NativeMessage,
+    message: &std::sync::Arc<NativeMessage>,
     colors: ChromeColors,
     app: &Workspace,
     window: &mut Window,
@@ -94,7 +96,8 @@ fn call_row(
             .max_h(px(240.))
             .overflow_y_scroll()
             .font_family(crate::markdown::MONO)
-            .text_size(px(12.))
+            .text_size(px(typography::CODE))
+            .line_height(px(typography::CODE_LINE))
             .text_color(colors.muted);
         if !nested && call.integration_name().is_some() {
             detail = detail.child(
@@ -103,15 +106,8 @@ fn call_row(
                     .child(summary::single(call, true)),
             );
         }
-        for (i, (text, ink)) in call.diff.iter().enumerate() {
-            detail = detail.child(
-                div()
-                    .id(("diff-line", i))
-                    .role(Role::Label)
-                    .aria_label(text.clone())
-                    .text_color(rgb(theme::color(*ink, 0xb3bac5)))
-                    .child(text.clone()),
-            );
+        if !call.diff.is_empty() {
+            detail = detail.child(patch::view(call, message, row, colors, app, window, cx));
         }
         detail = detail.child(details::render(call, images, row, colors, app, window, cx));
         if call.shell {
@@ -179,7 +175,7 @@ fn trigger(
         .flex()
         .items_center()
         .gap(px(6.))
-        .text_size(px(14.))
+        .text_size(px(typography::PRIMARY))
         .text_color(colors.muted)
         .cursor_pointer()
         .rounded_md()
@@ -194,7 +190,7 @@ fn trigger(
             d.child(
                 div()
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_size(px(typography::SMALL))
                     .text_color(ink)
                     .child(state),
             )

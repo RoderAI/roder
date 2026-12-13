@@ -1,43 +1,26 @@
 //! Pointer selection over shaped transcript blocks, including wrapped Markdown.
 use crate::workspace::Workspace;
 use gpui::{prelude::*, *};
-use std::{cell::RefCell, collections::BTreeMap, ops::Range};
+use roder_tui::NativeMessage;
+use std::{ops::Range, sync::Arc};
 
 pub type BlockId = (usize, usize);
 type Position = (BlockId, usize);
-
-struct Block {
-    text: String,
-    // Keep offsets in displayed UTF-8 bytes, but omit generated link arrows on copy.
-    decorations: Vec<Range<usize>>,
-}
-
-impl Block {
-    fn selected_text(&self, range: Range<usize>) -> Option<String> {
-        let mut text = self.text.get(range.clone())?.to_owned();
-        for decoration in self.decorations.iter().rev() {
-            let start = decoration.start.max(range.start);
-            let end = decoration.end.min(range.end);
-            if start < end {
-                text.replace_range(start - range.start..end - range.start, "");
-            }
-        }
-        (!text.is_empty()).then_some(text)
-    }
-}
 
 #[derive(Default)]
 pub struct Selection {
     anchor: Option<Position>,
     head: Option<Position>,
-    blocks: RefCell<BTreeMap<BlockId, Block>>,
 }
+
 impl Selection {
-    pub fn begin_frame(&self) {
-        let selection = self.anchor.zip(self.head).filter(|(a, b)| a != b);
-        self.blocks.borrow_mut().retain(|id, _| {
-            selection.is_some_and(|(a, b)| a.0.min(b.0) <= *id && *id <= a.0.max(b.0))
-        });
+    pub fn prepend(&mut self, rows: usize) {
+        if rows == 0 || self.anchor.is_none() {
+            return;
+        }
+        for ((row, _), _) in self.anchor.iter_mut().chain(self.head.iter_mut()) {
+            *row += rows;
+        }
     }
     pub fn clear(&mut self) {
         self.anchor = None;
@@ -57,32 +40,63 @@ impl Selection {
         let right = if id == end.0 { end.1.min(len) } else { len };
         (left < right).then_some(left..right)
     }
-    pub fn copy(&self) -> Option<String> {
-        let mut parts = Vec::new();
-        for (id, block) in self.blocks.borrow().iter() {
-            if let Some(range) = self.span(*id, block.text.len())
-                && let Some(part) = block.selected_text(range)
-            {
-                parts.push(part);
+    /// Recreate the same text runs as the renderer on demand. A Shift-click
+    /// can span thousands of rows that the virtual list has never painted.
+    pub fn copy(&self, messages: &[Arc<NativeMessage>]) -> Option<String> {
+        let (a, b) = self.anchor.zip(self.head)?;
+        let ((first, _), _) = a.min(b);
+        let (last, _) = a.max(b);
+        let mut result = String::new();
+        for (offset, message) in messages.get(first..=last.0)?.iter().enumerate() {
+            let mut index = 0;
+            let mut append = |text: &str, separator: &str, decorations: &[Range<usize>]| {
+                let id = (first + offset, index);
+                index += 1;
+                let Some(range) = self.span(id, text.len()) else {
+                    if text.is_empty() && !result.is_empty() && id < last {
+                        // Preserve empty cells between the endpoints.
+                        result.push_str(separator);
+                    }
+                    return;
+                };
+                let Some(part) = text.get(range.clone()) else {
+                    return;
+                };
+                let prev = result.len();
+                if !result.is_empty() {
+                    result.push_str(separator);
+                }
+                let start = result.len();
+                result.push_str(part);
+                for decoration in decorations.iter().rev() {
+                    let left = decoration.start.max(range.start);
+                    let right = decoration.end.min(range.end);
+                    if left < right {
+                        result.replace_range(
+                            start + left - range.start..start + right - range.start,
+                            "",
+                        );
+                    }
+                }
+                if result.len() == start {
+                    result.truncate(prev);
+                }
+            };
+            if matches!(message.role, "Roder" | "Plan") {
+                crate::markdown::copy_blocks(&message.text, append);
+            } else if message.tools.is_empty() && !message.text.is_empty() {
+                append(&message.text, "\n", &[]);
             }
         }
-        (!parts.is_empty()).then(|| parts.join("\n"))
+        (!result.is_empty()).then_some(result)
     }
     pub fn highlights(
         &self,
         id: BlockId,
         text: &str,
         runs: Vec<(Range<usize>, HighlightStyle)>,
-        decorations: Vec<Range<usize>>,
         accent: Rgba,
     ) -> Vec<(Range<usize>, HighlightStyle)> {
-        self.blocks.borrow_mut().insert(
-            id,
-            Block {
-                text: text.into(),
-                decorations,
-            },
-        );
         let Some(sel) = self
             .span(id, text.len())
             .filter(|r| text.get(r.clone()).is_some())
@@ -118,6 +132,7 @@ impl Selection {
 }
 
 pub fn selectable(
+    row: Div,
     id: BlockId,
     text_len: usize,
     layout: TextLayout,
@@ -133,8 +148,7 @@ pub fn selectable(
         )
     };
     let down = at.clone();
-    div()
-        .cursor_text()
+    row.cursor_text()
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |app, e: &MouseDownEvent, _, cx| {
@@ -158,26 +172,81 @@ pub fn selectable(
 }
 #[cfg(test)]
 mod tests {
-    use super::Selection;
-    use gpui::rgb;
+    use super::{Arc, NativeMessage, Selection};
+    use ratatui::style::Color;
+
+    fn message(role: &'static str, text: &str) -> Arc<NativeMessage> {
+        Arc::new(NativeMessage {
+            role,
+            text: text.into(),
+            detail: None,
+            color: Color::Reset,
+            tools: vec![],
+            images: vec![],
+        })
+    }
 
     #[test]
-    fn copy_omits_only_the_inserted_decorations_in_either_direction() {
-        let mut selection = Selection::default();
-        let text = "↗ café↗ + docs↗.";
-        let a = "↗ café".len();
-        let b = "↗ café↗ + docs".len();
-        let id = (0, 0);
-        selection.highlights(id, text, vec![], vec![a..a + 3, b..b + 3], rgb(0));
-        let start = (id, 0);
-        let end = (id, text.len());
+    fn selection_moves_with_the_anchor_when_history_arrives() {
+        let mut selection = Selection {
+            anchor: Some(((4, 0), 6)),
+            head: Some(((4, 0), 0)),
+        };
+        selection.prepend(78);
+        let mut messages = vec![message("You", "earlier"); 82];
+        messages.push(message("Roder", "pinned"));
+        assert_eq!(selection.copy(&messages).as_deref(), Some("pinned"));
+        assert_eq!(selection.head, Some(((82, 0), 0)));
+    }
+
+    #[test]
+    fn copy_omits_only_generated_arrows_in_either_direction() {
+        let messages = [message(
+            "Roder",
+            "↗ [café](https://example.org) + [docs](https://example.com).",
+        )];
+        let start = ((0, 0), 0);
+        let end = ((0, 0), usize::MAX);
         for (from, to) in [(start, end), (end, start)] {
-            selection.anchor = Some(from);
-            selection.head = Some(to);
-            assert_eq!(selection.copy().as_deref(), Some("↗ café + docs."));
+            let selection = Selection {
+                anchor: Some(from),
+                head: Some(to),
+            };
+            assert_eq!(selection.copy(&messages).as_deref(), Some("↗ café + docs."));
         }
-        selection.anchor = Some((id, a));
-        selection.head = Some((id, a + 3));
-        assert_eq!(selection.copy(), None);
+        let a = "↗ café".len();
+        let selection = Selection {
+            anchor: Some(((0, 0), a)),
+            head: Some(((0, 0), a + "\u{202f}↗\u{fe0e}".len())),
+        };
+        assert_eq!(selection.copy(&messages), None);
+    }
+
+    #[test]
+    fn distant_selection_includes_never_mounted_messages_in_order() {
+        let mut messages = vec![message("You", "skip begin")];
+        messages.extend(vec![message("Roder", "**middle**"); 1_000]);
+        messages.push(message(
+            "Roder",
+            "1. Measure\n\n|Metric||Value|\n|---|---|---|\n|Time||1 ms|\n\n```\ncode\n```",
+        ));
+        messages.push(message("You", "end skip"));
+        let selection = Selection {
+            anchor: Some(((1_002, 0), 3)),
+            head: Some(((0, 0), 5)),
+        };
+        let copied = selection.copy(&messages).unwrap();
+        assert_eq!(
+            copied,
+            format!(
+                "begin\n{}1. Measure\nMetric\t\tValue\nTime\t\t1 ms\ncode\nend",
+                "middle\n".repeat(1_000)
+            )
+        );
+        let cell = Selection {
+            anchor: Some(((1_001, 7), 4)),
+            head: Some(((1_001, 6), 0)),
+        };
+        assert_eq!(cell.copy(&messages).as_deref(), Some("1 ms"));
     }
 }

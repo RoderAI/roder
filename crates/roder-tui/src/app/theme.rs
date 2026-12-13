@@ -254,13 +254,10 @@ impl Theme {
     /// Same as [`Self::for_terminal`] but layers any active CSS theme found in
     /// the user's `~/.roder/themes/` directory, the project-local
     /// `.roder/themes/` directory, or the repo's `themes/` directory.
-    pub(in crate::app) fn for_terminal_themed() -> Self {
+    pub(in crate::app) fn for_terminal_themed(directories: &[PathBuf]) -> Self {
         let base = Self::for_terminal();
         let configured = crate::theme::discovery::configured_active_theme();
-        match crate::theme::load_active_theme(
-            &crate::theme::discovery::default_directories(),
-            configured.as_deref(),
-        ) {
+        match crate::theme::load_active_theme(directories, configured.as_deref()) {
             Some(overrides) => base.apply_overrides(&overrides),
             None => base,
         }

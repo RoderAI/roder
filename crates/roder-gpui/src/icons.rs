@@ -1,5 +1,6 @@
 //! Monochrome vector controls. GPUI caches each path and tints it for the active theme.
 use crate::theme::ChromeColors;
+use crate::typography;
 use gpui::{prelude::*, *};
 
 pub(crate) struct Tip(pub String, pub ChromeColors);
@@ -13,7 +14,7 @@ impl Render for Tip {
             .max_w(px(440.))
             .bg(self.1.panel)
             .text_color(self.1.ink)
-            .text_sm()
+            .text_size(px(typography::UI))
             .child(self.0.clone())
     }
 }
@@ -23,13 +24,30 @@ pub(crate) enum Icon {
     Plus,
     Close,
     Folder,
+    Terminal,
     Threads,
+    Sidebar,
+    Refresh,
+    Bookmark,
+    Bookmarked,
+    Bookmarks,
     Commands,
+    Theme,
     Shield,
+    Question,
     Mic,
     Stop,
     Send,
     Queue,
+    Queued,
+    TurnRight,
+    More,
+    Pencil,
+    First,
+    Up,
+    Down,
+    Grip,
+    Trash,
     Steer,
     Bolt,
     Chevron,
@@ -37,6 +55,9 @@ pub(crate) enum Icon {
     Search,
     Check,
     Model,
+    Skill,
+    Mention,
+    File,
     Tool,
 }
 
@@ -51,12 +72,30 @@ impl Icon {
         let data = match self {
             Self::Plus => line!("M4 12H20M12 4V20"),
             Self::Close => line!("M6 6L18 18M6 18L18 6"),
+            Self::Question => line!(
+                "M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14M12 17v.1"
+            ),
+            Self::Terminal => line!("M4 5L11 12L4 19M13 19H21"),
             Self::Folder => {
                 line!("M4 5H9L12 8H20Q22 8 22 10V17Q22 20 19 20H5Q2 20 2 17V7Q2 5 4 5ZM2 11H22")
             }
             Self::Threads => line!("M3 3V8H8M3 8A9.2 9.2 0 1 1 3 15M12 7V12L15 14"),
+            Self::Sidebar => line!(
+                "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM9 4V20M5.2 8H5.8M5.2 11H5.8"
+            ),
+            Self::Refresh => {
+                line!("M21 4V10H15M20.5 10A8.8 8.8 0 0 0 4 8M3 20V14H9M3.5 14A8.8 8.8 0 0 0 20 16")
+            }
+            Self::Bookmark => line!("M5 21V5Q5 3 7 3H17Q19 3 19 5V21L12 16.5Z"),
+            Self::Bookmarked => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="black" d="M4.5 21V5Q4.5 2 7.5 2H16.5Q19.5 2 19.5 5V21Q19.5 22.4 18.2 21.6L12 17.5L5.8 21.6Q4.5 22.4 4.5 21Z"/></svg>"#
+            }
+            Self::Bookmarks => line!("M3 22V8Q3 6 5 6H14Q16 6 16 8V22L9.5 18ZM8 2H18Q21 2 21 5V17"),
             Self::Commands => line!(
                 "M9 9H6A3 3 0 1 1 9 6V18A3 3 0 1 1 6 15H18A3 3 0 1 1 15 18V6A3 3 0 1 1 18 9H9Z"
+            ),
+            Self::Theme => line!(
+                "M12 2a10 10 0 1 0 0 20c1.8 0 2.6-1.8 1.6-3.1l-.7-1c-1.1-1.6.1-3.9 2.1-3.9h2c3.1 0 5-1.9 5-4.7C22 5.4 17.3 2 12 2ZM6.5 12h.2M8.5 8h.2M13 6.5h.2M17 9h.2"
             ),
             Self::Shield => {
                 line!("M12 2Q16 5 20 5.5V11C20 16 17 19 12 22C7 19 4 16 4 11V5.5Q8 5 12 2Z")
@@ -69,6 +108,21 @@ impl Icon {
             }
             Self::Send => line!("M12 20V4M4.5 11.5L12 4L19.5 11.5"),
             Self::Queue => line!("M3 6H19M3 12H12M3 18H10M18 13V21M14 17H22"),
+            Self::Queued => line!("M3 3V16Q3 20 7 20H21M18 17L21 20L18 23M9 6H20M9 12H16"),
+            Self::TurnRight => line!("M3 5V10Q3 13 6 13H21M16 8L21 13L16 18"),
+            Self::More => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path stroke="black" stroke-width="3.2" stroke-linecap="round" d="M5 12h.1M12 12h.1M19 12h.1"/></svg>"#
+            }
+            Self::Pencil => line!("M4 15L16 3Q17 2 18 3L21 6Q22 7 21 8L9 20L3 21ZM14 5L19 10"),
+            Self::First => line!("M5 4H19M5 15L12 8L19 15M12 8V21"),
+            Self::Up => line!("M12 20V4M4.5 11.5L12 4L19.5 11.5"),
+            Self::Down => line!("M12 4V20M4.5 12.5L12 20L19.5 12.5"),
+            Self::Grip => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path stroke="black" stroke-width="3.4" stroke-linecap="round" d="M8 5h.1M16 5h.1M8 12h.1M16 12h.1M8 19h.1M16 19h.1"/></svg>"#
+            }
+            Self::Trash => line!(
+                "M3.5 6H20.5M9 6V4Q9 2.5 10.5 2.5H13.5Q15 2.5 15 4V6M5.5 6L6.5 19Q6.7 21 8.5 21H15.5Q17.3 21 17.5 19L18.5 6M10 10V17M14 10V17"
+            ),
             Self::Steer => {
                 line!("M4 18H7C13 18 10 6 16 6H21M16 1.5L21 6L16 10.5M12 15Q14 18 18 18H20")
             }
@@ -78,6 +132,15 @@ impl Icon {
             Self::Search => line!("M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21"),
             Self::Check => line!("M4 12L10 18L20 6"),
             Self::Model => line!("M12 2L21 7V17L12 22L3 17V7ZM3 7L12 12L21 7M12 12V22"),
+            Self::Skill => line!(
+                "M12 2L20 6.5V17.5L12 22L4 17.5V6.5ZM4 6.5L12 11L20 6.5M12 11V22M4 12L12 16.5L20 12"
+            ),
+            Self::Mention => line!(
+                "M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M16 8V13A3 3 0 0 0 22 13V12A10 10 0 1 0 17 20.66"
+            ),
+            Self::File => line!(
+                "M14 2H6A2 2 0 0 0 4 4V20A2 2 0 0 0 6 22H18A2 2 0 0 0 20 20V8L14 2ZM14 2V8H20M8 13H16M8 17H13"
+            ),
             Self::Tool => line!("M5 7L1.5 12L5 17M15 5L9 19M19 7L22.5 12L19 17"),
         };
         let size = match self {

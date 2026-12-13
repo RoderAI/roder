@@ -1,104 +1,185 @@
 use super::{TimelineItemKind, TimelineState};
+use crate::app::Theme;
 use crate::app::{NativeMessage, NativeToolCall};
+use std::{ops::Range, sync::Arc};
+
+type Rows = Arc<[Arc<NativeMessage>]>;
+
+// One snapshot per timeline. Scrolling and editing the composer share the
+// entire slice. Paging and live deltas only format the changed ends, including
+// the tool group touching each boundary. Old frames keep immutable rows.
+#[derive(Debug)]
+pub(super) struct Snapshot {
+    theme: Theme,
+    rows: Rows,
+    // Source item index of each grouped, visible row before any pending prepend.
+    starts: Vec<usize>,
+    prepended: usize,
+    dirty_from: Option<usize>,
+}
+
+impl Snapshot {
+    pub(super) fn invalidate_from(&mut self, index: usize) {
+        self.dirty_from = Some(self.dirty_from.map_or(index, |old| old.min(index)));
+    }
+
+    pub(super) fn prepend(&mut self, count: usize) {
+        self.prepended += count;
+        self.dirty_from = self.dirty_from.map(|i| i + count);
+    }
+
+    fn reusable(&self) -> Range<usize> {
+        let start = usize::from(
+            self.prepended > 0 && self.rows.first().is_some_and(|r| !r.tools.is_empty()),
+        );
+        let end = self.dirty_from.map_or(self.rows.len(), |dirty| {
+            self.starts
+                .partition_point(|&i| i + self.prepended < dirty)
+                .saturating_sub(1)
+        });
+        start..end
+    }
+}
+
 impl TimelineState {
-    pub(in crate::app) fn native_messages(&self, theme: crate::app::Theme) -> Vec<NativeMessage> {
+    pub(in crate::app) fn native_messages(&self, theme: Theme) -> Rows {
+        let mut cache = self.native_cache.lock().unwrap();
+        let prior = cache.as_ref().filter(|s| s.theme == theme);
+        if let Some(s) = prior
+            && s.prepended == 0
+            && s.dirty_from.is_none()
+        {
+            return s.rows.clone();
+        }
+        let mut starts = Vec::new();
+        let mut rows = Vec::new();
+        let mut suffix = 0;
+        if let Some(s) = prior
+            && let keep = s.reusable()
+            && !keep.is_empty()
+        {
+            let prefix = s.starts[keep.start] + s.prepended;
+            if s.prepended > 0 {
+                self.build_native_rows(theme, 0..prefix, &mut starts, &mut rows);
+            }
+            starts.extend(s.starts[keep.clone()].iter().map(|i| *i + s.prepended));
+            rows.extend_from_slice(&s.rows[keep.clone()]);
+            suffix = s
+                .starts
+                .get(keep.end)
+                .map_or(self.items.len(), |i| *i + s.prepended);
+        }
+        self.build_native_rows(theme, suffix..self.items.len(), &mut starts, &mut rows);
+        let rows: Rows = rows.into();
+        *cache = Some(Snapshot {
+            theme,
+            rows: rows.clone(),
+            starts,
+            dirty_from: None,
+            prepended: 0,
+        });
+        rows
+    }
+
+    fn build_native_rows(
+        &self,
+        theme: Theme,
+        range: Range<usize>,
+        starts: &mut Vec<usize>,
+        rows: &mut Vec<Arc<NativeMessage>>,
+    ) {
         use TimelineItemKind::*;
-        self.items
-            .iter()
-            .enumerate()
-            .filter_map(|(index, item)| {
-                let (role, text, detail) = match &item.kind {
-                    User(t, _) => ("You", t.clone(), None),
-                    Assistant(m) => ("Roder", m.text.clone(), None),
-                    Reasoning(_) if theme.hide_thinking => return None,
-                    Reasoning(m) => ("Reasoning", m.text.clone(), None),
-                    Error(t) => ("Error", t.clone(), None),
-                    Shell(t) => ("Shell", t.clone(), None),
-                    ShellOutput(t) => ("Output", t.clone(), None),
-                    ResumeNotice(_) => return None,
-                    System(t) => ("System", t.clone(), None),
-                    Tool(_) => ("Tool", String::new(), None),
-                    TurnCompleted(t) => (
-                        "Turn",
-                        format!(
-                            "Completed in {:.1}s · {} input · {} output tokens",
-                            t.elapsed.as_secs_f32(),
-                            t.input_tokens,
-                            t.output_tokens
-                        ),
-                        None,
+        let mut group: Option<NativeMessage> = None;
+        for index in range {
+            let item = &self.items[index];
+            let (role, text, detail) = match &item.kind {
+                User(t, _) => ("You", t.clone(), None),
+                Assistant(m) => ("Roder", m.text.clone(), None),
+                // Flash displays these in its controls and status line.
+                // Skip them before grouping tools and indexing messages.
+                Reasoning(_) | TerminalNotice(_) => continue,
+                Error(t) => ("Error", t.clone(), None),
+                Shell(t) => ("Shell", t.clone(), None),
+                ShellOutput(t) => ("Output", t.clone(), None),
+                System(t) => ("System", t.clone(), None),
+                Tool(_) => ("Tool", String::new(), None),
+                TurnCompleted(t) => (
+                    "Turn",
+                    format!(
+                        "Completed in {:.1}s · {} input · {} output tokens",
+                        t.elapsed.as_secs_f32(),
+                        t.input_tokens,
+                        t.output_tokens
                     ),
-                    SubagentTrace(t) => {
-                        ("Agent", t.summary.title.clone(), Some(t.items.join("\n")))
-                    }
-                    PlanReview(t) => (
-                        "Plan",
-                        format!("{} · {:?}", t.review.title, t.review.status),
-                        Some(
-                            t.review
-                                .steps
-                                .iter()
-                                .map(|step| {
-                                    format!(
-                                        "{} {}",
-                                        if step.completed { "✓" } else { "○" },
-                                        step.title
-                                    )
-                                })
-                                .chain(std::iter::once(t.review.markdown.clone()))
-                                .chain(t.review.comments.iter().map(|c| c.body.clone()))
-                                .collect::<Vec<_>>()
-                                .join("\n"),
-                        ),
+                    None,
+                ),
+                SubagentTrace(t) => ("Agent", t.summary.title.clone(), Some(t.items.join("\n"))),
+                PlanReview(t) => (
+                    "Plan",
+                    format!("{} · {:?}", t.review.title, t.review.status),
+                    Some(
+                        t.review
+                            .steps
+                            .iter()
+                            .map(|step| {
+                                format!("{} {}", if step.completed { "✓" } else { "○" }, step.title)
+                            })
+                            .chain(std::iter::once(t.review.markdown.clone()))
+                            .chain(t.review.comments.iter().map(|c| c.body.clone()))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
                     ),
-                };
-                let images = match &item.kind {
-                    User(_, paths) => paths.clone(),
-                    Tool(t) if matches!(t.status, super::ToolTimelineStatus::Completed) => {
-                        super::tool_image_paths(
-                            &self.image_origin,
-                            &t.entry.name,
-                            &t.entry.arguments,
-                            t.output.as_deref(),
-                        )
-                    }
-                    _ => self.image_previews.paths(index),
-                };
-                Some(NativeMessage {
-                    tools: match &item.kind {
-                        Tool(t) => vec![t.native_call(theme, images.len())],
-                        _ => Vec::new(),
-                    },
-                    color: match &item.kind {
-                        Error(_) => theme.error,
-                        Shell(_) | ShellOutput(_) => theme.shell,
-                        Reasoning(_) => theme.thinking,
-                        Tool(t) if matches!(t.status, super::ToolTimelineStatus::Running) => {
-                            theme.tool_running
-                        }
-                        Tool(_) => theme.tool,
-                        TurnCompleted(_) | System(_) => theme.muted,
-                        _ => theme.text,
-                    },
-                    role,
-                    text,
-                    detail,
-                    images,
-                })
-            })
-            .fold(Vec::<NativeMessage>::new(), |mut rows, mut message| {
-                if !message.tools.is_empty()
-                    && message.images.is_empty()
-                    && let Some(previous) = rows.last_mut()
-                    && !previous.tools.is_empty()
-                    && previous.images.is_empty()
-                {
-                    previous.tools.append(&mut message.tools);
-                } else {
-                    rows.push(message);
+                ),
+            };
+            let images = match &item.kind {
+                User(_, paths) => paths.clone(),
+                Tool(t) if matches!(t.status, super::ToolTimelineStatus::Completed) => {
+                    super::tool_image_paths(
+                        &self.image_origin,
+                        &t.entry.name,
+                        &t.entry.arguments,
+                        t.output.as_deref(),
+                    )
                 }
-                rows
-            })
+                _ => self.image_previews.paths(index),
+            };
+            let mut message = NativeMessage {
+                tools: match &item.kind {
+                    Tool(t) => vec![t.native_call(theme, images.len())],
+                    _ => Vec::new(),
+                },
+                color: match &item.kind {
+                    Error(_) => theme.error,
+                    Shell(_) | ShellOutput(_) => theme.shell,
+                    Tool(t) if matches!(t.status, super::ToolTimelineStatus::Running) => {
+                        theme.tool_running
+                    }
+                    Tool(_) => theme.tool,
+                    TurnCompleted(_) | System(_) => theme.muted,
+                    _ => theme.text,
+                },
+                role,
+                text,
+                detail,
+                images,
+            };
+            if !message.tools.is_empty()
+                && message.images.is_empty()
+                && let Some(previous) = group.as_mut()
+                && !previous.tools.is_empty()
+                && previous.images.is_empty()
+            {
+                previous.tools.append(&mut message.tools);
+            } else {
+                if let Some(complete) = group.replace(message) {
+                    rows.push(Arc::new(complete));
+                }
+                starts.push(index);
+            }
+        }
+        if let Some(complete) = group {
+            rows.push(Arc::new(complete));
+        }
     }
 }
 

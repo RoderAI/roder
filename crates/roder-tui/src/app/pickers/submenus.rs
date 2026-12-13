@@ -191,7 +191,7 @@ where
     pub(in crate::app) async fn open_resume_submenu(&mut self) {
         self.provider_popup_screen = ProviderPopupScreen::Resume;
         self.provider_menu_filter.clear();
-        match thread_resume::threads_list(&self.client).await {
+        match thread_resume::threads_list(&self.client, self.project_cwd()).await {
             Ok(threads) => {
                 self.provider_menu_items = threads
                     .into_iter()
@@ -226,7 +226,7 @@ where
         }
         self.provider_popup_screen = ProviderPopupScreen::Themes;
         self.provider_menu_filter.clear();
-        let directories = crate::theme::discovery::default_directories();
+        let directories = self.project.theme_directories();
         let entries = crate::theme::discover_themes(&directories);
         self.provider_menu_items = entries
             .iter()

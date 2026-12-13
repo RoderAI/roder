@@ -18,7 +18,7 @@ where
         let params = SkillsListParams {
             workspace_id: self.workspace_id.clone(),
             root_id: self.root_id.clone(),
-            cwd: self.ssh_workspace.clone().or_else(|| {
+            cwd: self.project_cwd().map(str::to_owned).or_else(|| {
                 self.workspace_id
                     .as_ref()
                     .and_then(|_| std::env::current_dir().ok())

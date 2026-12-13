@@ -83,7 +83,7 @@ UsePAM no
         # Prime the native accessibility tree after the first window frame.
         def accessible():
             state = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
-            if 'AXButton "Switch tabs or connect over SSH"' in state:
+            if 'AXButton "Switch projects, threads or SSH hosts"' in state:
                 return True
             key(window, "Left")
             return False
@@ -123,19 +123,20 @@ UsePAM no
         process, window = start()
         wait('AXTextField "Message"')
         key(window, "super+t")
-        until(lambda: len(saved()["tabs"]) == 2, "second tab")
-        for shortcut, index in [("super+1", 0), ("ctrl+tab", 1), ("ctrl+shift+tab", 0), ("super+9", 1)]:
+        until(lambda: len(saved()["tabs"]) == 2, "second local thread")
+        key(window, "super+k")
+        act(window, "Search projects, threads, commands, SSH hosts or paste a folder path", "type_text", text=target)
+        wait("Connect to " + target)
+        key(window, "Return")
+        until(lambda: any(t.get("host") == target for t in saved()["tabs"]), "SSH tab attached")
+        for shortcut, index in [("super+1", 1), ("ctrl+tab", 2), ("ctrl+shift+tab", 1), ("super+9", 2)]:
             key(window, shortcut)
             until(lambda: saved()["active"] == index, shortcut)
         key(window, "ctrl+a")
         key(window, "p")
-        until(lambda: saved()["active"] == 0, "Rex prefix previous tab")
-        key(window, "super+k")
-        act(window, "Search tabs or SSH hosts", "type_text", text=target)
-        wait("Connect to " + target)
-        key(window, "Return")
-        until(lambda: any(t.get("host") == target for t in saved()["tabs"]), "SSH tab attached")
-        act(window, "Threads", "click")
+        until(lambda: saved()["active"] == 1, "Rex prefix previous project")
+        key(window, "super+2")
+        until(lambda: saved()["active"] == 2, "return to remote project")
         act(window, existing, "click")
         until(lambda: saved()["tabs"][saved()["active"]]["thread"] == existing_thread,
               "selected the existing remote CLI thread")
@@ -208,8 +209,8 @@ UsePAM no
         act(window, "Message", "type_text", text=after)
         key(window, "Return")
         verify_message(after)
-        key(window, "super+w")
-        until(lambda: len(saved()["tabs"]) == 2, "close SSH tab")
+        key(window, "super+shift+w")
+        until(lambda: len(saved()["tabs"]) == 2, "close SSH project")
         key(window, "super+k")
         wait("Connect to " + target)
         print("Passed cold SSH install, cache reuse, tunnel reconnection, offline turn completion, daemon upgrade and thread restoration.")

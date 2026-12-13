@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{ops::Range, path::Path};
 
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -6,7 +6,7 @@ use ratatui::{
 };
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub(crate) enum SyntaxKind {
+pub enum SyntaxKind {
     Plain,
     Keyword,
     String,
@@ -58,6 +58,38 @@ pub(crate) fn language_for_extension(extension: &str) -> Option<SyntaxLanguage> 
     }
 }
 
+/// Ordered highlights for a Markdown code fence, in UTF-8 byte offsets into
+/// the original text. Unmarked text and line endings inherit the base style.
+pub fn fenced_code_tokens(text: &str, language: &str) -> Vec<(Range<usize>, SyntaxKind)> {
+    let first = language.split_whitespace().next().unwrap_or_default();
+    let name = first.split_once(',').map_or(first, |(name, _)| name);
+    let Some(language) = language_for_extension(match name.to_ascii_lowercase().as_str() {
+        "rust" => "rs",
+        "python" | "python3" => "py",
+        "javascript" | "json" | "jsonc" => "js",
+        "typescript" => "ts",
+        "c++" => "cpp",
+        "csharp" | "c#" => "cs",
+        "kotlin" => "kt",
+        "shell" | "shellscript" => "sh",
+        other => other,
+    }) else {
+        return Vec::new();
+    };
+    let mut tokens = Vec::new();
+    let mut offset = 0;
+    for segment in text.split_inclusive(['\r', '\n']) {
+        let line = segment.trim_end_matches(['\r', '\n']);
+        for (range, kind) in tokenize_code(line, language) {
+            if kind != SyntaxKind::Plain {
+                tokens.push((offset + range.start..offset + range.end, kind));
+            }
+        }
+        offset += segment.len();
+    }
+    tokens
+}
+
 pub(crate) fn highlight_code(
     text: &str,
     language: Option<SyntaxLanguage>,
@@ -70,8 +102,7 @@ pub(crate) fn highlight_code(
         )];
     };
     tokenize_code(text, language)
-        .into_iter()
-        .map(|(token, kind)| Span::styled(token, syntax_style(kind, theme)))
+        .map(|(range, kind)| Span::styled(text[range].to_owned(), syntax_style(kind, theme)))
         .collect()
 }
 
@@ -113,27 +144,20 @@ fn syntax_style(kind: SyntaxKind, theme: SyntaxTheme) -> Style {
     style
 }
 
-fn tokenize_code(text: &str, language: SyntaxLanguage) -> Vec<(String, SyntaxKind)> {
-    let mut tokens = Vec::new();
+fn tokenize_code(
+    text: &str,
+    language: SyntaxLanguage,
+) -> impl Iterator<Item = (Range<usize>, SyntaxKind)> {
     let mut index = 0;
-    while index < text.len() {
+    std::iter::from_fn(move || {
         let rest = &text[index..];
-        if let Some(comment_len) = line_comment_len(rest, language) {
-            tokens.push((rest[..comment_len].to_string(), SyntaxKind::Comment));
-            index += comment_len;
-            continue;
-        }
-        let Some(ch) = rest.chars().next() else {
-            break;
-        };
-        if ch == '"' || ch == '\'' || (language == SyntaxLanguage::Rust && ch == '`') {
-            let len = quoted_len(rest, ch);
-            tokens.push((rest[..len].to_string(), SyntaxKind::String));
-            index += len;
+        let ch = rest.chars().next()?;
+        let (len, kind) = if let Some(len) = line_comment_len(rest, language) {
+            (len, SyntaxKind::Comment)
+        } else if ch == '"' || ch == '\'' || (language == SyntaxLanguage::Rust && ch == '`') {
+            (quoted_len(rest, ch), SyntaxKind::String)
         } else if ch.is_ascii_digit() {
-            let len = number_len(rest);
-            tokens.push((rest[..len].to_string(), SyntaxKind::Number));
-            index += len;
+            (number_len(rest), SyntaxKind::Number)
         } else if is_ident_start(ch) {
             let len = ident_len(rest);
             let token = &rest[..len];
@@ -148,15 +172,14 @@ fn tokenize_code(text: &str, language: SyntaxLanguage) -> Vec<(String, SyntaxKin
             } else {
                 SyntaxKind::Plain
             };
-            tokens.push((token.to_string(), kind));
-            index += len;
+            (len, kind)
         } else {
-            let len = ch.len_utf8();
-            tokens.push((rest[..len].to_string(), SyntaxKind::Plain));
-            index += len;
-        }
-    }
-    tokens
+            (ch.len_utf8(), SyntaxKind::Plain)
+        };
+        let start = index;
+        index += len;
+        Some((start..index, kind))
+    })
 }
 
 fn line_comment_len(rest: &str, language: SyntaxLanguage) -> Option<usize> {
@@ -395,6 +418,35 @@ fn is_keyword(token: &str, language: SyntaxLanguage) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fenced_highlights_keep_original_utf8_offsets_and_skip_line_endings() {
+        let code = "// café\r\n\nlet x = \"雪\";\n42";
+        let tokens = fenced_code_tokens(code, "Rust,no_run");
+        assert_eq!(
+            tokens
+                .into_iter()
+                .map(|(range, kind)| (&code[range], kind))
+                .collect::<Vec<_>>(),
+            [
+                ("// café", SyntaxKind::Comment),
+                ("let", SyntaxKind::Keyword),
+                ("\"雪\"", SyntaxKind::String),
+                ("42", SyntaxKind::Number)
+            ]
+        );
+    }
+
+    #[test]
+    fn only_labeled_supported_fences_get_highlights() {
+        for language in ["", " ", "plain", "unknown"] {
+            assert!(fenced_code_tokens("let x = 42;", language).is_empty());
+        }
+        for language in ["javascript", "typescript", "json", "python", "shell"] {
+            let tokens = fenced_code_tokens("42", language);
+            assert_eq!(tokens, [(0..2, SyntaxKind::Number)]);
+        }
+    }
 
     #[test]
     fn rust_highlighting_marks_keywords_strings_and_macros() {

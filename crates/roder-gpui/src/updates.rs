@@ -14,7 +14,7 @@ use tokio::runtime::Handle;
 const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-actions!(flash, [CheckForUpdates, AutomaticUpdates, RestartFlash]);
+actions!(flash, [UpdateFlash, AutomaticUpdates]);
 
 #[derive(Clone)]
 struct Installation {
@@ -99,11 +99,58 @@ enum Status {
 struct Updater {
     installation: Installation,
     runtime: Handle,
-    checking: bool,
-    ready: Option<Version>,
+    phase: Phase,
 }
 
 impl Global for Updater {}
+
+enum Phase {
+    Idle,
+    Checking,
+    Ready(Version),
+}
+
+pub(crate) struct UpdateCommand {
+    pub title: String,
+    pub enabled: bool,
+}
+
+impl Phase {
+    fn command(&self) -> UpdateCommand {
+        UpdateCommand {
+            title: match self {
+                Self::Idle => "Check for Updates…".into(),
+                Self::Checking => "Checking for Updates…".into(),
+                Self::Ready(version) => format!("Restart to Use Flash {version}…"),
+            },
+            enabled: !matches!(self, Self::Checking),
+        }
+    }
+}
+
+pub(crate) fn command(cx: &App) -> UpdateCommand {
+    cx.try_global::<Updater>()
+        .map_or(&Phase::Idle, |updater| &updater.phase)
+        .command()
+}
+
+pub(crate) fn run_command(cx: &mut App) {
+    // Read the current phase again in case a background check finished
+    // while the palette was open. Prompts need the active window released.
+    match cx.try_global::<Updater>().map(|updater| &updater.phase) {
+        Some(Phase::Idle) => check(true, cx),
+        Some(Phase::Checking) => {}
+        Some(Phase::Ready(_)) => cx.defer(restart),
+        None => cx.defer(|cx| {
+            notice(
+                cx,
+                PromptLevel::Info,
+                "Install Roder Flash to check for updates",
+                "Move Roder Flash.app to /Applications or ~/Applications and open it from there.",
+            );
+        }),
+    }
+}
 
 pub(super) fn start(runtime: Handle, cx: &mut App) {
     let (Some(home), Ok(exe)) = (std::env::home_dir(), std::env::current_exe()) else {
@@ -118,10 +165,9 @@ pub(super) fn start(runtime: Handle, cx: &mut App) {
             state: home.join("Library/Application Support/sh.roder.workspace/updates"),
         },
         runtime,
-        checking: false,
-        ready: None,
+        phase: Phase::Idle,
     });
-    cx.on_action(|_: &CheckForUpdates, cx| check(true, cx));
+    cx.on_action(|_: &UpdateFlash, cx| run_command(cx));
     cx.on_action(|_: &AutomaticUpdates, cx| {
         let install = &cx.global::<Updater>().installation;
         if let Err(err) = install.toggle() {
@@ -138,7 +184,6 @@ pub(super) fn start(runtime: Handle, cx: &mut App) {
         }
         app_menu::refresh(cx);
     });
-    cx.on_action(|_: &RestartFlash, cx| cx.defer(restart));
     cx.spawn(async |cx| {
         // Keep network and disk work off the first frame.
         cx.background_executor()
@@ -160,19 +205,8 @@ pub(super) fn menu(items: &mut Vec<MenuItem>, cx: &App) {
     let Some(updater) = cx.try_global::<Updater>() else {
         return;
     };
-    if let Some(version) = &updater.ready {
-        items.push(MenuItem::action(
-            format!("Restart to Use Flash {version}…"),
-            RestartFlash,
-        ));
-    } else {
-        let title = if updater.checking {
-            "Checking for Updates…"
-        } else {
-            "Check for Updates…"
-        };
-        items.push(MenuItem::action(title, CheckForUpdates).disabled(updater.checking));
-    }
+    let command = updater.phase.command();
+    items.push(MenuItem::action(command.title, UpdateFlash).disabled(!command.enabled));
     items.push(
         MenuItem::action("Automatic Updates", AutomaticUpdates)
             .checked(updater.installation.automatic()),
@@ -182,25 +216,25 @@ pub(super) fn menu(items: &mut Vec<MenuItem>, cx: &App) {
 
 fn check(manual: bool, cx: &mut App) {
     let updater = cx.global_mut::<Updater>();
-    if updater.checking || updater.ready.is_some() || (!manual && !updater.installation.automatic())
-    {
+    if !matches!(updater.phase, Phase::Idle) || (!manual && !updater.installation.automatic()) {
         return;
     }
-    updater.checking = true;
+    updater.phase = Phase::Checking;
     let task = updater
         .runtime
         .spawn(updater.installation.clone().check(manual));
     app_menu::refresh(cx);
+    cx.refresh_windows();
     cx.spawn(async move |cx| {
         let result = task
             .await
             .context("Update task stopped")
             .and_then(|value| value);
         cx.update(|cx| {
-            cx.global_mut::<Updater>().checking = false;
+            cx.global_mut::<Updater>().phase = Phase::Idle;
             match result {
                 Ok(Status::Ready(version)) => {
-                    cx.global_mut::<Updater>().ready = Some(version);
+                    cx.global_mut::<Updater>().phase = Phase::Ready(version);
                     if manual {
                         restart(cx);
                     }
@@ -227,6 +261,7 @@ fn check(manual: bool, cx: &mut App) {
                 _ => {}
             }
             app_menu::refresh(cx);
+            cx.refresh_windows();
         });
     })
     .detach();
@@ -242,7 +277,7 @@ fn notice(cx: &mut App, level: PromptLevel, title: &str, message: &str) {
 
 fn restart(cx: &mut App) {
     let updater = cx.global::<Updater>();
-    let Some(version) = &updater.ready else {
+    let Phase::Ready(version) = &updater.phase else {
         return;
     };
     let title = format!("Restart to use Roder Flash {version}?");
@@ -293,7 +328,7 @@ fn reopen(bundle: &Path, cx: &mut App) {
         .args(restart_args(std::env::args().skip(1)))
         .spawn()
     {
-        Ok(_) => cx.quit(),
+        Ok(_) => crate::shutdown::quit(cx),
         Err(error) => notice(
             cx,
             PromptLevel::Warning,

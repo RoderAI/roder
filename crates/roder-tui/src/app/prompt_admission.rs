@@ -39,7 +39,7 @@ impl PromptAdmission {
         self.rendered.retain(|(thread, _)| thread != thread_id);
     }
 
-    fn retain_recovery(&mut self, thread_id: String, prompt: PendingPrompt) {
+    pub(super) fn retain_recovery(&mut self, thread_id: String, prompt: PendingPrompt) {
         let order = self
             .submission_order
             .get(&prompt.client_id)
@@ -107,14 +107,18 @@ impl<C: AppClient> TuiApp<C> {
         self.visible_queued_prompts().count()
     }
 
-    fn prompt_dispatch_held(&self) -> bool {
+    // The server may acknowledge a start before its TurnStarted event arrives.
+    pub(super) fn turn_request_pending(&self) -> bool {
         let thread_id = self.focused_thread_id();
-        self.active_turn_id.is_some()
-            || self
-                .pending_turn_requests
-                .iter()
-                .any(|request| request.thread_id == thread_id)
+        self.pending_turn_requests
+            .iter()
+            .any(|request| request.thread_id == thread_id)
             || self.prompt_admission.accepted.contains_key(thread_id)
+    }
+
+    fn prompt_dispatch_held(&self) -> bool {
+        self.active_turn_id.is_some()
+            || self.turn_request_pending()
             || self.show_palette
             || self.show_provider_popup
             || self.confirm_dialog.is_some()
@@ -125,6 +129,7 @@ impl<C: AppClient> TuiApp<C> {
 
     pub(super) fn can_dispatch_prompt(&self) -> bool {
         !self.prompt_dispatch_held()
+            && !self.desktop_queue.has_rows_for(self.focused_thread_id())
             && !self.prompt_admission.has_recovery(self.focused_thread_id())
     }
 
@@ -356,8 +361,7 @@ impl<C: AppClient> TuiApp<C> {
                     {
                         self.active_turn_id = None;
                         self.active_turn_timer.reset();
-                        self.working_status_override = None;
-                        self.clear_compaction_progress();
+                        self.reset_active_turn_counters();
                         self.progress.set(TerminalProgress::Error);
                     }
                     if recover_automatically {
@@ -446,8 +450,7 @@ impl<C: AppClient> TuiApp<C> {
                     if self.focused_thread_id() == probe.thread_id && self.active_turn_id.is_none()
                     {
                         self.active_turn_id = Some(probe.turn_id);
-                        self.active_turn_timer.start(Instant::now());
-                        self.progress.set(TerminalProgress::Working);
+                        self.start_active_turn_timer(Instant::now());
                     }
                     changed = true;
                 }

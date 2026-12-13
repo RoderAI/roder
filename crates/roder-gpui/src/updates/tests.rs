@@ -1,5 +1,20 @@
 use super::*;
 
+#[test]
+fn update_command_tracks_the_current_check_and_restart_state() {
+    let idle = Phase::Idle.command();
+    assert_eq!(idle.title, "Check for Updates…");
+    assert!(idle.enabled);
+
+    let checking = Phase::Checking.command();
+    assert_eq!(checking.title, "Checking for Updates…");
+    assert!(!checking.enabled);
+
+    let ready = Phase::Ready(Version::new(1, 2, 3)).command();
+    assert_eq!(ready.title, "Restart to Use Flash 1.2.3…");
+    assert!(ready.enabled);
+}
+
 fn fixture(root: &Path) -> Installation {
     let bundle = root.join("Applications/Roder Flash.app");
     let macos = bundle.join("Contents/MacOS");

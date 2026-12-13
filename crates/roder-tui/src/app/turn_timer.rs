@@ -1,5 +1,29 @@
 use std::time::{Duration, Instant};
 
+use super::{AppClient, TerminalProgress, TuiApp};
+
+impl<C: AppClient> TuiApp<C> {
+    pub(super) fn start_active_turn_timer(&mut self, now: Instant) {
+        self.active_turn_timer.start(now);
+        self.sync_active_turn_wait(now);
+    }
+
+    /// A resumed session can already have prompts before the first event.
+    /// Resolving one must keep the clock paused if another remains.
+    pub(super) fn sync_active_turn_wait(&mut self, now: Instant) {
+        let Some(turn_id) = self.active_turn_id.as_deref() else {
+            return;
+        };
+        if let Some(wait) = self.pending_prompt_wait(Some(turn_id)) {
+            self.active_turn_timer.pause(now);
+            self.progress.set(TerminalProgress::Paused(wait));
+        } else {
+            self.active_turn_timer.resume(now);
+            self.progress.set(TerminalProgress::Working);
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct TurnTimer {
     started_at: Option<Instant>,

@@ -50,10 +50,6 @@ impl TimelineState {
         self.scroll_offset
     }
 
-    pub fn prepend_system(&mut self, text: impl Into<String>) {
-        self.prepend_item(TimelineItemKind::System(text.into()));
-    }
-
     pub fn preserve_scroll_after_prepend(
         &mut self,
         before_scroll: usize,
@@ -133,37 +129,10 @@ impl TimelineState {
         }
     }
 
-    pub fn restore_user(
-        &mut self,
-        text: String,
-        images: &[roder_api::transcript::InputImage],
-        prepend: bool,
-    ) {
+    pub fn restore_user(&mut self, text: String, images: &[roder_api::transcript::InputImage]) {
         let paths = self.stored_images.paths(images);
-        if prepend {
-            self.prepend_item(TimelineItemKind::User(text, paths.clone()));
-            self.image_previews.attach(0, paths);
-        } else {
-            self.push_user(text);
-            self.attach_images_to_last_item(paths);
-        }
-    }
-
-    pub fn prepend_assistant(&mut self, text: impl Into<String>, phase: Option<String>) {
-        self.prepend_item(TimelineItemKind::Assistant(AssistantMessage::complete(
-            text.into(),
-            phase,
-        )));
-    }
-
-    pub fn prepend_reasoning(&mut self, text: impl Into<String>) {
-        self.prepend_item(TimelineItemKind::Reasoning(AnimatedMessage::complete(
-            text.into(),
-        )));
-    }
-
-    pub fn prepend_error(&mut self, text: impl Into<String>) {
-        self.prepend_item(TimelineItemKind::Error(text.into()));
+        self.push_user(text);
+        self.attach_images_to_last_item(paths);
     }
 
     #[cfg(test)]
@@ -275,8 +244,9 @@ impl TimelineState {
         })
     }
 
-    pub fn push_resume_notice(&mut self, text: impl Into<String>) {
-        self.push_item(TimelineItemKind::ResumeNotice(text.into()));
+    /// Feedback already conveyed by Flash's controls, such as the model picker.
+    pub fn push_terminal_notice(&mut self, text: impl Into<String>) {
+        self.push_item(TimelineItemKind::TerminalNotice(text.into()));
     }
 
     pub fn push_system(&mut self, text: impl Into<String>) {
@@ -348,11 +318,19 @@ impl TimelineState {
     }
 
     pub(super) fn invalidate_render_cache(&mut self) {
+        *self.native_cache.get_mut().unwrap() = None;
+        self.invalidate_terminal_cache();
+    }
+
+    pub(super) fn invalidate_terminal_cache(&mut self) {
         self.render_cache = None;
         self.render_dirty_from = None;
     }
 
     pub(super) fn mutate_item(&mut self, index: usize) {
+        if let Some(snapshot) = self.native_cache.get_mut().unwrap() {
+            snapshot.invalidate_from(index);
+        }
         if self.render_cache.is_some() && index < self.items.len() {
             self.render_dirty_from = Some(
                 self.render_dirty_from
@@ -361,46 +339,14 @@ impl TimelineState {
         }
     }
 
-    pub(super) fn prepend_item(&mut self, kind: TimelineItemKind) {
-        self.items.insert(0, TimelineItem { kind });
-        self.streaming_item = self.streaming_item.map(|index| index + 1);
-        self.image_previews.prepend();
-        self.selected = self.selected.map(|index| {
-            if index == TOOL_OVERFLOW_INDEX {
-                index
-            } else {
-                index + 1
-            }
-        });
-        self.rebuild_item_indices();
-        self.invalidate_render_cache();
-    }
-
-    pub(super) fn rebuild_item_indices(&mut self) {
-        self.tool_indices.clear();
-        self.subagent_trace_indices.clear();
-        self.plan_review_indices.clear();
-        for (index, item) in self.items.iter().enumerate() {
-            match &item.kind {
-                TimelineItemKind::Tool(tool) => {
-                    self.tool_indices.insert(tool.tool_id.clone(), index);
-                }
-                TimelineItemKind::SubagentTrace(trace) => {
-                    self.subagent_trace_indices
-                        .insert(trace.trace_id().to_string(), index);
-                }
-                TimelineItemKind::PlanReview(review) => {
-                    self.plan_review_indices
-                        .insert(review.review_id().to_string(), index);
-                }
-                _ => {}
-            }
-        }
+    pub(super) fn invalidate_after_append(&mut self) {
+        self.invalidate_terminal_cache();
+        self.mutate_item(self.items.len() - 1);
     }
 
     pub(super) fn push_item(&mut self, kind: TimelineItemKind) {
         self.items.push(TimelineItem { kind });
-        self.invalidate_render_cache();
+        self.invalidate_after_append();
         self.follow_live_updates_from_composer();
     }
 
@@ -449,7 +395,7 @@ impl TimelineItem {
     pub(super) fn transcript_text(&self) -> Option<&str> {
         match &self.kind {
             TimelineItemKind::User(text, _)
-            | TimelineItemKind::ResumeNotice(text)
+            | TimelineItemKind::TerminalNotice(text)
             | TimelineItemKind::System(text)
             | TimelineItemKind::Error(text)
             | TimelineItemKind::Shell(text)

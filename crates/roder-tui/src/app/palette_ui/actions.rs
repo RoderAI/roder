@@ -193,21 +193,26 @@ where
     /// (unknown id, parse error, unwritable state file) surface in the event
     /// log instead of crashing.
     pub(in crate::app) fn apply_theme_by_id(&mut self, id: &str) {
-        match crate::theme::load_theme_by_id(&default_directories(), id) {
-            Some(overrides) => {
-                let new_theme = Theme::for_terminal().with_overrides(&overrides);
-                self.theme = new_theme;
-                self.composer = composer_textarea(self.theme);
-                self.active_theme_id = Some(id.to_string());
-                if let Err(err) = crate::theme::write_active_theme(id) {
-                    self.push_event(format!("theme: persist failed: {err}"));
-                }
-                self.push_event(format!("theme: switched to {id}"));
-            }
-            None => {
-                self.push_event(format!("theme: cannot load {id} (not found or bad CSS)"));
-            }
+        if !self.load_session_theme(id) {
+            self.push_event(format!("theme: cannot load {id} (not found or bad CSS)"));
+            return;
         }
+        if let Err(err) = crate::theme::write_active_theme(id) {
+            self.push_event(format!("theme: persist failed: {err}"));
+        }
+        self.push_event(format!("theme: switched to {id}"));
+    }
+
+    // Each tab resolves project overrides independently. Keep the textarea
+    // intact so switching colors preserves the draft, selection and undo stack.
+    pub(super) fn load_session_theme(&mut self, id: &str) -> bool {
+        let Some(overrides) = crate::theme::load_theme_by_id(&self.project.theme_directories(), id)
+        else {
+            return false;
+        };
+        self.theme = Theme::for_terminal().with_overrides(&overrides);
+        self.active_theme_id = Some(id.to_owned());
+        true
     }
 
     pub(super) fn palette_source_enabled(&self, source_id: &str) -> bool {

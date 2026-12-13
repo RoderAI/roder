@@ -19,7 +19,7 @@ use crate::palette::{
         workflow_import_source,
     },
 };
-use crate::theme::{discover_themes, discovery::default_directories};
+use crate::theme::discover_themes;
 use roder_protocol::{MarketplacesListResult, PackagesListResult};
 
 pub(super) fn is_palette_open_key(key: crossterm::event::KeyEvent) -> bool {
@@ -66,7 +66,7 @@ where
         self.native_models.preview = None;
         self.refresh_command_catalog().await;
 
-        let mut threads = match threads_list(&self.client).await {
+        let mut threads = match threads_list(&self.client, self.project_cwd()).await {
             Ok(threads) => threads,
             Err(err) => {
                 self.push_event(format!("thread/list unavailable: {err}"));
@@ -169,9 +169,8 @@ where
         if self.palette_source_enabled("agents") {
             sources.push(agent_source(&agents.agents));
         }
-        if self.ssh_workspace.is_none()
-            && self.palette_source_enabled("files")
-            && let Ok(root) = std::env::current_dir()
+        if self.palette_source_enabled("files")
+            && let Some(root) = self.project.local_dir()
         {
             sources.push(file_source(&root));
         }
@@ -201,7 +200,7 @@ where
             sources.push(model_source(providers));
         }
         if self.palette_source_enabled("themes") {
-            let entries = discover_themes(&default_directories());
+            let entries = discover_themes(&self.project.theme_directories());
             sources.push(theme_source(&entries, self.active_theme_id.as_deref()));
         }
         if self.palette_source_enabled("workflow-imports") {

@@ -91,6 +91,7 @@ where
                 {
                     self.confirm_dialog =
                         Some(ConfirmDialogState::new(ConfirmDialog::ToolApproval {
+                            turn_id: ev.turn_id.clone(),
                             approval_id: ev.approval_id.clone(),
                             tool_name: ev.tool_name.clone(),
                             reason: ev.reason.clone(),
@@ -107,6 +108,7 @@ where
                 }
                 self.policy_mode = state.mode;
                 self.pending_plan_exit = state.pending_plan_exit;
+                self.sync_active_turn_wait(Instant::now());
             }
             Err(err) => self.record_error(format!("thread/state failed: {err}")),
         }
@@ -195,6 +197,7 @@ where
             Ok(result) => {
                 self.policy_mode = result.mode;
                 self.pending_plan_exit = None;
+                self.sync_active_turn_wait(Instant::now());
                 self.timeline.push_system(format!(
                     "{} plan exit request {}.",
                     if approved { "approved" } else { "rejected" },
