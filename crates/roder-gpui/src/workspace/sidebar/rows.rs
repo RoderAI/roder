@@ -1,5 +1,49 @@
-use super::layout::{Bookmark, Row};
+use super::layout::Row;
 use super::*;
+use crate::workspace::labels::Label;
+
+fn description(alert: Option<Alert>, color: Option<Label>) -> Option<String> {
+    match (alert, color) {
+        (Some(a), Some(color)) => Some(format!("{} · {} label", a.label(), color.name())),
+        (None, Some(color)) => Some(format!("{} label", color.name())),
+        (Some(a), None) => Some(a.label().to_owned()),
+        (None, None) => None,
+    }
+}
+
+pub(in crate::workspace) fn thread_details(
+    row: Stateful<Div>,
+    title: &str,
+    alert: Option<Alert>,
+    color: Option<Label>,
+    background: Rgba,
+    c: ChromeColors,
+) -> Stateful<Div> {
+    let description = description(alert, color);
+    let tip = match &description {
+        Some(detail) => format!("{title} · {detail}"),
+        None => title.to_owned(),
+    };
+    row.when_some(description, |d, detail| d.aria_description(detail))
+        .when_some(color, |d, label| d.child(label.marker(background)))
+        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
+}
+
+pub(in crate::workspace) fn with_thread_menu(
+    row: Stateful<Div>,
+    project: usize,
+    bookmark: Bookmark,
+    cx: &Context<Workspace>,
+) -> Stateful<Div> {
+    row.aria_keyshortcuts("Shift+F10").on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |app, e: &MouseDownEvent, w, cx| {
+            w.prevent_default();
+            cx.stop_propagation();
+            app.open_thread_menu(project, bookmark.clone(), e.position, cx);
+        }),
+    )
+}
 
 impl Workspace {
     pub(super) fn thread_list(
@@ -14,12 +58,13 @@ impl Workspace {
         let list = uniform_list(
             ("project-threads", id),
             count,
-            cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+            cx.processor(move |app, range: std::ops::Range<usize>, window, cx| {
                 let Some(p) = app.projects.iter().find(|p| p.id == id) else {
                     return Vec::new();
                 };
+                let focused = app.sidebar_focus.is_focused(window);
                 range
-                    .map(|i| app.thread_row(p, i, rows[i], c, cx))
+                    .map(|i| app.thread_row(p, i, rows[i], focused, c, cx))
                     .collect()
             }),
         )
@@ -35,6 +80,7 @@ impl Workspace {
         p: &Project,
         index: usize,
         row: Row,
+        focused: bool,
         c: ChromeColors,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -93,16 +139,13 @@ impl Workspace {
             .and_then(|t| t.saved.as_ref())
             .is_some_and(|s| !s.draft.is_empty() || !s.images.is_empty());
         let ink = if active { c.selected_ink } else { c.ink };
-        let tip = match alert {
-            Some(a) => format!("{title} · {}", a.label()),
-            None => title.clone(),
-        };
+        let background = if active { c.selected } else { c.panel };
+        let color = key.as_ref().and_then(|key| self.thread_color(project, key));
         let mut item = div()
             .id(("thread", index))
             .group("thread")
             .role(Role::Button)
             .aria_label(title.clone())
-            .when_some(alert, |d, a| d.aria_description(a.label()))
             .aria_selected(active)
             .h(px(ROW))
             .w_full()
@@ -119,14 +162,14 @@ impl Workspace {
             })
             .when(!active, |d| d.hover(|d| d.bg(c.selected.opacity(0.55))))
             .when(
-                self.compact_threads() && self.sidebar_cursor == Some(index),
+                focused && self.sidebar_cursor.map_or(active, |i| i == index),
                 |d| d.aria_active_descendant().border_1().border_color(ink),
             )
+            .map(|d| thread_details(d, &title, alert, color, background, c))
+            .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .when(working && !matches!(alert, Some(Alert::Request(_))), |d| {
                 d.child(div().flex_none().size(px(6.)).rounded_full().bg(ink))
-            })
-            .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
-            .child(div().flex_1().min_w_0().truncate().child(title.clone()));
+            });
         if let Some(key) = key {
             let saved = layout.bookmarked(&key);
             let (icon, label) = if saved {
@@ -139,9 +182,9 @@ impl Workspace {
             } else {
                 label.into()
             };
-            item = drag::draggable(item, project, &key, title.clone(), c, cx);
+            item = drag::draggable(item, project, &key, title.clone(), color, c, cx);
             let bookmark = Bookmark { key, title };
-            item = item.child(
+            item = with_thread_menu(item, project, bookmark.clone(), cx).child(
                 button(
                     ("bookmark-thread", index),
                     icon,
@@ -151,9 +194,7 @@ impl Workspace {
                 )
                 .size(px(21.))
                 .when(active, |d| d.aria_keyshortcuts("Meta+Shift+D"))
-                .when(!saved && (!active || alert.is_some()), |d| {
-                    d.hidden().group_hover("thread", |d| d.flex())
-                })
+                .when(!saved && (!active || alert.is_some()), reveal_on_hover)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |app, _, _, cx| {
                     cx.stop_propagation();
@@ -179,9 +220,7 @@ impl Workspace {
                     ChromeColors { ink, ..c },
                 )
                 .size(px(21.))
-                .when(!active || alert.is_some(), |d| {
-                    d.hidden().group_hover("thread", |d| d.flex())
-                })
+                .when(!active || alert.is_some(), reveal_on_hover)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
@@ -201,17 +240,48 @@ impl Workspace {
         } else {
             item
         };
-        item.when_some(alert, |d, alert| {
-            d.child(alert.badge(if active { c.selected } else { c.panel }))
-        })
-        .into_any_element()
+        item.when_some(alert, |d, alert| d.child(alert.badge(background)))
+            .into_any_element()
     }
+}
+
+// GPUI can change group hover between prepaint and paint during a drag.
+// Keep controls and status text in the layout tree so both are prepainted.
+fn reveal_on_hover(control: Stateful<Div>) -> Stateful<Div> {
+    control
+        .invisible()
+        .max_w_0()
+        .group_hover("thread", |d| d.visible().max_w(px(21.)))
 }
 
 fn secondary(text: String, c: ChromeColors) -> Div {
     div()
         .text_size(px(typography::SMALL))
         .text_color(c.muted)
-        .group_hover("thread", |d| d.hidden())
+        .group_hover("thread", |d| d.invisible().max_w_0())
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Alert, Label, description};
+    use roder_tui::NativeAttention;
+
+    #[test]
+    fn label_descriptions_keep_thread_alerts_and_clear_independently() {
+        let approval = Some(Alert::Request(NativeAttention::Approval));
+        assert_eq!(
+            description(approval, Some(Label::Blue)).as_deref(),
+            Some("Needs approval · Blue label")
+        );
+        assert_eq!(
+            description(approval, None).as_deref(),
+            Some("Needs approval")
+        );
+        assert_eq!(
+            description(None, Some(Label::Orange)).as_deref(),
+            Some("Orange label")
+        );
+        assert_eq!(description(None, None), None);
+    }
 }

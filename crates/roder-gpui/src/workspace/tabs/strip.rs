@@ -104,13 +104,14 @@ impl Workspace {
                     }
                 }),
             );
+        let active_id = self.active_project_id();
         let style = StripStyle {
-            active_id: self.active_project_id(),
+            active_id,
             focused,
             max_width,
             show_shortcuts: window.modifiers().platform || focused,
             colors: c,
-            surface: appearance::Surface::new(c),
+            surface: appearance::Surface::new(c, self.project_color(active_id)),
         };
         for index in 0..self.projects.len() {
             strip = strip.child(self.project_tab(index, &style, cx));

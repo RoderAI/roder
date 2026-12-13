@@ -3,6 +3,7 @@ mod disclosures;
 mod effort;
 mod fps;
 mod keyboard;
+mod labels;
 mod projects;
 mod render;
 mod sidebar;
@@ -56,6 +57,7 @@ pub struct Workspace {
     launch: Target,
     projects: Vec<Project>,
     bookmarks: Vec<Target>,
+    labels: labels::Labels,
     closed: Vec<SavedTab>,
     drafts: Vec<SavedTab>,
     open_sidebars: Vec<Target>,
@@ -92,6 +94,7 @@ impl Workspace {
             if window.is_window_active() {
                 crate::motion::refresh(cx);
                 app.reload_bookmarks();
+                app.labels.reload(app.dir.parent().unwrap());
                 app.refresh_visible_history();
                 cx.notify();
                 // Automatic Updates is shared across project processes.
@@ -127,11 +130,12 @@ impl Workspace {
             open_sidebars: saved.open_sidebars,
             sidebar_compact: sidebar::compact(window),
             sidebar_cursor: None,
-            sidebar_focus: cx.focus_handle(),
+            sidebar_focus: cx.focus_handle().tab_stop(true),
             sidebar_visible: false,
             sidebar_slide: None,
             sidebar_peek: Default::default(),
             thread_layouts: sidebar::Layouts::load(&dir),
+            labels: labels::Labels::default(),
             tabs: Vec::new(),
             active: 0,
             hosts: saved.hosts,
@@ -150,6 +154,7 @@ impl Workspace {
             scroll: Default::default(),
             selection: Default::default(),
         };
+        app.labels.reload(app.dir.parent().unwrap());
         if app.args.iter().any(|arg| arg == "resume") {
             let project = app.project_for(app.launch.clone());
             app.add(project, None, window, cx);

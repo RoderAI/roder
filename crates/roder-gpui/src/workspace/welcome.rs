@@ -112,18 +112,40 @@ impl Workspace {
             .unwrap_or_else(|| (thread.working, thread.attention.map(Alert::Request)));
         let thread = thread.clone();
         let title = thread.title.clone();
-        let tip = title.clone();
+        let key = sidebar::ThreadKey::new(&thread.backend, &thread.id);
+        let color = self.thread_color(project, &key);
+        let bookmark = sidebar::Bookmark {
+            key,
+            title: title.clone(),
+        };
+        let anchor = std::rc::Rc::new(std::cell::Cell::new(Point::default()));
+        let position = anchor.clone();
+        let text = div()
+            .min_w_0()
+            .flex_1()
+            .truncate()
+            .on_children_prepainted(move |children, _, _| {
+                if let Some(bounds) = children.first() {
+                    position.set(bounds.bottom_left());
+                }
+            })
+            .child(title.clone());
         let id = SharedString::from(format!("resume-{}-{}", thread.backend, thread.id));
         self.transcript_button(id, format!("Resume {title}"), c)
             .h(px(40.))
             .gap(px(11.))
-            .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
             .child(Icon::Conversation.draw(c.muted))
-            .child(div().min_w_0().flex_1().truncate().child(title))
-            .when_some(alert, |d, alert| {
-                d.aria_description(alert.label())
-                    .child(alert.badge(c.panel))
-            })
+            .map(|d| sidebar::thread_details(d, &title, alert, color, c.panel, c))
+            .map(|d| sidebar::with_thread_menu(d, project, bookmark.clone(), cx))
+            .on_key_down(cx.listener(move |app, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "f10" && e.keystroke.modifiers.shift {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    app.open_thread_menu(project, bookmark.clone(), anchor.get(), cx);
+                }
+            }))
+            .child(text)
+            .when_some(alert, |d, alert| d.child(alert.badge(c.panel)))
             .when(alert.is_none(), |d| {
                 let status = if working {
                     "Running".to_string()

@@ -60,6 +60,13 @@ Local projects have a folder icon and SSH projects have a terminal
 icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
 right-click any tab to bookmark, move or close it without switching to it.
 
+Right-click a project tab or a thread in the sidebar or recent list to give
+it one of seven color labels. Project colors appear on tab icons, and
+threads have independent colored dots. Pick the checked color again or
+click **×** to clear it. Labels stay on this Mac across restarts and reordering.
+With a tab or thread focused, press **Shift+F10** to open its menu, use
+**←** and **→** to choose a color, then press **Return** to apply or **Esc** to cancel.
+
 New projects start with the thread list closed. Use **⌘B** or the sidebar
 button to toggle it. Flash remembers the choice for each project tab when
 you switch tabs, reorder them or restart the app. Hover over the small

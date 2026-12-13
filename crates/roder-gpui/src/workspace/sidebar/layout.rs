@@ -11,20 +11,20 @@ use std::{
 const FILE: &str = "thread-layouts.json";
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-pub(super) struct ThreadKey {
+pub(in crate::workspace) struct ThreadKey {
     backend: String,
     thread: String,
 }
 
 impl ThreadKey {
-    pub(super) fn new(backend: &str, thread: &str) -> Self {
+    pub(in crate::workspace) fn new(backend: &str, thread: &str) -> Self {
         Self {
             backend: backend.into(),
             thread: thread.into(),
         }
     }
 
-    pub(super) fn for_tab(tab: &Tab) -> Option<Self> {
+    pub(in crate::workspace) fn for_tab(tab: &Tab) -> Option<Self> {
         let saved = tab.saved.as_ref()?;
         Some(Self::new(&saved.backend, &saved.thread))
     }
@@ -35,7 +35,7 @@ impl ThreadKey {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Bookmark {
+pub(in crate::workspace) struct Bookmark {
     pub key: ThreadKey,
     pub title: String,
 }

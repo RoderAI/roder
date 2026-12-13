@@ -1,4 +1,5 @@
 //! The rim, face and glint paint behind the tab's fixed-size hit targets.
+use super::Label;
 use crate::icons::Icon;
 use crate::theme::{ChromeColors, luminance, readable_ink};
 use crate::typography;
@@ -29,8 +30,10 @@ pub(super) struct Surface {
 }
 
 impl Surface {
-    pub fn new(c: ChromeColors) -> Self {
-        let base = c.selected;
+    pub fn new(c: ChromeColors, color: Option<Label>) -> Self {
+        let base = color.map_or(c.selected, |label| {
+            c.selected.blend(label.ink(c.selected).opacity(0.14))
+        });
         let light = luminance(base) > 0.179;
         let warm = rgb(0xfff9ed);
         let shade = rgb(0);
@@ -75,6 +78,14 @@ impl Surface {
             ink,
             focus: readable_ink(track(c), c.ink, c.ink),
             light,
+        }
+    }
+
+    pub fn badge_backdrop(self) -> Rgba {
+        if self.light {
+            self.face[1]
+        } else {
+            self.face[0]
         }
     }
 
@@ -155,8 +166,19 @@ pub(super) fn divider(c: ChromeColors) -> Div {
         .bg(c.ink.opacity(0.18))
 }
 
+fn label_badge_colors(label: Label, surface: Rgba) -> (Rgba, Rgba) {
+    let fill = label.ink(surface);
+    (fill, readable_ink(fill, rgb(0xffffff), rgb(0x161616)))
+}
+
 /// Keep labels still when Command reveals number shortcuts over the icons.
-pub(super) fn badge(remote: bool, number: Option<usize>, ink: Rgba, surface: Rgba) -> Div {
+pub(super) fn badge(
+    remote: bool,
+    number: Option<usize>,
+    ink: Rgba,
+    surface: Rgba,
+    color: Option<Label>,
+) -> Div {
     let slot = div()
         .w(px(20.))
         .h(px(18.))
@@ -166,15 +188,31 @@ pub(super) fn badge(remote: bool, number: Option<usize>, ink: Rgba, surface: Rgb
         .justify_center()
         .mr(px(2.))
         .rounded(px(5.));
-    if let Some(number) = number {
-        return slot
-            .bg(ink.opacity(0.08))
-            .border_1()
-            .border_color(ink.opacity(0.15))
-            .text_size(px(typography::SMALL))
-            .text_color(ink)
+    let shortcut = |slot: Div, number: usize, foreground: Rgba| {
+        slot.text_size(px(typography::SMALL))
+            .text_color(foreground)
             .font_weight(FontWeight::MEDIUM)
-            .child(number.to_string());
+            .child(number.to_string())
+    };
+    // Keep the label in the same slot for local, SSH and shortcut badges.
+    // The trailing dot remains reserved for the project's activity state.
+    if let Some(label) = color {
+        let (fill, foreground) = label_badge_colors(label, surface);
+        let slot = slot.bg(fill);
+        if let Some(number) = number {
+            return shortcut(slot, number, foreground);
+        }
+        let glyph = if remote { Icon::Terminal } else { Icon::Folder };
+        return slot.child(glyph.draw(foreground).size(px(14.)));
+    }
+    if let Some(number) = number {
+        return shortcut(
+            slot.bg(ink.opacity(0.08))
+                .border_1()
+                .border_color(ink.opacity(0.15)),
+            number,
+            ink,
+        );
     }
     if remote {
         slot.bg(vertical(rgb(0x43474b), rgb(0x202223)))
@@ -189,7 +227,7 @@ pub(super) fn badge(remote: bool, number: Option<usize>, ink: Rgba, surface: Rgb
 
 #[cfg(test)]
 mod tests {
-    use super::{ChromeColors, Surface, luminance, track};
+    use super::{ChromeColors, Label, Surface, label_badge_colors, luminance, track};
     use crate::theme::contrast;
     use gpui::rgb;
 
@@ -215,12 +253,20 @@ mod tests {
                 ..light
             },
         ] {
-            let surface = Surface::new(colors);
-            for stop in surface.face {
-                assert!(contrast(luminance(surface.ink), luminance(stop)) >= 4.5);
+            for label in std::iter::once(None).chain(Label::ALL.map(Some)) {
+                let surface = Surface::new(colors, label);
+                for stop in surface.face {
+                    assert!(contrast(luminance(surface.ink), luminance(stop)) >= 4.5);
+                }
+                assert!(contrast(luminance(surface.focus), luminance(track(colors))) >= 4.5);
+                assert!(luminance(surface.rim[0]) > luminance(surface.rim[1]));
+                if let Some(label) = label {
+                    for backdrop in [track(colors), surface.badge_backdrop()] {
+                        let (fill, ink) = label_badge_colors(label, backdrop);
+                        assert!(contrast(luminance(fill), luminance(ink)) >= 4.5);
+                    }
+                }
             }
-            assert!(contrast(luminance(surface.focus), luminance(track(colors))) >= 4.5);
-            assert!(luminance(surface.rim[0]) > luminance(surface.rim[1]));
         }
     }
 }

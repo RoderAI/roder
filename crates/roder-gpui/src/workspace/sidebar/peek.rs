@@ -109,9 +109,17 @@ impl Workspace {
     fn can_peek(&self) -> bool {
         !self.sidebar_visible
             && self.sidebar_slide.is_none()
-            && self.project_menu.is_none()
+            && (self.project_menu.is_none() || self.peeking_thread_menu())
             && self.prefix.is_none()
             && self.editor().is_some()
+    }
+
+    fn peeking_thread_menu(&self) -> bool {
+        self.sidebar_peek.open
+            && self
+                .project_menu
+                .as_ref()
+                .is_some_and(|menu| menu.is_thread())
     }
 
     fn show_peek(&mut self, cx: &mut Context<Self>) {
@@ -144,9 +152,9 @@ impl Workspace {
             loop {
                 cx.background_executor().timer(delay).await;
                 let retry = this.update_in(cx, |app, w, cx| {
-                    // GPUI suspends hover while dragging. Keep the drop targets
-                    // mounted until the drag ends or the pointer returns.
-                    if !inside && cx.has_active_drag() {
+                    // Drags and the context menu can temporarily take hover
+                    // away from the pane while the user is still working in it.
+                    if !inside && (cx.has_active_drag() || app.peeking_thread_menu()) {
                         return true;
                     }
                     if !inside {
@@ -241,7 +249,11 @@ impl Workspace {
                     .on_hover(cx.listener(|app, inside: &bool, w, cx| {
                         app.peek_hover(Zone::Pane, *inside, w, cx);
                     }))
-                    .on_mouse_down_out(cx.listener(|app, _, _, cx| app.slide_peek_out(cx)));
+                    .on_mouse_down_out(cx.listener(|app, _, _, cx| {
+                        if !app.peeking_thread_menu() {
+                            app.slide_peek_out(cx);
+                        }
+                    }));
                 // Move the whole pane, keeping its width fixed as it slides.
                 let offset = px((PANE_WIDTH + LEFT) * (1. - progress));
                 body.child(

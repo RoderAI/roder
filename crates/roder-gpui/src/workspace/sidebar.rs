@@ -5,9 +5,9 @@ mod layout;
 mod peek;
 mod rows;
 
-use layout::ThreadKey;
-pub(super) use layout::{Layouts, RowCache};
+pub(in crate::workspace) use layout::{Bookmark, Layouts, RowCache, ThreadKey};
 pub(super) use peek::Peek;
+pub(super) use rows::{thread_details, with_thread_menu};
 
 use super::alerts::Alert;
 use super::*;
@@ -156,11 +156,19 @@ impl Workspace {
                 let result = results.borrow_and_update().clone();
                 if this
                     .update(cx, |app, cx| {
-                        let Some(p) = app.projects.iter_mut().find(|p| p.history_owner == id)
+                        let Some(index) = app.projects.iter().position(|p| p.history_owner == id)
                         else {
                             return;
                         };
-                        let project_id = p.id;
+                        // A refresh can reorder the history between moving keyboard
+                        // focus and opening the label menu. Follow the thread itself.
+                        let p = &app.projects[index];
+                        let active = app.active_project_id() == p.id;
+                        let cursor = app.sidebar_cursor.filter(|_| active).and_then(|i| {
+                            let row = *app.thread_rows(p).get(i)?;
+                            app.row_key(p, row)
+                        });
+                        let p = &mut app.projects[index];
                         p.loading = result.is_none();
                         match result {
                             Some(Ok(threads)) => {
@@ -170,8 +178,13 @@ impl Workspace {
                             Some(Err(message)) => p.error = Some(message),
                             None => p.history = Default::default(),
                         }
-                        if app.active_project_id() == project_id {
-                            app.sidebar_cursor = None;
+                        if active {
+                            let p = &app.projects[index];
+                            app.sidebar_cursor = cursor.and_then(|key| {
+                                app.thread_rows(p)
+                                    .iter()
+                                    .position(|row| app.row_key(p, *row).as_ref() == Some(&key))
+                            });
                             cx.notify();
                         }
                     })
@@ -248,9 +261,10 @@ impl Workspace {
             .id("thread-pane")
             .role(Role::Group)
             .aria_label("Project threads")
-            .when(self.compact_threads(), |d| {
-                d.track_focus(&self.sidebar_focus)
-            })
+            .aria_description("Arrow keys move between threads. Shift F10 opens thread actions.")
+            .track_focus(&self.sidebar_focus)
+            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+            .on_key_down(cx.listener(Self::sidebar_key_down))
             .absolute()
             .right_0()
             .top_0()

@@ -2,6 +2,7 @@ mod appearance;
 pub(super) mod menu;
 mod strip;
 
+use super::labels::Label;
 use super::*;
 use crate::icons::{Icon, Tip, button};
 use crate::theme::ChromeColors;
@@ -50,6 +51,7 @@ struct StripStyle {
 
 struct DragPreview {
     label: String,
+    color: Option<Label>,
     remote: bool,
     colors: ChromeColors,
     width: Pixels,
@@ -57,7 +59,7 @@ struct DragPreview {
 
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let surface = appearance::Surface::new(self.colors);
+        let surface = appearance::Surface::new(self.colors, self.color);
         div()
             .relative()
             .w(self.width)
@@ -75,7 +77,8 @@ impl Render for DragPreview {
                 self.remote,
                 None,
                 surface.ink,
-                self.colors.selected,
+                surface.badge_backdrop(),
+                self.color,
             ))
             .child(div().min_w_0().truncate().child(self.label.clone()))
     }
@@ -181,6 +184,7 @@ impl Workspace {
         let c = style.colors;
         let surface = style.surface;
         let label = project.tab_label(&self.projects);
+        let color = self.project_color(id);
         let detail = project.detail();
         let alert = self.alert_target(Some(id));
         let working = self
@@ -210,6 +214,9 @@ impl Workspace {
         let scroll = self.tab_scroll.clone();
         let preview = label.clone();
         let mut description = detail;
+        if let Some(color) = color {
+            description.push_str(&format!(" · {} label", color.name()));
+        }
         if bookmarked {
             description.push_str(" · Bookmarked");
         }
@@ -269,10 +276,11 @@ impl Workspace {
                 number.filter(|_| style.show_shortcuts),
                 ink,
                 if active {
-                    c.selected
+                    surface.badge_backdrop()
                 } else {
                     appearance::track(c)
                 },
+                color,
             ))
             .child(
                 div()
@@ -332,6 +340,7 @@ impl Workspace {
                     .map_or(px(144.), |b| b.size.width);
                 cx.new(|_| DragPreview {
                     label: preview.clone(),
+                    color,
                     remote,
                     colors: c,
                     width,
