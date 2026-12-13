@@ -108,7 +108,8 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
-          - runner: macos-15
+          # Cua's Swift bindings require the macOS 26 Metal SDK.
+          - runner: macos-26
             target: aarch64-apple-darwin
             container: ""
             sign_mac_cli: true
@@ -232,7 +233,7 @@ jobs:
   # macOS builds must never block CLI, npm or Homebrew publication.
   build-flash:
     name: Build Flash components
-    runs-on: macos-15
+    runs-on: macos-26
     needs: release
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
@@ -262,7 +263,7 @@ jobs:
 
   package-flash:
     name: Package and notarize Roder Flash
-    runs-on: macos-15
+    runs-on: macos-26
     needs: [release, release-binaries, build-flash]
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
