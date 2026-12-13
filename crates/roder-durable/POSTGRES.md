@@ -28,6 +28,18 @@ is **at least once**: pass `lease.operation_id()` to a deduplicating runner
 or reconcile ambiguous outcomes before replaying external operations.
 Accounting covers committed transitions, not abandoned computation or waits.
 
+## Upgrading checkpoint storage
+
+Stop old workers and back up the database first. On first connect to an
+existing TEXT-based queue, the schema transaction changes `runs.state`
+(`roder_durable_runs.state`) to `BYTEA` using the UTF-8 bytes of the JSON.
+This takes an exclusive table lock and may rewrite the table. Schedule
+downtime and allow disk headroom on large databases. Start a single upgraded
+worker first. Previously committed JSON is decoded on read and replaced with
+Postcard on the next transition. Rollback requires restoring the backup.
+The claim query checks the binary header rather than parsing JSON twice.
+Rows still holding JSON may fetch unnecessary replay data until rewritten.
+
 ## Reducing round trips
 
 Claim returns the lease, checkpoint and, for inference only, the immutable

@@ -29,6 +29,48 @@ checkpoints and ledger writes. The example checks unique leases per wave,
 tool dispatch and replay, then independently reads every status outside the
 timed interval to verify revision 3, two inference rounds and final text.
 
+## Checkpoint codec evaluation
+
+```sh
+cargo test --release -p roder-durable --lib codec_bench::compare_codecs -- --ignored --nocapture
+```
+
+Release build, macOS arm64, median of seven loops (50,000 idle iterations,
+2,000 otherwise). Times are ns per operation including allocations and drop.
+The test compares JSON strings, a typed Protobuf schema using `prost` with
+conversion to/from `State`, and the stored Postcard format including its
+version/routing byte. Each case verifies equality. Protobuf is test-only;
+the measured conversion cost is specific to this implementation.
+
+| State | Codec | Bytes | Encode ns | Decode ns |
+| --- | --- | ---: | ---: | ---: |
+| Idle | JSON | 60 | 43 | 117 |
+| | Protobuf | 8 | 34 | 69 |
+| | Postcard | 12 | 19 | 61 |
+| 8 calls, 32 tools | JSON | 7,872 | 4,760 | 12,093 |
+| | Protobuf | 6,248 | 1,026 | 2,050 |
+| | Postcard | 6,171 | 475 | 1,520 |
+| Completed | JSON | 16,481 | 8,902 | 22,201 |
+| | Protobuf | 13,334 | 362 | 453 |
+| | Postcard | 13,332 | 452 | 430 |
+| Failed | JSON | 76 | 56 | 145 |
+| | Protobuf | 17 | 49 | 100 |
+| | Postcard | 21 | 21 | 72 |
+
+Postcard decoded fastest here and uses the existing Rust types. Protobuf
+gave the smallest idle checkpoint and faster completed-state encoding.
+The larger fixtures contain many escaped quotes and newlines, so they favor
+binary formats. Completed checkpoints are read for status, not on every claim.
+
+Five alternating PostgreSQL release runs per build (JSON `70998af7` vs
+binary, batch 32, fresh database per run) each finished 2,048 agents with
+6,144 ledger rows. Final checkpoint bytes alone fell from 208,896 to 49,152;
+this excludes requests, transcripts, index and database overhead. Median
+Rust process CPU was 95.53 vs 91.10 ms, with overlapping ranges (90.96-100.41
+vs 82.04-122.89 ms). Throughput was essentially unchanged at 2,426
+transitions/s for both. These small mock turns do not establish an end-to-end
+speedup. Checkpoint codecs remain outside customer CPU accounting.
+
 ## Transition-only meter: release comparison
 
 Run `cargo run --release -p roder-durable --example load -- 32` with the

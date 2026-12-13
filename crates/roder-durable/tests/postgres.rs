@@ -82,6 +82,13 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
         ]}))?,
     )
     .await?;
+    // Simulate a pending JSON row after the TEXT -> BYTEA upgrade.
+    let pending = a.status(&first).await?.state;
+    query("UPDATE roder_durable_runs SET state=$1 WHERE id=$2")
+        .bind(serde_json::to_vec(&pending)?)
+        .bind(&first)
+        .execute(&db)
+        .await?;
     let tool = a.claim(30).await?.unwrap();
     assert!(matches!(tool.effect, Effect::Tool(_)));
     let mut serialized = serde_json::to_value(&tool.lease)?;
@@ -98,6 +105,12 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
     )
     .await?;
     let reopened = PostgresStore::connect(&url).await?;
+    let tag: i32 = query("SELECT get_byte(state,0) AS tag FROM roder_durable_runs WHERE id=$1")
+        .bind(&first)
+        .fetch_one(&db)
+        .await?
+        .try_get("tag")?;
+    assert_eq!(tag, 0x10);
     let last = reopened.claim(30).await?.unwrap();
     let Effect::Infer(replay) = last.effect else {
         panic!("expected inference")

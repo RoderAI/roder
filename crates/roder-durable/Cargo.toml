@@ -11,6 +11,7 @@ readme = "README.md"
 [dependencies]
 anyhow.workspace = true
 futures.workspace = true
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }
 roder-api.workspace = true
 rusqlite.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
@@ -25,4 +26,5 @@ libc.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+prost = "0.14"
 tempfile.workspace = true

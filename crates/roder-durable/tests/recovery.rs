@@ -69,6 +69,23 @@ fn finish() -> Value {
 }
 
 #[test]
+fn json_checkpoint_resumes_and_is_replaced_with_binary() {
+    let run = Run::new();
+    run.db().pragma_update(None, "user_version", 4).unwrap();
+    let status = run.invoke(&["status", "one"], Value::Null).unwrap();
+    run.db()
+        .execute("UPDATE runs SET state=?", [status["state"].to_string()])
+        .unwrap();
+    let job = run.claim();
+    assert_eq!(run.complete(&job, finish()).unwrap()["revision"], 1);
+    let bytes: Vec<u8> = run
+        .db()
+        .query_row("SELECT state FROM runs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(bytes[0], 0x10);
+}
+
+#[test]
 fn tenant_settlement_is_atomic_and_retryable() {
     let run = Run::new();
     let status = run.complete(&run.claim(), finish()).unwrap();

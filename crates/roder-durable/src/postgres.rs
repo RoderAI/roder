@@ -7,7 +7,7 @@ use sqlx_core::{connection::Connection, pool::Pool, query::query, raw_sql::raw_s
 use sqlx_postgres::{PgPoolOptions, PgRow, Postgres};
 
 use crate::store::{Metered, initial_state, meter};
-use crate::{Effect, Event, Job, Lease, State, Status};
+use crate::{Effect, Event, Job, Lease, Status, checkpoint};
 
 #[derive(Clone)]
 pub struct PostgresStore {
@@ -37,8 +37,17 @@ impl PostgresStore {
         raw_sql(
             "CREATE TABLE IF NOT EXISTS roder_durable_runs(
                 id TEXT PRIMARY KEY, tenant TEXT NOT NULL, request TEXT NOT NULL,
-                state TEXT NOT NULL, revision BIGINT NOT NULL DEFAULT 0, token TEXT,
+                state BYTEA NOT NULL, revision BIGINT NOT NULL DEFAULT 0, token TEXT,
                 ready_at TIMESTAMPTZ DEFAULT clock_timestamp());
+             DO $migration$
+             BEGIN
+                IF EXISTS (SELECT 1 FROM pg_attribute
+                    WHERE attrelid='roder_durable_runs'::regclass
+                      AND attname='state' AND atttypid='text'::regtype) THEN
+                    ALTER TABLE roder_durable_runs ALTER COLUMN state TYPE bytea
+                        USING convert_to(state,'UTF8');
+                END IF;
+             END $migration$;
              ALTER TABLE roder_durable_runs ADD COLUMN IF NOT EXISTS reserved_revision BIGINT NOT NULL DEFAULT -1;
              CREATE INDEX IF NOT EXISTS roder_durable_ready
                 ON roder_durable_runs(ready_at,id) WHERE ready_at IS NOT NULL;
@@ -77,7 +86,7 @@ impl PostgresStore {
             .bind(id)
             .bind(tenant)
             .bind(serde_json::to_string(&request)?)
-            .bind(serde_json::to_string(&state)?)
+            .bind(checkpoint::encode(&state)?)
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -102,11 +111,11 @@ impl PostgresStore {
         for (id, request) in turns {
             ensure!(!id.trim().is_empty(), "empty run id");
             ids.push(id);
-            states.push(serde_json::to_string(&initial_state(&request)?)?);
+            states.push(checkpoint::encode(&initial_state(&request)?)?);
             requests.push(serde_json::to_string(&request)?);
         }
         query("INSERT INTO roder_durable_runs(tenant,id,request,state)
-               SELECT $1,id,request,state FROM unnest($2::text[],$3::text[],$4::text[]) AS b(id,request,state)")
+               SELECT $1,id,request,state FROM unnest($2::text[],$3::text[],$4::bytea[]) AS b(id,request,state)")
             .bind(tenant).bind(ids).bind(requests).bind(states).execute(&self.pool).await?;
         Ok(())
     }
@@ -122,7 +131,7 @@ impl PostgresStore {
         .fetch_one(&self.pool)
         .await?;
         Ok(Status {
-            state: serde_json::from_str(row.try_get("state")?)?,
+            state: checkpoint::decode(row.try_get("state")?)?,
             revision: row.try_get("revision")?,
             cpu_ns: row.try_get("cpu_ns")?,
         })
@@ -145,28 +154,29 @@ impl PostgresStore {
              SET token=gen_random_uuid()::text, ready_at=clock_timestamp() + $2 * interval '1 second'
              FROM next_run WHERE r.id=next_run.id
              RETURNING r.id,r.revision,r.state,r.token,
-               CASE WHEN r.state::json->'pending'->0 IS NULL THEN r.request END AS request,
-               CASE WHEN r.revision>0 AND r.state::json->'pending'->0 IS NULL THEN
+               CASE WHEN get_byte(r.state,0)<>$3 THEN r.request END AS request,
+               CASE WHEN r.revision>0 AND get_byte(r.state,0)<>$3 THEN
                  (SELECT string_agg(items,chr(10) ORDER BY t.revision)
                   FROM roder_durable_transitions t WHERE t.run=r.id AND t.revision<r.revision)
                END AS history",
         )
         .bind(i64::try_from(limit)?)
         .bind(f64::from(seconds))
+        .bind(i32::from(checkpoint::V1_TOOL))
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter().map(Self::decode_job).collect()
     }
 
     fn decode_job(row: PgRow) -> Result<Job> {
-        let raw: &str = row.try_get("state")?;
+        let raw: &[u8] = row.try_get("state")?;
         let mut lease = Lease {
             run: row.try_get("id")?,
             revision: row.try_get("revision")?,
             token: row.try_get("token")?,
             checkpoint: None,
         };
-        let mut state: State = serde_json::from_str(raw)?;
+        let mut state = checkpoint::decode(raw)?;
         // Reuse the decoded allowlist without pinning large tool payloads.
         let cache = raw.len() <= 4096 && state.allowed.len() <= 64;
         let call = if cache {
@@ -256,7 +266,7 @@ impl PostgresStore {
             .fetch_optional(&self.pool)
             .await?
             .ok_or_else(|| anyhow!("stale lease"))?;
-            meter(serde_json::from_str(row.try_get("state")?)?, event)
+            meter(checkpoint::decode(row.try_get("state")?)?, event)
         }
     }
 
@@ -294,7 +304,7 @@ impl PostgresStore {
                 UPDATE roder_durable_runs r
                 SET state=b.state, revision=r.revision+1, token=NULL,
                     ready_at=CASE WHEN b.finished THEN NULL ELSE clock_timestamp() END
-                FROM unnest($1::text[], $2::bigint[], $3::text[], $4::text[],
+                FROM unnest($1::text[], $2::bigint[], $3::text[], $4::bytea[],
                             $5::boolean[], $6::text[], $7::bigint[], $8::text[])
                     AS b(id,revision,token,state,finished,items,cpu_ns,usage)
                 WHERE r.id=b.id AND r.revision=b.revision AND r.token=b.token

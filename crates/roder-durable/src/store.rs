@@ -8,12 +8,12 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::{Effect, Event, Job, Lease, State, cpu_ns};
+use crate::{Effect, Event, Job, Lease, State, checkpoint, cpu_ns};
 
 pub struct Store(pub(crate) Connection);
 
 pub(crate) struct Metered {
-    pub checkpoint: String,
+    pub checkpoint: Vec<u8>,
     pub items: String,
     pub usage: Option<String>,
     pub cpu_ns: i64,
@@ -29,7 +29,7 @@ pub(crate) fn meter(mut state: State, event: Event) -> Result<Metered> {
         .checked_sub(before)
         .ok_or_else(|| anyhow::anyhow!("CPU clock regressed"))?;
     delta.materialize(&state);
-    let checkpoint = serde_json::to_string(&state)?;
+    let checkpoint = checkpoint::encode(&state)?;
     let items = serde_json::to_string(&delta.items)?;
     let usage = delta.usage.map(|u| serde_json::to_string(&u)).transpose()?;
     Ok(Metered {
@@ -76,7 +76,7 @@ impl Store {
         let mut db = Connection::open(path)?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         ensure!(
-            matches!(version, 0..=4),
+            matches!(version, 0..=5),
             "unsupported checkpoint schema {version}"
         );
         db.execute_batch(
@@ -84,7 +84,7 @@ impl Store {
              PRAGMA synchronous=FULL;
              PRAGMA foreign_keys=ON;",
         )?;
-        if version == 4 {
+        if version == 5 {
             return Ok(Self(db));
         }
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -92,7 +92,7 @@ impl Store {
         if version < 2 {
             tx.execute_batch(
                 "CREATE TABLE IF NOT EXISTS runs(
-               id TEXT PRIMARY KEY, request TEXT NOT NULL, state TEXT NOT NULL,
+               id TEXT PRIMARY KEY, request TEXT NOT NULL, state BLOB NOT NULL,
                revision INTEGER NOT NULL DEFAULT 0, token TEXT,
                ready_at REAL DEFAULT 0);
              CREATE INDEX IF NOT EXISTS ready ON runs(ready_at) WHERE ready_at IS NOT NULL;
@@ -120,6 +120,11 @@ impl Store {
                               PRAGMA user_version=4;",
             )?;
         }
+        // SQLite accepts BLOB values in the existing non-strict TEXT column.
+        // Fence older workers without rewriting stored checkpoints.
+        if version < 5 {
+            tx.pragma_update(None, "user_version", 5)?;
+        }
         tx.commit()?;
         Ok(Self(db))
     }
@@ -138,7 +143,7 @@ impl Store {
                 tenant,
                 id,
                 serde_json::to_string(&request)?,
-                serde_json::to_string(&state)?
+                checkpoint::encode(&state)?
             ],
         )?;
         Ok(())
@@ -146,12 +151,12 @@ impl Store {
 
     pub fn status(&self, id: &str) -> Result<Status> {
         let (state, revision, cpu_ns) = self.0.query_row(
-            "SELECT state,revision,(SELECT coalesce(sum(cpu_ns),0) FROM transitions WHERE run=runs.id)
+            "SELECT CAST(state AS BLOB),revision,(SELECT coalesce(sum(cpu_ns),0) FROM transitions WHERE run=runs.id)
              FROM runs WHERE id=?", [id],
-            |row| Ok((row.get::<_,String>(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get::<_,Vec<u8>>(0)?, row.get(1)?, row.get(2)?)),
         )?;
         Ok(Status {
-            state: serde_json::from_str(&state)?,
+            state: checkpoint::decode(&state)?,
             revision,
             cpu_ns,
         })
@@ -166,8 +171,8 @@ impl Store {
         let row = tx.query_row(
             "UPDATE runs SET token=?,ready_at=unixepoch('subsec')+?
              WHERE id=(SELECT id FROM runs WHERE ready_at<=unixepoch('subsec') ORDER BY ready_at,rowid LIMIT 1)
-             RETURNING id,revision,state",
-            params![token, seconds], |r| Ok((r.get::<_,String>(0)?, r.get(1)?, r.get::<_,String>(2)?)),
+             RETURNING id,revision,CAST(state AS BLOB)",
+            params![token, seconds], |r| Ok((r.get::<_,String>(0)?, r.get(1)?, r.get::<_,Vec<u8>>(2)?)),
         ).optional()?;
         let Some((run, revision, raw)) = row else {
             return Ok(None);
@@ -179,7 +184,7 @@ impl Store {
             token,
             checkpoint: None,
         };
-        let mut state: State = serde_json::from_str(&raw)?;
+        let mut state = checkpoint::decode(&raw)?;
         let effect = if let Some(call) = state.pending.pop_front() {
             Effect::Tool(call)
         } else {
@@ -229,8 +234,8 @@ impl Store {
     }
 
     pub fn complete(&mut self, lease: &Lease, event: Event) -> Result<()> {
-        let raw: String = self.0.query_row(
-            "SELECT state FROM runs WHERE id=? AND revision=? AND token=? AND ready_at>unixepoch('subsec')",
+        let raw: Vec<u8> = self.0.query_row(
+            "SELECT CAST(state AS BLOB) FROM runs WHERE id=? AND revision=? AND token=? AND ready_at>unixepoch('subsec')",
             params![lease.run, lease.revision, lease.token], |r| r.get(0),
         ).optional()?.ok_or_else(|| anyhow::anyhow!("stale lease"))?;
         let Metered {
@@ -239,7 +244,7 @@ impl Store {
             usage,
             cpu_ns,
             finished,
-        } = meter(serde_json::from_str(&raw)?, event)?;
+        } = meter(checkpoint::decode(&raw)?, event)?;
 
         // The row is both checkpoint and outbox. NULL ready_at closes the run.
         let tx = self

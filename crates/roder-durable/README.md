@@ -8,6 +8,20 @@ an opt-in library and SQLite worker CLI, not the default Roder CLI/TUI turn driv
 For runtime-backed dispatch, see [roder-durable-worker](../roder-durable-worker/README.md).
 See [load results](BENCHMARK.md) for measured CPU and throughput.
 
+## Checkpoint storage
+
+Only the internal `State` uses versioned Postcard bytes. The CLI, inference
+requests, transcript deltas, token usage and billing receipts remain JSON.
+The first byte is `0x10` for ordinary state or `0x11` for pending tools.
+Decoding validates the flag and rejects unknown versions and trailing bytes.
+Postcard fields are positional; bump the version when the stored layout
+changes. Fixed fixtures in `src/codec_bench.rs` guard the current layout.
+
+Stop old workers before upgrading. SQLite schema 5 stores BLOBs, including
+in older non-strict tables. See [PostgreSQL upgrade notes](POSTGRES.md) for
+the table lock. Existing JSON checkpoints remain readable and convert on
+the next successful transition. Do not downgrade after writing binary state.
+
 ## Try it
 
 From the workspace root, with `jq`:

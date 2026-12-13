@@ -20,7 +20,7 @@ pub enum Event {
     Failed(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub round: u32,
     pub pending: VecDeque<ToolCallCompleted>,
@@ -28,7 +28,7 @@ pub struct State {
     pub(crate) allowed: Arc<HashSet<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Outcome {
     Completed { text: String, reason: String },
     Failed(String),

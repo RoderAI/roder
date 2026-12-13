@@ -1,5 +1,8 @@
 //! Durable Roder turns. Keep external I/O outside store calls.
 pub mod billing;
+mod checkpoint;
+#[cfg(test)]
+mod codec_bench;
 mod kernel;
 pub mod postgres;
 mod store;
