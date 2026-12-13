@@ -7370,7 +7370,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.15"
+version = "0.7.16"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7598,7 +7598,7 @@ dependencies = [
 
 [[package]]
 name = "roder-config"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -7905,7 +7905,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-cua"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
