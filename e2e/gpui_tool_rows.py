@@ -28,6 +28,10 @@ def transcript(root, cli):
         dict(type="agentMessage", text="I’ll check the test configuration."),
         tool("shell", {"command": "rg timeout tests"}, "tests/settings.rs"),
         tool("read_file", {"path": "tests/settings.rs"}, "", "inProgress"),
+        dict(type="agentMessage", text="[Review the **changes**](https://example.com/changes) and the release checks."),
+        tool("mcp__github__fetch_commit", {"ref": "main"}, "Sample commit"),
+        tool("mcp__github__list_checks", {"ref": "main"}, "Sample checks"),
+        tool("shell", {"command": "cargo test"}, "All tests passed."),
     ]
     turn = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
@@ -52,8 +56,17 @@ def run(root, binary, cli, evidence):
     try:
         collapsed = until(lambda: (t if "Read 2 files" in (t := tree(win)) else None), "collapsed read group")
         assert "pub const TIMEOUT" not in collapsed and "Inspect tool call" not in collapsed
-        until(lambda: 'AXButton "Running tools · 2 calls"' in tree(win) and
-              'AXButton "Reading tests/settings.rs Running"' in tree(win), "running calls visible")
+        assert 'AXButton "Reading tests/settings.rs Running"' not in collapsed
+        assert 'AXButton "Used GitHub integration · Ran 1 command"' in collapsed
+        assert "Sample commit" not in collapsed
+        act(win, "Used GitHub integration · Ran 1 command", "click")
+        until(lambda: 'AXButton "Ran cargo test"' in tree(win), "integration and shell group opens")
+        act(win, "GitHub · Fetch commit", "click")
+        until(lambda: "Sample commit" in tree(win), "individual integration result")
+        act(win, "GitHub · Fetch commit", "click")
+        act(win, "Used GitHub integration · Ran 1 command", "click")
+        act(win, "Running tools · 2 calls", "click")
+        until(lambda: 'AXButton "Reading tests/settings.rs Running"' in tree(win), "running calls visible")
         act(win, "Running tools · 2 calls", "click")
         until(lambda: 'AXButton "Reading tests/settings.rs Running"' not in tree(win), "live group folded")
         screenshot("tools-collapsed.png")

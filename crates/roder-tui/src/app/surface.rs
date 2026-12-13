@@ -92,6 +92,8 @@ pub struct NativeMessage {
 #[derive(PartialEq, Eq)]
 pub struct NativeToolCall {
     pub id: String,
+    /// Original tool identifier, before display formatting removes MCP namespace boundaries.
+    pub name: String,
     pub title: String,
     pub subject: String,
     pub input: String,

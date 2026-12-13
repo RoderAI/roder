@@ -90,8 +90,11 @@ During a turn, the split arrow steers, the list with a plus queues a follow-up,
 and the square stops the turn.
 
 **Load earlier messages** keeps the current message in view. Use **Jump to
-latest** to follow new output again. Expand a tool row for details and the
-raw input or output. **F6** moves focus between the composer and the image
+latest** to follow new output again. Web links have a dotted underline and ↗.
+Hover to see the destination or drag to select text. Tool activity stays
+on one line until you expand it. Hover for the full summary or click to
+inspect individual calls, diffs and raw input or output.
+**F6** moves focus between the composer and the image
 gallery. Use **Tab** to move between images and **Return** to open one.
 
 Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. During a turn, **Return** queues a follow-up. Use **Edit**, **Remove**, or **Steer** on a queued item. Click a thumbnail for a

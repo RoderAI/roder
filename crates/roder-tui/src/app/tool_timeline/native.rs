@@ -152,6 +152,7 @@ impl super::ToolTimelineTool {
         });
         NativeToolCall {
             id: self.tool_id.clone(),
+            name: self.entry.name.clone(),
             title,
             subject,
             status: self.status,

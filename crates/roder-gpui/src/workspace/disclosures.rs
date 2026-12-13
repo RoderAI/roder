@@ -1,31 +1,28 @@
 use super::*;
-use roder_tui::{NativeToolCall, ToolTimelineStatus};
+use std::collections::HashSet;
 
-pub(super) fn remember_tool_group(
-    disclosures: &mut std::collections::HashMap<String, bool>,
-    calls: &[NativeToolCall],
-) {
-    if calls.len() < 2 {
-        return;
+fn remember(opened: &mut HashSet<String>, key: String, open: bool, single: bool) {
+    let mut update = |key: String| {
+        if open {
+            opened.insert(key);
+        } else {
+            opened.remove(&key);
+        }
+    };
+    // A second call can arrive while the first is being inspected. Keep the
+    // new group open. Once grouped, each child toggles independently.
+    if single && let Some(id) = key.strip_prefix("call/") {
+        update(format!("group/{id}"));
     }
-    // Seed the default once. Tool completion and the next call must not
-    // collapse and reopen the group (or override a user's choice).
-    disclosures
-        .entry(format!("group/{}", calls[0].id))
-        .or_insert_with(|| {
-            calls
-                .iter()
-                .any(|call| call.status == ToolTimelineStatus::Running)
-        });
+    update(key);
 }
 
 impl Workspace {
-    pub(crate) fn disclosure(&self, key: &str, default: bool) -> bool {
+    pub(crate) fn disclosure(&self, key: &str) -> bool {
         self.tabs
             .iter()
             .find(|t| t.id == self.active)
-            .and_then(|t| t.disclosures.get(key).copied())
-            .unwrap_or(default)
+            .is_some_and(|t| t.disclosures.contains(key))
     }
 
     pub(crate) fn set_disclosure(
@@ -36,7 +33,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active) {
-            tab.disclosures.insert(key, open);
+            let single = tab
+                .frame
+                .as_ref()
+                .and_then(|f| f.messages.get(row))
+                .is_some_and(|m| m.tools.len() == 1);
+            remember(&mut tab.disclosures, key, open, single);
             // Keep the disclosure under the pointer as its children change the row height.
             tab.chat_scroll.pause_following_tail();
             tab.chat_scroll.remeasure_items(row..row + 1);
@@ -47,71 +49,17 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{NativeToolCall, ToolTimelineStatus, remember_tool_group};
-
-    fn call(id: &str, status: ToolTimelineStatus) -> NativeToolCall {
-        NativeToolCall {
-            id: id.into(),
-            title: "Read".into(),
-            subject: String::new(),
-            input: String::new(),
-            output: String::new(),
-            status,
-            color: ratatui::style::Color::Reset,
-            shell: false,
-            diff: Vec::new(),
-        }
-    }
+    use super::{HashSet, remember};
 
     #[test]
-    fn group_stays_open_between_calls_and_after_completion() {
-        use ToolTimelineStatus::{Completed, Running};
-        let mut states = Default::default();
-        let mut calls = vec![call("first", Completed), call("second", Running)];
-        remember_tool_group(&mut states, &calls);
-        assert!(states["group/first"]);
-        calls[1].status = Completed;
-        remember_tool_group(&mut states, &calls);
-        assert!(states["group/first"]);
-        calls.push(call("third", Running));
-        remember_tool_group(&mut states, &calls);
-        assert!(states["group/first"]);
-        calls[2].status = Completed;
-        remember_tool_group(&mut states, &calls);
-        assert!(states["group/first"]);
-    }
-
-    #[test]
-    fn explicit_choice_and_historical_groups_stay_unchanged() {
-        use ToolTimelineStatus::{Completed, Failed, Running};
-        let mut states = Default::default();
-        let mut calls = vec![call("first", Completed), call("second", Completed)];
-        remember_tool_group(&mut states, &calls);
-        assert!(!states["group/first"]);
-        calls.push(call("third", Running));
-        remember_tool_group(&mut states, &calls);
-        assert!(!states["group/first"]);
-        states.insert("group/first".into(), true);
-        calls[2].status = Failed;
-        remember_tool_group(&mut states, &calls);
-        assert!(states["group/first"]);
-        states.insert("group/first".into(), false);
-        calls.push(call("fourth", Running));
-        remember_tool_group(&mut states, &calls);
-        assert!(!states["group/first"]);
-    }
-
-    #[test]
-    fn single_call_does_not_seed_a_group_before_it_exists() {
-        use ToolTimelineStatus::{Completed, Running};
-        let mut states = Default::default();
-        remember_tool_group(&mut states, &[]);
-        remember_tool_group(&mut states, &[call("first", Completed)]);
-        assert!(states.is_empty());
-        remember_tool_group(
-            &mut states,
-            &[call("first", Completed), call("second", Running)],
-        );
-        assert!(states["group/first"]);
+    fn inspecting_the_first_call_survives_grouping_and_children_toggle_independently() {
+        let mut opened = HashSet::new();
+        remember(&mut opened, "call/first".into(), true, true);
+        assert!(opened.contains("group/first"));
+        remember(&mut opened, "call/first".into(), false, false);
+        assert!(opened.contains("group/first"));
+        assert!(!opened.contains("call/first"));
+        remember(&mut opened, "group/first".into(), false, false);
+        assert!(opened.is_empty());
     }
 }

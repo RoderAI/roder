@@ -1,6 +1,8 @@
 //! Render CommonMark into GPUI text runs and native code blocks.
+mod links;
+use crate::theme::ChromeColors;
 use gpui::{prelude::*, *};
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeStream};
 use std::ops::Range;
 
 #[cfg(target_os = "macos")]
@@ -13,12 +15,15 @@ struct Block {
     text: String,
     runs: Vec<(Range<usize>, HighlightStyle)>,
     fonts: Vec<(Range<usize>, SharedString)>,
-    links: Vec<(Range<usize>, String)>,
+    links: Vec<links::Link>,
     code: bool,
     heading: bool,
 }
 impl Block {
     fn append(&mut self, value: &str, style: HighlightStyle, mono: bool) {
+        if value.is_empty() {
+            return;
+        }
         let start = self.text.len();
         self.text.push_str(value);
         let range = start..self.text.len();
@@ -33,22 +38,16 @@ impl Block {
         }
     }
 }
-pub fn render(
-    message: usize,
-    source: &str,
-    accent: Rgba,
-    selection: &crate::selection::Selection,
-    cx: &Context<crate::workspace::Workspace>,
-) -> Div {
+fn parse(source: &str, accent: Rgba) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut block = Block::default();
     let (mut bold, mut italic, mut strike) = (0usize, 0usize, 0usize);
     let mut lists = Vec::<Option<u64>>::new();
     let mut link = None;
-    for event in Parser::new_ext(
+    for event in TextMergeStream::new(Parser::new_ext(
         source,
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS,
-    ) {
+    )) {
         match event {
             Event::Start(Tag::Strong) => bold += 1,
             Event::End(TagEnd::Strong) => bold = bold.saturating_sub(1),
@@ -85,7 +84,7 @@ pub fn render(
             }
             Event::End(TagEnd::Link) => {
                 if let Some((start, url)) = link.take() {
-                    block.links.push((start..block.text.len(), url));
+                    block.finish_link(start, url);
                 }
             }
             Event::End(
@@ -116,55 +115,78 @@ pub fn render(
                 },
                 true,
             ),
-            Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
-                block.append(
-                    &text,
-                    HighlightStyle {
-                        font_weight: (bold > 0).then_some(FontWeight::BOLD),
-                        font_style: (italic > 0).then_some(FontStyle::Italic),
-                        strikethrough: (strike > 0).then_some(StrikethroughStyle {
-                            thickness: px(1.),
-                            color: None,
-                        }),
-                        color: link.as_ref().map(|_| accent.into()),
-                        ..Default::default()
-                    },
-                    false,
-                );
+            Event::Text(text) => {
+                let style = HighlightStyle {
+                    font_weight: (bold > 0).then_some(FontWeight::BOLD),
+                    font_style: (italic > 0).then_some(FontStyle::Italic),
+                    strikethrough: (strike > 0).then_some(StrikethroughStyle {
+                        thickness: px(1.),
+                        color: None,
+                    }),
+                    ..Default::default()
+                };
+                if block.code || link.is_some() {
+                    block.append(&text, style, false);
+                } else {
+                    block.prose(&text, style);
+                }
+            }
+            Event::Html(text) | Event::InlineHtml(text) => {
+                block.append(&text, HighlightStyle::default(), false);
             }
             _ => {}
         }
     }
     block.finish(&mut blocks);
+    blocks
+}
+
+pub fn render(
+    message: usize,
+    source: &str,
+    accent: Rgba,
+    colors: ChromeColors,
+    selection: &crate::selection::Selection,
+    cx: &Context<crate::workspace::Workspace>,
+) -> Div {
     let mut body = div()
         .id(("markdown", message))
         .role(Role::Label)
         .aria_label(source.to_owned())
         .flex()
         .flex_col()
-        .gap_2();
-    for (i, b) in blocks.into_iter().enumerate() {
+        .gap(px(10.));
+    for (i, b) in parse(source, accent).into_iter().enumerate() {
+        let decorations = b
+            .links
+            .iter()
+            .map(links::Link::decoration)
+            .filter(|r| !r.is_empty())
+            .collect();
         let styled = StyledText::new(b.text.clone())
-            .with_highlights(selection.highlights((message, i), &b.text, b.runs, accent))
+            .with_highlights(selection.highlights(
+                (message, i),
+                &b.text,
+                b.runs,
+                decorations,
+                accent,
+            ))
             .with_font_family_overrides(b.fonts);
         let layout = styled.layout().clone();
-        let (ranges, urls): (Vec<_>, Vec<_>) = b.links.into_iter().unzip();
-        let content =
-            InteractiveText::new(("block", i), styled).on_click(ranges, move |index, _, cx| {
-                let url = &urls[index];
-                if url.starts_with("https://") || url.starts_with("http://") {
-                    cx.open_url(url);
-                }
-            });
-        let mut row = crate::selection::selectable((message, i), b.text.len(), layout, cx)
-            .when(b.heading, |d| {
-                d.text_size(px(18.)).font_weight(FontWeight::SEMIBOLD)
-            });
+        let mut row = crate::selection::selectable((message, i), b.text.len(), layout, cx).when(
+            b.heading,
+            |d| {
+                d.text_size(px(18.))
+                    .line_height(px(25.))
+                    .font_weight(FontWeight::SEMIBOLD)
+            },
+        );
         if b.code {
             row = row
                 .font_family(MONO)
                 .text_size(px(13.))
-                .bg(rgba(0x88888812))
+                .line_height(px(19.))
+                .bg(colors.panel)
                 .rounded_md()
                 .p_3()
                 .child(
@@ -175,7 +197,7 @@ pub fn render(
                     ),
                 );
         }
-        body = body.child(row.child(content));
+        body = body.child(links::inline(row, i, styled, b.links, colors, cx));
     }
     div().child(body)
 }

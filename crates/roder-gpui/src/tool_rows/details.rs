@@ -108,7 +108,7 @@ pub(super) fn render(
             continue;
         }
         let key = format!("raw-{kind}/{}", call.id);
-        let raw = app.disclosure(&key, false);
+        let raw = app.disclosure(&key);
         let json = serde_json::from_str::<Value>(text)
             .ok()
             .filter(|v| v.is_object() || v.is_array());
