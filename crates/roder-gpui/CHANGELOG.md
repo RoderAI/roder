@@ -1,3 +1,11 @@
+## 0.1.12 (2026-12-13)
+
+### Fixes
+
+#### Refine the Flash composer and conversation view
+
+Choose reasoning effort with a slider, switch models by family and review permission modes before applying one. Flash also clarifies workspace navigation, keeps your place when loading history, groups image previews and presents tool results with expandable details.
+
 ## 0.1.11 (2026-12-11)
 
 ### Fixes
