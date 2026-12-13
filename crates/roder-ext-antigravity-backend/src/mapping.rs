@@ -86,6 +86,36 @@ pub(crate) fn normalize_model_id(raw: &str) -> anyhow::Result<String> {
     Ok(trimmed.to_owned())
 }
 
+/// Ordering for thinking levels agy encodes in legacy `<model>-<level>` ids.
+const EFFORT_ORDER: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+fn effort_rank(effort: &str) -> usize {
+    EFFORT_ORDER
+        .iter()
+        .position(|known| *known == effort)
+        .unwrap_or(EFFORT_ORDER.len())
+}
+
+/// The `thought_level` config option only describes the current model, but
+/// agy's legacy `availableModels` list carries one `<model>-<level>` entry per
+/// thinking level for every model, so use it for the other models.
+fn variant_efforts(state: &Value, id: &str, advertised: &[String]) -> Vec<String> {
+    let prefix = format!("{id}-");
+    let mut efforts = state["models"]["availableModels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["modelId"].as_str()?.strip_prefix(prefix.as_str()))
+        .filter(|effort| {
+            EFFORT_ORDER.contains(effort) || advertised.iter().any(|known| known == effort)
+        })
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    efforts.sort_by_key(|effort| effort_rank(effort));
+    efforts.dedup();
+    efforts
+}
+
 pub(crate) fn models(state: &Value) -> Vec<BackendModel> {
     let thinking = config(state, "thought_level");
     let default_reasoning = thinking
@@ -102,22 +132,26 @@ pub(crate) fn models(state: &Value) -> Vec<BackendModel> {
             .into_iter()
             .filter_map(|entry| {
                 let id = entry["value"].as_str()?;
+                let current = option["currentValue"].as_str() == Some(id);
+                let (default_reasoning, reasoning_efforts) = if current {
+                    (default_reasoning.to_owned(), reasoning_efforts.clone())
+                } else {
+                    let efforts = variant_efforts(state, id, &reasoning_efforts);
+                    let default = if efforts.iter().any(|effort| effort == "medium") {
+                        "medium".to_owned()
+                    } else {
+                        efforts.first().cloned().unwrap_or_default()
+                    };
+                    (default, efforts)
+                };
                 Some(BackendModel {
                     provider: infer_provider(entry, id),
                     id: id.into(),
                     context_window: None,
                     name: entry["name"].as_str().unwrap_or(id).into(),
-                    is_default: option["currentValue"].as_str() == Some(id),
-                    default_reasoning: if option["currentValue"].as_str() == Some(id) {
-                        default_reasoning.into()
-                    } else {
-                        String::new()
-                    },
-                    reasoning_efforts: if option["currentValue"].as_str() == Some(id) {
-                        reasoning_efforts.clone()
-                    } else {
-                        Vec::new()
-                    },
+                    is_default: current,
+                    default_reasoning,
+                    reasoning_efforts,
                 })
             })
             .collect();
@@ -336,6 +370,54 @@ mod tests {
         assert_eq!(
             infer_provider(&json!({"modelProvider": "openai"}), "custom-id"),
             "openai"
+        );
+    }
+
+    #[test]
+    fn every_model_reports_its_own_thinking_levels() {
+        let variants = |base: &str, levels: &[&str]| {
+            levels
+                .iter()
+                .map(|level| json!({"modelId": format!("{base}-{level}")}))
+                .collect::<Vec<_>>()
+        };
+        let mut available = variants("gemini-4-neon", &["high", "xhigh", "medium", "low"]);
+        available.extend(variants("gemini-4-carbon", &["medium", "high", "low"]));
+        available.push(json!({"modelId": "gemini-pro-orchestrator-neon"}));
+        available.push(json!({"modelId": "gemini-pro-orchestrator"}));
+        let state = json!({
+            "models": {"availableModels": available, "currentModelId": "gemini-4-neon-high"},
+            "configOptions": [
+                {"id": "model", "currentValue": "gemini-4-neon", "options": [
+                    {"value": "gemini-4-neon", "name": "Gemini 4 Neon"},
+                    {"value": "gemini-4-carbon", "name": "Gemini 4 Carbon"},
+                    {"value": "gemini-pro-orchestrator", "name": "Orchestrator (Carbon)"},
+                    {"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"}
+                ]},
+                {"id": "thought_level", "currentValue": "high", "options": [
+                    {"value": "low"}, {"value": "medium"}, {"value": "high"}, {"value": "xhigh"}
+                ]}
+            ]
+        });
+        let models = models(&state);
+        let summary = models
+            .iter()
+            .map(|model| {
+                (
+                    model.id.as_str(),
+                    model.default_reasoning.as_str(),
+                    model.reasoning_efforts.join(","),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            summary,
+            [
+                ("gemini-4-neon", "high", "low,medium,high,xhigh".to_owned()),
+                ("gemini-4-carbon", "medium", "low,medium,high".to_owned()),
+                ("gemini-pro-orchestrator", "", String::new()),
+                ("gemini-pro-orchestrator-neon", "", String::new()),
+            ]
         );
     }
 
