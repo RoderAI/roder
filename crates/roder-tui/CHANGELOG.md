@@ -1,3 +1,11 @@
+## 0.4.35 (2026-12-13)
+
+### Fixes
+
+#### Make Flash transcripts more compact and easier to scan
+
+Web links have dotted underlines and a small arrow that stays out of copied text. Related tool calls share a single expandable summary, with integration names, command counts and visible failures.
+
 ## 0.4.34 (2026-12-13)
 
 ### Fixes
