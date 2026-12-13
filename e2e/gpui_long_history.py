@@ -108,8 +108,14 @@ def check_jump_spacing(win):
 
 
 def turn_position(view):
-    match = re.search(r"Turn (\d+) / (\d+)", view)
+    match = re.search(r'AXSlider "Jump to turn" = "Turn (\d+) of (\d+)', view)
     return tuple(map(int, match.groups())) if match else (0, 0)
+
+
+def check_no_turn_bar(view):
+    for label in ("Jump to beginning", "Previous turn", "Next turn"):
+        assert f'AXButton "{label}"' not in view, label
+    assert not re.search(r'AXStaticText "Turn \d+ / \d+', view)
 
 
 def check_history(win, root, count, last, hd, tool_gallery):
@@ -119,6 +125,7 @@ def check_history(win, root, count, last, hd, tool_gallery):
     if count > 81 and (not hd or tool_gallery):
         until(lambda: turn_position(tree(win))[1] > 80, "automatic fetch of older turns")
     view = tree(win)
+    check_no_turn_bar(view)
     assert 'AXButton "Load earlier messages"' not in view
     assert last in view and 'AXButton "Jump to latest"' not in view, "prefetch moved the transcript"
     if first in view or count == 1:
@@ -143,7 +150,7 @@ def check_history(win, root, count, last, hd, tool_gallery):
         until(lambda: last in tree(win), "latest turn after prefetch")
 
     started = time.monotonic()
-    act(win, "Jump to beginning", "click")
+    key(win, "super+Home")
     # The stress run can span hundreds of pages. Give the seek a timeout
     # proportional to the fixture size, without sending any more clicks.
     deadline = started + max(45, count / 40)
@@ -155,6 +162,7 @@ def check_history(win, root, count, last, hd, tool_gallery):
     else:
         raise AssertionError(f"Jump to beginning stalled at {turn_position(view)}")
     print(f"Reached oldest turn in one jump and {time.monotonic()-started:.2f}s.", flush=True)
+    check_no_turn_bar(view)
     check_jump_spacing(win)
     # Short conversations can fit entirely in the viewport. This path only
     # runs when the oldest and latest turns were on different screens.
@@ -164,6 +172,10 @@ def check_history(win, root, count, last, hd, tool_gallery):
         current, total = turn_position(view)
         # A tool gallery replaces the final user prompt in this fixture.
         assert current == 1 and total >= count - int(tool_gallery), (current, total)
+        key(win, "super+alt+Down")
+        until(lambda: turn_position(tree(win))[0] == 2, "next turn shortcut")
+        key(win, "super+alt+Up")
+        until(lambda: turn_position(tree(win))[0] == 1, "previous turn shortcut")
 
     if count >= 24:
         check_scrubbing(win, root, first, last)
@@ -218,8 +230,10 @@ def check_scrubbing(win, root, first, last):
     call("click", **win, x=x, y=y)
 
     def jumped():
-        current, total = turn_position(tree(win))
-        return total > 1 and abs((current - 1) / (total - 1) - 0.5) < 0.08
+        view = tree(win)
+        current, total = turn_position(view)
+        return (first not in view and last not in view and total > 1
+                and abs((current - 1) / (total - 1) - 0.5) < 0.08)
     until(jumped, "turn rail click in the middle of the transcript")
 
 

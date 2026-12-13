@@ -32,97 +32,49 @@ pub(super) fn viewport(
         .child(rail::view(frame, history, scroll, colors, window, cx))
 }
 
-pub(super) fn navigation(
+// Normal scrolling and prefetching never reserve space above the composer.
+pub(super) fn notice(
     state: &NativeViewState,
     history: &History,
-    scroll: &ListState,
     colors: ChromeColors,
     cx: &Context<Workspace>,
-) -> Div {
-    let action = |id: &'static str,
-                  icon,
-                  name: &'static str,
-                  keys: &'static str,
-                  tip: &'static str,
-                  jump| {
-        icons::button(id, icon, name, format!("{name}  {tip}"), colors)
-            .aria_keyshortcuts(keys)
-            .size(px(24.))
-            .on_click(cx.listener(move |app, _, _, cx| app.jump_history(jump, cx)))
-    };
-    let mut bar = div()
-        .flex()
-        .items_center()
-        .min_w_0()
-        .h(px(28.))
-        .gap(px(2.))
-        .text_color(colors.muted)
-        .text_size(px(typography::SMALL));
+) -> Option<Div> {
     if history.seeking() {
-        return bar
-            .child(action(
-                "history-cancel",
-                Icon::Close,
-                "Cancel jump",
-                "Escape",
-                "Esc",
-                Jump::Cancel,
-            ))
-            .child(label("history-progress", "Loading earlier messages…".into()).truncate());
+        return Some(
+            div()
+                .flex()
+                .items_center()
+                .min_w_0()
+                .gap(px(2.))
+                .text_color(colors.muted)
+                .text_size(px(typography::SMALL))
+                .child(
+                    icons::button(
+                        "history-cancel",
+                        Icon::Close,
+                        "Cancel jump",
+                        "Cancel jump  Esc",
+                        colors,
+                    )
+                    .aria_keyshortcuts("Escape")
+                    .size(px(24.))
+                    .on_click(cx.listener(|app, _, _, cx| app.jump_history(Jump::Cancel, cx))),
+                )
+                .child(label("history-progress", "Loading earlier messages…".into()).truncate()),
+        );
     }
-    bar = bar.child(action(
-        "history-first",
-        Icon::First,
-        "Jump to beginning",
-        "Meta+Home",
-        "⌘Home",
-        Jump::Beginning,
-    ));
-    if let Some(error) = state
+    let error = state
         .history_error
-        .clone()
-        .filter(|_| !history.loading(state))
-    {
-        return bar.child(
+        .as_ref()
+        .filter(|_| !history.loading(state))?
+        .clone();
+    Some(
+        div().child(
             control("history-retry", "Retry history")
                 .tooltip(move |_, cx| cx.new(|_| Tip(error.clone(), colors)).into())
                 .on_click(cx.listener(|app, _, _, cx| app.jump_history(Jump::Retry, cx))),
-        );
-    }
-    let total = history.turns.len();
-    if total > 1 {
-        let current = history
-            .targeted_turn()
-            .unwrap_or_else(|| rail::current(&history.turns, scroll))
-            + 1;
-        let suffix = if state.older_history { " loaded" } else { "" };
-        bar = bar
-            .child(action(
-                "history-prev",
-                Icon::Up,
-                "Previous turn",
-                "Meta+Alt+ArrowUp",
-                "⌘⌥↑",
-                Jump::Previous,
-            ))
-            .child(
-                label("history-count", format!("Turn {current} / {total}{suffix}"))
-                    .truncate()
-                    .mx_1(),
-            )
-            .child(action(
-                "history-next",
-                Icon::Down,
-                "Next turn",
-                "Meta+Alt+ArrowDown",
-                "⌘⌥↓",
-                Jump::Next,
-            ));
-    }
-    if history.loading(state) {
-        bar = bar.child(label("history-loading", "Loading…".into()).truncate());
-    }
-    bar
+        ),
+    )
 }
 
 pub(super) fn jump_gutter(

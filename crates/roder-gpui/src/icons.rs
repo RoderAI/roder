@@ -45,7 +45,6 @@ pub(crate) enum Icon {
     TurnRight,
     More,
     Pencil,
-    First,
     Up,
     Down,
     Grip,
@@ -122,7 +121,6 @@ impl Icon {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path stroke="black" stroke-width="3.2" stroke-linecap="round" d="M5 12h.1M12 12h.1M19 12h.1"/></svg>"#
             }
             Self::Pencil => line!("M4 15L16 3Q17 2 18 3L21 6Q22 7 21 8L9 20L3 21ZM14 5L19 10"),
-            Self::First => line!("M5 4H19M5 15L12 8L19 15M12 8V21"),
             Self::Up => line!("M12 20V4M4.5 11.5L12 4L19.5 11.5"),
             Self::Down => line!("M12 4V20M4.5 12.5L12 20L19.5 12.5"),
             Self::Grip => {

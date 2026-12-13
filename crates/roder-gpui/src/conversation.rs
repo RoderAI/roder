@@ -59,7 +59,7 @@ pub(crate) fn conversation(
     let ink = colors.ink;
     let muted = colors.muted;
     let show_status = s.status_running || s.status != "Ready";
-    let show_navigation = s.older_history || history.turns.len() > 2 || s.history_error.is_some();
+    let history_notice = history::notice(s, history, colors, cx);
     let centered = || {
         div()
             .w_full()
@@ -78,7 +78,7 @@ pub(crate) fn conversation(
         .flex_col()
         .w_full()
         .when(inset_timeline, |d| d.pt(px(TOP_INSET)))
-        .pb(px(if show_navigation || show_status {
+        .pb(px(if history_notice.is_some() || show_status {
             8.
         } else {
             12.
@@ -340,7 +340,7 @@ pub(crate) fn conversation(
     for event in s.events.iter().rev().take(5) {
         footer = footer.child(event.clone());
     }
-    if show_status || show_navigation {
+    if show_status || history_notice.is_some() {
         footer = footer.child(
             div()
                 .flex()
@@ -348,9 +348,7 @@ pub(crate) fn conversation(
                 .items_center()
                 .gap_2()
                 .px_3()
-                .when(show_navigation, |d| {
-                    d.child(history::navigation(s, history, scroll, colors, cx))
-                })
+                .children(history_notice)
                 .when(show_status, |d| {
                     d.child(activity::line(s, colors, bg, window, cx))
                 }),

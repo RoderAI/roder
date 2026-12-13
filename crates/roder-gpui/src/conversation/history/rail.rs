@@ -46,7 +46,7 @@ impl Track {
     }
 }
 
-pub(super) fn current(turns: &[usize], scroll: &ListState) -> usize {
+fn current(turns: &[usize], scroll: &ListState) -> usize {
     if scroll.is_following_tail() {
         turns.len().saturating_sub(1)
     } else {

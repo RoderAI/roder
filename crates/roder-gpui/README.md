@@ -194,11 +194,11 @@ and the square stops the turn.
 Scroll up to read earlier messages. Flash fetches older pages ahead of the
 viewport and keeps your place when they arrive. Drag the right scrollbar or
 click its track to move through loaded messages. Hover over the ticks on the
-left to preview a prompt and reply. Scroll over the ticks for finer control,
-then click to jump. The counter says **loaded** while older turns are still
-available. The percentage also refers to the loaded portion of the thread.
+left to preview a prompt, reply and turn number. Scroll over the ticks for
+finer control, then click to jump. The preview says **loaded** when more
+turns are available. The percentage also refers to the loaded portion of the thread.
 
-**Jump to beginning** fetches back to the first saved message. **Esc** stops
+Press **⌘Home** to load the first saved message. **Esc** stops
 the jump. **Retry history** retries a failed page. Click the down arrow in
 the bottom-right corner or press **⌘End** to follow new output again.
 
