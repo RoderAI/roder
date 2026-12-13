@@ -42,6 +42,43 @@ pub fn color(value: Color, default: u32) -> u32 {
     }
 }
 
+fn luminance(color: gpui::Rgba) -> f32 {
+    let linear = |channel: f32| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+fn contrast(a: f32, b: f32) -> f32 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+// Retain the intended hue where possible. On mid-tone themes even the
+// higher-contrast variant can need some white or black to stay legible.
+fn readable_ink(background: gpui::Rgba, light: gpui::Rgba, dark: gpui::Rgba) -> gpui::Rgba {
+    let surface = luminance(background);
+    let (ink, target) = if contrast(surface, 0.) > contrast(surface, 1.) {
+        (dark, gpui::rgb(0))
+    } else {
+        (light, gpui::rgb(0xffffff))
+    };
+    for step in 0..10 {
+        let candidate = ink.blend(target.opacity(step as f32 * 0.1));
+        if contrast(surface, luminance(candidate)) >= 4.5 {
+            return candidate;
+        }
+    }
+    target
+}
+
+fn ultra_color(background: gpui::Rgba) -> gpui::Rgba {
+    readable_ink(background, gpui::rgb(0xb480ff), gpui::rgb(0x8138df))
+}
+
 #[derive(Clone, Copy)]
 pub struct ChromeColors {
     pub panel: gpui::Rgba,
@@ -67,16 +104,7 @@ impl ChromeColors {
             gpui::rgb(frame.map_or(fallback, |f| color(token(f), fallback)))
         };
         let selected = resolve(|f| f.selection_bg, 0x303842);
-        let linear = |channel: f32| {
-            if channel <= 0.04045 {
-                channel / 12.92
-            } else {
-                ((channel + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let luminance =
-            0.2126 * linear(selected.r) + 0.7152 * linear(selected.g) + 0.0722 * linear(selected.b);
-        let selected_fallback = if luminance > 0.179 {
+        let selected_fallback = if luminance(selected) > 0.179 {
             0x101116
         } else {
             0xffffff
@@ -90,12 +118,66 @@ impl ChromeColors {
             muted: resolve(|f| f.muted, 0xb3bac5),
         }
     }
+
+    pub(crate) fn effort_color(self, effort: &str) -> gpui::Rgba {
+        match effort {
+            "ultra" => ultra_color(self.panel),
+            _ => readable_ink(self.panel, gpui::rgb(0x58aaff), gpui::rgb(0x0054ad)),
+        }
+    }
+
+    pub(crate) fn composer_effort_color(self, effort: &str, surface: gpui::Rgba) -> gpui::Rgba {
+        match effort {
+            "ultra" => ultra_color(surface),
+            _ => readable_ink(surface, self.muted, self.muted),
+        }
+    }
 }
 
-pub(crate) fn effort_color(frame: &roder_tui::NativeViewState) -> gpui::Rgba {
-    gpui::rgb(if frame.custom_theme {
-        color(frame.accent, 0xb487ff)
-    } else {
-        0xad70ff
-    })
+#[cfg(test)]
+mod tests {
+    use super::{ChromeColors, contrast, luminance};
+    use gpui::rgb;
+
+    #[test]
+    fn effort_labels_follow_the_background_of_each_surface() {
+        let colors = ChromeColors {
+            panel: rgb(0xffff00),
+            selected: rgb(0x0000ff),
+            ..ChromeColors::new(None)
+        };
+        assert_eq!(colors.effort_color("max"), rgb(0x0054ad));
+        assert_eq!(colors.effort_color("ultra"), rgb(0x8138df));
+        let default = ChromeColors::new(None);
+        assert_eq!(
+            default.composer_effort_color("max", default.selected),
+            default.muted
+        );
+        assert_eq!(default.effort_color("ultra"), rgb(0xb480ff));
+    }
+
+    #[test]
+    fn effort_ink_retains_contrast_on_custom_themes() {
+        for color in (0..=255)
+            .map(|v| v * 0x010101)
+            .chain([0x0000ff, 0xffff00, 0xff0000])
+        {
+            let colors = ChromeColors {
+                panel: rgb(color),
+                selected: rgb(color),
+                ..ChromeColors::new(None)
+            };
+            for effort in ["max", "ultra"] {
+                for ink in [
+                    colors.composer_effort_color(effort, colors.selected),
+                    colors.effort_color(effort),
+                ] {
+                    assert!(
+                        contrast(luminance(ink), luminance(colors.panel)) >= 4.5,
+                        "{color:06x} {effort} {ink:?}"
+                    );
+                }
+            }
+        }
+    }
 }

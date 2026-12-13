@@ -45,7 +45,6 @@ pub(super) fn actions(
     colors: ChromeColors,
     cx: &Context<Workspace>,
 ) -> Div {
-    let anchor = editor.policy_anchor.clone();
     let ink = colors.selected_ink;
     let on_surface = ChromeColors { ink, ..colors };
     let primary = ChromeColors {
@@ -83,11 +82,7 @@ pub(super) fn actions(
                 .child(Icon::Shield.draw(ink.opacity(0.75)))
                 .child(div().min_w_0().truncate().child(s.mode.clone()))
                 .child(Icon::Chevron.draw(ink.opacity(0.7)))
-                .child(
-                    canvas(move |b, _, _| anchor.set(b), |_, _, _, _| {})
-                        .absolute()
-                        .inset_0(),
-                )
+                .child(editor.policy_anchor(s))
                 .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Permissions))),
         )
         .child(div().flex_1());

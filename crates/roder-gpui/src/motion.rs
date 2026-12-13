@@ -1,6 +1,12 @@
 use gpui::{Animation, AnimationExt, IntoElement, Styled};
 use std::time::Duration;
 
+#[cfg(target_os = "macos")]
+pub(crate) fn refresh(cx: &mut gpui::App) {
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    cx.set_reduce_motion(workspace.accessibilityDisplayShouldReduceMotion());
+}
+
 pub(crate) fn enter() -> Animation {
     Animation::new(Duration::from_millis(120)).with_easing(|t| 1. - (1. - t).powi(3))
 }

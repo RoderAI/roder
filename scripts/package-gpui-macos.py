@@ -33,6 +33,8 @@ def package(binary, bundle, servers):
     for directory in ("MacOS", "Resources"):
         (contents / directory).mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary, contents / "MacOS/roder-gpui")
+    shutil.copyfile(root / "crates/roder-gpui/assets/models/LICENSE",
+                    contents / "Resources/Lobe-Icons-LICENSE.txt")
     pack_servers(servers, contents / "Resources/flash-servers")
     with (contents / "Info.plist").open("wb") as file:
         plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder Flash", CFBundleDisplayName="Roder Flash",

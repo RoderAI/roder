@@ -27,7 +27,8 @@ struct Tab {
 }
 
 pub struct Workspace {
-    pub(crate) policy_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    policy_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    ultra_track: Entity<effort::UltraTrack>,
     model_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     tabs: Vec<Tab>,
     active: usize,
@@ -58,11 +59,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        #[cfg(target_os = "macos")]
+        crate::motion::refresh(cx);
+        #[cfg(target_os = "macos")]
         cx.observe_window_activation(window, |_, window, cx| {
-            // Every project runs in a separate process but shares the same
-            // Automatic Updates preference.
             if window.is_window_active() {
+                crate::motion::refresh(cx);
+                // Automatic Updates is shared across project processes.
+                #[cfg(target_arch = "aarch64")]
                 crate::app_menu::refresh(cx);
             }
         })
@@ -72,6 +76,7 @@ impl Workspace {
         let mut app = Self {
             policy_anchor: Default::default(),
             model_anchor: Default::default(),
+            ultra_track: cx.new(|_| effort::UltraTrack),
             project: std::env::current_dir()
                 .ok()
                 .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))

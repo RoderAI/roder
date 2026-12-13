@@ -1,4 +1,7 @@
+pub(crate) mod models;
+
 use crate::{
+    icons::Icon,
     theme,
     workspace::{Workspace, control},
 };
@@ -53,13 +56,16 @@ pub fn panel(
                 ),
         );
     }
-    let query = if palette.query.is_empty() {
+    let show_placeholder = palette.query.is_empty();
+    let query = if show_placeholder {
         placeholder.into()
     } else {
         palette.query.clone()
     };
     let typed_query = palette.query.clone();
     let count = palette.entries.len();
+    let models = picker == Some("models");
+    let qualifiers = models.then(|| models::qualifiers(&palette.entries));
     let list = uniform_list(
         "results",
         count,
@@ -70,26 +76,43 @@ pub fn panel(
                     let (source, item) = &p.entries[i];
                     let source = source.clone();
                     let id = item.id.clone();
-                    div()
+                    let row = div()
                         .id(("result", i))
                         .role(Role::Button)
                         .aria_label(item.title.clone())
                         .w_full()
-                        .h(px(50.))
-                        .px_3()
                         .flex()
-                        .flex_col()
-                        .justify_center()
                         .rounded_md()
                         .border_1()
                         .border_color(transparent_black())
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |app, _, _, _| {
+                            app.send(NativeInput::Select {
+                                source: source.clone(),
+                                id: id.clone(),
+                            })
+                        }));
+                    let current = p.checked.contains(&i);
+                    if let Some(labels) = &qualifiers {
+                        return models::row(
+                            row,
+                            item,
+                            labels[i].as_deref(),
+                            p.selected == i,
+                            current,
+                            colors,
+                        );
+                    }
+                    row.h(px(50.))
+                        .px_3()
+                        .flex_col()
+                        .justify_center()
                         .when(p.selected == i, |d| {
                             d.bg(colors.selected)
                                 .text_color(colors.selected_ink)
                                 .border_color(accent.opacity(0.8))
                         })
                         .hover(|d| d.bg(rgba(0x88888830)))
-                        .cursor_pointer()
                         .child(
                             div()
                                 .flex()
@@ -103,9 +126,7 @@ pub fn panel(
                                         .truncate()
                                         .child(item.title.clone()),
                                 )
-                                .when(p.checked.contains(&i), |d| {
-                                    d.font_weight(FontWeight::SEMIBOLD).child("✓")
-                                }),
+                                .when(current, |d| d.font_weight(FontWeight::SEMIBOLD).child("✓")),
                         )
                         .when_some(item.subtitle.clone(), |d, s| {
                             d.child(
@@ -120,12 +141,6 @@ pub fn panel(
                                     .child(s),
                             )
                         })
-                        .on_click(cx.listener(move |app, _, _, _| {
-                            app.send(NativeInput::Select {
-                                source: source.clone(),
-                                id: id.clone(),
-                            })
-                        }))
                 })
                 .collect()
         }),
@@ -136,8 +151,8 @@ pub fn panel(
         .flex()
         .flex_col()
         .size_full()
-        .bg(colors.panel)
-        .p_3()
+        .when(!models, |d| d.bg(colors.panel).p_3())
+        .when(models, |d| d.p(px(models::INSET)))
         .child(
             div()
                 .flex()
@@ -145,7 +160,14 @@ pub fn panel(
                 .gap_2()
                 .border_b_1()
                 .border_color(colors.border)
-                .pb_2()
+                .when(!models, |d| d.pb_2())
+                .when(models, |d| {
+                    d.h(px(models::HEADER))
+                        .flex_none()
+                        .pl(px(10.))
+                        .pb(px(models::GAP))
+                        .child(Icon::Search.draw(colors.muted))
+                })
                 .child(
                     div()
                         .id("command-search")
@@ -154,13 +176,20 @@ pub fn panel(
                         .aria_label(placeholder)
                         .aria_value(typed_query)
                         .flex_1()
+                        .min_w_0()
+                        .truncate()
                         .text_size(px(16.))
                         .text_color(colors.ink)
+                        .when(models, |d| {
+                            d.text_size(px(14.))
+                                .when(show_placeholder, |d| d.text_color(colors.muted))
+                        })
                         .child(query),
                 )
                 .child(
                     control("dismiss", "Esc")
                         .aria_label(dismiss)
+                        .when(models, |d| d.text_color(colors.muted).text_size(px(12.)))
                         .on_click(cx.listener(|app, _, _, _| {
                             app.event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
                         })),
@@ -172,7 +201,7 @@ pub fn panel(
                 .flex_1()
                 .min_h_0()
                 .gap_2()
-                .pt_2()
+                .pt(if models { px(models::GAP) } else { px(8.) })
                 .when(picker.is_none(), |d| d.child(filters))
                 .child(
                     div()
@@ -180,8 +209,14 @@ pub fn panel(
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .child(list)
-                        .when(count == 0, |d| d.child(empty_message)),
+                        .when(count > 0, |d| d.child(list))
+                        .when(count == 0, |d| {
+                            d.justify_center()
+                                .px_2()
+                                .text_sm()
+                                .text_color(colors.muted)
+                                .child(empty_message)
+                        }),
                 ),
         )
 }

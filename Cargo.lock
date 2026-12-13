@@ -8976,6 +8976,7 @@ dependencies = [
  "http",
  "image",
  "libc",
+ "objc2-app-kit 0.3.2",
  "pulldown-cmark",
  "ratatui",
  "reqwest",
