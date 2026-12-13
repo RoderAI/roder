@@ -107,7 +107,8 @@ impl super::ToolTimelineTool {
         use super::ToolTimelineStatus::*;
         let shell = super::is_shell_like_tool(&self.entry.name);
         let command = shell.then(|| self.shell_command()).flatten();
-        let (mut title, mut subject) = self.headline(command.as_deref());
+        let (mut title, mut subject) = integration_headline(&self.entry.name)
+            .unwrap_or_else(|| self.headline(command.as_deref()));
         let name = self
             .entry
             .name
@@ -152,7 +153,6 @@ impl super::ToolTimelineTool {
         });
         NativeToolCall {
             id: self.tool_id.clone(),
-            name: self.entry.name.clone(),
             title,
             subject,
             status: self.status,
@@ -163,6 +163,37 @@ impl super::ToolTimelineTool {
             output: self.output.clone().unwrap_or_default(),
         }
     }
+}
+
+const INTEGRATION_SUFFIX: &str = " integration";
+
+impl NativeToolCall {
+    /// Provider label for grouping related native tool activity.
+    pub fn integration_name(&self) -> Option<&str> {
+        self.title.strip_suffix(INTEGRATION_SUFFIX)
+    }
+}
+
+// Split the MCP namespace before formatting the title. The subject identifies
+// the operation, while its arguments stay in the expandable input section.
+fn integration_headline(name: &str) -> Option<(String, String)> {
+    let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
+    if server.is_empty() {
+        return None;
+    }
+    let (server, tool) = match (server, tool.strip_prefix("github_")) {
+        ("codex_apps", Some(action)) => ("github", action),
+        _ => (server, tool),
+    };
+    let provider = match server.to_ascii_lowercase().as_str() {
+        "github" => "GitHub".into(),
+        "gitlab" => "GitLab".into(),
+        _ => super::preview::tool_title(server),
+    };
+    let action = tool.replace(['_', '-'], " ");
+    let mut chars = action.chars();
+    let subject = format!("{}{}", chars.next()?.to_uppercase(), chars.as_str());
+    Some((format!("{provider}{INTEGRATION_SUFFIX}"), subject))
 }
 
 fn media_title(name: &str, status: super::ToolTimelineStatus, count: usize) -> String {

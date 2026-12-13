@@ -2,41 +2,11 @@
 use super::{NativeToolCall, ToolTimelineStatus};
 use std::collections::HashSet;
 
-fn integration(name: &str) -> Option<(String, &str)> {
-    let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
-    if server.is_empty() || tool.is_empty() {
-        return None;
-    }
-    let (server, tool) = match (server, tool.strip_prefix("github_")) {
-        ("codex_apps", Some(action)) => ("github", action),
-        _ => (server, tool),
-    };
-    let name = match server.to_ascii_lowercase().as_str() {
-        "github" => "GitHub".into(),
-        "gitlab" => "GitLab".into(),
-        _ => server
-            .split(['-', '_'])
-            .filter(|s| !s.is_empty())
-            .map(|word| {
-                let mut chars = word.chars();
-                let first = chars.next().unwrap();
-                format!("{}{}", first.to_uppercase(), chars.as_str())
-            })
-            .collect::<Vec<_>>()
-            .join(" "),
-    };
-    Some((name, tool))
-}
-
 pub(super) fn single(call: &NativeToolCall, nested: bool) -> String {
     use ToolTimelineStatus::*;
-    if let Some((name, tool)) = integration(&call.name) {
+    if let Some(name) = call.integration_name() {
         if nested {
-            let action = tool.replace(['_', '-'], " ");
-            let mut chars = action.chars();
-            if let Some(first) = chars.next() {
-                return format!("{name} · {}{}", first.to_uppercase(), chars.as_str());
-            }
+            return format!("{name} · {}", call.subject);
         }
         let verb = match call.status {
             Running => "Using",
@@ -81,8 +51,8 @@ pub(super) fn group(calls: &[NativeToolCall]) -> String {
     let mut changes = 0;
     let mut other = 0;
     for call in calls {
-        if let Some((name, _)) = integration(&call.name) {
-            if integrations.insert(name.clone()) {
+        if let Some(name) = call.integration_name() {
+            if integrations.insert(name) {
                 parts.push(format!("Used {name} integration"));
             }
             continue;
@@ -117,17 +87,16 @@ pub(super) fn group(calls: &[NativeToolCall]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn call(name: &str, title: &str) -> NativeToolCall {
+    fn call(title: &str, subject: &str) -> NativeToolCall {
         NativeToolCall {
             id: "call".into(),
-            name: name.into(),
             title: title.into(),
-            subject: String::new(),
+            subject: subject.into(),
             input: String::new(),
             output: String::new(),
             status: ToolTimelineStatus::Completed,
             color: ratatui::style::Color::Reset,
-            shell: name == "shell",
+            shell: matches!(title, "Read" | "Search" | "Run"),
             diff: Vec::new(),
         }
     }
@@ -135,43 +104,31 @@ mod tests {
     #[test]
     fn names_an_integration_once_and_counts_commands() {
         let mut calls = vec![
-            call("mcp__github__fetch_commit", "Mcp Github Fetch Commit"),
-            call(
-                "mcp__github__list_pull_requests",
-                "Mcp Github List Pull Requests",
-            ),
-            call("shell", "Run"),
+            call("GitHub integration", "Fetch commit"),
+            call("GitHub integration", "List pull requests"),
+            call("Run", "cargo test"),
         ];
         assert_eq!(single(&calls[0], false), "Used GitHub integration");
         assert_eq!(single(&calls[0], true), "GitHub · Fetch commit");
         assert_eq!(single(&calls[1], true), "GitHub · List pull requests");
         assert_eq!(group(&calls), "Used GitHub integration · Ran 1 command");
-        calls.extend((1..10).map(|_| call("shell", "Run")));
+        calls.extend((1..10).map(|_| call("Run", "cargo test")));
         assert_eq!(group(&calls), "Used GitHub integration · Ran 10 commands");
     }
 
     #[test]
     fn classifies_shell_reads_and_searches_by_intent() {
-        let mut calls = vec![call("shell", "Read"), call("read_file", "Read")];
+        let mut calls = vec![call("Read", "README"), call("Read", "LICENSE")];
         assert_eq!(group(&calls), "Read 2 files");
-        calls.push(call("shell", "Search"));
+        calls.push(call("Search", "editor"));
         assert_eq!(group(&calls), "Read 2 files · Searched 1 pattern");
         calls[2].status = ToolTimelineStatus::Running;
         assert_eq!(group(&calls), "Running tools · 3 calls");
     }
 
     #[test]
-    fn keeps_multiword_server_names_and_squashes_newlines() {
-        assert_eq!(
-            integration("mcp__google_drive__find"),
-            Some(("Google Drive".into(), "find"))
-        );
-        assert_eq!(
-            integration("mcp__codex_apps__github_list_checks"),
-            Some(("GitHub".into(), "list_checks"))
-        );
-        let mut shell = call("shell", "Run");
-        shell.subject = "cargo\ntest   --lib".into();
+    fn squashes_newlines_in_a_command() {
+        let shell = call("Run", "cargo\ntest   --lib");
         assert_eq!(single(&shell, false), "Ran cargo test --lib");
     }
 }

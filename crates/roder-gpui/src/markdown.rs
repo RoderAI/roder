@@ -115,7 +115,7 @@ fn parse(source: &str, accent: Rgba) -> Vec<Block> {
                 },
                 true,
             ),
-            Event::Text(text) => {
+            Event::Text(ref text) | Event::Html(ref text) | Event::InlineHtml(ref text) => {
                 let style = HighlightStyle {
                     font_weight: (bold > 0).then_some(FontWeight::BOLD),
                     font_style: (italic > 0).then_some(FontStyle::Italic),
@@ -125,14 +125,11 @@ fn parse(source: &str, accent: Rgba) -> Vec<Block> {
                     }),
                     ..Default::default()
                 };
-                if block.code || link.is_some() {
-                    block.append(&text, style, false);
+                if block.code || link.is_some() || !matches!(event, Event::Text(_)) {
+                    block.append(text, style, false);
                 } else {
-                    block.prose(&text, style);
+                    block.prose(text, style);
                 }
-            }
-            Event::Html(text) | Event::InlineHtml(text) => {
-                block.append(&text, HighlightStyle::default(), false);
             }
             _ => {}
         }

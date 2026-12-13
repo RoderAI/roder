@@ -199,6 +199,20 @@ mod tests {
     }
 
     #[test]
+    fn html_keeps_emphasis_without_linkifying_its_attributes() {
+        let blocks = parse("**<span title='https://example.com'>text</span>**", rgb(0));
+        let block = &blocks[0];
+        assert!(block.links.is_empty());
+        assert!(block.text.starts_with("<span"));
+        assert!(
+            block
+                .runs
+                .iter()
+                .all(|(_, style)| style.font_weight == Some(FontWeight::BOLD))
+        );
+    }
+
+    #[test]
     fn no_duplicate_arrow_or_empty_target() {
         let b = parse(
             "[](https://example.com) [Visit ↗](http://example.com) [local](./README)",

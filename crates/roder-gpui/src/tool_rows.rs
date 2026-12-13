@@ -96,7 +96,7 @@ fn call_row(
             .font_family(crate::markdown::MONO)
             .text_size(px(12.))
             .text_color(colors.muted);
-        if !nested && call.name.starts_with("mcp__") {
+        if !nested && call.integration_name().is_some() {
             detail = detail.child(
                 div()
                     .text_color(colors.ink)
