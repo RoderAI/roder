@@ -5,6 +5,7 @@ mod mapping;
 mod prompt;
 pub mod runtime;
 mod transport;
+mod uploads;
 
 use std::sync::Arc;
 

@@ -1,6 +1,6 @@
 //! Explicit opt-in tests: these use the user's real subscription.
 use anyhow::Context;
-use roder_api::backend::{AgentBackend, BackendEvent, BackendStart};
+use roder_api::backend::{AgentBackend, BackendEvent, BackendHistoryItem, BackendStart};
 use roder_api::policy_mode::PolicyMode;
 use roder_api::transcript::{InputImage, UserMessage};
 use roder_ext_antigravity_backend::AntigravityBackend;
@@ -155,11 +155,32 @@ async fn subscription_model_efforts_and_image_prompt() -> anyhow::Result<()> {
         Ok::<_, anyhow::Error>(())
     })
     .await??;
+    let thread_id = session.thread_id().to_owned();
     session.archive().await?;
     anyhow::ensure!(
         text.to_ascii_lowercase().contains("red"),
         "Expected the image colour, got {text:?}"
     );
     println!("{} at {effort} saw the image: {text:?}", model.id);
+    let mut resumed = backend
+        .connect(BackendStart {
+            cwd: std::env::current_dir()?,
+            model: None,
+            resume_thread: Some(thread_id),
+            policy_mode: PolicyMode::Bypass,
+        })
+        .await?;
+    let restored = resumed
+        .snapshot()
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .any(|item| {
+            matches!(item, BackendHistoryItem::User { images, .. }
+                if images.iter().any(|image| image.image_url.starts_with("data:image/png;base64,")))
+        });
+    resumed.archive().await?;
+    anyhow::ensure!(restored, "Reloaded session must restore the uploaded image");
+    println!("Reloaded session restored the uploaded image");
     Ok(())
 }
