@@ -1,7 +1,11 @@
+mod track;
+
 use super::*;
 use crate::theme::ChromeColors;
 use std::cell::Cell;
 use std::rc::Rc;
+use track::THUMB;
+pub(super) use track::UltraTrack;
 
 #[derive(Default)]
 pub(super) struct EffortState {
@@ -31,19 +35,17 @@ fn selected_index(f: &NativeViewState, state: &EffortState) -> usize {
 }
 
 fn stop_at(bounds: Bounds<Pixels>, x: Pixels, count: usize) -> usize {
-    let distance = x - bounds.left() - px(14.);
-    let width = (bounds.size.width - px(28.)).max(px(1.));
+    let distance = x - bounds.left() - px(THUMB / 2.);
+    let width = (bounds.size.width - px(THUMB)).max(px(1.));
     ((distance / width).clamp(0., 1.) * count.saturating_sub(1) as f32).round() as usize
 }
 
 impl Workspace {
     pub(crate) fn model_trigger(&self, f: &NativeViewState, cx: &Context<Self>) -> Stateful<Div> {
         let colors = ChromeColors::new(Some(f));
-        let accent = crate::theme::effort_color(f);
         let open = f
             .composer_picker()
             .is_some_and(|p| matches!(p, "models" | "effort"));
-        let anchor = self.model_anchor.clone();
         let effort = self
             .tabs
             .iter()
@@ -71,14 +73,14 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .text_color(accent)
+                    .text_color(if effort == "ultra" {
+                        colors.effort_color(effort)
+                    } else {
+                        colors.muted
+                    })
                     .child(effort_name(effort)),
             )
-            .child(
-                canvas(move |bounds, _, _| anchor.set(bounds), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0(),
-            )
+            .child(Self::picker_anchor(self.model_anchor.clone(), open))
             .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Effort)))
     }
 
@@ -161,46 +163,13 @@ impl Workspace {
                 app.apply_effort(stop_at(bounds.get(), e.position.x, count));
             }
         };
-        let mut fill = div()
-            .absolute()
-            .inset_0()
-            .rounded_full()
-            .overflow_hidden()
-            .bg(linear_gradient(
-                90.,
-                linear_color_stop(rgb(0x305cee), 0.),
-                linear_color_stop(rgb(0xa354ff), 1.),
-            ));
-        for (x, y, r) in [
-            (0.07, 0.69, 1.5),
-            (0.08, 0.32, 2.),
-            (0.12, 0.45, 2.5),
-            (0.17, 0.46, 1.5),
-            (0.29, 0.37, 2.),
-            (0.41, 0.36, 2.),
-            (0.49, 0.48, 2.),
-            (0.5, 0.59, 1.),
-            (0.51, 0.43, 1.5),
-            (0.58, 0.43, 2.),
-            (0.6, 0.69, 1.5),
-            (0.73, 0.64, 3.),
-            (0.89, 0.55, 2.),
-        ] {
-            fill = fill.child(
-                div()
-                    .absolute()
-                    .left(relative(x))
-                    .top(relative(y))
-                    .size(px(r))
-                    .rounded_full()
-                    .bg(white().opacity(0.58)),
-            );
-        }
+        let current = &f.reasoning_options[index];
+        let ultra = (current == "ultra").then(|| self.ultra_track.clone());
         div()
             .id("reasoning-slider")
             .role(Role::Slider)
             .aria_label("Reasoning effort")
-            .aria_value(effort_name(&f.reasoning_options[index]))
+            .aria_value(effort_name(current))
             .w_full()
             .h(px(30.))
             .relative()
@@ -210,40 +179,25 @@ impl Workspace {
                     .absolute()
                     .inset_0(),
             )
+            .child(track::track(index, count, colors.ink, ultra))
             .child(
                 div()
                     .absolute()
-                    .top(px(3.))
-                    .bottom(px(3.))
+                    .top(px(1.))
                     .left_0()
-                    .right_0()
-                    .rounded_full()
-                    .bg(colors.ink.opacity(0.12))
+                    .right(px(THUMB))
                     .child(
-                        div().absolute().inset_0().mr(px(28.)).child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top_0()
-                                .bottom_0()
-                                .w(relative(ratio))
-                                .child(fill.right(-px(15.))),
-                        ),
+                        div()
+                            .absolute()
+                            .left(relative(ratio))
+                            .size(px(THUMB))
+                            .rounded_full()
+                            .bg(white())
+                            .shadow_sm()
+                            .when(focused, |d| {
+                                d.border_2().border_color(colors.effort_color(current))
+                            }),
                     ),
-            )
-            .child(
-                div().absolute().top(px(1.)).left_0().right(px(28.)).child(
-                    div()
-                        .absolute()
-                        .left(relative(ratio))
-                        .size(px(28.))
-                        .rounded_full()
-                        .bg(white())
-                        .shadow_sm()
-                        .when(focused, |d| {
-                            d.border_2().border_color(crate::theme::effort_color(f))
-                        }),
-                ),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -272,7 +226,7 @@ impl Workspace {
         let colors = ChromeColors::new(Some(f));
         let index = selected_index(f, &tab.effort);
         let current = f.reasoning_options.get(index).unwrap_or(&f.reasoning);
-        let accent = crate::theme::effort_color(f);
+        let accent = colors.effort_color(current);
         div()
             .flex()
             .flex_col()

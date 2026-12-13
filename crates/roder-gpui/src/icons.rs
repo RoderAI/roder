@@ -34,6 +34,9 @@ pub(crate) enum Icon {
     Bolt,
     Chevron,
     Wave,
+    Search,
+    Check,
+    Model,
 }
 
 impl Icon {
@@ -71,6 +74,9 @@ impl Icon {
             Self::Bolt => line!("M14 2L3 14H11L10 22L21 9H13Z"),
             Self::Chevron => line!("M5 9L12 16L19 9"),
             Self::Wave => line!("M3 10V14M7.5 6V18M12 2V22M16.5 7V17M21 10V14"),
+            Self::Search => line!("M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21"),
+            Self::Check => line!("M4 12L10 18L20 6"),
+            Self::Model => line!("M12 2L21 7V17L12 22L3 17V7ZM3 7L12 12L21 7M12 12V22"),
         };
         let size = match self {
             Self::Plus | Self::Mic => px(18.),

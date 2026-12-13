@@ -92,10 +92,14 @@ impl ChromeColors {
     }
 }
 
-pub(crate) fn effort_color(frame: &roder_tui::NativeViewState) -> gpui::Rgba {
-    gpui::rgb(if frame.custom_theme {
-        color(frame.accent, 0xb487ff)
-    } else {
-        0xad70ff
-    })
+impl ChromeColors {
+    pub(crate) fn effort_color(self, effort: &str) -> gpui::Rgba {
+        let light = gpui::Hsla::from(self.panel).l > 0.5;
+        gpui::rgb(match (effort, light) {
+            ("ultra", false) => 0xb480ff,
+            ("ultra", true) => 0x8138df,
+            (_, false) => 0x58aaff,
+            (_, true) => 0x0054ad,
+        })
+    }
 }

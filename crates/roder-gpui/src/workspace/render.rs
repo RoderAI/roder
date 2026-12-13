@@ -150,6 +150,31 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    pub(crate) fn picker_anchor(
+        anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+        open: bool,
+    ) -> impl IntoElement {
+        canvas(
+            move |bounds, window, _| {
+                // Popup layout uses the previous frame's measurement. Refresh once
+                // when the composer moves, including after a window resize.
+                if anchor.replace(bounds) != bounds && open {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    pub(crate) fn policy_anchor(&self, frame: &NativeViewState) -> impl IntoElement + use<> {
+        Self::picker_anchor(
+            self.policy_anchor.clone(),
+            frame.composer_picker() == Some("modes"),
+        )
+    }
+
     fn picker(
         &self,
         tab: &Tab,
@@ -163,7 +188,12 @@ impl Workspace {
         let size = window.viewport_size();
         let effort = kind == "effort";
         let modes = kind == "modes";
-        let width = px(if effort { 256. } else { 370. }).min(size.width - px(24.));
+        let width = px(match kind {
+            "effort" => 256.,
+            "models" => 328.,
+            _ => 370.,
+        })
+        .min(size.width - px(24.));
         let anchor = if modes {
             self.policy_anchor.get()
         } else {
@@ -174,7 +204,9 @@ impl Workspace {
         } else {
             anchor.right() - width
         };
-        let bottom = (size.height - anchor.top() + px(7.)).min(size.height * 0.5);
+        let bottom = (size.height - anchor.top() + px(7.))
+            .max(px(0.))
+            .min(size.height * 0.5);
         let popup = div()
             .absolute()
             .occlude()
@@ -194,15 +226,19 @@ impl Workspace {
                 })
                 .child(self.effort_view(tab, frame, cx))
         } else {
-            let height = if modes { 274. } else { 374. };
-            popup
-                .h(px(height).min(size.height - bottom - px(crate::titlebar::HEIGHT + 10.)))
-                .child(crate::palette::panel(
-                    frame.clone(),
-                    &self.scroll,
-                    &self.focus,
-                    cx,
-                ))
+            let available = size.height - bottom - px(crate::titlebar::HEIGHT + 10.);
+            let height = if modes {
+                px(274.).min(available)
+            } else {
+                let count = frame.palette.as_ref().expect("open picker").entries.len();
+                crate::palette::models::height(count, available)
+            };
+            popup.h(height).child(crate::palette::panel(
+                frame.clone(),
+                &self.scroll,
+                &self.focus,
+                cx,
+            ))
         };
         crate::motion::fade_in(popup, "composer-picker")
     }
