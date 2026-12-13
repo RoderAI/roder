@@ -103,19 +103,15 @@ impl TimelineState {
 }
 
 impl super::ToolTimelineTool {
-    fn native_call(&self, theme: crate::app::Theme, image_count: usize) -> NativeToolCall {
-        use super::ToolTimelineStatus::*;
-        let shell = super::is_shell_like_tool(&self.entry.name);
-        let command = shell.then(|| self.shell_command()).flatten();
-        let (mut title, mut subject) = integration_headline(&self.entry.name)
-            .unwrap_or_else(|| self.headline(command.as_deref()));
+    fn native_headline(&self, command: Option<&str>, image_count: usize) -> (String, String) {
+        let (title, mut subject) = self.headline(command);
         let name = self
             .entry
             .name
             .rsplit(['.', '/'])
             .next()
             .unwrap_or(&self.entry.name);
-        title = match name {
+        let title = match name {
             "media_generate_image" | "media_attach" | "view_image" => {
                 subject.clear();
                 media_title(name, self.status, image_count)
@@ -125,11 +121,22 @@ impl super::ToolTimelineTool {
             "search_files" | "glob" | "grep" => "Search".into(),
             _ => title,
         };
+        (title, subject)
+    }
+
+    fn native_call(&self, theme: crate::app::Theme, image_count: usize) -> NativeToolCall {
+        use super::ToolTimelineStatus::*;
+        let shell = super::is_shell_like_tool(&self.entry.name);
+        let command = shell.then(|| self.shell_command()).flatten();
         let diff = super::patch_preview::tool_diff_preview(&self.entry);
-        if let Some(diff) = &diff {
-            title = diff.title();
-            subject.clear();
-        }
+        // Remote operations can have the same basename as built-in tools.
+        let (title, subject) = if let Some(integration) = integration_headline(&self.entry.name) {
+            integration
+        } else if let Some(diff) = &diff {
+            (diff.title(), String::new())
+        } else {
+            self.native_headline(command.as_deref(), image_count)
+        };
         let color = match self.status {
             Failed => theme.error,
             Running => theme.tool_running,
@@ -190,7 +197,7 @@ fn integration_headline(name: &str) -> Option<(String, String)> {
         "gitlab" => "GitLab".into(),
         _ => super::preview::tool_title(server),
     };
-    let action = tool.replace(['_', '-'], " ");
+    let action = tool.replace(['_', '-', '.', '/'], " ");
     let mut chars = action.chars();
     let subject = format!("{}{}", chars.next()?.to_uppercase(), chars.as_str());
     Some((format!("{provider}{INTEGRATION_SUFFIX}"), subject))

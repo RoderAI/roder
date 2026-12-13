@@ -17,25 +17,26 @@ fn native_resume_chrome_replaces_only_the_terminal_history_notices() {
 
 #[test]
 fn native_integrations_keep_the_provider_and_action_separate_from_arguments() {
-    let mut timeline = TimelineState::default();
     let input = r#"{"ref":"main"}"#;
-    record_tool(&mut timeline, "a", "mcp__github__fetch_commit", input);
-    record_tool(
-        &mut timeline,
-        "b",
-        "mcp__codex_apps__github_list_checks",
-        input,
-    );
-    record_tool(&mut timeline, "c", "mcp__google_drive__list_files", input);
-    let native = timeline.native_messages(dark_theme());
-    let tools = &native[0].tools;
-    assert_eq!(tools[0].integration_name(), Some("GitHub"));
-    assert_eq!(tools[0].subject, "Fetch commit");
-    assert_eq!(tools[0].input, input);
-    assert_eq!(tools[1].integration_name(), Some("GitHub"));
-    assert_eq!(tools[1].subject, "List checks");
-    assert_eq!(tools[2].integration_name(), Some("Google Drive"));
-    assert_eq!(tools[2].subject, "List files");
+    for (name, provider, action) in [
+        ("mcp__github__fetch_commit", "GitHub", "Fetch commit"),
+        (
+            "mcp__codex_apps__github_list_checks",
+            "GitHub",
+            "List checks",
+        ),
+        ("mcp__google_drive__find", "Google Drive", "Find"),
+        ("mcp__gitlab__repo/read_file", "GitLab", "Repo read file"),
+        ("mcp__github__repo.grep", "GitHub", "Repo grep"),
+    ] {
+        let mut timeline = TimelineState::default();
+        record_tool(&mut timeline, "call", name, input);
+        let native = timeline.native_messages(dark_theme());
+        let tool = &native[0].tools[0];
+        assert_eq!(tool.integration_name(), Some(provider));
+        assert_eq!(tool.subject, action);
+        assert_eq!(tool.input, input);
+    }
 }
 
 #[test]
