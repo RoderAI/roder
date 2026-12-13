@@ -274,12 +274,28 @@ update them together. It preserves the older userspace while avoiding the
 
 ## macOS signing
 
-Roder publishes signed, notarized macOS binaries for Apple Silicon only. The
+Roder publishes signed, notarized macOS apps and CLI downloads for Apple Silicon. The
 `publish-latest-roder.yml` workflow signs the latest `aarch64-apple-darwin`
 binary before uploading it to the `latest` GitHub release; the release workflow
 signs the same target before uploading versioned release archives to GitHub.
 
-The signing path uses Anchore Quill with a Developer ID Application certificate
-and App Store Connect API key. Intel macOS release binaries are intentionally not
-published; `--with-source` remains available for users who explicitly want a
-local build.
+CLI signing uses Anchore Quill with a Developer ID Application certificate
+and App Store Connect API key. Intel Mac users can build the CLI with
+`--with-source`.
+
+### Roder Flash updates
+
+Include a `roder-gpui` changeset for each Flash update. The release workflow
+uploads `Roder-Flash-aarch64-apple-darwin.zip` to `roder-gpui/v<version>`
+after verifying the release commit, both bundle version fields, the Developer
+ID signature, the stapled notarization ticket and the ZIP's SHA-256 digest.
+A retry preserves an existing update. Only a Flash version bump produces an
+app ZIP. The ZIP appears exclusively on its Flash release.
+
+The app includes SSH servers for Apple Silicon, Intel Mac and both Linux
+architectures. The Linux servers come from the same Ubuntu 22.04 builds and
+GLIBC 2.35 checks as the CLI archives. A Flash-only release builds these
+components without publishing a CLI update to GitHub, npm or Homebrew.
+When both versions change, the CLI publishes as soon as its three archives
+are ready. Flash builds its GPUI app and Intel Mac server separately, so a
+Flash build or notarization failure does not delay CLI publication.

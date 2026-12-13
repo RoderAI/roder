@@ -22,3 +22,12 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tempfile.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+libc.workspace = true
+reqwest.workspace = true
+semver.workspace = true
+sha2.workspace = true
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dev-dependencies]
+http.workspace = true
