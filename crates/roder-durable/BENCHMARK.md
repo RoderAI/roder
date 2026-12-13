@@ -57,38 +57,10 @@ the measured conversion cost is specific to this implementation.
 | | Protobuf | 17 | 49 | 100 |
 | | Postcard | 21 | 21 | 72 |
 
-Postcard decoded fastest of these three and uses the existing Rust types. Protobuf
+Postcard decoded fastest here and uses the existing Rust types. Protobuf
 gave the smallest idle checkpoint and faster completed-state encoding.
 The larger fixtures contain many escaped quotes and newlines, so they favor
 binary formats. Completed checkpoints are read for status, not on every claim.
-
-### Checked rkyv reads
-
-Separate macOS arm64 session, same command and fixtures, median of five
-invocations of the seven-loop benchmark above. All timings in ns. rkyv
-0.8.18 uses unaligned archives for database buffers, with validation on
-every read. It shares the Protobuf wire structs and conversion costs, not
-the Protobuf encoding. Only Postcard includes the production routing byte.
-
-| State | Bytes Postcard / rkyv | Encode Postcard / rkyv | Owned decode Postcard / rkyv | rkyv checked peek |
-| --- | ---: | ---: | ---: | ---: |
-| Idle | 12 / 46 | 21 / 67 | 67 / 70 | 7 |
-| 8 calls, 32 tools | 6,171 / 6,540 | 609 / 1,282 | 1,698 / 1,495 | 230 |
-| Completed | 13,332 / 13,358 | 438 / 578 | 450 / 350 | 87 |
-| Failed | 21 / 46 | 23 / 79 | 81 / 97 | 10 |
-
-Peek validates the archive and borrows the first call's ID, name and
-arguments (or returns None). It does **not** rebuild mutable `State`,
-check tool permissions or read the completed text for display. For routing
-alone Postcard already exposes the pending flag in byte zero.
-
-Keep Postcard for mutable checkpoints: even on the tool fixture, saving
-203 ns on owned decode costs 673 ns more on encode. The promising case
-for rkyv is repeated read-only access to immutable data, not a format swap
-on every transition. This test measures neither transcript replay nor
-end-to-end service CPU, and codecs are outside the current customer meter.
-
-### PostgreSQL: JSON vs Postcard
 
 Five alternating PostgreSQL release runs per build (JSON `70998af7` vs
 binary, batch 32, fresh database per run) each finished 2,048 agents with

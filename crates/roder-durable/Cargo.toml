@@ -27,5 +27,4 @@ libc.workspace = true
 [dev-dependencies]
 async-trait.workspace = true
 prost = "0.14"
-rkyv = { version = "0.8", features = ["unaligned"] }
 tempfile.workspace = true

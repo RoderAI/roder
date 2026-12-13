@@ -17,6 +17,12 @@ Decoding validates the flag and rejects unknown versions and trailing bytes.
 Postcard fields are positional; bump the version when the stored layout
 changes. Fixed fixtures in `src/codec_bench.rs` guard the current layout.
 
+Keep each run within the active model context window (up to 1M tokens for
+the target deployment). The host budgets the initial request and subsequent
+tool results; the runtime replays the run's deltas without counting tokens
+or automatically compacting them. Fetch older windows through a separate
+host action rather than loading them on every resume.
+
 Stop old workers before upgrading. SQLite schema 5 stores BLOBs, including
 in older non-strict tables. See [PostgreSQL upgrade notes](POSTGRES.md) for
 the table lock. Existing JSON checkpoints remain readable and convert on
