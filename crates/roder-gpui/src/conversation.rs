@@ -7,6 +7,7 @@ mod toolbar;
 const CONTENT_WIDTH: f32 = 736.;
 const GUTTER: f32 = 30.;
 const TOP_INSET: f32 = 8.;
+const SUBMISSION_GAP: f32 = 8.;
 use crate::{
     theme, typography,
     workspace::{Workspace, control},
@@ -109,17 +110,18 @@ pub(crate) fn conversation(
     if !s.messages.is_empty() {
         let rows = frame.clone();
         let composer = focus.clone();
-        let media_width = (width - px(2. * GUTTER)).min(px(CONTENT_WIDTH)) - px(24.);
+        let row_width = (width - px(2. * GUTTER)).min(px(CONTENT_WIDTH));
         let list = list(
             scroll.clone(),
             cx.processor(move |app, i: usize, window, cx| {
                 let frame = &rows;
                 let m = &frame.messages[i];
                 let s = frame.as_ref();
+                let user = m.role == "You";
+                let inset_x = px(if user { 16. } else { 12. });
                 let row = if !m.tools.is_empty() {
                     crate::tool_rows::activity(i, frame, app, window, cx)
                 } else {
-                    let user = m.role == "You";
                     let compact = m.role == "Turn";
                     let heading = div()
                         .text_size(px(typography::SMALL))
@@ -138,9 +140,9 @@ pub(crate) fn conversation(
                         .rounded_lg()
                         .min_w_0()
                         .when(!user, |d| d.w_full())
-                        .px_3()
+                        .px(inset_x)
                         .py(px(if user {
-                            5.
+                            10.
                         } else if compact {
                             1.
                         } else {
@@ -192,7 +194,7 @@ pub(crate) fn conversation(
                     row.child(crate::images::gallery(
                         &m.images,
                         i,
-                        media_width,
+                        row_width - inset_x * 2.,
                         colors,
                         &composer,
                         window,
@@ -201,9 +203,11 @@ pub(crate) fn conversation(
                 });
                 div()
                     .w_full()
-                    .when(i == 0 && !s.older_history && !inset_timeline, |d| {
-                        d.pt(px(TOP_INSET))
-                    })
+                    .when(user, |d| d.py(px(SUBMISSION_GAP)))
+                    .when(
+                        !user && i == 0 && !s.older_history && !inset_timeline,
+                        |d| d.pt(px(TOP_INSET)),
+                    )
                     .px(px(GUTTER))
                     .child(
                         div()
@@ -211,7 +215,7 @@ pub(crate) fn conversation(
                             .max_w(px(CONTENT_WIDTH))
                             .mx_auto()
                             .flex()
-                            .when(m.role == "You", |d| d.justify_end())
+                            .when(user, |d| d.justify_end())
                             .child(bubble.max_w_full()),
                     )
                     .into_any_element()

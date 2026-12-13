@@ -263,8 +263,8 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
         proc, win = start(binary, root, thread)
         processes.append(proc)
         if os.environ.get("RODER_FLASH_BACKGROUND"):
-            # Keep the first tick just below the preview button at a known
-            # window size before taking the first accessibility snapshot.
+            # WindowServer can report the new window before AX can resize it.
+            until(lambda: "AXWindow" in tree(win), "native window for the history layout")
             call("set_window_frame", **win, x=16, y=56, width=950, height=684)
         last = f"agentMessage-{count - 1:05}"
         until(lambda: last in tree(win), "latest turn on cold resume")
