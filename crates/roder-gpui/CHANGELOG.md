@@ -1,3 +1,11 @@
+## 0.1.14 (2026-12-13)
+
+### Features
+
+#### Update Roder Flash automatically on macOS
+
+Flash now checks for signed, notarized releases in the background. Keep working until the next launch, or restart from the app menu when convenient. Use the same menu to check manually or turn automatic updates off. Release bundles include the SSH servers for Apple silicon, Intel Macs and both Linux architectures.
+
 ## 0.1.13 (2026-12-13)
 
 ### Fixes
