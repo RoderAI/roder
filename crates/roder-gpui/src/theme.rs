@@ -42,6 +42,25 @@ pub fn color(value: Color, default: u32) -> u32 {
     }
 }
 
+fn light_background(color: gpui::Rgba) -> bool {
+    let linear = |channel: f32| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b) > 0.179
+}
+
+fn ultra_color(background: gpui::Rgba) -> gpui::Rgba {
+    gpui::rgb(if light_background(background) {
+        0x8138df
+    } else {
+        0xb480ff
+    })
+}
+
 #[derive(Clone, Copy)]
 pub struct ChromeColors {
     pub panel: gpui::Rgba,
@@ -67,16 +86,7 @@ impl ChromeColors {
             gpui::rgb(frame.map_or(fallback, |f| color(token(f), fallback)))
         };
         let selected = resolve(|f| f.selection_bg, 0x303842);
-        let linear = |channel: f32| {
-            if channel <= 0.04045 {
-                channel / 12.92
-            } else {
-                ((channel + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let luminance =
-            0.2126 * linear(selected.r) + 0.7152 * linear(selected.g) + 0.0722 * linear(selected.b);
-        let selected_fallback = if luminance > 0.179 {
+        let selected_fallback = if light_background(selected) {
             0x101116
         } else {
             0xffffff
@@ -90,16 +100,38 @@ impl ChromeColors {
             muted: resolve(|f| f.muted, 0xb3bac5),
         }
     }
+
+    pub(crate) fn effort_color(self, effort: &str) -> gpui::Rgba {
+        match effort {
+            "ultra" => ultra_color(self.panel),
+            _ if light_background(self.panel) => gpui::rgb(0x0054ad),
+            _ => gpui::rgb(0x58aaff),
+        }
+    }
+
+    pub(crate) fn composer_effort_color(self, effort: &str) -> gpui::Rgba {
+        match effort {
+            "ultra" => ultra_color(self.selected),
+            _ => self.muted,
+        }
+    }
 }
 
-impl ChromeColors {
-    pub(crate) fn effort_color(self, effort: &str) -> gpui::Rgba {
-        let light = gpui::Hsla::from(self.panel).l > 0.5;
-        gpui::rgb(match (effort, light) {
-            ("ultra", false) => 0xb480ff,
-            ("ultra", true) => 0x8138df,
-            (_, false) => 0x58aaff,
-            (_, true) => 0x0054ad,
-        })
+#[cfg(test)]
+mod tests {
+    use super::ChromeColors;
+    use gpui::rgb;
+
+    #[test]
+    fn effort_labels_follow_the_background_of_each_surface() {
+        let colors = ChromeColors {
+            panel: rgb(0xffff00),
+            selected: rgb(0x0000ff),
+            ..ChromeColors::new(None)
+        };
+        assert_eq!(colors.effort_color("max"), rgb(0x0054ad));
+        assert_eq!(colors.composer_effort_color("max"), colors.muted);
+        assert_eq!(colors.effort_color("ultra"), rgb(0x8138df));
+        assert_eq!(colors.composer_effort_color("ultra"), rgb(0xb480ff));
     }
 }

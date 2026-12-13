@@ -25,7 +25,8 @@ fn logo(id: &str, title: &str) -> Option<&'static [u8]> {
     }
     let (_, target) = id.split_once(':')?;
     let (provider, model) = target.split_once(':')?;
-    for part in [model, title, provider] {
+    let (namespace, name) = model.rsplit_once('/').unwrap_or(("", model));
+    for part in [name, title, namespace, provider] {
         let part = part.to_ascii_lowercase();
         for word in part.split(|c: char| !c.is_ascii_alphanumeric()) {
             let data = match word.trim_end_matches(|c: char| c.is_ascii_digit()) {
@@ -162,6 +163,10 @@ mod tests {
             ("supergrok:grok-4.7", "xai:grok-4.6"),
             ("bedrock:us.anthropic.claude-5", "claude-code:sonnet"),
             ("synthetic:hf:Qwen/Qwen3.6-27B", "openrouter:qwen/qwen3.8"),
+            (
+                "fireworks:accounts/fireworks/models/qwen3-235b-a22b",
+                "openrouter:qwen/qwen3.8",
+            ),
         ] {
             let expected = logo(&format!("roder:{direct}"), "").unwrap();
             assert_eq!(logo(&format!("roder:{routed}"), ""), Some(expected));

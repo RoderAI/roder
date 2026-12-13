@@ -73,11 +73,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .text_color(if effort == "ultra" {
-                        colors.effort_color(effort)
-                    } else {
-                        colors.muted
-                    })
+                    .text_color(colors.composer_effort_color(effort))
                     .child(effort_name(effort)),
             )
             .child(Self::picker_anchor(self.model_anchor.clone(), open))
