@@ -41,6 +41,7 @@ enum Choice {
     Restore(usize, sidebar::Bookmark),
     Bookmarks,
     Commands,
+    Split(panes::Split),
     Browse,
     Project(Target),
     Folder,
@@ -315,6 +316,7 @@ impl Workspace {
                 w.focus(&self.focus, cx);
                 cx.notify();
             }
+            Choice::Split(direction) => self.split_pane(direction, w, cx),
             Choice::Commands => {
                 self.send(NativeInput::Commands);
                 w.focus(&self.focus, cx);
@@ -410,6 +412,15 @@ impl Switcher {
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
+            }
+            for (direction, name, keys) in [
+                (panes::Split::Right, "Split Right", "⌘D"),
+                (panes::Split::Down, "Split Down", "⇧⌘D"),
+            ] {
+                if name.to_lowercase().contains(q) {
+                    rows.push((Choice::Split(direction), name.into(), keys.into()));
+                    suggest_host = false;
+                }
             }
             if "commands".starts_with(q) {
                 rows.push((Choice::Commands, "Commands".into(), "⌃K".into()));

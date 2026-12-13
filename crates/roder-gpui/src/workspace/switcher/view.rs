@@ -31,7 +31,7 @@ impl Workspace {
         if choices.is_empty() {
             list = list.child(div().px_3().py_2().text_color(c.muted).child(
                 if matches!(s.page, Page::Bookmarks) && self.bookmarks.is_empty() {
-                    "Use ⌘D to bookmark the current project."
+                    "Use ⇧⌘B to bookmark the current project."
                 } else {
                     "No matches"
                 },
@@ -61,6 +61,8 @@ impl Workspace {
                 | Choice::Browse => Icon::Threads,
                 Choice::Bookmarks => Icon::Bookmarks,
                 Choice::Commands => Icon::Commands,
+                Choice::Split(panes::Split::Right) => Icon::SplitRight,
+                Choice::Split(panes::Split::Down) => Icon::SplitDown,
                 Choice::Connect | Choice::Ssh(_) => Icon::Commands,
                 _ => Icon::Folder,
             };

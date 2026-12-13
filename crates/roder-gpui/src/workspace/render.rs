@@ -2,7 +2,16 @@ use super::*;
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.prepare_transcript();
+        if let Some(p) = self.projects.iter().find(|p| p.selected == self.active) {
+            let ids = if p.zoomed {
+                vec![self.active]
+            } else {
+                p.panes.ids()
+            };
+            for id in ids {
+                self.prepare_transcript(id);
+            }
+        }
         let sidebar = self.sidebar_layout(window, cx);
         let peek = self.peek_layout(window);
         let modal_threads = self.compact_threads();
@@ -15,7 +24,6 @@ impl Render for Workspace {
         let project_id = self.active_project_id();
         let current = self.projects.iter().find(|p| p.id == project_id);
         let tab = self.tabs.iter().find(|t| t.id == self.active);
-        let mut picker = None;
         let colors = crate::theme::ChromeColors::new(tab.and_then(|t| t.frame.as_deref()));
         let field_focused = tab.and_then(|t| t.frame.as_ref()).is_some_and(|f| {
             f.composer_picker() != Some("effort")
@@ -31,85 +39,19 @@ impl Render for Workspace {
         } else {
             self.focus.clone()
         };
-        let view = match tab {
-            None => {
-                window.remove_window();
-                div().into_any_element()
-            }
-            Some(t) if t.error.is_some() => div()
-                .p_4()
-                .child(t.error.clone().unwrap_or_default())
-                .map(|d| {
-                    let id = t.id;
-                    d.child(control("retry-ssh", "Reconnect").on_click(cx.listener(
-                        move |app, _, w, cx| {
-                            if let Some(t) = app.tabs.iter().find(|t| t.id == id) {
-                                let (project, saved) = (t.project_id, t.saved.clone());
-                                app.add(project, saved, w, cx);
-                                app.remove(id);
-                            }
-                        },
-                    )))
-                })
-                .into_any_element(),
-            Some(t) => match &t.frame {
-                Some(f) if f.panel.as_ref().is_some_and(|p| !p.confirmation) => {
-                    crate::panels::panel(f, &view_focus, cx).into_any_element()
-                }
-                Some(f) if f.palette.is_some() && f.composer_picker().is_none() => {
-                    crate::motion::fade_in(
-                        crate::palette::panel(f.clone(), &self.scroll, &view_focus, cx),
-                        "commands-enter",
-                    )
-                    .into_any_element()
-                }
-                Some(f) => {
-                    let thread = crate::conversation::conversation(
-                        f.clone(),
-                        crate::conversation::Viewport {
-                            scroll: &t.chat_scroll,
-                            history: &t.history,
-                            rail_inset: px(peek.map_or(0., |_| sidebar::Peek::RAIL_INSET)),
-                            width: window.viewport_size().width
-                                - if sidebar.overlay {
-                                    px(0.)
-                                } else {
-                                    sidebar.visible
-                                },
-                        },
-                        &view_focus,
-                        self,
-                        window,
-                        cx,
-                    )
-                    .relative();
-                    if f.panel.is_some() {
-                        thread
-                            .child(crate::panels::confirmation(f, cx))
-                            .into_any_element()
-                    } else if let Some(picker_kind) = f.composer_picker() {
-                        picker = Some(
-                            self.picker(t, f, picker_kind, &view_focus, window, cx)
-                                .into_any_element(),
-                        );
-                        thread
-                            .child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .occlude()
-                                    .id("dismiss-picker")
-                                    .on_click(cx.listener(|app, _, _, _| {
-                                        app.send(NativeInput::ClosePicker)
-                                    })),
-                            )
-                            .into_any_element()
-                    } else {
-                        thread.into_any_element()
-                    }
-                }
-                None => div().p_4().child("Opening thread…").into_any_element(),
-            },
+        let picker = tab.and_then(|tab| {
+            let frame = tab.frame.as_ref()?;
+            let kind = frame.composer_picker()?;
+            Some(
+                self.picker(tab, frame, kind, &view_focus, window, cx)
+                    .into_any_element(),
+            )
+        });
+        let conversation = if let Some(p) = current {
+            self.pane_grid(p, &sidebar, peek.is_some(), &view_focus, window, cx)
+        } else {
+            window.remove_window();
+            div()
         };
         let pane = current
             .filter(|_| sidebar.visible > px(0.))
@@ -121,14 +63,6 @@ impl Render for Workspace {
             .min_w_0()
             .min_h_0()
             .w_full();
-        let conversation = div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .child(view);
         body = match pane {
             Some(pane) if sidebar.overlay => body
                 .child(conversation)
@@ -300,14 +234,22 @@ impl Workspace {
         } else {
             anchor.right() - width
         };
-        let bottom = (size.height - anchor.top() + px(7.))
-            .max(px(0.))
-            .min(size.height * 0.5);
+        // An upper pane's trigger can sit near the top of the window.
+        // Flip the popover below it when there is more room there.
+        let above = anchor.top() - px(crate::titlebar::HEIGHT + 10.);
+        let below = size.height - anchor.bottom() - px(10.);
+        let flip = above < px(300.) && above < below;
+        let available = (if flip { below } else { above } - px(7.)).max(px(0.));
         let popup = div()
             .absolute()
             .occlude()
             .left(left.min(size.width - width - px(12.)).max(px(12.)))
-            .bottom(bottom)
+            .when(flip, |d| {
+                d.top((anchor.bottom() - px(crate::titlebar::HEIGHT) + px(7.)).max(px(0.)))
+            })
+            .when(!flip, |d| {
+                d.bottom((size.height - anchor.top() + px(7.)).max(px(0.)))
+            })
             .w(width)
             .rounded(px(16.))
             .overflow_hidden()
@@ -322,7 +264,6 @@ impl Workspace {
                 })
                 .child(self.effort_view(tab, frame, cx))
         } else {
-            let available = size.height - bottom - px(crate::titlebar::HEIGHT + 10.);
             let height = if modes {
                 px(274.).min(available)
             } else {
@@ -331,7 +272,7 @@ impl Workspace {
             };
             popup.h(height).child(crate::palette::panel(
                 frame.clone(),
-                &self.scroll,
+                &tab.palette_scroll,
                 focus,
                 cx,
             ))

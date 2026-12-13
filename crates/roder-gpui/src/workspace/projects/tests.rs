@@ -15,6 +15,7 @@ fn attached(id: usize, project: &Project) -> Tab {
         frame: None,
         error: None,
         history: Default::default(),
+        palette_scroll: Default::default(),
         chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
         disclosures: Default::default(),
         surfaces: Default::default(),
@@ -108,7 +109,7 @@ fn moving_a_project_moves_its_whole_group_without_switching_threads() {
     assert!(reorder(&mut projects, 1, 5));
     assert_eq!(projects[2].id, 1);
     assert!(projects[2].bookmarked);
-    let (saved, active) = Project::ordered_snapshot(&projects, &tabs, 1);
+    let (saved, active, _) = Project::ordered_snapshot(&projects, &tabs, 1);
     assert_eq!(
         saved.iter().map(|s| s.thread.as_str()).collect::<Vec<_>>(),
         ["thread-2", "thread-4", "thread-5", "thread-1", "thread-3"]
@@ -179,4 +180,29 @@ fn two_paths_to_the_same_folder_share_a_project_but_same_basename_is_not_enough(
     ];
     assert_eq!(projects[0].tab_label(&projects), "src · one");
     assert_eq!(projects[1].tab_label(&projects), "src · two");
+}
+
+#[test]
+fn snapshots_map_only_visible_threads_after_reordering_projects_and_replacing_a_pane() {
+    use super::panes::{Split, layout::Layout};
+    let mut a = Project::new(1, Target::Local("/one".into()), false);
+    let mut b = Project::new(2, Target::Local("/two".into()), false);
+    let tabs = [
+        attached(1, &a),
+        attached(2, &b),
+        attached(3, &a),
+        attached(4, &a),
+    ];
+    a.select_pane(1);
+    b.select_pane(2);
+    a.panes.split(1, 3, Split::Right);
+    a.select_pane(3);
+    a.select_pane(4);
+    a.select_pane(1);
+    assert_eq!(a.panes.ids(), [1, 4]);
+    let (_, active, trees) = Project::ordered_snapshot(&[b, a], &tabs, 1);
+    assert_eq!(active, 1);
+    let mut expected = Layout::Leaf(1);
+    expected.split(1, 3, Split::Right);
+    assert_eq!(trees, [expected]);
 }

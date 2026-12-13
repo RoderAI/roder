@@ -100,6 +100,7 @@ pub(super) fn view(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let tab = viewport.tab;
     let history = viewport.history;
     let scroll = viewport.scroll;
     let turns = history.turns.clone();
@@ -146,7 +147,7 @@ pub(super) fn view(
         move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
             let index = selected.saturating_add_signed(direction).min(count - 1);
             state.update(cx, |state, cx| state.select(None, count, prepended, cx));
-            let _ = owner.update(cx, |app, cx| app.jump_to_message(turns[index], cx));
+            let _ = owner.update(cx, |app, cx| app.jump_to_message(tab, turns[index], cx));
         }
     };
     parent.child(
@@ -231,7 +232,7 @@ pub(super) fn view(
             .on_click(cx.listener(move |app, e: &ClickEvent, _, cx| {
                 let index = hovered.unwrap_or_else(|| state.read(cx).at(e.position().y, count));
                 state.update(cx, |state, cx| state.select(None, count, prepended, cx));
-                app.jump_to_message(turns[index], cx);
+                app.jump_to_message(tab, turns[index], cx);
                 cx.stop_propagation();
             })),
     )

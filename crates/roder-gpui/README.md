@@ -60,6 +60,17 @@ Local projects have a folder icon and SSH projects have a terminal
 icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
 right-click any tab to bookmark, move or close it without switching to it.
 
+To work on two threads side by side, choose **Split Right** (**⌘D**).
+Choose **Split Down** (**⇧⌘D**) to stack them. Each split opens a new thread
+in the same project. Both actions are also in **⌘K**. Pick a thread from the sidebar to show it in the
+focused pane. If it is already visible, Flash focuses its pane.
+
+Click a pane or use **⌃⌘** and an arrow key to focus it. Drag the divider
+to resize adjacent panes. Split again to combine rows and columns, or
+press **⇧⌘Return** to expand one pane and press it again to restore the layout.
+Each pane has its own draft and scroll position. Flash saves the layout
+for each project across restarts.
+
 Right-click a project tab or a thread in the sidebar or recent list to give
 it one of seven color labels. Project colors appear on tab icons, and
 threads have independent colored dots. Pick the checked color again or
@@ -105,7 +116,7 @@ Available actions depend on the backend.
 - **Archive** moves a local Roder thread into the archive. **Delete** asks
   for confirmation before permanently removing the conversation and draft.
 
-Click a tab’s bookmark icon or press **⌘D** to save the project. The
+Click a tab’s bookmark icon or press **⇧⌘B** to save the project. The
 **Bookmarks** button beside the folder icon lets you reopen a closed project
 or remove a bookmark. Bookmarks are shared across Flash windows. Drafts and
 the selected thread are saved in the window that opened the project.
@@ -114,14 +125,18 @@ the selected thread are saved in the window that opened the project.
 | --- | --- |
 | Show or hide the thread sidebar | **⌘B** |
 | Start a thread in this project | **⌘T** |
-| Bookmark or unbookmark the current thread | **⌘⇧D** |
+| Split the focused pane right or down | **⌘D** or **⇧⌘D** |
+| Focus the pane in a direction | **⌃⌘** + **←**, **→**, **↑** or **↓** |
+| Expand the focused pane or restore the split layout | **⇧⌘Return** |
+| Bookmark or unbookmark the current project | **⇧⌘B** |
+| Bookmark or unbookmark the current thread | **⌥⌘B** |
 | Move the current thread up or down among open threads | **⌘⌥⇧[** or **⌘⌥⇧]** |
 | Cycle open threads in this project | **⌘⇧[** or **⌘⇧]** |
 | Jump to a pending request or unread reply across open projects | **⌘⇧U** |
 | Previous or next turn | **⌘⌥↑** or **⌘⌥↓** |
 | Scroll one screen | **Page Up** or **Page Down** |
 | Jump to the beginning or follow the latest reply | **⌘Home** or **⌘End** |
-| Close the current thread | **⌘W** |
+| Close the focused pane and detach its thread | **⌘W** |
 | Close the project and detach its threads | **⌘⇧W** |
 | Jump to a project | **⌘1–8** or **⌘9** for the last project |
 | Cycle projects | **⌘[**, **⌘]**, **Ctrl-Tab** or **Ctrl-Shift-Tab** |

@@ -103,12 +103,15 @@ impl SavedTab {
     }
 }
 
-#[derive(Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Default, Serialize, Deserialize, PartialEq)]
 pub struct SavedSession {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
     pub tabs: Vec<SavedTab>,
     pub active: usize,
+    /// Split leaves index this snapshot's tabs, never runtime controller IDs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panes: Vec<crate::workspace::PaneLayout>,
     /// Project addresses stay stable across tab reordering and new daemon sessions.
     #[serde(default)]
     pub open_sidebars: Vec<Target>,

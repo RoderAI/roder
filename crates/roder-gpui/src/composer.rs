@@ -1,7 +1,7 @@
 //! The shared controller owns the editable document. GPUI shapes the text,
 //! places the caret and translates pointer positions into document coordinates.
-use crate::typography;
 use crate::workspace::Workspace;
+use crate::{conversation::Viewport, theme::ChromeColors, typography};
 use gpui::{prelude::*, *};
 use roder_tui::{NativeInput, NativeViewState};
 use std::{cell::Cell, rc::Rc};
@@ -42,13 +42,15 @@ pub fn byte_offset(text: &str, position: (usize, usize)) -> usize {
 
 pub fn field(
     state: &NativeViewState,
-    ink: Rgba,
-    muted: Rgba,
+    colors: ChromeColors,
     accent: Rgba,
+    viewport: &Viewport<'_>,
     editor: &Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
+    let ink = colors.selected_ink;
+    let muted = colors.composer_placeholder();
     let scroll = window
         .use_keyed_state(
             SharedString::from(format!("draft-scroll-{}", state.thread_id)),
@@ -58,17 +60,25 @@ pub fn field(
         .read(cx)
         .clone();
     let handle = scroll.handle.clone();
-    let queued = state.queued.len().min(3) as f32 * 35.;
-    let attachments = (state.attachments.len() as f32 * 48.).min(120.);
-    let height = window.viewport_size().height;
+    let queued = viewport.queue_height(state.queued.len());
+    let attachments = px(state.attachments.len() as f32 * 48.).min(viewport.attachment_limit());
+    let height = viewport.height;
+    let minimum = px(if viewport.short() {
+        typography::PRIMARY_LINE
+    } else {
+        38.
+    });
     let limit = (height * 0.32)
-        .min(height - px(220. + queued + attachments))
-        .clamp(px(38.), px(264.));
-    let editing = editor.switcher.is_none() && state.palette.is_none() && state.panel.is_none();
+        .min(height - px(220.) - queued - attachments)
+        .clamp(minimum, px(264.));
+    let editing = viewport.active
+        && editor.switcher.is_none()
+        && state.palette.is_none()
+        && state.panel.is_none();
     let (value, caret, mark) = if editing {
         editor.document()
     } else {
-        // The popover owns keyboard focus. Keep the underlying draft visible.
+        // Other panes and popovers share a single keyboard input handler.
         (state.composer.clone(), 0..0, None)
     };
     let cursor = caret.end;
@@ -79,7 +89,7 @@ pub fn field(
     } else {
         format!("{value} ")
     };
-    let selection = state.selection.map(|(a, b)| {
+    let selection = state.selection.filter(|_| editing).map(|(a, b)| {
         (
             byte_offset(&value, a)..byte_offset(&value, b),
             HighlightStyle {
@@ -105,7 +115,9 @@ pub fn field(
     };
     let text = StyledText::new(display).with_highlights(highlights);
     let layout = text.layout().clone();
-    *editor.layout.borrow_mut() = Some(layout.clone());
+    if editing {
+        *editor.layout.borrow_mut() = Some(layout.clone());
+    }
     let hit = layout.clone();
     let thread = state.thread_id.clone();
     let content = div()
@@ -113,7 +125,7 @@ pub fn field(
         .text_size(px(typography::PRIMARY))
         .line_height(px(typography::PRIMARY_LINE))
         .mx(px(6.))
-        .min_h(px(38.))
+        .min_h(minimum)
         .text_color(if placeholder { muted } else { ink })
         .on_mouse_down(
             MouseButton::Left,

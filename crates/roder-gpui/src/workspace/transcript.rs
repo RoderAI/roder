@@ -6,6 +6,29 @@ use std::{cell::Cell, rc::Rc};
 // Start the next fetch well before the reader reaches the first measured row.
 const PREFETCH_ROWS: usize = 36;
 
+// List rows are built lazily in prepaint. Bind all row state to their
+// original thread, even if another pane owns the keyboard at that point.
+pub(crate) struct RowContext<'a> {
+    pub(super) tab: &'a mut Tab,
+    pub selection: &'a crate::selection::Selection,
+}
+impl Workspace {
+    pub(crate) fn row_context<'a>(
+        &'a mut self,
+        id: usize,
+        empty: &'a crate::selection::Selection,
+    ) -> Option<RowContext<'a>> {
+        Some(RowContext {
+            tab: self.tabs.iter_mut().find(|t| t.id == id)?,
+            selection: if self.active == id {
+                &self.selection
+            } else {
+                empty
+            },
+        })
+    }
+}
+
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Seek {
     #[default]
@@ -263,11 +286,11 @@ impl Workspace {
         }
     }
 
-    pub(super) fn prepare_transcript(&mut self) {
+    pub(super) fn prepare_transcript(&mut self, id: usize) {
         if self.switcher.is_some() {
             return;
         }
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active) else {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else {
             return;
         };
         let Some(f) = &tab.frame else { return };
@@ -309,8 +332,8 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn jump_to_message(&self, index: usize, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) {
+    pub(crate) fn jump_to_message(&self, id: usize, index: usize, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter().find(|t| t.id == id) {
             tab.jump_to(index);
             cx.notify();
         }

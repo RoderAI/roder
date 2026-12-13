@@ -5,7 +5,9 @@ use roder_tui::NativeThreadAction;
 impl Command {
     pub(super) fn shortcut(key: &str, m: Modifiers, thread: bool) -> Option<Self> {
         match key {
-            "d" if m.platform && m.shift == thread => Some(Self::Bookmark),
+            "b" if m.platform && !m.control && (m.shift, m.alt) == (!thread, thread) => {
+                Some(Self::Bookmark)
+            }
             "w" if m.platform && m.shift && !thread => Some(Self::Close),
             "[" if m.platform && m.alt && !thread => Some(Self::Left),
             "]" if m.platform && m.alt && !thread => Some(Self::Right),
@@ -185,6 +187,24 @@ fn resume_command(target: &Target, backend: &str, id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Command, Target, resume_command};
+    #[test]
+    fn menu_bookmarks_use_the_shortcut_for_the_target() {
+        for thread in [false, true] {
+            let modifiers = gpui::Modifiers {
+                platform: true,
+                shift: !thread,
+                alt: thread,
+                ..Default::default()
+            };
+            assert_eq!(
+                Command::shortcut("b", modifiers, thread),
+                Some(Command::Bookmark)
+            );
+            assert_eq!(Command::shortcut("b", modifiers, !thread), None);
+            assert_eq!(Command::shortcut("d", modifiers, thread), None);
+        }
+    }
+
     #[test]
     fn resume_quotes_ids_and_directories_as_literal_arguments() {
         let path = Target::Local("/Users/user/dev's folder".into());

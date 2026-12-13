@@ -106,6 +106,12 @@ impl Workspace {
         let available = window.viewport_size().width
             - px(crate::titlebar::leading_inset(window.is_fullscreen()))
             - px(if fps { 76. } else { 0. });
+        let splits = available >= px(385.)
+            && !self
+                .projects
+                .iter()
+                .any(|p| p.selected == self.active && p.is_split());
+        let available = available - px(if splits { 54. } else { 0. });
         let compact = available < px(488.);
         let tiny = available < px(308.);
         let strip = self.project_strip(c, window, cx, tab_width(available));
@@ -143,6 +149,7 @@ impl Workspace {
             })
             .child(strip)
             .when(fps, |bar| bar.child(super::fps::badge(c, window, cx)))
+            .when(splits, |bar| bar.child(self.split_buttons(c, cx)))
             .when(!self.sidebar_visible && available >= px(250.), |bar| {
                 bar.child(
                     button("new-tab", Icon::Plus, "New thread", "New thread (⌘T)", c)
@@ -198,7 +205,7 @@ impl Workspace {
             (Icon::Bookmark, "Bookmark project")
         };
         let bookmark_tip = if active {
-            format!("{action} (⌘D)")
+            format!("{action} (⇧⌘B)")
         } else {
             action.into()
         };

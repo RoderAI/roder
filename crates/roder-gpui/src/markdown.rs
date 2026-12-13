@@ -227,7 +227,7 @@ pub fn render(
     row: &std::sync::Arc<roder_tui::NativeMessage>,
     accent: Rgba,
     colors: ChromeColors,
-    app: &mut Workspace,
+    app: &mut crate::workspace::RowContext<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
@@ -257,7 +257,7 @@ pub fn render(
         next: 0,
         accent,
         colors,
-        selection: &app.selection,
+        selection: app.selection,
         cx,
     };
     let mut body = div()

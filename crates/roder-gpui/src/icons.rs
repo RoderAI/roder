@@ -28,6 +28,10 @@ pub(crate) enum Icon {
     Conversation,
     Terminal,
     Threads,
+    SplitRight,
+    SplitDown,
+    Expand,
+    Restore,
     Sidebar,
     SidebarPeek,
     Refresh,
@@ -115,6 +119,14 @@ impl Icon {
                 line!("M8 18L3.5 21V7Q3.5 4 7 4H17Q20.5 4 20.5 7V15Q20.5 18 17 18Z")
             }
             Self::Threads => line!("M3 3V8H8M3 8A9.2 9.2 0 1 1 3 15M12 7V12L15 14"),
+            Self::SplitRight => {
+                line!("M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM12 4V20")
+            }
+            Self::SplitDown => {
+                line!("M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM2 12H22")
+            }
+            Self::Expand => line!("M4 10V4H10M4 4L10 10M20 14V20H14M20 20L14 14"),
+            Self::Restore => line!("M4 10H10V4M10 10L4 4M20 14H14V20M14 14L20 20"),
             Self::Sidebar => line!(
                 "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM9 4V20M5.2 8H5.8M5.2 11H5.8"
             ),

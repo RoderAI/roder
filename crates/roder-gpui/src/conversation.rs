@@ -3,6 +3,7 @@ mod history;
 mod mentions;
 pub(crate) mod progress;
 mod queue;
+mod rows;
 mod toolbar;
 
 const CONTENT_WIDTH: f32 = 736.;
@@ -29,6 +30,16 @@ pub(crate) fn label(id: impl Into<ElementId>, text: String) -> Stateful<Div> {
         .child(text)
 }
 
+pub(crate) struct Viewport<'a> {
+    pub scroll: &'a ListState,
+    pub history: &'a crate::workspace::History,
+    pub rail_inset: Pixels,
+    pub width: Pixels,
+    pub height: Pixels,
+    pub active: bool,
+    pub tab: usize,
+}
+
 fn transcript_row(child: impl IntoElement, user: bool) -> Div {
     div().w_full().px(px(GUTTER)).child(
         div()
@@ -41,11 +52,23 @@ fn transcript_row(child: impl IntoElement, user: bool) -> Div {
     )
 }
 
-pub(crate) struct Viewport<'a> {
-    pub scroll: &'a ListState,
-    pub history: &'a crate::workspace::History,
-    pub rail_inset: Pixels,
-    pub width: Pixels,
+fn needs_inset(s: &NativeViewState) -> bool {
+    s.messages.is_empty() || s.goal.is_some() || !s.team.is_empty()
+}
+
+impl Viewport<'_> {
+    pub(crate) fn short(&self) -> bool {
+        self.height < px(330.)
+    }
+
+    pub(crate) fn attachment_limit(&self) -> Pixels {
+        if self.short() { px(42.) } else { px(120.) }
+    }
+
+    pub(crate) fn queue_height(&self, count: usize) -> Pixels {
+        let limit = if self.short() { 1 } else { 3 };
+        px(count.min(limit) as f32 * queue::ROW)
+    }
 }
 
 pub(crate) fn conversation(
@@ -73,7 +96,6 @@ pub(crate) fn conversation(
         .background
         .map_or(theme::GROUND, |c| theme::color(c, theme::GROUND)));
     let ink = colors.ink;
-    let muted = colors.muted;
     let show_status = s.status_running || s.status != "Ready";
     let history_notice = history::notice(s, history, colors, cx);
     let centered = || {
@@ -85,7 +107,7 @@ pub(crate) fn conversation(
     };
     // Keep the viewport flush with the tabs. Without a fixed header, the
     // inset belongs to the first message so it scrolls away with that row.
-    let inset_timeline = s.messages.is_empty() || s.goal.is_some() || !s.team.is_empty();
+    let inset_timeline = needs_inset(s);
     let mut timeline = div()
         .id("conversation")
         .min_h_0()
@@ -121,132 +143,32 @@ pub(crate) fn conversation(
         timeline = timeline.child(editor.welcome(s, colors, cx));
     }
     if !history.rows.is_empty() {
-        let rows = history.rows.clone();
-        let transcript = frame.clone();
-        let composer = focus.clone();
-        let row_width = (width - px(2. * GUTTER)).min(px(CONTENT_WIDTH));
-        let list = list(
-            scroll.clone(),
-            cx.processor(move |app, index: usize, window, cx| {
-                let frame = &transcript;
-                let i = match rows[index] {
-                    progress::Row::Message(i) => i,
-                    progress::Row::Progress { reply, open, .. } => {
-                        let elapsed = frame.messages[reply]
-                            .completed_reply
-                            .as_ref()
-                            .and_then(|r| r.elapsed);
-                        return progress::button(reply, elapsed, open, colors, app, cx)
-                            .into_any_element();
-                    }
-                };
-                let m = &frame.messages[i];
-                let s = frame.as_ref();
-                let user = m.role == "You";
-                let inset_x = px(if user { 16. } else { 12. });
-                let row = if !m.tools.is_empty() {
-                    crate::tool_rows::activity(i, frame, app, window, cx)
-                } else {
-                    let heading = div()
-                        .text_size(px(typography::SMALL))
-                        .line_height(px(16.))
-                        .text_color(if user { accent } else { muted })
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(m.role);
-                    div()
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .text_size(px(typography::BODY))
-                        .line_height(px(typography::BODY_LINE))
-                        .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
-                        .rounded_lg()
-                        .min_w_0()
-                        .when(!user, |d| d.w_full())
-                        .px(inset_x)
-                        .py(px(if user { 10. } else { 3. }))
-                        .when(user, |d| {
-                            d.bg(if s.custom_theme() {
-                                rgb(theme::color(s.user_background, 0x28252d))
-                            } else {
-                                colors.selected
-                            })
-                            .rounded(px(14.))
-                        })
-                        .when(!user && m.role != "Roder", |d| d.child(heading))
-                        .child(if matches!(m.role, "Roder" | "Plan") {
-                            crate::markdown::render(i, m, accent, colors, app, window, cx)
-                                .into_any_element()
-                        } else {
-                            let text = StyledText::new(m.text.clone()).with_highlights(
-                                app.selection.highlights((i, 0), &m.text, vec![], accent),
-                            );
-                            crate::selection::selectable(
-                                div(),
-                                (i, 0),
-                                m.text.len(),
-                                text.layout().clone(),
-                                cx,
-                            )
-                            .id(("message", i))
-                            .role(Role::Label)
-                            .aria_label(m.text.clone())
-                            .child(text)
-                            .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
-                            .into_any_element()
-                        })
-                        .when_some(m.detail.as_ref(), |d, detail| {
-                            d.child(
-                                label(("detail", i), detail.clone())
-                                    .font_family(crate::markdown::MONO)
-                                    .text_size(px(typography::CODE))
-                                    .line_height(px(typography::CODE_LINE)),
-                            )
-                        })
-                };
-                let bubble = row.when(!m.images.is_empty(), |row| {
-                    row.child(crate::images::gallery(
-                        &m.images,
-                        i,
-                        row_width - inset_x * 2.,
-                        colors,
-                        &composer,
-                        window,
-                        cx,
-                    ))
-                });
-                transcript_row(bubble.max_w_full(), user)
-                    .when(user, |d| d.py(px(SUBMISSION_GAP)))
-                    .when(
-                        !user && index == 0 && !s.older_history && !inset_timeline,
-                        |d| d.pt(px(TOP_INSET)),
-                    )
-                    .into_any_element()
-            }),
-        )
-        .flex_1()
-        .min_h_0()
-        .w_full();
-        timeline = timeline.child(history::viewport(
-            list,
+        timeline = timeline.child(rows::transcript(
             frame.clone(),
             &viewport,
+            focus,
             colors,
+            accent,
             window,
             cx,
         ));
     }
+    let tab = viewport.tab;
+    let short = viewport.short();
     let mut input = div()
         .id("composer")
-        .on_drop(cx.listener(|app, path: &std::path::PathBuf, _, _| {
-            app.send(NativeInput::AttachFiles(vec![path.clone()]));
+        .on_drop(cx.listener(move |app, path: &std::path::PathBuf, _, _| {
+            app.send_to(tab, NativeInput::AttachFiles(vec![path.clone()]));
         }))
-        .when(s.palette.is_none() && s.panel.is_none(), |d| {
-            d.track_focus(focus)
-        })
+        // GPUI focuses tracked fields on mouse-down bubble. An inactive
+        // field must not take focus back after its pane was activated.
+        .when(
+            viewport.active && s.palette.is_none() && s.panel.is_none(),
+            |d| d.track_focus(focus),
+        )
         .role(Role::TextInput)
         .aria_label("Message")
+        .on_click(cx.listener(move |app,_,w,cx| app.focus_composer(tab,w,cx)))
         .aria_value(s.composer.clone())
         .cursor_text()
         .flex()
@@ -258,9 +180,10 @@ pub(crate) fn conversation(
         .text_color(colors.selected_ink)
         .px_2()
         .py(px(10.))
-        .gap_2();
+        .gap_2()
+        .when(short, |d| d.py(px(6.)).gap_1().rounded(px(16.)));
 
-    let tools = toolbar::actions(s, editor, colors, cx);
+    let tools = toolbar::actions(s, editor, colors, &viewport, cx);
     let mut footer = div()
         .flex()
         .flex_col()
@@ -268,13 +191,24 @@ pub(crate) fn conversation(
         .min_w_0()
         .max_w(px(CONTENT_WIDTH))
         .mx_auto()
-        .gap_2();
+        .gap_2()
+        .when(short, |d| d.gap_1());
+    let suggestions = if !viewport.active {
+        0
+    } else if short {
+        2
+    } else {
+        6
+    };
     for (i, name) in s
         .suggestions
         .iter()
         .enumerate()
-        .skip(s.selected_suggestion.saturating_sub(4))
-        .take(6)
+        .skip(
+            s.selected_suggestion
+                .saturating_sub(if short { 1 } else { 4 }),
+        )
+        .take(suggestions)
     {
         let name = name.clone();
         footer =
@@ -288,7 +222,7 @@ pub(crate) fn conversation(
     }
     let mut strip = div()
         .id("attachments")
-        .max_h(px(120.))
+        .max_h(viewport.attachment_limit())
         .overflow_y_scroll()
         .flex()
         .flex_col();
@@ -319,13 +253,7 @@ pub(crate) fn conversation(
         input = input.child(strip);
     }
     input = input.child(crate::composer::field(
-        s,
-        colors.selected_ink,
-        colors.composer_placeholder(),
-        accent,
-        editor,
-        window,
-        cx,
+        s, colors, accent, &viewport, editor, window, cx,
     ));
     if s.plan_count > 0 {
         footer = footer.child(
@@ -337,7 +265,7 @@ pub(crate) fn conversation(
             footer = footer.child(
                 div()
                     .id("plan")
-                    .max_h(px(140.))
+                    .max_h(px(140.).min(viewport.height * 0.2))
                     .overflow_y_scroll()
                     .children(s.plan_steps.iter().cloned()),
             );
@@ -375,18 +303,29 @@ pub(crate) fn conversation(
             ])
         }))
         .when(
-            !s.mentions.is_empty() && editor.composition.is_none() && editor.switcher.is_none(),
-            |d| d.child(mentions::popup(frame.clone(), colors, window, cx)),
+            viewport.active
+                && !s.mentions.is_empty()
+                && editor.composition.is_none()
+                && editor.switcher.is_none(),
+            |d| {
+                d.child(mentions::popup(
+                    frame.clone(),
+                    colors,
+                    &viewport,
+                    window,
+                    cx,
+                ))
+            },
         );
     let composer = if s.queued.is_empty() {
         composer
     } else {
-        queue::stack(frame.clone(), composer, colors, window, cx)
+        queue::stack(frame.clone(), composer, colors, &viewport, window, cx)
     };
 
     div()
-        .on_drop(cx.listener(|app, paths: &ExternalPaths, _, _| {
-            app.send(NativeInput::AttachFiles(paths.paths().to_vec()));
+        .on_drop(cx.listener(move |app, paths: &ExternalPaths, _, _| {
+            app.send_to(tab, NativeInput::AttachFiles(paths.paths().to_vec()));
         }))
         .flex()
         .flex_col()
@@ -406,6 +345,8 @@ pub(crate) fn conversation(
                 .pb_3()
                 .pl(px(GUTTER + history::scrollbar::WIDTH))
                 .pr(px(history::scrollbar::WIDTH))
+                .when(short, |d| d.pb_2())
+                .when(width < px(316.), |d| d.pl(px(12.)))
                 .child(footer.child(composer))
                 .child(history::jump_gutter(scroll, colors, cx)),
         )

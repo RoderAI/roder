@@ -18,6 +18,12 @@ fn remember(opened: &mut HashSet<String>, key: String, open: bool, single: bool)
     update(key);
 }
 
+impl RowContext<'_> {
+    pub(crate) fn disclosure(&self, key: &str) -> bool {
+        self.tab.disclosures.contains(key)
+    }
+}
+
 impl Workspace {
     pub(crate) fn transcript_button(
         &self,
@@ -69,13 +75,6 @@ impl Workspace {
                 w.prevent_default();
                 cx.stop_propagation();
             })
-    }
-
-    pub(crate) fn disclosure(&self, key: &str) -> bool {
-        self.tabs
-            .iter()
-            .find(|t| t.id == self.active)
-            .is_some_and(|t| t.disclosures.contains(key))
     }
 
     pub(crate) fn set_disclosure(

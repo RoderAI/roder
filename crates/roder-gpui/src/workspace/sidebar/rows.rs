@@ -197,7 +197,7 @@ impl Workspace {
                 (Icon::Bookmark, "Bookmark thread")
             };
             let hint = if active {
-                format!("{label} (⌘⇧D)")
+                format!("{label} (⌥⌘B)")
             } else {
                 label.into()
             };
@@ -236,7 +236,7 @@ impl Workspace {
                         ChromeColors { ink, ..c },
                     )
                     .size(px(21.))
-                    .when(active, |d| d.aria_keyshortcuts("Meta+Shift+D"))
+                    .when(active, |d| d.aria_keyshortcuts("Meta+Alt+B"))
                     .when(!saved && !show_actions, |d| d.hidden())
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |app, _, _, cx| {

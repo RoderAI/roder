@@ -69,7 +69,7 @@ impl Command {
                     "Bookmark"
                 },
                 None,
-                "⌘D",
+                "⇧⌘B",
             ),
             Left => ("Move Tab Left", None, "⌥⌘["),
             Right => ("Move Tab Right", None, "⌥⌘]"),

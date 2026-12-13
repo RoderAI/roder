@@ -1,9 +1,11 @@
 mod alerts;
 mod disclosures;
 mod effort;
+mod files;
 mod fps;
 mod keyboard;
 mod labels;
+mod panes;
 mod projects;
 mod render;
 mod sidebar;
@@ -17,12 +19,13 @@ use crate::session::{self, SavedSession, SavedTab, Target};
 use crate::{input, theme::GROUND};
 use crossterm::event::{Event, KeyEventKind};
 use gpui::{prelude::*, *};
+pub(crate) use panes::layout::Layout as PaneLayout;
 use projects::Project;
 use roder_tui::{NativeInput, NativeSurface, NativeViewState};
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use tokio::runtime::Handle;
-pub(crate) use transcript::{History, Jump};
+pub(crate) use transcript::{History, Jump, RowContext};
 
 struct Tab {
     effort: effort::EffortState,
@@ -35,6 +38,7 @@ struct Tab {
     error: Option<String>,
     history: History,
     chat_scroll: ListState,
+    palette_scroll: UniformListScrollHandle,
     disclosures: std::collections::HashSet<String>,
     surfaces: surfaces::Cache,
     saved: Option<SavedTab>,
@@ -47,6 +51,7 @@ pub struct Workspace {
     model_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     tabs: Vec<Tab>,
     active: usize,
+    resizing: Option<panes::Resize>,
     hosts: Vec<String>,
     next_id: usize,
     tab_scroll: ScrollHandle,
@@ -76,7 +81,6 @@ pub struct Workspace {
     focus: FocusHandle,
     pub(crate) composition: Option<crate::text_input::Composition>,
     pub(crate) layout: std::cell::RefCell<Option<TextLayout>>,
-    scroll: UniformListScrollHandle,
     pub(crate) selection: crate::selection::Selection,
 }
 
@@ -143,6 +147,7 @@ impl Workspace {
             labels: labels::Labels::default(),
             tabs: Vec::new(),
             active: 0,
+            resizing: None,
             hosts: saved.hosts,
             next_id: 1,
             tab_scroll: Default::default(),
@@ -156,7 +161,6 @@ impl Workspace {
             focus,
             composition: None,
             layout: Default::default(),
-            scroll: Default::default(),
             selection: Default::default(),
         };
         app.labels.reload(app.dir.parent().unwrap());
@@ -175,8 +179,9 @@ impl Workspace {
                 app.add(project, Some(tab), window, cx);
             }
             for (project, id) in selected {
-                app.project_mut(project).selected = id;
+                app.project_mut(project).select_pane(id);
             }
+            app.restore_panes(&saved.panes);
             let id = app.tabs[saved.active.min(app.tabs.len() - 1)].id;
             app.select_thread(id);
         }
@@ -198,6 +203,14 @@ impl Workspace {
     fn leave_tab(&self) {
         // Queue after any mic click, even if its recording frame hasn't arrived.
         self.send(NativeInput::CancelDictation);
+        if self.tabs.iter().any(|t| {
+            t.id == self.active
+                && t.frame
+                    .as_ref()
+                    .is_some_and(|f| f.composer_picker().is_some())
+        }) {
+            self.send(NativeInput::ClosePicker);
+        }
     }
     fn add(
         &mut self,
@@ -210,7 +223,6 @@ impl Workspace {
         self.next_id += 1;
         let (mut surface, port) = NativeSurface::new();
         let project = self.project_mut(project_id);
-        project.selected = id;
         let host = match &project.target {
             Target::Local(folder) => {
                 surface.set_local_project(folder.clone());
@@ -232,6 +244,7 @@ impl Workspace {
             disclosures: Default::default(),
             surfaces: Default::default(),
             history: Default::default(),
+            palette_scroll: Default::default(),
             chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
             restoring_draft: saved
                 .as_ref()
@@ -304,9 +317,9 @@ impl Workspace {
                             };
                             if let Some((picker, sel)) = frame.as_deref().and_then(selection)
                                 && tab.frame.as_deref().and_then(selection) != Some((picker, sel))
-                                && app.active == id
                             {
-                                app.scroll.scroll_to_item(sel, ScrollStrategy::Center);
+                                tab.palette_scroll
+                                    .scroll_to_item(sel, ScrollStrategy::Center);
                             }
                             // The first snapshot contains the server transcript. Restore the
                             // local draft once the saved thread has actually attached.
@@ -385,7 +398,10 @@ impl Workspace {
                             if changed {
                                 app.persist();
                             }
-                            if app.active == id || changed_title || status_changed || alert_changed
+                            if app.pane_visible(id)
+                                || changed_title
+                                || status_changed
+                                || alert_changed
                             {
                                 cx.notify();
                             }
@@ -418,54 +434,16 @@ impl Workspace {
     }
 
     pub(crate) fn send(&self, event: NativeInput) {
-        if let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) {
+        self.send_to(self.active, event);
+    }
+
+    pub(crate) fn send_to(&self, id: usize, event: NativeInput) {
+        if let Some(tab) = self.tabs.iter().find(|t| t.id == id) {
             let _ = tab.input.send(event);
         }
     }
     pub(crate) fn event(&self, event: Event) {
         self.send(NativeInput::Event(event));
-    }
-
-    fn pick_paths(
-        &self,
-        purpose: crate::path_picker::Purpose,
-        cx: &mut App,
-    ) -> Task<Option<Vec<PathBuf>>> {
-        let base = self
-            .projects
-            .iter()
-            .find(|p| p.id == self.active_project_id())
-            .and_then(|project| match &project.target {
-                Target::Local(path) if purpose == crate::path_picker::Purpose::Projects => {
-                    path.parent().map(ToOwned::to_owned)
-                }
-                Target::Local(path) => Some(path.clone()),
-                Target::Ssh(_) => None,
-            });
-        let frame = self
-            .tabs
-            .iter()
-            .find(|t| t.id == self.active)
-            .and_then(|t| t.frame.as_deref());
-        crate::path_picker::prompt(purpose, base, crate::theme::ChromeColors::new(frame), cx)
-    }
-
-    pub(crate) fn attach_files(&mut self, cx: &mut Context<Self>) {
-        let Some(port) = self
-            .tabs
-            .iter()
-            .find(|t| t.id == self.active)
-            .map(|t| t.input.clone())
-        else {
-            return;
-        };
-        let paths = self.pick_paths(crate::path_picker::Purpose::Attachments, cx);
-        cx.spawn(async move |_, _| {
-            if let Some(paths) = paths.await {
-                let _ = port.send(NativeInput::AttachFiles(paths));
-            }
-        })
-        .detach();
     }
 }
 

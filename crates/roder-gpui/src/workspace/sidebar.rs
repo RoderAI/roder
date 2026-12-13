@@ -24,6 +24,10 @@ pub(super) fn compact(window: &Window) -> bool {
     window.viewport_size().width < px(776.)
 }
 
+pub(super) fn dock_width(window: &Window) -> Pixels {
+    (window.viewport_size().width * 0.23).clamp(px(218.), px(274.))
+}
+
 pub(super) struct Sidebar {
     pub width: Pixels,
     pub visible: Pixels,
@@ -74,7 +78,7 @@ impl Workspace {
         } else {
             self.sidebar_slide = None;
         }
-        let width = (window.viewport_size().width * 0.23).clamp(px(218.), px(274.));
+        let width = dock_width(window);
         Sidebar {
             width,
             visible: width * progress,
