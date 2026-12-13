@@ -6,6 +6,7 @@ mod keyboard;
 mod projects;
 mod render;
 mod sidebar;
+mod surfaces;
 mod switcher;
 mod tabs;
 mod transcript;
@@ -32,6 +33,7 @@ struct Tab {
     history: History,
     chat_scroll: ListState,
     disclosures: std::collections::HashSet<String>,
+    surfaces: surfaces::Cache,
     saved: Option<SavedTab>,
     restoring_draft: bool,
 }
@@ -220,6 +222,7 @@ impl Workspace {
             frame: None,
             error: None,
             disclosures: Default::default(),
+            surfaces: Default::default(),
             history: Default::default(),
             chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
             restoring_draft: saved

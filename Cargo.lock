@@ -7420,6 +7420,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "roder-a2ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "gpui",
+ "gpui_platform",
+ "image",
+ "pulldown-cmark",
+ "regex",
+ "serde_json",
+ "unicode-segmentation",
+ "url",
+]
+
+[[package]]
 name = "roder-api"
 version = "0.5.7"
 dependencies = [
@@ -8983,6 +9000,7 @@ dependencies = [
  "ratatui",
  "reqwest",
  "roder",
+ "roder-a2ui",
  "roder-config",
  "roder-tui",
  "semver",

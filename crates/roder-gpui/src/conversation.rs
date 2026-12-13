@@ -157,16 +157,8 @@ pub(crate) fn conversation(
                         })
                         .when(!compact && !user && m.role != "Roder", |d| d.child(heading))
                         .child(if matches!(m.role, "Roder" | "Plan") {
-                            crate::markdown::render(
-                                i,
-                                m,
-                                accent,
-                                colors,
-                                &app.selection,
-                                window,
-                                cx,
-                            )
-                            .into_any_element()
+                            crate::markdown::render(i, m, accent, colors, app, window, cx)
+                                .into_any_element()
                         } else {
                             let text = StyledText::new(m.text.clone()).with_highlights(
                                 app.selection.highlights((i, 0), &m.text, vec![], accent),

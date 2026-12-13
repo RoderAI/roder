@@ -8,6 +8,7 @@ readme = "README.md"
 description = "Roder Flash, the native GPUI workspace for Roder threads"
 
 [dependencies]
+roder-a2ui.workspace = true
 image.workspace = true
 anyhow.workspace = true
 gpui.workspace = true
@@ -21,7 +22,7 @@ tokio.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tempfile.workspace = true
-pulldown-cmark = { version = "0.13", default-features = false }
+pulldown-cmark.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSWorkspace"] }

@@ -133,7 +133,13 @@ impl Renderer<'_> {
         links::inline(row, index, styled, block.links, self.colors, self.cx).into_any_element()
     }
 
-    fn block(&mut self, mut block: Block, index: usize, gap: f32) -> Div {
+    fn block(
+        &mut self,
+        mut block: Block,
+        index: usize,
+        gap: f32,
+        surface: Option<Entity<roder_a2ui::SurfaceView>>,
+    ) -> Div {
         let colors = self.colors;
         let mut row = div()
             .mt(px(gap))
@@ -169,7 +175,31 @@ impl Renderer<'_> {
         });
         let element = match std::mem::take(&mut block.kind) {
             Kind::Table(table) => self.table(table, index).into_any_element(),
-            Kind::Code(language) => self.code(block, language, index),
+            Kind::Code(language) => {
+                if let Some(view) = surface {
+                    // Keep selection offsets in sync with copy_blocks' source slot.
+                    self.next += 1;
+                    div()
+                        .w_full()
+                        // Enter activates a focused GPUI button on key-up.
+                        // Keep editing and activation keys out of the composer.
+                        .on_key_down(|event, _, cx| {
+                            let k = &event.keystroke;
+                            if matches!(k.key.as_str(), "enter" | "escape" |
+                                "delete" | "backspace" | "home" | "end" | "up" |
+                                "down" | "left" | "right" | "pageup" | "pagedown")
+                                || (k.modifiers.platform && matches!(k.key.as_str(), "a" | "v" | "x" | "c" | "z"))
+                            {
+                                cx.stop_propagation();
+                            }
+                        })
+                        .on_key_up(|_, _, cx| cx.stop_propagation())
+                        .child(view)
+                        .into_any_element()
+                } else {
+                    self.code(block, language, index)
+                }
+            }
             Kind::Rule => div()
                 .h(px(1.))
                 .w_full()
@@ -195,7 +225,7 @@ pub fn render(
     row: &std::sync::Arc<roder_tui::NativeMessage>,
     accent: Rgba,
     colors: ChromeColors,
-    selection: &Selection,
+    app: &mut Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
@@ -206,18 +236,33 @@ pub fn render(
     let cached =
         window.use_keyed_state(key, cx, |_, _| (row.clone(), parse(&row.text, colors.ink)));
     let blocks = cached.read(cx).1.clone();
+    let mut surfaces = std::collections::HashMap::new();
+    if row.role == "Roder" {
+        for (i, block) in blocks.iter().enumerate() {
+            if surfaces.len() == 32 {
+                break;
+            }
+            if matches!(&block.kind, Kind::Code(language) if language == "a2ui")
+                && let Some(view) =
+                    app.surface((message, i), &block.text, (accent, colors), window, cx)
+            {
+                surfaces.insert(i, view);
+            }
+        }
+    }
     let mut renderer = Renderer {
         message,
         next: 0,
         accent,
         colors,
-        selection,
+        selection: &app.selection,
         cx,
     };
     let mut body = div()
         .id(("markdown", message))
-        .role(Role::Label)
-        .aria_label(row.text.clone())
+        .when(surfaces.is_empty(), |d| {
+            d.role(Role::Label).aria_label(row.text.clone())
+        })
         .w_full()
         .min_w_0()
         .flex()
@@ -227,7 +272,7 @@ pub fn render(
     let mut index = 0;
     while let Some(block) = blocks.next() {
         let next_gap = blocks.peek().map_or(0., |next| next.gap_before(&block));
-        body = body.child(renderer.block(block, index, gap));
+        body = body.child(renderer.block(block, index, gap, surfaces.remove(&index)));
         gap = next_gap;
         index += 1;
     }

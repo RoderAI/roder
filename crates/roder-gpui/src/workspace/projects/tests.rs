@@ -17,6 +17,7 @@ fn attached(id: usize, project: &Project) -> Tab {
         history: Default::default(),
         chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
         disclosures: Default::default(),
+        surfaces: Default::default(),
         input: mpsc::channel().0,
         effort: Default::default(),
         restoring_draft: false,
