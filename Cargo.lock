@@ -7674,6 +7674,7 @@ dependencies = [
  "regex",
  "roder-api",
  "roder-context",
+ "roder-durable",
  "roder-dynamic-workflows",
  "roder-edit-core",
  "roder-ext-git",
@@ -7717,6 +7718,39 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "toml 1.1.8+spec-1.1.0",
  "uuid",
+]
+
+[[package]]
+name = "roder-durable"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "futures",
+ "libc",
+ "roder-api",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sqlx-core",
+ "sqlx-postgres",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "roder-durable-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "futures",
+ "roder-api",
+ "roder-core",
+ "roder-durable",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

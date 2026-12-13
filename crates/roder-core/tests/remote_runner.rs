@@ -3,6 +3,9 @@ mod coding_tools_tests;
 mod common;
 #[path = "remote_runner/concurrency_tests.rs"]
 mod concurrency_tests;
+#[cfg(feature = "durable")]
+#[path = "remote_runner/durable.rs"]
+mod durable;
 #[path = "remote_runner/lifecycle_tests.rs"]
 mod lifecycle_tests;
 #[path = "remote_runner/mock_runner.rs"]

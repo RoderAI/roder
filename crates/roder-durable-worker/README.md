@@ -1,0 +1,46 @@
+# roder-durable-worker
+
+Opt-in library for trusted hosts. It does not start a listener, load credentials,
+change the interactive turn loop or run a polling daemon.
+
+1. Build `roder_core::Runtime` with the host's existing inference engine,
+   thread store, remote runner provider and native tools registered. Disable
+   local workspaces with `runtime.set_allow_local_workspaces(false)` before
+   sharing it. Keep provider credentials in the host. Do not put them in the
+   request, thread metadata or runner destination.
+2. Use a private `Queue::Sqlite(path)` (local file, not `:memory:`) or
+   `Queue::Postgres(PostgresStore::connect(url).await?)` per trust domain.
+   `tenant` attributes usage; it is **not** an access control boundary.
+3. Persist a trusted mapping from unique turn ID to thread, model and allowed
+   runner binding and tool names. Serialize against changes to these settings
+   and other turns on the same thread. Construct a `Target` from that mapping.
+   Use `runner: None` and an empty `tools` set for inference only. Otherwise,
+   pin the full approved `ThreadRunnerBinding` (including destination, workspace
+   and read roots), not just the runner provider. Maintain a host approval
+   responder for any tools requiring approval.
+4. Call `target.start(&queue, tenant, prompt).await?` once. Process **one**
+   effect per claim, looking up the target by run ID every time:
+
+```rust,ignore
+let Some(job) = queue.claim().await? else { return Ok(()) };
+let target = host.resolve_target(job.run()).await?;
+let op = job.operation_id();
+host.authorize(&target, job.effect()).await?;
+job.dispatch(&target, Duration::from_secs(120))
+    .await.with_context(|| format!("reconcile {op} on failure"))?;
+```
+
+Dispatch checks lease ownership after host authorization and reserves the
+operation in the queue's database before calling the provider or runner.
+Reservations prevent duplicate dispatch across workers and restarts, even
+after a lease expires. The worker renews a 60-second lease
+every 20 seconds during execution and commits only under the current lease.
+Dispatch timeout covers execution, not host authorization or the final commit.
+
+Timeout, cancellation, lease loss and provider errors may leave an ambiguous
+outcome. Never automatically clear reservations or retry an external effect.
+After expiry, reclaim the job, verify the operation independently, then use
+`job.reconcile(event).await?` to record its result or a terminal failure.
+No automatic exactly-once guarantee or cross-service transaction is provided.
+The durable store owns the result; the worker does not append the final turn
+back into interactive thread history.
