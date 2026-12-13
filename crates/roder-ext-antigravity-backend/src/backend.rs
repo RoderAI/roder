@@ -106,6 +106,7 @@ impl AgentBackend for AntigravityBackend {
         let mut session = self
             .authenticated(&start.cwd, start.policy_mode == PolicyMode::Bypass)
             .await?;
+        let resumed = start.resume_thread.is_some();
         let state = if let Some(id) = start.resume_thread {
             if session
                 .capabilities
@@ -139,6 +140,9 @@ impl AgentBackend for AntigravityBackend {
                 .into();
         }
         session.state = state;
+        if resumed && let Some(root) = crate::uploads::brain_root() {
+            crate::uploads::restore(&mut session.snapshot, &root, &session.id);
+        }
         session.refresh_selection();
         session.snapshot.cwd = start.cwd.to_string_lossy().into_owned();
         session.configure_policy(start.policy_mode).await?;

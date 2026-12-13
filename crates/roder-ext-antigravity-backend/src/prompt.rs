@@ -2,7 +2,7 @@
 use anyhow::{Context, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use roder_api::transcript::UserMessage;
+use roder_api::transcript::{InputImage, UserMessage};
 use serde_json::{Value, json};
 
 /// Whether the agent's `initialize` response accepts image prompt blocks.
@@ -21,14 +21,7 @@ pub(crate) fn blocks(message: &UserMessage) -> anyhow::Result<Vec<Value>> {
             .strip_prefix("data:")
             .and_then(|url| url.split_once(";base64,"))
             .context("Antigravity images must be inline base64 data URLs")?;
-        ensure!(
-            mime.starts_with("image/")
-                && mime.len() > "image/".len()
-                && mime
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"/+.-".contains(&byte)),
-            "invalid Antigravity image MIME type"
-        );
+        ensure!(valid_mime(mime), "invalid Antigravity image MIME type");
         ensure!(
             !data.is_empty() && STANDARD.decode(data).is_ok(),
             "invalid Antigravity image base64"
@@ -38,10 +31,43 @@ pub(crate) fn blocks(message: &UserMessage) -> anyhow::Result<Vec<Value>> {
     Ok(blocks)
 }
 
+pub(crate) fn valid_mime(mime: &str) -> bool {
+    mime.starts_with("image/")
+        && mime.len() > "image/".len()
+        && mime
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/+.-".contains(&byte))
+}
+
+/// Inverse of [`blocks`] for a replayed ACP `image` content block.
+pub(crate) fn image_from_block(block: &Value) -> Option<InputImage> {
+    if block["type"] != "image" {
+        return None;
+    }
+    let mime = block["mimeType"].as_str().filter(|mime| valid_mime(mime))?;
+    let data = block["data"].as_str().filter(|data| !data.is_empty())?;
+    Some(InputImage {
+        image_url: format!("data:{mime};base64,{data}"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use roder_api::transcript::InputImage;
+
+    #[test]
+    fn replayed_image_blocks_round_trip_to_data_urls() {
+        let block = json!({"type": "image", "mimeType": "image/png", "data": "aGVsbG8="});
+        assert_eq!(
+            image_from_block(&block).unwrap().image_url,
+            "data:image/png;base64,aGVsbG8="
+        );
+        assert!(image_from_block(&json!({"type": "text", "text": "x"})).is_none());
+        assert!(
+            image_from_block(&json!({"type": "image", "mimeType": "text/html", "data": "x"}))
+                .is_none()
+        );
+    }
 
     #[test]
     fn maps_text_and_inline_images_to_acp_blocks() {

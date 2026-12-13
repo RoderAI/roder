@@ -1,7 +1,7 @@
 use roder_api::backend::{BackendHistoryItem, BackendHistoryTurn, BackendThreadSnapshot};
 use serde_json::Value;
 
-use crate::mapping;
+use crate::{mapping, prompt};
 
 fn turn(snapshot: &mut BackendThreadSnapshot) -> &mut BackendHistoryTurn {
     if snapshot.turns.is_empty() {
@@ -25,8 +25,13 @@ fn new_turn(snapshot: &mut BackendThreadSnapshot) {
 pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
     match update["sessionUpdate"].as_str().unwrap_or("") {
         "user_message_chunk" => {
-            let text = mapping::text(&update["content"]);
-            if text.is_empty() {
+            let image = prompt::image_from_block(&update["content"]);
+            let text = if image.is_some() {
+                String::new()
+            } else {
+                mapping::text(&update["content"])
+            };
+            if text.is_empty() && image.is_none() {
                 return;
             }
             // send() already records the complete user message for a live turn.
@@ -49,13 +54,19 @@ pub(crate) fn record(snapshot: &mut BackendThreadSnapshot, update: &Value) {
                 snapshot.preview = text.chars().take(160).collect();
             }
             let turn = turn(snapshot);
-            if let Some(BackendHistoryItem::User { text: existing, .. }) = turn.items.last_mut() {
+            if let Some(BackendHistoryItem::User {
+                text: existing,
+                images,
+                ..
+            }) = turn.items.last_mut()
+            {
                 existing.push_str(&text);
+                images.extend(image);
             } else {
                 turn.items.push(BackendHistoryItem::User {
                     id: format!("{}-user-{}", turn.id, turn.items.len()),
                     text,
-                    images: Vec::new(),
+                    images: image.into_iter().collect(),
                 });
             }
         }
