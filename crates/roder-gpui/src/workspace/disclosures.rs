@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::ChromeColors;
 use std::collections::HashSet;
 
 fn remember(opened: &mut HashSet<String>, key: String, open: bool, single: bool) {
@@ -18,6 +19,58 @@ fn remember(opened: &mut HashSet<String>, key: String, open: bool, single: bool)
 }
 
 impl Workspace {
+    pub(crate) fn transcript_button(
+        &self,
+        id: impl Into<ElementId>,
+        name: String,
+        c: ChromeColors,
+    ) -> Stateful<Div> {
+        let composer = self.focus.clone();
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(name)
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(transparent_black())
+            .focusable()
+            .tab_stop(true)
+            .focus_visible(move |s| s.border_color(c.ink))
+            .hover(move |s| s.bg(c.ink.opacity(0.06)))
+            .active(move |s| s.bg(c.ink.opacity(0.1)))
+            .on_key_down(move |e, w, cx| {
+                // A keyboard jump can remove this button from the virtual
+                // list. Keep subsequent shortcuts routed to the workspace.
+                let key = e.keystroke.key.as_str();
+                let mods = e.keystroke.modifiers;
+                if matches!(key, "pageup" | "pagedown")
+                    || mods.platform
+                        && (matches!(key, "home" | "end")
+                            || mods.alt && matches!(key, "up" | "down"))
+                {
+                    w.focus(&composer, cx);
+                    return;
+                }
+                match key {
+                    "tab" if e.keystroke.modifiers.control => return,
+                    "tab" if e.keystroke.modifiers.shift => w.focus_prev(cx),
+                    "up" => w.focus_prev(cx),
+                    "tab" | "down" => w.focus_next(cx),
+                    "escape" => w.focus(&composer, cx),
+                    // GPUI activates focused buttons on key release.
+                    "enter" | "space" => return cx.stop_propagation(),
+                    _ => return,
+                }
+                w.prevent_default();
+                cx.stop_propagation();
+            })
+    }
+
     pub(crate) fn disclosure(&self, key: &str) -> bool {
         self.tabs
             .iter()
@@ -41,7 +94,9 @@ impl Workspace {
             remember(&mut tab.disclosures, key, open, single);
             // Keep the disclosure under the pointer as its children change the row height.
             tab.chat_scroll.pause_following_tail();
-            tab.chat_scroll.remeasure_items(row..row + 1);
+            if let Some(index) = tab.history.visible_index(row) {
+                tab.chat_scroll.remeasure_items(index..index + 1);
+            }
             cx.notify();
         }
     }

@@ -94,6 +94,7 @@ where
                 self.active_turn_id = Some(ev.turn_id);
                 self.lagged_during_active_turn = false;
                 self.start_active_turn_timer(now);
+                self.active_turn_timer.server_start = Some(ev.timestamp);
                 self.context_breakdown.begin_turn();
                 self.reset_active_turn_counters();
             }
@@ -125,11 +126,16 @@ where
             {
                 self.clear_prompts_for_turn(&ev.turn_id);
                 self.flush_streaming_animation_for_thread(&ev.thread_id);
+                let wall_elapsed = self
+                    .active_turn_timer
+                    .server_start
+                    .and_then(|start| Duration::try_from(ev.timestamp - start).ok());
                 let elapsed = self.active_turn_timer.finish(now);
                 self.last_completed_turn = self.active_turn_id.take();
                 self.lagged_during_active_turn = false;
                 self.progress.set(TerminalProgress::Done);
                 self.timeline.push_turn_completed(TurnCompletedSummary {
+                    wall_elapsed,
                     elapsed,
                     input_tokens: self.current_turn_input_tokens,
                     output_tokens: self.current_turn_output_tokens,

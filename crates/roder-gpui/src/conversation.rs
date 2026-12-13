@@ -1,6 +1,7 @@
 mod activity;
 mod history;
 mod mentions;
+pub(crate) mod progress;
 mod queue;
 mod toolbar;
 
@@ -14,7 +15,7 @@ use crate::{
 };
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use gpui::{prelude::*, *};
-pub use history::update_list;
+pub(crate) use history::{estimate_rows, update_list};
 use roder_tui::{NativeInput, NativeViewState};
 
 pub(crate) fn key(code: KeyCode, mods: KeyModifiers) -> Event {
@@ -26,6 +27,18 @@ pub(crate) fn label(id: impl Into<ElementId>, text: String) -> Stateful<Div> {
         .role(Role::Label)
         .aria_label(text.clone())
         .child(text)
+}
+
+fn transcript_row(child: impl IntoElement, user: bool) -> Div {
+    div().w_full().px(px(GUTTER)).child(
+        div()
+            .w_full()
+            .max_w(px(CONTENT_WIDTH))
+            .mx_auto()
+            .flex()
+            .when(user, |d| d.justify_end())
+            .child(child),
+    )
 }
 
 pub(crate) struct Viewport<'a> {
@@ -107,14 +120,26 @@ pub(crate) fn conversation(
     if Workspace::shows_welcome(s) {
         timeline = timeline.child(editor.welcome(s, colors, cx));
     }
-    if !s.messages.is_empty() {
-        let rows = frame.clone();
+    if !history.rows.is_empty() {
+        let rows = history.rows.clone();
+        let transcript = frame.clone();
         let composer = focus.clone();
         let row_width = (width - px(2. * GUTTER)).min(px(CONTENT_WIDTH));
         let list = list(
             scroll.clone(),
-            cx.processor(move |app, i: usize, window, cx| {
-                let frame = &rows;
+            cx.processor(move |app, index: usize, window, cx| {
+                let frame = &transcript;
+                let i = match rows[index] {
+                    progress::Row::Message(i) => i,
+                    progress::Row::Progress { reply, open, .. } => {
+                        let elapsed = frame.messages[reply]
+                            .completed_reply
+                            .as_ref()
+                            .and_then(|r| r.elapsed);
+                        return progress::button(reply, elapsed, open, colors, app, cx)
+                            .into_any_element();
+                    }
+                };
                 let m = &frame.messages[i];
                 let s = frame.as_ref();
                 let user = m.role == "You";
@@ -122,7 +147,6 @@ pub(crate) fn conversation(
                 let row = if !m.tools.is_empty() {
                     crate::tool_rows::activity(i, frame, app, window, cx)
                 } else {
-                    let compact = m.role == "Turn";
                     let heading = div()
                         .text_size(px(typography::SMALL))
                         .line_height(px(16.))
@@ -141,13 +165,7 @@ pub(crate) fn conversation(
                         .min_w_0()
                         .when(!user, |d| d.w_full())
                         .px(inset_x)
-                        .py(px(if user {
-                            10.
-                        } else if compact {
-                            1.
-                        } else {
-                            3.
-                        }))
+                        .py(px(if user { 10. } else { 3. }))
                         .when(user, |d| {
                             d.bg(if s.custom_theme() {
                                 rgb(theme::color(s.user_background, 0x28252d))
@@ -156,7 +174,7 @@ pub(crate) fn conversation(
                             })
                             .rounded(px(14.))
                         })
-                        .when(!compact && !user && m.role != "Roder", |d| d.child(heading))
+                        .when(!user && m.role != "Roder", |d| d.child(heading))
                         .child(if matches!(m.role, "Roder" | "Plan") {
                             crate::markdown::render(i, m, accent, colors, app, window, cx)
                                 .into_any_element()
@@ -175,9 +193,6 @@ pub(crate) fn conversation(
                             .role(Role::Label)
                             .aria_label(m.text.clone())
                             .child(text)
-                            .when(compact, |d| {
-                                d.text_size(px(typography::SMALL)).line_height(px(16.))
-                            })
                             .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
                             .into_any_element()
                         })
@@ -201,22 +216,11 @@ pub(crate) fn conversation(
                         cx,
                     ))
                 });
-                div()
-                    .w_full()
+                transcript_row(bubble.max_w_full(), user)
                     .when(user, |d| d.py(px(SUBMISSION_GAP)))
                     .when(
-                        !user && i == 0 && !s.older_history && !inset_timeline,
+                        !user && index == 0 && !s.older_history && !inset_timeline,
                         |d| d.pt(px(TOP_INSET)),
-                    )
-                    .px(px(GUTTER))
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(CONTENT_WIDTH))
-                            .mx_auto()
-                            .flex()
-                            .when(user, |d| d.justify_end())
-                            .child(bubble.max_w_full()),
                     )
                     .into_any_element()
             }),

@@ -3,27 +3,54 @@ use roder_protocol::{Item, ThreadItemStatus};
 use super::*;
 use crate::app::{
     file_context, is_stdin_tool,
-    thread_resume::{reasoning_blocks_text, routing_decision_summary},
+    thread_resume::{ResumeItem, reasoning_blocks_text, routing_decision_summary},
 };
 
+impl AssistantMessage {
+    fn restored(text: String, phase: Option<String>, reply: Option<NativeCompletedReply>) -> Self {
+        let mut message = Self::complete(text, phase);
+        if let Some(reply) = reply {
+            message.mark_completed(reply);
+        }
+        message
+    }
+}
+
 impl TimelineState {
+    // Saved items are whole messages, not deltas. Two unphased messages
+    // must not be concatenated across the progress / final answer boundary.
+    pub(in crate::app) fn restore_assistant(
+        &mut self,
+        text: String,
+        phase: Option<String>,
+        reply: Option<NativeCompletedReply>,
+    ) {
+        self.push_item(TimelineItemKind::Assistant(AssistantMessage::restored(
+            text, phase, reply,
+        )));
+    }
+
     /// Insert the page in chronological order. Moving the existing transcript and
     /// rebuilding all of its ID maps for each saved item stalls long threads.
-    pub(in crate::app) fn prepend_history(&mut self, batch: Vec<Item>) {
+    pub(in crate::app) fn prepend_history(&mut self, batch: Vec<ResumeItem>) {
         let mut items = Vec::with_capacity(batch.len());
         let mut previews = Vec::new();
         for saved in batch {
-            let kind = match saved {
+            let kind = match saved.item {
                 Item::UserMessage { text, images, .. } => {
                     let paths = self.stored_images.paths(&images);
                     if !paths.is_empty() {
                         previews.push((items.len(), paths.clone()));
                     }
-                    TimelineItemKind::User(file_context::display(&text), paths)
+                    TimelineItemKind::User(
+                        file_context::display(&text),
+                        paths,
+                        NativePrompt::Saved(saved.turn),
+                    )
                 }
-                Item::AgentMessage { text, phase, .. } => {
-                    TimelineItemKind::Assistant(AssistantMessage::complete(text, phase))
-                }
+                Item::AgentMessage { text, phase, .. } => TimelineItemKind::Assistant(
+                    AssistantMessage::restored(text, phase, saved.completed_reply),
+                ),
                 Item::Reasoning {
                     content, summary, ..
                 } => {
@@ -152,13 +179,15 @@ mod tests {
                 text: "read a file".into(),
                 images: vec![],
                 status: None,
-            },
+            }
+            .into(),
             Item::Reasoning {
                 id: "empty".into(),
                 content: vec![],
                 summary: vec![],
                 status: None,
-            },
+            }
+            .into(),
             Item::ToolExecution {
                 id: "old".into(),
                 tool_call_id: "old-call".into(),
@@ -167,7 +196,8 @@ mod tests {
                 output: Some("older file".into()),
                 error: None,
                 status: ThreadItemStatus::Completed,
-            },
+            }
+            .into(),
         ]);
         assert_eq!(timeline.selected, Some(2));
         assert_eq!(timeline.streaming_item, Some(3));

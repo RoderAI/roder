@@ -99,46 +99,6 @@ impl Workspace {
             && frame.thread_id == frame.session_thread_id
     }
 
-    fn welcome_button(
-        &self,
-        id: impl Into<ElementId>,
-        name: String,
-        c: ChromeColors,
-    ) -> Stateful<Div> {
-        let composer = self.focus.clone();
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(name)
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(transparent_black())
-            .focusable()
-            .tab_stop(true)
-            .focus_visible(move |s| s.border_color(c.ink))
-            .hover(move |s| s.bg(c.ink.opacity(0.06)))
-            .active(move |s| s.bg(c.ink.opacity(0.1)))
-            .on_key_down(move |e, w, cx| {
-                match e.keystroke.key.as_str() {
-                    "tab" if e.keystroke.modifiers.control => return,
-                    "tab" if e.keystroke.modifiers.shift => w.focus_prev(cx),
-                    "up" => w.focus_prev(cx),
-                    "tab" | "down" => w.focus_next(cx),
-                    "escape" => w.focus(&composer, cx),
-                    // GPUI activates focused buttons on key release.
-                    "enter" | "space" => return cx.stop_propagation(),
-                    _ => return,
-                }
-                w.prevent_default();
-                cx.stop_propagation();
-            })
-    }
-
     fn recent_row(
         &self,
         project: usize,
@@ -154,7 +114,7 @@ impl Workspace {
         let title = thread.title.clone();
         let tip = title.clone();
         let id = SharedString::from(format!("resume-{}-{}", thread.backend, thread.id));
-        self.welcome_button(id, format!("Resume {title}"), c)
+        self.transcript_button(id, format!("Resume {title}"), c)
             .h(px(40.))
             .gap(px(11.))
             .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
@@ -213,7 +173,7 @@ impl Workspace {
                     .font_weight(FontWeight::MEDIUM),
             )
             .child(
-                self.welcome_button("welcome-browse", "Browse threads".into(), c)
+                self.transcript_button("welcome-browse", "Browse threads".into(), c)
                     .h(px(28.))
                     .text_size(px(typography::UI))
                     .child("View all")
@@ -236,7 +196,7 @@ impl Workspace {
             .children(rows)
             .when_some(project.error.clone(), |d, error| {
                 d.child(
-                    self.welcome_button("welcome-retry", "Retry loading threads".into(), c)
+                    self.transcript_button("welcome-retry", "Retry loading threads".into(), c)
                         .h(px(36.))
                         .tooltip(move |_, cx| cx.new(|_| Tip(error.clone(), c)).into())
                         .child(Icon::Refresh.draw(c.muted))

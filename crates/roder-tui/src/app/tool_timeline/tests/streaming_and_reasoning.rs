@@ -315,6 +315,7 @@ fn timeline_only_renders_the_most_recent_reasoning_block() {
 fn turn_completed_renders_right_aligned_usage_summary() {
     let mut timeline = TimelineState::default();
     timeline.push_turn_completed(TurnCompletedSummary {
+        wall_elapsed: None,
         elapsed: Duration::from_millis(1234),
         input_tokens: 46_694,
         output_tokens: 1_240,
@@ -339,6 +340,7 @@ fn turn_completed_renders_right_aligned_usage_summary() {
 fn turn_completed_duration_summary_uses_human_units() {
     let mut timeline = TimelineState::default();
     timeline.push_turn_completed(TurnCompletedSummary {
+        wall_elapsed: None,
         elapsed: Duration::from_secs(125),
         input_tokens: 400,
         output_tokens: 20,

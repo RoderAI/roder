@@ -112,8 +112,25 @@ pub struct NativeViewState {
     pub palette: Option<NativePalette>,
 }
 
+/// Restored turns can contain more than one user input, including steers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativePrompt {
+    Submitted,
+    Steer,
+    Saved(Arc<str>),
+}
+
+/// A successful turn can have a final reply even when its saved duration is unknown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeCompletedReply {
+    pub saved_turn: Option<Arc<str>>,
+    pub elapsed: Option<std::time::Duration>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct NativeMessage {
+    pub prompt: Option<NativePrompt>,
+    pub completed_reply: Option<NativeCompletedReply>,
     pub tools: Vec<NativeToolCall>,
     pub images: Vec<std::path::PathBuf>,
     pub color: ratatui::style::Color,

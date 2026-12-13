@@ -126,7 +126,7 @@ pub(super) fn view(
         let track = Track::new(height, count);
         parent.child(preview(
             &frame,
-            &turns,
+            history,
             index,
             caption.clone(),
             track,
@@ -239,16 +239,17 @@ pub(super) fn view(
 
 fn preview(
     frame: &NativeViewState,
-    turns: &[usize],
+    history: &crate::workspace::History,
     index: usize,
     caption: String,
     track: Track,
     colors: ChromeColors,
 ) -> Div {
-    let start = turns[index];
-    let end = turns
+    let start = history.rows[history.turns[index]].source();
+    let end = history
+        .turns
         .get(index + 1)
-        .copied()
+        .map(|&i| history.rows[i].source())
         .unwrap_or(frame.messages.len());
     let message = &frame.messages[start];
     let mut prompt = brief(&message.text, false);

@@ -158,8 +158,11 @@ impl Workspace {
                     self.send(NativeInput::SelectComposer);
                     return;
                 }
-                "c" if let Some(text) =
-                    self.editor().and_then(|f| self.selection.copy(&f.messages)) =>
+                "c" if let Some(text) = self.editor().and_then(|f| {
+                    let tab = self.tabs.iter().find(|t| t.id == self.active)?;
+                    self.selection
+                        .copy(&f.messages, |i| tab.history.visible_index(i).is_some())
+                }) =>
                 {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     return;

@@ -111,7 +111,7 @@ impl TimelineState {
         for index in range {
             let item = &self.items[index];
             let (role, text, detail) = match &item.kind {
-                User(t, _) => ("You", t.clone(), None),
+                User(t, ..) => ("You", t.clone(), None),
                 Assistant(m) => ("Roder", m.text.clone(), None),
                 // Flash displays these in its controls and status line.
                 // Skip them before grouping tools and indexing messages.
@@ -150,7 +150,7 @@ impl TimelineState {
                 ),
             };
             let images = match &item.kind {
-                User(_, paths) => paths.clone(),
+                User(_, paths, _) => paths.clone(),
                 Tool(t) if matches!(t.status, super::ToolTimelineStatus::Completed) => {
                     super::tool_image_paths(
                         &self.image_origin,
@@ -162,6 +162,14 @@ impl TimelineState {
                 _ => self.image_previews.paths(index),
             };
             let mut message = NativeMessage {
+                prompt: match &item.kind {
+                    User(_, _, origin) => Some(origin.clone()),
+                    _ => None,
+                },
+                completed_reply: match &item.kind {
+                    Assistant(m) => m.completed_reply.clone(),
+                    _ => None,
+                },
                 tools: match &item.kind {
                     Tool(t) => vec![t.native_call(theme, images.len())],
                     _ => Vec::new(),

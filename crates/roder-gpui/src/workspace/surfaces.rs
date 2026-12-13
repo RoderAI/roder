@@ -119,8 +119,8 @@ impl Workspace {
             cx.observe(&view, move |app, entity, cx| {
                 if let Some(tab) = app.tabs.iter().find(|t| t.id == id)
                     && let Some(entry) = tab.surfaces.0.iter().find(|e| e.view == entity)
+                    && let Some(row) = tab.history.visible_index(entry.key.0)
                 {
-                    let row = entry.key.0;
                     tab.chat_scroll.remeasure_items(row..row + 1);
                     cx.notify();
                 }

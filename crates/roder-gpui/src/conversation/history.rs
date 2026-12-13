@@ -1,4 +1,5 @@
 //! The native viewport owns its scroll anchor, independent of the terminal timeline.
+use super::progress::Row;
 use super::*;
 use crate::theme::ChromeColors;
 use crate::typography;
@@ -114,30 +115,61 @@ pub(super) fn jump_gutter(
     )
 }
 
-pub fn update_list(
+pub(crate) fn estimate_rows(list: &ListState) {
+    list.clone()
+        .with_uniform_item_height(px(ESTIMATED_ROW_HEIGHT));
+}
+
+pub(crate) fn update_list(
     list: &ListState,
     previous: Option<&NativeViewState>,
     next: &NativeViewState,
-) -> usize {
-    let new = &next.messages;
+    old: &[Row],
+    new: &[Row],
+    prepended: usize,
+) {
     let Some(previous) = previous else {
         list.reset_with_uniform_height(new.len(), px(ESTIMATED_ROW_HEIGHT));
         list.set_follow_mode(FollowMode::Tail);
-        return 0;
+        return;
     };
-    if Arc::ptr_eq(&previous.messages, new) {
-        return 0;
+    let added = new.partition_point(|row| row.source() < prepended);
+    let top = list.logical_scroll_top();
+    let anchor = old.get(top.item_ix).filter(|_| !list.is_following_tail());
+    update_rows(list, old, new, added, |a, b| match (*a, *b) {
+        (Row::Message(i), Row::Message(j)) if i + prepended == j => {
+            let (before, after) = (&previous.messages[i], &next.messages[j]);
+            Arc::ptr_eq(before, after) || before == after
+        }
+        (Row::Progress { reply: i, .. }, Row::Progress { reply: j, .. }) => i + prepended == j,
+        _ => false,
+    });
+    // A newly loaded prompt can fold a block that straddles the page
+    // boundary. Preserve the reader's position in the surviving suffix.
+    if let Some(row) = anchor {
+        let source = row.source() + prepended;
+        let item_ix = new.partition_point(|row| row.source() < source)
+            + usize::from(matches!(row, Row::Progress { .. }));
+        if item_ix != top.item_ix + added {
+            let visible = new.get(item_ix).is_some_and(|r| r.source() == source);
+            list.scroll_to(ListOffset {
+                item_ix: if visible {
+                    item_ix
+                } else {
+                    item_ix.saturating_sub(1)
+                },
+                offset_in_item: if visible { top.offset_in_item } else { px(0.) },
+            });
+        }
     }
-    let added = next.prepended_rows.saturating_sub(previous.prepended_rows);
-    update_rows(list, &previous.messages, new, added, Arc::ptr_eq)
 }
 
-fn update_rows<T: PartialEq>(
+fn update_rows<T>(
     list: &ListState,
     old: &[T],
     new: &[T],
     added: usize,
-    identical: impl Fn(&T, &T) -> bool,
+    same: impl Fn(&T, &T) -> bool,
 ) -> usize {
     let delta = new.len().saturating_sub(old.len());
     let added = added.min(new.len());
@@ -146,7 +178,6 @@ fn update_rows<T: PartialEq>(
         list.splice(0..0, added);
     }
     let suffix = &new[added..];
-    let same = |a: &T, b: &T| identical(a, b) || a == b;
     let shared = old.len().min(suffix.len());
     if let Some(first) = (0..shared).find(|&i| !same(&old[i], &suffix[i])) {
         let last = (first..shared)
@@ -160,8 +191,7 @@ fn update_rows<T: PartialEq>(
     // Splice inserts unknown sizes. Seed only on page/bulk inserts and
     // offscreen appends. The live tail is measured by the next layout.
     if added > 0 || delta > 1 || (delta > 0 && !list.is_following_tail()) {
-        list.clone()
-            .with_uniform_item_height(px(ESTIMATED_ROW_HEIGHT));
+        estimate_rows(list);
     }
     added
 }
