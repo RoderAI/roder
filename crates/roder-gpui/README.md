@@ -2,7 +2,8 @@
 
 A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app in Applications and run `roder flash` from your project. From a source checkout,
 run `cargo run -p roder-gpui`. Use **＋** in the tab strip to start another thread and
-**Threads** to open saved conversations. **Commands** opens the command palette.
+the **Threads** history icon to open saved conversations. The **⌘** button
+opens the command palette. Hover over any toolbar icon to see its action.
 
 The first tab starts a local app-server daemon for the workspace and selected
 backend. Each tab attaches over an authenticated loopback connection. Closing
@@ -53,6 +54,13 @@ and release to apply, or preview with the arrow keys and press **Return**.
 **Tab**, then **Return**, to search the provider catalog. The slider appears
 when a model has multiple reasoning levels. Click the permission mode beside
 the attachment button to review the available modes and select one.
+
+Click the microphone to dictate into the current draft. Click its red stop
+button to transcribe, or press **Esc** to cancel. Switching tabs cancels
+dictation. Flash uses the configured Roder recorder and speech provider.
+An explicit microphone click works even when the Space shortcut is off.
+During a turn, the split arrow steers, the list with a plus queues a follow-up,
+and the square stops the turn.
 
 **Load earlier messages** keeps the current message in view. Use **Jump to
 latest** to follow new output again. Expand a tool row for details and the

@@ -36,27 +36,6 @@ fn stop_at(bounds: Bounds<Pixels>, x: Pixels, count: usize) -> usize {
     ((distance / width).clamp(0., 1.) * count.saturating_sub(1) as f32).round() as usize
 }
 
-fn bolt(color: Rgba) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let at = |x, y| bounds.origin + point(px(x), px(y));
-            let mut path = PathBuilder::stroke(px(1.1));
-            path.move_to(at(8., 1.));
-            for (x, y) in [(1., 9.), (6., 9.), (5., 14.), (12., 6.), (7., 6.)] {
-                path.line_to(at(x, y));
-            }
-            path.close();
-            if let Ok(path) = path.build() {
-                window.paint_path(path, color);
-            }
-        },
-    )
-    .absolute()
-    .left_0()
-    .size(px(15.))
-}
-
 impl Workspace {
     pub(crate) fn model_trigger(&self, f: &NativeViewState, cx: &Context<Self>) -> Stateful<Div> {
         let colors = ChromeColors::new(Some(f));
@@ -308,7 +287,12 @@ impl Workspace {
                     .w_full()
                     .justify_center()
                     .items_center()
-                    .child(bolt(colors.muted))
+                    .child(
+                        crate::icons::Icon::Bolt
+                            .draw(colors.muted)
+                            .absolute()
+                            .left_0(),
+                    )
                     .child(
                         crate::conversation::label("effort-name", effort_name(current))
                             .text_size(px(15.))

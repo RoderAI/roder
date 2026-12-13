@@ -1,4 +1,8 @@
 mod history;
+mod toolbar;
+
+// 736 pt for the conversation and composer, with a 20 pt gutter on each side.
+const COLUMN_WIDTH: f32 = 776.;
 use crate::{
     theme,
     workspace::{Workspace, control},
@@ -225,67 +229,15 @@ pub fn conversation(
         .cursor_text()
         .flex()
         .flex_col()
-        .rounded(px(19.))
+        .rounded(px(22.))
         .border_1()
         .border_color(colors.border)
         .bg(colors.selected)
-        .p_3()
-        .gap_3();
+        .px_2()
+        .py(px(10.))
+        .gap_2();
 
-    let tools = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            control("attach", "＋")
-                .aria_label("Add files")
-                .text_size(px(19.))
-                .on_click(cx.listener(|app, _, _, cx| app.attach_files(cx))),
-        )
-        .child(
-            control("policy", format!("{}  ⌄", s.mode))
-                .aria_label(s.mode.clone())
-                .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Permissions))),
-        )
-        .child(div().flex_1())
-        .when(s.model_switch_pending, |d| {
-            d.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .text_size(px(13.))
-                    .text_color(colors.muted)
-                    .child("Switching model..."),
-            )
-        })
-        .when(!s.model_switch_pending, |d| {
-            d.child(editor.model_trigger(s, cx))
-        })
-        .when_some(s.active_turn.clone(), |d, turn| {
-            d.child(control("steer", "Steer now").on_click(
-                cx.listener(move |app, _, _, _| app.send(NativeInput::SteerComposer(turn.clone()))),
-            ))
-            .child(control("interrupt", "Interrupt").on_click(
-                cx.listener(|app, _, _, _| app.event(key(KeyCode::Esc, KeyModifiers::NONE))),
-            ))
-        })
-        .child(
-            control("send", if s.working { "Queue" } else { "↑" })
-                .aria_label(if s.working { "Queue" } else { "Send" })
-                .rounded_full()
-                .bg(accent)
-                .text_color(bg)
-                .on_click(cx.listener({
-                    let working = s.working;
-                    move |app, _, _, _| {
-                        if working {
-                            app.send(NativeInput::QueueComposer)
-                        } else {
-                            app.event(key(KeyCode::Enter, KeyModifiers::NONE))
-                        }
-                    }
-                })),
-        );
+    let tools = toolbar::actions(s, editor, colors, cx);
     let mut footer = div().flex().flex_col().flex_none().px_5().pb_3().gap_2();
     for (i, name) in s
         .suggestions
@@ -357,9 +309,6 @@ pub fn conversation(
                 cx.listener(move |app, _, _, _| app.send(NativeInput::Mention(id.clone()))),
             ));
     }
-    if let Some(voice) = &s.voice {
-        footer = footer.child(voice.clone());
-    }
     let mut queue = div()
         .id("queued-followups")
         .max_h(px(116.))
@@ -406,7 +355,7 @@ pub fn conversation(
         .child(
             div()
                 .w_full()
-                .max_w(px(846.))
+                .max_w(px(COLUMN_WIDTH))
                 .mx_auto()
                 .flex_1()
                 .min_h_0()
@@ -416,7 +365,7 @@ pub fn conversation(
         )
         .child(
             footer
-                .max_w(px(846.))
+                .max_w(px(COLUMN_WIDTH))
                 .mx_auto()
                 .w_full()
                 .child(input.child(tools)),

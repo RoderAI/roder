@@ -1,6 +1,7 @@
 mod app_menu;
 mod composer;
 mod conversation;
+mod icons;
 mod images;
 mod input;
 mod markdown;

@@ -1,19 +1,5 @@
 use super::*;
-struct Tip(String, crate::theme::ChromeColors);
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .rounded_md()
-            .shadow_md()
-            .p_2()
-            .max_w(px(440.))
-            .bg(self.1.panel)
-            .text_color(self.1.ink)
-            .text_sm()
-            .child(self.0.clone())
-    }
-}
+use crate::icons::{Icon, Tip, button};
 
 impl Tab {
     pub(super) fn title(&self) -> String {
@@ -30,6 +16,9 @@ impl Tab {
 impl Workspace {
     pub(super) fn activate(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+            if id != self.active {
+                self.leave_tab();
+            }
             self.active = id;
             self.selection.clear();
             self.composition = None;
@@ -125,13 +114,21 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(label))
                     .when(active, |d| {
                         d.child(
-                            control(("close-tab", id), "×")
-                                .aria_label("Close tab")
-                                .on_click(cx.listener(move |app, _, _, cx| {
+                            button(
+                                ("close-tab", id),
+                                Icon::Close,
+                                "Close tab",
+                                "Close tab (⌘W)",
+                                c,
+                            )
+                            .size(px(22.))
+                            .on_click(cx.listener(
+                                move |app, _, _, cx| {
                                     cx.stop_propagation();
                                     app.remove(id);
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         )
                     })
                     .on_click(cx.listener(move |app, _, w, cx| app.activate(id, w, cx))),
@@ -174,20 +171,25 @@ impl Workspace {
             )
             .child(strip)
             .child(
-                control("open-folder", "Open Folder")
-                    .on_click(cx.listener(|app, _, window, cx| app.open_folder(window, cx))),
+                button(
+                    "open-folder",
+                    Icon::Folder,
+                    "Open Folder",
+                    "Open Folder (⌘O)",
+                    c,
+                )
+                .on_click(cx.listener(|app, _, window, cx| app.open_folder(window, cx))),
             )
             .child(
-                control("new-tab", "＋")
-                    .aria_label("New thread")
+                button("new-tab", Icon::Plus, "New thread", "New thread (⌘T)", c)
                     .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
             )
             .child(
-                control("threads", "Threads")
+                button("threads", Icon::Threads, "Threads", "Browse threads", c)
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Threads))),
             )
             .child(
-                control("commands", "Commands")
+                button("commands", Icon::Commands, "Commands", "Commands (⌃K)", c)
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
             )
     }

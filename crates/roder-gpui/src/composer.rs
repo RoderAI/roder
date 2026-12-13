@@ -76,7 +76,9 @@ pub fn field(
     div()
         .relative()
         .text_size(px(14.))
-        .min_h(px(44.))
+        .line_height(px(21.))
+        .mx(px(6.))
+        .min_h(px(38.))
         .text_color(if placeholder { muted } else { ink })
         .on_mouse_down(
             MouseButton::Left,

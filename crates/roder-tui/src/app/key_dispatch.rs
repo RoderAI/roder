@@ -42,7 +42,22 @@ where
             self.handle_claude_menu_key(key).await;
             return false;
         }
-        if self.handle_voice_key(key).await {
+        if host.is_some()
+            && self.voice.is_busy()
+            && key.code == KeyCode::Esc
+            && should_handle_key_event(key)
+            && !self.show_palette
+            && self.native_panel().is_none()
+        {
+            self.voice.cancel();
+            return false;
+        }
+        if key.code == KeyCode::Char(' ')
+            && (host.is_none()
+                || self.voice.is_busy()
+                || (!self.show_palette && self.native_panel().is_none()))
+            && self.handle_voice_key(key)
+        {
             return false;
         }
         if !should_handle_key_event(key) {

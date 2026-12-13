@@ -1,10 +1,9 @@
+mod recorder;
 mod session;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -13,11 +12,9 @@ use roder_app_client::AppClient;
 use roder_protocol::{
     JsonRpcRequest, SpeechAudioPayload, SpeechTranscribeParams, SpeechTranscribeResult,
 };
-use tokio::io::AsyncReadExt;
-use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 
-use super::{TuiApp, composer_text, composer_textarea, decode_response};
+use super::{NativeDictation, TuiApp, composer_text, composer_textarea, decode_response};
 
 const RECORD_COMMAND_ENV: &str = "RODER_VOICE_RECORD_COMMAND";
 const PROVIDER_ENV: &str = "RODER_VOICE_PROVIDER";
@@ -49,14 +46,20 @@ pub(in crate::app) struct VoiceState {
     mime_type: String,
     hold_idle_stop: Duration,
     recording: Option<VoiceRecording>,
-    transcribing: bool,
     transcription_task: Option<JoinHandle<anyhow::Result<String>>>,
     unavailable_reported: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum VoiceTrigger {
+    Keyboard,
+    Button,
+}
+
 #[derive(Debug)]
 struct VoiceRecording {
-    child: Child,
+    process: Recorder,
+    trigger: VoiceTrigger,
     started_at: Instant,
     last_space_at: Instant,
     refreshed_by_hold: bool,
@@ -102,7 +105,6 @@ impl Default for VoiceState {
             mime_type: DEFAULT_MIME_TYPE.to_string(),
             hold_idle_stop: DEFAULT_HOLD_IDLE_STOP,
             recording: None,
-            transcribing: false,
             transcription_task: None,
             unavailable_reported: false,
         }
@@ -110,6 +112,24 @@ impl Default for VoiceState {
 }
 
 impl VoiceState {
+    pub(in crate::app) fn dictation(&self) -> NativeDictation {
+        if self.is_transcribing() {
+            NativeDictation::Transcribing
+        } else if self.recording.is_some() {
+            NativeDictation::Recording
+        } else {
+            NativeDictation::Idle
+        }
+    }
+
+    pub(in crate::app) fn cancel(&mut self) {
+        // The recorder subprocess has kill_on_drop enabled.
+        self.recording.take();
+        if let Some(task) = self.transcription_task.take() {
+            task.abort();
+        }
+    }
+
     pub(in crate::app) fn from_config(config: VoiceConfig) -> Self {
         Self {
             enabled: config.enabled.unwrap_or(false),
@@ -135,7 +155,7 @@ impl VoiceState {
         if self.recording.is_some() {
             return Some("  voice:recording".to_string());
         }
-        if self.transcribing {
+        if self.is_transcribing() {
             return Some("  voice:transcribing".to_string());
         }
         if !composer_is_empty {
@@ -156,7 +176,14 @@ impl VoiceState {
         if !self.enabled || key.modifiers != KeyModifiers::NONE || key.code != KeyCode::Char(' ') {
             return VoiceKeyAction::Pass;
         }
-        if self.transcribing {
+        if self
+            .recording
+            .as_ref()
+            .is_some_and(|r| r.trigger == VoiceTrigger::Button)
+        {
+            return VoiceKeyAction::Pass;
+        }
+        if self.is_transcribing() {
             return VoiceKeyAction::Consumed;
         }
 
@@ -187,7 +214,7 @@ impl VoiceState {
         }
     }
 
-    fn start_recording(&mut self) -> VoiceStartResult {
+    fn start_recording(&mut self, trigger: VoiceTrigger) -> VoiceStartResult {
         if self.recording.is_some() {
             return VoiceStartResult::AlreadyRecording;
         }
@@ -197,10 +224,11 @@ impl VoiceState {
             ));
         };
         match spawn_recording_command(&command) {
-            Ok(child) => {
+            Ok(process) => {
                 self.unavailable_reported = false;
                 self.recording = Some(VoiceRecording {
-                    child,
+                    process,
+                    trigger,
                     started_at: Instant::now(),
                     last_space_at: Instant::now(),
                     refreshed_by_hold: false,
@@ -248,18 +276,17 @@ impl VoiceState {
     }
 
     pub(in crate::app) fn is_transcribing(&self) -> bool {
-        self.transcribing
+        self.transcription_task.is_some()
     }
 
     /// Whether voice capture or transcription is in flight. Used by the event
     /// loop to keep repainting (and polling at the animation cadence) while the
     /// voice indicator is animating.
     pub(in crate::app) fn is_busy(&self) -> bool {
-        self.recording.is_some() || self.transcribing
+        self.recording.is_some() || self.is_transcribing()
     }
 
     fn start_transcribing(&mut self, task: JoinHandle<anyhow::Result<String>>) {
-        self.transcribing = true;
         self.transcription_task = Some(task);
     }
 
@@ -271,10 +298,6 @@ impl VoiceState {
 
     fn take_transcription_task(&mut self) -> Option<JoinHandle<anyhow::Result<String>>> {
         self.transcription_task.take()
-    }
-
-    fn finish_transcribing(&mut self) {
-        self.transcribing = false;
     }
 
     pub(in crate::app) fn provider(&self) -> Option<&str> {
@@ -344,4 +367,5 @@ impl VoiceCommandAction {
     }
 }
 
+use recorder::{Recorder, auto_record_command, finish_recording, spawn_recording_command};
 use session::*;
