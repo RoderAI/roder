@@ -9,7 +9,7 @@ impl Render for Workspace {
                 p.panes.ids()
             };
             for id in ids {
-                self.prepare_transcript(id);
+                self.prepare_transcript(id, window, cx.reduce_motion());
             }
         }
         let sidebar = self.sidebar_layout(window, cx);

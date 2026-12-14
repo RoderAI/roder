@@ -39,6 +39,7 @@ enum Seek {
 
 #[derive(Default)]
 pub(crate) struct History {
+    pub fold: Option<progress::fold::Fold>,
     pub last_scroll: Rc<Cell<Option<std::time::Instant>>>,
     pub rows: Arc<[Row]>,
     pub turns: Arc<[usize]>,
@@ -105,6 +106,19 @@ impl History {
             } else {
                 progress::project(&new.messages, &self.rows, prepended, None)
             };
+            let interrupted = if prepended > 0 {
+                self.fold.take()
+            } else if !reuse
+                && old.is_some()
+                && let Some(fold) = progress::fold::Fold::capture(list, &self.rows, &rows)
+            {
+                self.fold.replace(fold)
+            } else {
+                None
+            };
+            if let Some(previous) = interrupted {
+                previous.invalidate(list);
+            }
             crate::conversation::update_list(list, old, new, &self.rows, &rows, prepended);
             if list.is_following_tail()
                 && old.is_some_and(|o| new.messages.len() != o.messages.len() + prepended)
@@ -268,6 +282,11 @@ impl Workspace {
             return;
         };
         let rows = progress::project(&frame.messages, &history.rows, 0, Some(reply));
+        if let Some(previous) = history.fold.take() {
+            previous.invalidate(&tab.chat_scroll);
+        }
+        history.fold = progress::fold::Fold::capture(&tab.chat_scroll, &history.rows, &rows);
+        tab.chat_scroll.remeasure_items(header..header + 1);
         let shared_tail = history.rows[end..]
             .iter()
             .rev()
@@ -295,7 +314,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn prepare_transcript(&mut self, id: usize) {
+    pub(super) fn prepare_transcript(&mut self, id: usize, window: &mut Window, reduced: bool) {
         if self.switcher.is_some() {
             return;
         }
@@ -303,6 +322,11 @@ impl Workspace {
             return;
         };
         let Some(f) = &tab.frame else { return };
+        if let Some(fold) = &mut tab.history.fold
+            && !fold.tick(&tab.history.rows, &tab.chat_scroll, window, reduced)
+        {
+            tab.history.fold = None;
+        }
         if f.panel.is_some()
             || f.palette.is_some()
             || tab.error.is_some()
