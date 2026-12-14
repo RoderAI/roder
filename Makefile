@@ -10,6 +10,7 @@ MODEL ?=
 REASONING ?=
 LISTEN ?= stdio://
 VERSION ?=
+CLIPPY_PACKAGES ?=
 # Respect CARGO_TARGET_DIR when set (e.g. ~/.cargo-target.noindex); default to ./target.
 CARGO_TARGET_DIR ?= target
 CARGO_DEBUG_BIN := $(CARGO_TARGET_DIR)/debug/roder
@@ -150,13 +151,24 @@ jaeger:
 # rustfmt.toml is stable-only and identical to ComposalAI/vex's, so any
 # toolchain formats the same way. Run fmt-check before pushing (CI is off).
 fmt:
-	$(CARGO) fmt
+	$(CARGO) fmt --all
 
 fmt-check:
-	$(CARGO) fmt --check
+	$(CARGO) fmt --all -- --check
+
+# For a short edit loop, set CLIPPY_PACKAGES to the Cargo package names to lint.
+# Keep app-server's opt-in integration targets whenever that package is selected.
+ifeq ($(strip $(CLIPPY_PACKAGES)),)
+CLIPPY_SCOPE := --workspace --features roder-app-server/e2e-tests
+else
+CLIPPY_SCOPE := $(foreach package,$(CLIPPY_PACKAGES),-p $(package))
+ifneq ($(filter roder-app-server,$(CLIPPY_PACKAGES)),)
+CLIPPY_SCOPE += --features roder-app-server/e2e-tests
+endif
+endif
 
 clippy:
-	$(CARGO) clippy --workspace --all-targets --no-deps --features roder-app-server/e2e-tests -- -D warnings
+	$(CARGO) clippy $(CLIPPY_SCOPE) --all-targets --no-deps -- -D warnings
 
 # Lint the minimal, base (released) and full builds of the CLI, and run the
 # feature-gated CLI and extension-host tests for minimal and base (`make test`
