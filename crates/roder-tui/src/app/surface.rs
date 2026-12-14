@@ -67,6 +67,7 @@ pub struct NativeViewState {
     /// A live progress indicator, distinct from a turn paused for user input.
     pub status_running: bool,
     pub reasoning: String,
+    pub signing_in: bool,
     pub model_switch_pending: bool,
     pub model_label: String,
     pub reasoning_options: Vec<String>,
@@ -287,6 +288,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
             reasoning,
             model_label,
             reasoning_options,
+            signing_in: self.native_models.login.is_some(),
             model_switch_pending: false,
             mode: super::pretty_policy_mode_label(self.policy_mode).into(),
             tokens: self.thread_tokens,
@@ -376,6 +378,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
 }
 
 pub struct NativeSurface {
+    pub local_codex: bool,
     /// Host rendering capabilities for native Roder turns, scoped to this surface.
     pub developer_context: Option<&'static str>,
     pub(super) theme_before_preview: Option<(super::Theme, Option<String>)>,
@@ -410,6 +413,7 @@ impl NativeSurface {
         let (input, events) = mpsc::unbounded_channel();
         (
             Self {
+                local_codex: false,
                 developer_context: None,
                 theme_before_preview: None,
                 branch: None,

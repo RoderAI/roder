@@ -143,6 +143,7 @@ where
             needs_redraw |= self.poll_prompt_receipt().await;
             needs_redraw |= self.poll_source_copy_completion().await;
             needs_redraw |= self.poll_older_resume_history(terminal).await;
+            needs_redraw |= self.poll_sign_in().await;
             needs_redraw |= self.poll_native_models().await;
             needs_redraw |= self.poll_claude_menu(now).await;
             if self.claude_menu.is_none() || self.remote_panel.is_attached() {

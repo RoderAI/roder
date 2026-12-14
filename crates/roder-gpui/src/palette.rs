@@ -21,21 +21,29 @@ pub fn panel(
     let palette = frame.palette.as_ref().expect("open palette");
     let picker = palette.picker;
     let empty_message = palette.empty_message;
+    let model_list = palette.filter.as_deref() == Some("models");
     let (placeholder, dismiss) = match picker {
+        None if model_list => ("Search models", "Close commands"),
+        None if palette.filter.as_deref() == Some("accounts") => {
+            ("Search accounts", "Close commands")
+        }
         Some("models") => ("Search models", "Close models"),
         Some("modes") => ("Search permissions", "Close permissions"),
         _ => ("Search commands and threads", "Close commands"),
     };
-    let accent = rgb(theme::color(frame.accent, 0xf38ace));
+
     let mut filters = div()
         .id("sources")
-        .w(px(174.))
+        .w(px(166.))
+        .max_w(relative(0.4))
+        .border_r_1()
+        .border_color(colors.border)
         .flex_none()
         .overflow_y_scroll()
         .flex()
         .flex_col()
-        .gap_1()
-        .p_2();
+        .gap(px(2.))
+        .pr_2();
     for (i, entry) in std::iter::once((None, "All commands"))
         .chain(
             palette
@@ -47,11 +55,38 @@ pub fn panel(
     {
         let (id, label) = entry;
         filters = filters.child(
-            control(("source", i), label.to_owned())
+            div()
+                .id(("source", i))
+                .role(Role::Button)
+                .aria_label(label.to_owned())
+                .aria_selected(palette.filter == id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .h(px(29.))
+                .flex_none()
+                .cursor_pointer()
+                .rounded_md()
+                .text_size(px(typography::UI))
                 .text_color(colors.muted)
+                .hover(|d| d.bg(colors.ink.opacity(0.055)))
                 .when(palette.filter == id, |d| {
-                    d.font_weight(FontWeight::SEMIBOLD).text_color(colors.ink)
+                    d.font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.ink)
+                        .bg(colors.ink.opacity(0.07))
                 })
+                .child(
+                    source_icon(id.as_deref().unwrap_or("all"))
+                        .draw(if palette.filter == id {
+                            colors.ink
+                        } else {
+                            colors.muted
+                        })
+                        .size(px(15.))
+                        .flex_none(),
+                )
+                .child(div().min_w_0().truncate().child(label.to_owned()))
                 .on_click(
                     cx.listener(move |app, _, _, _| app.send(NativeInput::Filter(id.clone()))),
                 ),
@@ -67,7 +102,7 @@ pub fn panel(
     let selected = palette.query_selected;
     let count = palette.entries.len();
     let models = picker == Some("models");
-    let qualifiers = models.then(|| models::qualifiers(&palette.entries));
+    let qualifiers = model_list.then(|| models::qualifiers(&palette.entries));
     let list = uniform_list(
         "results",
         count,
@@ -76,6 +111,15 @@ pub fn panel(
             range
                 .map(|i| {
                     let (source, item) = &p.entries[i];
+                    let icon = source_icon(source);
+                    let account = source == "accounts";
+                    let mark = match item.id.as_str() {
+                        "backend:codex" | "login:codex" => models::logo("roder:codex:gpt", ""),
+                        "login:supergrok" => models::logo("roder:supergrok:grok", ""),
+                        "login:kimi-code" => models::logo("roder:kimi:kimi", ""),
+                        _ if source == "models" => models::logo(&item.id, &item.title),
+                        _ => None,
+                    };
                     let source = source.clone();
                     let id = item.id.clone();
                     let row = div()
@@ -105,43 +149,60 @@ pub fn panel(
                             colors,
                         );
                     }
-                    row.h(px(50.))
+                    let focused = p.selected == i;
+                    let ink = if focused {
+                        colors.selected_ink
+                    } else {
+                        colors.ink
+                    };
+                    let muted = if focused {
+                        ink.opacity(0.76)
+                    } else {
+                        colors.muted
+                    };
+                    let glyph = mark.map_or_else(
+                        || icon.draw(muted),
+                        |bytes| svg().data(bytes).text_color(ink),
+                    );
+                    row.h(px(46.))
                         .px_3()
-                        .flex_col()
-                        .justify_center()
-                        .when(p.selected == i, |d| {
-                            d.bg(colors.selected)
-                                .text_color(colors.selected_ink)
-                                .border_color(accent.opacity(0.8))
+                        .items_center()
+                        .gap_3()
+                        .text_color(ink)
+                        .when(focused, |d| {
+                            d.bg(colors.selected).border_color(ink.opacity(0.22))
                         })
-                        .hover(|d| d.bg(rgba(0x88888830)))
+                        .when(!focused, |d| d.hover(|d| d.bg(ink.opacity(0.06))))
+                        .child(glyph.size(px(17.)).flex_none())
                         .child(
                             div()
                                 .flex()
-                                .items_center()
-                                .gap_2()
-                                .text_size(px(typography::PRIMARY))
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .justify_center()
                                 .child(
                                     div()
-                                        .flex_1()
-                                        .min_w_0()
                                         .truncate()
+                                        .text_size(px(typography::PRIMARY))
+                                        .when(current || focused, |d| {
+                                            d.font_weight(FontWeight::SEMIBOLD)
+                                        })
                                         .child(item.title.clone()),
                                 )
-                                .when(current, |d| d.font_weight(FontWeight::SEMIBOLD).child("✓")),
+                                .when_some(item.subtitle.clone(), |d, s| {
+                                    d.child(
+                                        div()
+                                            .truncate()
+                                            .text_size(px(typography::SMALL))
+                                            .text_color(muted)
+                                            .child(s),
+                                    )
+                                }),
                         )
-                        .when_some(item.subtitle.clone(), |d, s| {
-                            d.child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(typography::SMALL))
-                                    .text_color(if p.selected == i {
-                                        colors.selected_ink
-                                    } else {
-                                        colors.muted
-                                    })
-                                    .child(s),
-                            )
+                        .when(current, |d| d.child(Icon::Check.draw(ink)))
+                        .when(account && !current, |d| {
+                            d.child(Icon::ChevronRight.draw(muted))
                         })
                 })
                 .collect()
@@ -162,7 +223,9 @@ pub fn panel(
                 .gap_2()
                 .border_b_1()
                 .border_color(colors.border)
-                .when(!models, |d| d.pb_2())
+                .when(!models, |d| {
+                    d.pb_2().pl_2().child(Icon::Search.draw(colors.muted))
+                })
                 .when(models, |d| {
                     d.h(px(models::HEADER))
                         .flex_none()
@@ -186,7 +249,7 @@ pub fn panel(
                             d.text_size(px(typography::PRIMARY))
                                 .when(show_placeholder, |d| d.text_color(colors.muted))
                         })
-                        .when(models, |d| {
+                        .when(model_list, |d| {
                             d.cursor_text()
                                 .flex()
                                 .items_center()
@@ -204,7 +267,7 @@ pub fn panel(
                                 })
                                 .child(query),
                         )
-                        .when(models && !show_placeholder && !selected, |d| {
+                        .when(model_list && !show_placeholder && !selected, |d| {
                             d.child(search_caret(colors.ink))
                         }),
                 )
@@ -243,6 +306,50 @@ pub fn panel(
                         }),
                 ),
         )
+        .when(picker.is_none(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .pt_2()
+                    .mt_2()
+                    .border_t_1()
+                    .border_color(colors.border)
+                    .text_color(colors.muted)
+                    .text_size(px(typography::SMALL))
+                    .child(format!(
+                        "{count} {}",
+                        if count == 1 { "result" } else { "results" }
+                    ))
+                    .child(div().flex_1())
+                    .child("↑ ↓  Navigate")
+                    .child("↵  Choose"),
+            )
+        })
+}
+
+fn source_icon(source: &str) -> Icon {
+    match source {
+        "accounts" => Icon::Account,
+        "all" => Icon::Commands,
+        "commands" => Icon::Terminal,
+        "files" => Icon::File,
+        "marketplaces" => Icon::Folder,
+        "media" => Icon::Wave,
+        "memories" => Icon::Bookmark,
+        "models" => Icon::Model,
+        "modes" | "permissions" => Icon::Shield,
+        "packages" => Icon::Archive,
+        "processes" => Icon::Bolt,
+        "remote" => Icon::Open,
+        "roadmaps" => Icon::Branch,
+        "runners" => Icon::Sandbox,
+        "skills" => Icon::Skill,
+        "themes" => Icon::Theme,
+        "threads" => Icon::Threads,
+        _ => Icon::Tool,
+    }
 }
 
 fn search_caret(ink: Rgba) -> Div {

@@ -136,14 +136,18 @@ pub(super) fn actions(
                 .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Permissions))),
         )
         .child(div().flex_1());
-    if s.model_switch_pending {
+    if s.model_switch_pending || s.signing_in {
         row = row.child(
             div()
                 .min_w_0()
                 .truncate()
                 .text_size(px(typography::UI))
                 .text_color(colors.muted)
-                .child("Switching model…"),
+                .child(if s.signing_in {
+                    "Finish sign-in in your browser…"
+                } else {
+                    "Switching model…"
+                }),
         );
     } else {
         row = row.child(editor.model_trigger(s, viewport, model_label, cx));

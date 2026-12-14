@@ -74,6 +74,7 @@ pub enum NativeInput {
     RemoveAttachment(usize, String),
     Suggestion(String),
     Threads,
+    Accounts,
     Commands,
     SelectModelQuery(bool),
     Filter(Option<String>),

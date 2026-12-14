@@ -1,5 +1,6 @@
 //! One persistent app-server per workspace and backend. Clients use the same
 //! pinned mTLS RPC transport as remote agent nodes, bound to loopback.
+mod codex;
 mod pairing;
 mod queue;
 pub(crate) mod recording;
@@ -182,6 +183,11 @@ async fn ensure_server(
         return Ok(attached);
     }
     let mut command = Command::new(std::env::current_exe()?);
+    if dir.ends_with("codex")
+        && let Some(path) = codex::search_path()
+    {
+        command.env("PATH", path);
+    }
     command
         .current_dir(project)
         .args(["app-server", "--daemon"])
@@ -245,6 +251,22 @@ pub async fn attach_desktop_tab(
             .with_context(|| format!("Opening {}", root.display()))?,
         None => std::env::current_dir()?,
     };
+    if ssh_target.is_none() {
+        surface.local_codex = codex::signed_in().await;
+        if saved.is_none() && surface.local_codex {
+            let (options, cfg, _) = config(&args, &project)?;
+            if codex::unconfigured(&options, &cfg)
+                && !roder_codex_auth::Store::new().has_tokens()
+                && crate::bootstrap::providers::select_initial_auto_baseline(
+                    &crate::bootstrap::provider_keys::provider_keys(&cfg),
+                    &[],
+                )
+                .0 == "codex"
+            {
+                args.extend(["--backend".into(), "codex".into()]);
+            }
+        }
+    }
     let mut resume = None;
     let mut roadmap = None;
     if let Some((backend, thread, location)) = saved {

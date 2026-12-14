@@ -1,3 +1,4 @@
+mod accounts;
 mod actions;
 mod native_commands;
 mod native_models;
@@ -327,7 +328,9 @@ where
     }
 
     pub(super) fn palette_matches(&self) -> Vec<PaletteMatch<'_>> {
-        if self.native_models.picker == Some("models") && !self.palette_query.trim().is_empty() {
+        if self.palette_source_filter.as_deref() == Some("models")
+            && !self.palette_query.trim().is_empty()
+        {
             return crate::palette::index::search_models(
                 &self.palette_entries,
                 &self.palette_query,
@@ -335,8 +338,10 @@ where
         }
         // Preserve provider effort order and workspace groups in the thread list.
         if self.native_models.picker == Some("effort")
-            || (self.palette_source_filter.as_deref() == Some("threads")
-                && self.palette_query.trim().is_empty())
+            || (matches!(
+                self.palette_source_filter.as_deref(),
+                Some("threads" | "accounts")
+            ) && self.palette_query.trim().is_empty())
         {
             return self
                 .palette_entries

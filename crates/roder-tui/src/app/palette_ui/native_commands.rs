@@ -231,12 +231,24 @@ impl<C: AppClient> TuiApp<C> {
             NativeInput::Models => self.open_native_model_picker("models"),
             NativeInput::Effort => self.open_native_model_picker("effort"),
             NativeInput::Permissions => self.open_native_permissions(),
-            NativeInput::Commands => {
+            NativeInput::Commands | NativeInput::Accounts => {
                 self.open_palette().await;
                 self.group_native_options();
+                self.add_accounts(host);
+                if matches!(command, NativeInput::Accounts) {
+                    self.palette_source_filter = Some(
+                        if host.local_project().is_some() {
+                            "accounts"
+                        } else {
+                            "models"
+                        }
+                        .into(),
+                    );
+                    self.focus_palette_query();
+                }
             }
             NativeInput::SelectModelQuery(selected)
-                if self.native_models.picker == Some("models") =>
+                if self.show_palette && self.palette_source_filter.as_deref() == Some("models") =>
             {
                 self.native_models.query_selected = selected && !self.palette_query.is_empty();
             }

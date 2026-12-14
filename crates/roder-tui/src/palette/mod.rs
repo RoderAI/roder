@@ -21,6 +21,8 @@ pub struct PaletteItem {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteAction {
+    UseBackend(String),
+    SignIn(String),
     SendCommand(String),
     SwitchThread(ThreadId),
     BranchPiThread {

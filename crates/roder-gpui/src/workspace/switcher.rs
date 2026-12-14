@@ -48,6 +48,7 @@ enum Choice {
     Draft(usize, String, String),
     Restore(usize, sidebar::Bookmark),
     Bookmarks,
+    Accounts,
     Commands,
     Split(panes::Split),
     Browse,
@@ -279,6 +280,13 @@ impl Workspace {
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let update = None;
         s.add_actions(&q, &mut rows, update);
+        if self
+            .projects
+            .iter()
+            .any(|p| p.id == self.active_project_id() && matches!(p.target, Target::Ssh(_)))
+        {
+            rows.retain(|(choice, _, _)| !matches!(choice, Choice::Accounts));
+        }
         if matches!(s.page, Page::All)
             && q.contains("api")
             && ["api key", "computesdk api key"]
@@ -355,6 +363,11 @@ impl Workspace {
                 cx.notify();
             }
             Choice::Split(direction) => self.split_pane(direction, w, cx),
+            Choice::Accounts => {
+                self.send(NativeInput::Accounts);
+                w.focus(&self.focus, cx);
+                cx.notify();
+            }
             Choice::Commands => {
                 self.send(NativeInput::Commands);
                 w.focus(&self.focus, cx);
@@ -469,6 +482,27 @@ impl Switcher {
                     rows.push((Choice::Split(direction), name.into(), keys.into()));
                     suggest_host = false;
                 }
+            }
+            if [
+                "accounts",
+                "providers",
+                "codex",
+                "set up codex",
+                "setup codex",
+                "login",
+                "sign in",
+                "supergrok",
+                "kimi",
+            ]
+            .iter()
+            .any(|term| term.starts_with(q))
+            {
+                rows.push((
+                    Choice::Accounts,
+                    "Accounts & providers".into(),
+                    "Codex and more ›".into(),
+                ));
+                suggest_host = false;
             }
             if "commands".starts_with(q) {
                 rows.push((

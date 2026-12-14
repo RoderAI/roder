@@ -204,7 +204,8 @@ impl Workspace {
             .frame
             .as_ref()?;
         let palette = frame.palette.as_ref()?;
-        (palette.picker == Some("models")).then_some((&palette.query, palette.query_selected))
+        (palette.filter.as_deref() == Some("models"))
+            .then_some((&palette.query, palette.query_selected))
     }
 
     pub(crate) fn editor(&self) -> Option<&NativeViewState> {
