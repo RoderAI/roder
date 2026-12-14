@@ -1,3 +1,11 @@
+## 0.1.25 (2026-12-14)
+
+### Fixes
+
+- Flash now tells the Roder agent how to render inline A2UI charts and interactive cards on every turn, including resumed chats.
+- Flash detects signed-in local Codex installations and adds browser sign-in, provider logos and compact model search to the command palette.
+- Flash model search now combines model names, IDs, providers and effort levels, keeps matches in view and lets you replace the search with Select All.
+
 ## 0.1.24 (2026-12-14)
 
 ### Fixes
