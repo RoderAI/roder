@@ -1,3 +1,9 @@
+## 0.1.43 (2026-12-14)
+
+### Fixes
+
+- Split right or down from a sidebar thread's context menu in Flash.
+
 ## 0.1.42 (2026-12-14)
 
 ### Fixes
