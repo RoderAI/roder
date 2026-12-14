@@ -116,6 +116,40 @@ async fn project_manager_is_reused_and_cannot_target_itself_or_another_folder() 
 }
 
 #[tokio::test]
+async fn reviews_require_opt_in_and_consume_one_budget_slot_per_batch() -> Result<()> {
+    use crate::NativeThreadRefresh;
+    let data = tempfile::tempdir()?;
+    let app = test_app(data.path())?;
+    let folder = tempfile::tempdir()?;
+    let root = folder.path().canonicalize()?;
+    let manager = open(&app.client, &root).await?;
+    let worker = create(&app.client, &root, false).await?;
+    let _: Value = thread_request(
+        &app.client,
+        "thread/rename",
+        json!({"threadId":worker.id,"name":"Worker"}),
+    )
+    .await?;
+    let store = Store::open(&root)?;
+    store.track(&worker.id, "project_send")?;
+    let (_, port) = crate::NativeSurface::new();
+    let mut host = Host::new(&app.client, Some(root), port.frames);
+    let refresh = NativeThreadRefresh::default();
+    let review = || host::Event::Review(manager.id.clone());
+    refresh.set_project_reviews(true);
+    refresh.set_project_reviews(false);
+    host.handle(review(), &app.client, &refresh).await?;
+    assert!(store.pending()?.contains(&worker.id));
+    refresh.set_project_reviews(true);
+    host.handle(review(), &app.client, &refresh).await?;
+    assert!(store.pending()?.is_empty());
+    assert_eq!(refresh.project_reviews(), 5);
+    host.handle(review(), &app.client, &refresh).await?;
+    assert_eq!(refresh.project_reviews(), 5);
+    Ok(())
+}
+
+#[tokio::test]
 async fn worker_receipt_links_to_an_issue_and_canvas() -> Result<()> {
     let data = tempfile::tempdir()?;
     let app = test_app(data.path())?;

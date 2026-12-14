@@ -139,7 +139,9 @@ impl Workspace {
                     Ok(Outcome::Renamed(name)) => {
                         app.renamed_thread(&target, &item.key, name, w, cx)
                     }
-                    Ok(Outcome::Forked(child)) => app.open_history_thread(id, &child, w, cx),
+                    Ok(Outcome::Forked(child) | Outcome::ProjectOpened(child)) => {
+                        app.open_history_thread(id, &child, w, cx)
+                    }
                     Ok(Outcome::Archived | Outcome::Deleted | Outcome::Moved) => {
                         app.retire_thread(&target, &item, destination.as_ref(), w, cx);
                     }

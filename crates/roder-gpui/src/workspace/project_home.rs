@@ -209,7 +209,7 @@ impl Workspace {
                 };
                 p.home.opening = false;
                 match result {
-                    Ok(NativeThreadOutcome::Forked(t)) => {
+                    Ok(NativeThreadOutcome::ProjectOpened(t)) => {
                         p.home.manager = Some(t.id.clone());
                         app.open_history_thread(id, &t, w, cx);
                         app.load_board(id, cx);

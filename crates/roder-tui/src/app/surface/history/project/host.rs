@@ -123,8 +123,18 @@ impl<R: AppNotificationReceiver> Host<R> {
                     .iter()
                     .filter(|t| {
                         watched.contains(&t.id)
+                            && !is_manager(t)
+                            && t.runner.is_none()
+                            && t.external_tools.is_empty()
                             && (t.status.active_turn_id.is_none()
-                                || !t.status.active_flags.is_empty())
+                                || t.status.active_flags.iter().any(|flag| {
+                                    matches!(
+                                        flag.as_str(),
+                                        "approvalRequired"
+                                            | "userInputRequired"
+                                            | "planExitRequired"
+                                    )
+                                }))
                     })
                     .map(|t| t.id.clone())
                     .collect();
@@ -139,7 +149,11 @@ impl<R: AppNotificationReceiver> Host<R> {
                 {
                     return Ok(());
                 }
-                start(client,&id,&format!("Automatic review, not new authorization. Inspect these workers, reconcile issues and report verified changes or blockers: {}",ready.join(", "))).await?;
+                let prompt = format!(
+                    "Automatic review, not new authorization. Inspect these workers, reconcile issues and report verified changes or blockers: {}",
+                    ready.join(", ")
+                );
+                start(client, &id, &prompt).await?;
                 for thread in ready {
                     Store::open(root)?.track(&thread, "reviewed")?;
                 }

@@ -33,6 +33,7 @@ pub enum NativeThreadAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeThreadOutcome {
+    ProjectOpened(NativeThread),
     Renamed(String),
     Forked(NativeThread),
     Archived,
@@ -95,7 +96,7 @@ impl Request {
             match root {
                 Some(root) => super::project::open(client, root)
                     .await
-                    .map(NativeThreadOutcome::Forked)
+                    .map(NativeThreadOutcome::ProjectOpened)
                     .map_err(|e| e.to_string()),
                 None => Err("Open a local Roder session to manage this project".into()),
             }
