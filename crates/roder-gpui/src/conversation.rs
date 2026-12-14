@@ -321,11 +321,7 @@ pub(crate) fn conversation(
                     ))
                 },
             );
-        let composer = if s.queued.is_empty() {
-            composer
-        } else {
-            queue::stack(frame.clone(), composer, colors, &viewport, window, cx)
-        };
+        let composer = queue::stack(frame.clone(), composer, colors, &viewport, window, cx);
 
         footer = footer.child(reveal.wrap(composer, viewport.active));
     }
