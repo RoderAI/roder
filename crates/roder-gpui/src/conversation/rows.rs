@@ -22,6 +22,7 @@ pub(super) fn transcript(
     let muted = colors.muted;
     let inset_timeline = needs_inset(&frame);
     let rows = history.rows.clone();
+    let fold = history.fold.clone();
     let transcript = frame.clone();
     let tab = viewport.tab;
     let composer = focus.clone();
@@ -30,104 +31,167 @@ pub(super) fn transcript(
         scroll.clone(),
         cx.processor(move |app, index: usize, window, cx| {
             let frame = &transcript;
-            let i = match rows[index] {
-                progress::Row::Message(i) => i,
-                progress::Row::Progress { reply, open, .. } => {
-                    let elapsed = frame.messages[reply]
-                        .completed_reply
-                        .as_ref()
-                        .and_then(|r| r.elapsed);
-                    return progress::button(reply, elapsed, open, colors, app, cx)
-                        .into_any_element();
-                }
-            };
-            let empty = crate::selection::Selection::default();
-            let Some(mut row_state) = app.row_context(tab, &empty) else {
-                return div().into_any_element();
-            };
-            let m = &frame.messages[i];
-            let s = frame.as_ref();
-            let user = m.role == "You";
-            let inset_x = px(if user { 16. } else { 12. });
-            let row = if !m.tools.is_empty() {
-                crate::tool_rows::activity(i, frame, &row_state, window, cx)
-            } else {
-                let heading = div()
-                    .text_size(px(typography::SMALL))
-                    .line_height(px(16.))
-                    .text_color(if user { accent } else { muted })
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(m.role);
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .text_size(px(typography::BODY))
-                    .line_height(px(typography::BODY_LINE))
-                    .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
-                    .rounded_lg()
-                    .min_w_0()
-                    .when(!user, |d| d.w_full())
-                    .px(inset_x)
-                    .py(px(if user { 10. } else { 3. }))
-                    .when(user, |d| {
-                        d.bg(if s.custom_theme() {
-                            rgb(theme::color(s.user_background, 0x28252d))
-                        } else {
-                            colors.selected
-                        })
-                        .rounded(px(14.))
-                    })
-                    .when(!user && m.role != "Roder", |d| d.child(heading))
-                    .child(if matches!(m.role, "Roder" | "Plan") {
-                        crate::markdown::render(i, m, accent, colors, &mut row_state, window, cx)
-                            .into_any_element()
-                    } else {
-                        let text = StyledText::new(m.text.clone()).with_highlights(
-                            row_state
-                                .selection
-                                .highlights((i, 0), &m.text, vec![], accent),
-                        );
-                        crate::selection::selectable(
-                            div(),
-                            (i, 0),
-                            m.text.len(),
-                            text.layout().clone(),
-                            cx,
-                        )
-                        .id(("message", i))
-                        .role(Role::Label)
-                        .aria_label(m.text.clone())
-                        .child(text)
+            let message = |i: usize,
+                           app: &mut Workspace,
+                           window: &mut Window,
+                           cx: &mut Context<Workspace>| {
+                let empty = crate::selection::Selection::default();
+                let Some(mut row_state) = app.row_context(tab, &empty) else {
+                    return div().into_any_element();
+                };
+                let m = &frame.messages[i];
+                let s = frame.as_ref();
+                let user = m.role == "You";
+                let inset_x = px(if user { 16. } else { 12. });
+                let row = if !m.tools.is_empty() {
+                    crate::tool_rows::activity(i, frame, &row_state, window, cx)
+                } else {
+                    let heading = div()
+                        .text_size(px(typography::SMALL))
+                        .line_height(px(16.))
+                        .text_color(if user { accent } else { muted })
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(m.role);
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .text_size(px(typography::BODY))
+                        .line_height(px(typography::BODY_LINE))
                         .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
-                        .into_any_element()
-                    })
-                    .when_some(m.detail.as_ref(), |d, detail| {
-                        d.child(
-                            label(("detail", i), detail.clone())
-                                .font_family(crate::markdown::MONO)
-                                .text_size(px(typography::CODE))
-                                .line_height(px(typography::CODE_LINE)),
-                        )
-                    })
+                        .rounded_lg()
+                        .min_w_0()
+                        .when(!user, |d| d.w_full())
+                        .px(inset_x)
+                        .py(px(if user { 10. } else { 3. }))
+                        .when(user, |d| {
+                            d.bg(if s.custom_theme() {
+                                rgb(theme::color(s.user_background, 0x28252d))
+                            } else {
+                                colors.selected
+                            })
+                            .rounded(px(14.))
+                        })
+                        .when(!user && m.role != "Roder", |d| d.child(heading))
+                        .child(if matches!(m.role, "Roder" | "Plan") {
+                            crate::markdown::render(
+                                i,
+                                m,
+                                accent,
+                                colors,
+                                &mut row_state,
+                                window,
+                                cx,
+                            )
+                            .into_any_element()
+                        } else {
+                            let text = StyledText::new(m.text.clone()).with_highlights(
+                                row_state
+                                    .selection
+                                    .highlights((i, 0), &m.text, vec![], accent),
+                            );
+                            crate::selection::selectable(
+                                div(),
+                                (i, 0),
+                                m.text.len(),
+                                text.layout().clone(),
+                                cx,
+                            )
+                            .id(("message", i))
+                            .role(Role::Label)
+                            .aria_label(m.text.clone())
+                            .child(text)
+                            .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
+                            .into_any_element()
+                        })
+                        .when_some(m.detail.as_ref(), |d, detail| {
+                            d.child(
+                                label(("detail", i), detail.clone())
+                                    .font_family(crate::markdown::MONO)
+                                    .text_size(px(typography::CODE))
+                                    .line_height(px(typography::CODE_LINE)),
+                            )
+                        })
+                };
+                let bubble = row.when(!m.images.is_empty(), |row| {
+                    row.child(crate::images::gallery(
+                        &m.images,
+                        i,
+                        row_width - inset_x * 2.,
+                        colors,
+                        &composer,
+                        window,
+                        cx,
+                    ))
+                });
+                transcript_row(bubble.max_w_full(), user)
+                    .when(user, |d| d.py(px(SUBMISSION_GAP)))
+                    .when(
+                        !user && index == 0 && !s.older_history && !inset_timeline,
+                        |d| d.pt(px(TOP_INSET)),
+                    )
+                    .into_any_element()
             };
-            let bubble = row.when(!m.images.is_empty(), |row| {
-                row.child(crate::images::gallery(
-                    &m.images,
-                    i,
-                    row_width - inset_x * 2.,
-                    colors,
-                    &composer,
-                    window,
-                    cx,
-                ))
-            });
-            transcript_row(bubble.max_w_full(), user)
-                .when(user, |d| d.py(px(SUBMISSION_GAP)))
-                .when(
-                    !user && index == 0 && !s.older_history && !inset_timeline,
-                    |d| d.pt(px(TOP_INSET)),
+            let progress::Row::Progress { reply, open, .. } = rows[index] else {
+                return message(rows[index].source(), app, window, cx);
+            };
+            let elapsed = frame.messages[reply]
+                .completed_reply
+                .as_ref()
+                .and_then(|r| r.elapsed);
+            let motion = fold.as_ref().filter(|f| f.reply == reply && !open);
+            let mut tint = colors;
+            if let Some(f) = motion {
+                tint.muted = muted.blend(colors.ink.opacity(f.glow));
+            }
+            let header = progress::button(reply, elapsed, open, tint, app, cx);
+            let Some(f) = motion.filter(|f| f.remaining > 0. && f.height > px(0.)) else {
+                return header.into_any_element();
+            };
+            // Clip instead of scaling text. Keep the retiring rows out of
+            // hit testing while the header remains available to reopen.
+            let mut work = div().absolute().bottom_0().w_full().flex().flex_col();
+            for &(source, height, inset) in f.items.iter() {
+                work = work.child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .h(height)
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .absolute()
+                                .top(-inset)
+                                .w_full()
+                                .child(message(source, app, window, cx)),
+                        ),
+                );
+            }
+            // A new disclosure grows into the space the work is vacating.
+            // An existing one stays fixed under the pointer on manual close.
+            let header = if f.manual {
+                header
+            } else {
+                let reveal = 1. - f.remaining;
+                div()
+                    .h(px(progress::HEADER_HEIGHT * reveal))
+                    .overflow_hidden()
+                    .opacity(reveal.sqrt())
+                    .child(header)
+            };
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .child(header)
+                .child(
+                    div()
+                        .relative()
+                        .overflow_hidden()
+                        .h(f.height * f.remaining)
+                        .child(work.opacity(f.remaining.sqrt()))
+                        .child(div().absolute().inset_0().occlude()),
                 )
                 .into_any_element()
         }),
