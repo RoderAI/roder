@@ -27,6 +27,7 @@ impl Target {
             Self::Ssh(host) => {
                 let dest = host
                     .strip_prefix("ssh://")
+                    .or_else(|| host.strip_prefix("boat://"))
                     .unwrap_or(host)
                     .trim_end_matches('/');
                 if let Some((server, path)) = dest.split_once('/') {
@@ -45,6 +46,7 @@ impl Target {
     pub fn detail(&self) -> String {
         match self {
             Self::Local(path) => path.display().to_string(),
+            Self::Ssh(host) if host.starts_with("boat://") => format!("Boat · {}", &host[7..]),
             Self::Ssh(host) => format!("SSH · {host}"),
         }
     }

@@ -1,6 +1,8 @@
 use super::*;
 use std::ops::Range;
 
+mod boat;
+mod checkout;
 mod folders;
 mod input;
 mod remote;
@@ -15,6 +17,10 @@ enum Page {
     #[default]
     All,
     Bookmarks,
+    Boat(boat::Screen),
+    Sandboxes,
+    SetupSsh,
+    SshProgress(std::sync::Arc<()>, String),
     Ssh,
     Themes(themes::Themes),
     Thread(thread::Dialog),
@@ -52,7 +58,12 @@ enum Choice {
     Update {
         enabled: bool,
     },
+    Sandboxes,
+    SetupSsh,
+    CloneSsh(String),
+    Status,
     Connect,
+    Boat(boat::Action),
     Ssh(String),
 }
 
@@ -62,7 +73,7 @@ impl Choice {
         if let Self::Update { enabled } = self {
             return *enabled;
         }
-        true
+        !matches!(self, Self::Boat(boat::Action::Busy) | Self::Status)
     }
 }
 
@@ -147,6 +158,15 @@ impl Workspace {
             return Vec::new();
         }
         let q = s.query.trim().to_lowercase();
+        if let Page::SshProgress(_, label) = &s.page {
+            return vec![(Choice::Status, label.clone(), "SSH".into())];
+        }
+        if matches!(s.page, Page::Sandboxes) {
+            return s.provider_rows(&q);
+        }
+        if let Page::Boat(screen) = &s.page {
+            return screen.choices(&q);
+        }
         if let Page::Themes(themes) = &s.page {
             return themes.choices(&q);
         }
@@ -154,7 +174,7 @@ impl Workspace {
         let matches = |t: &Target| {
             t.label().to_lowercase().contains(&q) || t.detail().to_lowercase().contains(&q)
         };
-        if !matches!(s.page, Page::Ssh) {
+        if !matches!(s.page, Page::Ssh | Page::SetupSsh) {
             if matches!(s.page, Page::All) {
                 for project in self.projects.iter().filter(|p| matches(&p.target)) {
                     rows.push((
@@ -264,13 +284,16 @@ impl Workspace {
             return;
         };
         match choice {
-            Choice::Connect | Choice::Themes => {
-                let page = if matches!(choice, Choice::Themes) {
-                    Page::Themes(self.themes())
-                } else {
-                    Page::Ssh
-                };
-                picker.open(page);
+            Choice::Status => unreachable!("Disabled status row"),
+            Choice::CloneSsh(host) => self.setup_ssh(picker, host, w, cx),
+            Choice::Boat(action) => self.boat(picker, action, w, cx),
+            Choice::Sandboxes | Choice::Connect | Choice::SetupSsh | Choice::Themes => {
+                picker.open(match choice {
+                    Choice::Sandboxes => Page::Sandboxes,
+                    Choice::Connect => Page::Ssh,
+                    Choice::SetupSsh => Page::SetupSsh,
+                    _ => Page::Themes(self.themes()),
+                });
                 self.switcher = Some(picker);
                 w.focus(&self.focus, cx);
                 cx.notify();
@@ -361,10 +384,7 @@ impl Workspace {
         let rows = self.choices(cx);
         let s = self.switcher.as_mut().unwrap();
         match k.key.as_str() {
-            "escape" if matches!(s.page, Page::Ssh | Page::Themes(_)) => {
-                s.open(Page::All);
-                self.composition = None;
-            }
+            "escape" if s.back() => self.composition = None,
             "escape" => {
                 self.dismiss_switcher(w, cx);
                 return true;
@@ -423,7 +443,7 @@ impl Switcher {
                 }
             }
             if "commands".starts_with(q) {
-                rows.push((Choice::Commands, "Commands".into(), "⌃K".into()));
+                rows.push((Choice::Commands, "Commands".into(), "⌃⇧K".into()));
             }
             if "browse threads".starts_with(q) {
                 rows.push((Choice::Browse, "Browse threads".into(), "›".into()));
@@ -442,9 +462,7 @@ impl Switcher {
                 rows.insert(index, (Choice::Themes, "Change theme".into(), "›".into()));
                 suggest_host = false;
             }
-            if "connect via ssh".contains(q) {
-                rows.push((Choice::Connect, "Connect via SSH".into(), "›".into()));
-            }
+            self.add_sandboxes(q, rows);
             if let Some((choice, title, detail)) = update
                 && (title.to_lowercase().starts_with(q)
                     || [
@@ -461,6 +479,8 @@ impl Switcher {
                 suggest_host = false;
             }
         }
-        self.add_destinations(q, suggest_host, rows);
+        if !q.is_empty() || !matches!(self.page, Page::All) {
+            self.add_destinations(q, suggest_host, rows);
+        }
     }
 }

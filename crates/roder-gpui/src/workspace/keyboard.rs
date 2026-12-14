@@ -27,7 +27,11 @@ impl Workspace {
             self.slide_peek_out(cx);
             return true;
         }
-        if m.platform && key == "k" {
+        if m.control && m.shift && key == "k" && self.switcher.is_none() {
+            self.send(NativeInput::Commands);
+            return true;
+        }
+        if (m.platform || (m.control && !m.shift && !m.alt)) && key == "k" {
             self.open_switcher(w, cx);
             return true;
         }

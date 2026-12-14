@@ -15,6 +15,10 @@ impl Workspace {
         let s = self.switcher.as_ref().unwrap();
         let placeholder = match &s.page {
             Page::Thread(dialog) => return self.thread_dialog_view(s, dialog, c, cx),
+            Page::Sandboxes => "Sandboxes · Search providers",
+            Page::Boat(_) => "Sandboxes › Boat · Search machines and actions",
+            Page::SshProgress(..) => "Sandboxes › SSH · Project setup",
+            Page::SetupSsh => "Clone current GitHub project · SSH alias or user@host",
             Page::Ssh => "SSH alias or ssh://user@host/path",
             Page::Bookmarks => "Search bookmarked projects",
             Page::Themes(_) => "Search themes",
@@ -63,7 +67,13 @@ impl Workspace {
                 Choice::Commands => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
                 Choice::Split(panes::Split::Down) => Icon::SplitDown,
-                Choice::Connect | Choice::Ssh(_) => Icon::Commands,
+                Choice::Sandboxes | Choice::Boat(boat::Action::List) => Icon::Sandbox,
+                Choice::Status
+                | Choice::CloneSsh(_)
+                | Choice::Boat(_)
+                | Choice::SetupSsh
+                | Choice::Connect
+                | Choice::Ssh(_) => Icon::Terminal,
                 _ => Icon::Folder,
             };
             let remove = match &choice {

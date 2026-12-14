@@ -168,7 +168,7 @@ impl Workspace {
                     .on_click(cx.listener(|app, _, w, cx| app.open_bookmarks(w, cx))),
                 )
                 .child(
-                    button("commands", Icon::Commands, "Commands", "Commands (⌃K)", c)
+                    button("commands", Icon::Commands, "Commands", "Commands (⌃⇧K)", c)
                         .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
                 )
             });

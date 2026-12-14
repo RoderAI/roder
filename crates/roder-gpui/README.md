@@ -163,14 +163,29 @@ Closing the last thread also closes its project. Closing the last project
 keeps its threads for the next launch. Use **Queue** to run a follow-up after
 the current turn or **Steer now** to send it into the current turn.
 
-**⌘K** searches open projects, bookmarks, threads, commands and SSH hosts.
+**⌘K** or **Ctrl+K** searches open projects, bookmarks, threads, commands and remote hosts.
+**Ctrl+Shift+K** opens the thread commands.
 Type **theme** and choose **Change theme**. Search by name or use the arrow
 keys, then press **Return** or click a theme to apply it. **Esc** goes back
 without changing colors. Flash saves the choice for future launches and
 updates open tabs that have that theme. Project and user CSS files take
 precedence over the bundled themes.
 
-To open a remote project, choose **Connect via SSH**, pick an SSH config
+Choose **Sandboxes → Boat** to reuse your [Boat CLI](https://docs.boat.dev/cli-reference)
+sign-in or authenticate in the browser with Google or GitHub. Select a machine
+to connect, open its desktop, stop it with a snapshot, or resume it and connect.
+**New Boat machine** asks before provisioning a billable private machine for
+one hour without importing your Boat environment. It opens the current GitHub
+project when available, otherwise the remote home directory. Closing the picker
+does not stop a machine that is being created.
+
+For an existing machine choose **Set up current GitHub project and connect**,
+or **Sandboxes → SSH → Set up project via SSH** for a trusted SSH host. Flash clones the origin's
+default branch into the remote home directory or reuses the matching checkout
+without changing branches. Local edits and credentials stay local. Private
+repositories require Git access on the host. Model provider sign-in is separate.
+
+To open a remote project, choose **Sandboxes → SSH**, pick an SSH config
 alias, or enter `ssh://user@host:port/absolute/workspace`. Use the arrow keys
 and Return to select. The remote login needs a trusted host key, key or agent
 authentication, a writable home directory, gzip and either sha256sum or shasum.
