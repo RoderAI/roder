@@ -321,7 +321,7 @@ where
     ) {
         if !self.compaction_active {
             self.timeline
-                .push_system(format_compaction_started(Some(tokens_before), item_count));
+                .start_compaction(format_compaction_started(Some(tokens_before), item_count));
         }
         self.compaction_active = true;
         self.compaction_started_at = Some(Instant::now());
@@ -337,7 +337,7 @@ where
         let elapsed = duration_ms
             .map(Duration::from_millis)
             .or_else(|| self.compaction_started_at.map(|started| started.elapsed()));
-        self.timeline.push_system(format_compaction_completed(
+        self.timeline.finish_compaction(format_compaction_completed(
             Some(tokens_before),
             Some(tokens_after),
             elapsed,
@@ -356,7 +356,7 @@ where
                     .or_else(|| self.estimated_context_tokens());
                 if !self.compaction_active {
                     self.timeline
-                        .push_system(format_compaction_started(tokens_before, None));
+                        .start_compaction(format_compaction_started(tokens_before, None));
                 }
                 self.compaction_active = true;
                 self.compaction_started_at = Some(Instant::now());
@@ -372,7 +372,7 @@ where
                         .duration_ms
                         .map(Duration::from_millis)
                         .or_else(|| self.compaction_started_at.map(|started| started.elapsed()));
-                    self.timeline.push_system(format_compaction_completed(
+                    self.timeline.finish_compaction(format_compaction_completed(
                         tokens_before,
                         progress.tokens_after,
                         elapsed,
@@ -382,7 +382,7 @@ where
             }
             other => {
                 self.timeline
-                    .push_system(format!("Context compaction {other}."));
+                    .finish_compaction(format!("Context compaction {other}."));
                 self.clear_compaction_progress();
             }
         }

@@ -274,6 +274,39 @@ impl TimelineState {
         self.push_item(TimelineItemKind::System(text.into()));
     }
 
+    pub fn start_compaction(&mut self, text: String) {
+        self.push_item(TimelineItemKind::Compaction {
+            text,
+            running: true,
+        });
+    }
+
+    pub fn push_compaction_result(&mut self, text: String) {
+        self.push_item(TimelineItemKind::Compaction {
+            text,
+            running: false,
+        });
+    }
+
+    pub fn finish_compaction(&mut self, text: String) {
+        // Notices can arrive between the start and the result, and paging can
+        // prepend older items. Find the pending marker rather than assuming last.
+        if let Some(index) = self.items.iter().rposition(|item| {
+            matches!(
+                item.kind,
+                TimelineItemKind::Compaction { running: true, .. }
+            )
+        }) {
+            self.items[index].kind = TimelineItemKind::Compaction {
+                text,
+                running: false,
+            };
+            self.mutate_item(index);
+        } else {
+            self.push_compaction_result(text);
+        }
+    }
+
     pub fn push_error(&mut self, text: impl Into<String>) {
         self.push_item(TimelineItemKind::Error(text.into()));
     }
@@ -442,6 +475,7 @@ impl TimelineItem {
             TimelineItemKind::User(text, ..)
             | TimelineItemKind::TerminalNotice(text)
             | TimelineItemKind::System(text)
+            | TimelineItemKind::Compaction { text, .. }
             | TimelineItemKind::Error(text)
             | TimelineItemKind::Shell(text)
             | TimelineItemKind::ShellOutput(text) => Some(text),

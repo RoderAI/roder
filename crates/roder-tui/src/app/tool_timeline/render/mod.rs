@@ -161,7 +161,9 @@ impl TimelineItem {
                     push_fold_notice(lines, folded.hidden_lines, theme, message_folding);
                 }
             }
-            TimelineItemKind::System(text) | TimelineItemKind::TerminalNotice(text) => {
+            TimelineItemKind::System(text)
+            | TimelineItemKind::Compaction { text, .. }
+            | TimelineItemKind::TerminalNotice(text) => {
                 let folded = fold_message_body(text, expanded || !message_folding);
                 if !push_entrypoint_hint_lines(lines, &folded.body, selected, theme, width) {
                     push_body_lines(
