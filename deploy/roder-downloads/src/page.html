@@ -6,7 +6,7 @@
 		<title>Install Roder · Flash and CLI</title>
 		<meta
 			name="description"
-			content="Install Roder Flash, the Roder terminal coding agent, or both on macOS and Linux."
+			content="Download Roder Flash for Windows x64, macOS or Linux. Install the CLI on macOS or Linux."
 		/>
 		<link rel="icon" href="https://roder.sh/favicon.svg" />
 		<style>
@@ -217,7 +217,15 @@
 				color: #ff8d53;
 				user-select: none;
 			}
-			#copy {
+			[hidden] {
+				display: none !important;
+			}
+			.product:disabled {
+				opacity: 0.5;
+				cursor: default;
+			}
+			#copy,
+			#setup {
 				background: var(--orange);
 				color: #21170f;
 				border: 0;
@@ -229,7 +237,12 @@
 				font-size: 14px;
 				white-space: nowrap;
 			}
-			#copy:hover {
+			#setup {
+				white-space: normal;
+				text-align: center;
+			}
+			#copy:hover,
+			#setup:hover {
 				background: #ff733c;
 			}
 			#copy:active {
@@ -384,6 +397,7 @@
 					<h2>Choose your setup</h2>
 					<select id="system" aria-label="Operating system">
 						<option value="auto">Auto-detect OS</option>
+						<option value="windows">Windows · x64</option>
 						<option value="mac">macOS · Apple Silicon</option>
 						<option value="arch">Arch / Omarchy</option>
 						<option value="apt">Ubuntu / Debian</option>
@@ -410,7 +424,10 @@
 						><span><strong>Both</strong><small>CLI and Flash</small></span>
 					</button>
 				</div>
-				<div class="terminal">
+				<a id="setup" hidden href="/install/windows.exe"
+					>Download Roder Flash for Windows (.exe) ↓</a
+				>
+				<div id="terminal" class="terminal">
 					<code id="command">curl -fsSL https://dl.roder.sh/install | bash</code>
 					<button id="copy">
 						<svg viewBox="0 0 24 24">
@@ -432,7 +449,7 @@
 			</section>
 		</main>
 		<footer>
-			<span>macOS on Apple Silicon · Linux x86_64 and ARM64</span
+			<span>Windows x64 · macOS on Apple Silicon · Linux x86_64 and ARM64</span
 			><a href="https://roder.sh/flash/">Explore Flash →</a>
 		</footer>
 		<script>
@@ -445,10 +462,20 @@
 				reset;
 			const onMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
 			if (onMac) system.value = "mac";
+			if (/Windows NT/.test(navigator.userAgent)) system.value = "windows";
 			if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent))
 				system.options[0].text = "Linux · auto-detect";
 			function refresh() {
 				const os = system.value;
+				const windows = os === "windows";
+				if (windows) product = "flash";
+				get("terminal").hidden = windows;
+				get("inspect").hidden = windows;
+				get("setup").hidden = !windows;
+				buttons.forEach((b) => {
+					b.disabled = windows && b.dataset.id !== "flash";
+					b.setAttribute("aria-pressed", String(b.dataset.id === product));
+				});
 				const path = "/install" + (product === "cli" ? "" : "/" + product);
 				const flag =
 					os === "linux"
@@ -485,8 +512,9 @@
 							: "Run roder-flash from your project.",
 					both: os === "mac" ? "Run roder or open Roder Flash." : "Run roder or roder-flash.",
 				};
-				get("note").textContent = method[os] + " " + after[product];
-				buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === product)));
+				get("note").textContent = windows
+					? "Run the installer, then open Roder Flash from Start. No admin rights needed."
+					: method[os] + " " + after[product];
 				copy.lastElementChild.textContent = "Copy command";
 			}
 			buttons.forEach(

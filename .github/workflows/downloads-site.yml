@@ -1,0 +1,49 @@
+name: Roder downloads site
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: roder-downloads-site
+
+jobs:
+  deploy:
+    if: github.repository == 'RoderAI/roder'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: deploy/roder-downloads
+    steps:
+      # Always deploy the current site, even if an older release finishes last.
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: npm ci
+      - run: npm run check
+      - run: npm test -- --run
+      - run: npm run deploy -- --dry-run
+      - name: Check for existing Windows download link
+        id: site
+        run: |
+          if curl -fsS --max-time 15 -A Roder-release https://dl.roder.sh/ | grep -F '/install/windows.exe' >/dev/null; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy the download page
+        if: steps.site.outputs.ready != 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run deploy
+      - name: Verify Windows download
+        run: |
+          curl -fsSI --retry 6 --retry-delay 60 https://dl.roder.sh/install/windows.exe |
+            grep -Ei '^location: https://github.com/RoderAI/roder/releases/download/roder-gpui/v[0-9.]+/Roder-Flash-Setup-x64\.exe'

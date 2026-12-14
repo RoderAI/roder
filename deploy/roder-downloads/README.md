@@ -13,3 +13,9 @@ Run `npm run deploy -- --dry-run` before `npm run deploy` with Cloudflare access
 to the roder.sh zone. Redeploy when the embedded scripts in scripts/install-arch.py
 or scripts/install-roder.sh change. They resolve package versions at install time.
 The Mac zip redirect falls back to a known notarized build if GitHub is unavailable.
+
+Windows browsers default to Flash. `/install/windows.exe` redirects to the most
+recent stable Flash release with an uploaded, nonempty `Roder-Flash-Setup-x64.exe`.
+It returns 503 with a five-minute retry interval if no installer is available.
+The release workflow deploys the Worker after publishing the first installer.
+Run **Roder downloads site** manually to redeploy later changes from master.
