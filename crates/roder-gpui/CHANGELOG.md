@@ -1,3 +1,13 @@
+## 0.1.47 (2026-12-14)
+
+### Fixes
+
+- Press Ctrl+M in Flash to open model search directly for the active chat.
+
+#### Connect the project inspector to Flash chat tabs
+
+Use the chat controller for opening the project manager and resuming automatic reviews when projects also contain terminal tabs.
+
 ## 0.1.46 (2026-12-14)
 
 ### Fixes
