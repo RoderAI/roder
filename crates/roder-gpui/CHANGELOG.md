@@ -1,3 +1,9 @@
+## 0.1.41 (2026-12-14)
+
+### Fixes
+
+- Press Ctrl+P to search and switch open threads across projects in a Flash window.
+
 ## 0.1.40 (2026-12-14)
 
 ### Fixes
