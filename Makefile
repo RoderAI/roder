@@ -31,7 +31,7 @@ else
   ENSURE_SCCACHE = sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 endif
 
-.PHONY: fmt fmt-check clippy check-distributions build flash install install-fast run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
+.PHONY: fmt fmt-check clippy clippy-all check-distributions build flash install install-fast run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
 
 # Wipe the cargo target dir. Incremental builds accumulate session artifacts
 # unboundedly (cargo does not GC them on stable); once target/ grows to hundreds
@@ -157,18 +157,22 @@ fmt-check:
 	$(CARGO) fmt --all -- --check
 
 # For a short edit loop, set CLIPPY_PACKAGES to the Cargo package names to lint.
-# Keep app-server's opt-in integration targets whenever that package is selected.
 ifeq ($(strip $(CLIPPY_PACKAGES)),)
-CLIPPY_SCOPE := --workspace --features roder-app-server/e2e-tests
+CLIPPY_SCOPE := --workspace
 else
 CLIPPY_SCOPE := $(foreach package,$(CLIPPY_PACKAGES),-p $(package))
-ifneq ($(filter roder-app-server,$(CLIPPY_PACKAGES)),)
-CLIPPY_SCOPE += --features roder-app-server/e2e-tests
-endif
 endif
 
+# Cargo's default targets are libraries and binaries.
 clippy:
-	$(CARGO) clippy $(CLIPPY_SCOPE) --all-targets --no-deps -- -D warnings
+	$(CARGO) clippy $(CLIPPY_SCOPE) --no-deps -- -D warnings
+
+ifneq ($(filter --workspace roder-app-server,$(CLIPPY_SCOPE)),)
+CLIPPY_TEST_FEATURES := --features roder-app-server/e2e-tests
+endif
+
+clippy-all:
+	$(CARGO) clippy $(CLIPPY_SCOPE) --all-targets --no-deps $(CLIPPY_TEST_FEATURES) -- -D warnings
 
 # Lint the minimal, base (released) and full builds of the CLI, and run the
 # feature-gated CLI and extension-host tests for minimal and base (`make test`
