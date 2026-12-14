@@ -141,6 +141,7 @@ impl Workspace {
             title
         };
         let active = open.is_some_and(|tab| tab.id == self.active);
+        let grouped = p.is_split() && open.is_some_and(|tab| p.panes.contains(tab.id));
         let draft = open
             .and_then(|t| t.saved.as_ref())
             .is_some_and(|s| !s.draft.is_empty() || !s.images.is_empty());
@@ -165,7 +166,11 @@ impl Workspace {
                 cx.notify();
             }))
             .role(Role::Button)
-            .aria_label(title.clone())
+            .aria_label(if grouped {
+                format!("Pane {index}: {title}")
+            } else {
+                title.clone()
+            })
             .aria_selected(active)
             .h(px(ROW))
             .w_full()
@@ -176,6 +181,24 @@ impl Workspace {
             .text_size(px(typography::UI))
             .cursor_pointer()
             .rounded(px(8.))
+            .when(grouped, |d| {
+                d.rounded(px(3.))
+                    .bg(c.selected.opacity(0.32))
+                    .child(
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .w(px(2.))
+                            .bg(c.muted.opacity(0.55)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(14.))
+                            .text_size(px(typography::SMALL))
+                            .child(index.to_string()),
+                    )
+            })
             .text_color(ink)
             .when(active, |d| {
                 d.bg(c.selected).font_weight(FontWeight::SEMIBOLD)

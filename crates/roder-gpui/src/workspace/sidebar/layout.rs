@@ -123,12 +123,48 @@ struct Cached {
     live: Vec<Live>,
     history: Arc<[NativeThread]>,
     rows: Rc<[Row]>,
+    grouped: Option<(Vec<usize>, Rc<[Row]>)>,
+}
+
+// Group only the picker projection. Cycling, drag ordering and saved
+// bookmarks must not change when a pane is replaced or focused.
+fn group_panes(rows: &[Row], panes: &[usize]) -> Rc<[Row]> {
+    let mut result = Vec::with_capacity(rows.len() + 2);
+    result.push(Row::Section("Open panes"));
+    result.extend(panes.iter().copied().map(Row::Open));
+    let mut heading = Some(Row::Section("Threads"));
+    for &row in rows {
+        match row {
+            Row::Section(_) => heading = Some(row),
+            Row::Open(id) if panes.contains(&id) => continue,
+            _ => {
+                result.extend(heading.take());
+                result.push(row);
+            }
+        }
+    }
+    result.into()
 }
 
 #[derive(Default)]
 pub(in crate::workspace) struct RowCache(RefCell<Option<Cached>>);
 
 impl RowCache {
+    pub(super) fn grouped(&self, panes: Vec<usize>, rows: Rc<[Row]>) -> Rc<[Row]> {
+        let mut cache = self.0.borrow_mut();
+        let Some(last) = cache.as_mut() else {
+            return rows;
+        };
+        if let Some((ids, grouped)) = &last.grouped
+            && *ids == panes
+        {
+            return grouped.clone();
+        }
+        let grouped = group_panes(&rows, &panes);
+        last.grouped = Some((panes, grouped.clone()));
+        grouped
+    }
+
     pub(super) fn clear(&self) {
         self.0.take();
     }
@@ -151,6 +187,7 @@ impl RowCache {
             live,
             history: history.clone(),
             rows: rows.clone(),
+            grouped: None,
         });
         rows
     }

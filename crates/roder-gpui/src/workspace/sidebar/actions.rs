@@ -35,6 +35,15 @@ impl Workspace {
     }
 
     pub(super) fn thread_rows(&self, p: &Project) -> Rc<[Row]> {
+        let rows = self.ordered_rows(p);
+        if p.is_split() {
+            p.rows.grouped(p.panes.ids(), rows)
+        } else {
+            rows
+        }
+    }
+
+    fn ordered_rows(&self, p: &Project) -> Rc<[Row]> {
         let live = self
             .tabs
             .iter()
@@ -49,7 +58,7 @@ impl Workspace {
         let Some(project) = self.projects.iter().find(|p| p.id == id) else {
             return Vec::new();
         };
-        self.thread_rows(project)
+        self.ordered_rows(project)
             .iter()
             .filter_map(|row| match row {
                 Row::Open(id) => Some(*id),
@@ -218,7 +227,7 @@ impl Workspace {
             layout.bookmarks.iter().map(|b| &b.key).collect();
         let mut regular = Vec::new();
         let mut title = None;
-        for &row in self.thread_rows(p).iter() {
+        for &row in self.ordered_rows(p).iter() {
             let Some(key) = self.row_key(p, row) else {
                 continue;
             };
