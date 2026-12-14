@@ -27,6 +27,28 @@ the window detaches the client. Reopen from the same directory to restore the
 project order, selected threads, drafts and sidebar visibility. When opened
 from Finder, the packaged app uses the last launch directory.
 
+## Built-in computer use on macOS
+
+Choose **Use Roder** for a local workspace. To opt into native desktop
+inspection and input, add this to your shared `~/.roder/config.toml`:
+
+```toml
+[cua]
+enabled = true
+backend = "local-macos"
+```
+
+Use a fresh project daemon after configuration changes. Reopening a window
+can reconnect to the old daemon. Grant Accessibility and Screen Recording
+to the host identified by macOS, not a standalone driver. Ask the agent to
+list windows with `cua_list_windows` and inspect just the intended window
+with `cua_get_window_state`. Plan mode is observation-only. See the
+[macOS qualification guide](../../examples/cua-macos/README.md).
+
+Run `python3 e2e/gpui_cua.py /path/to/roder-flash` to test a fresh daemon
+with a scripted loopback model. The external `cua-driver` submits the prompt;
+Flash's embedded tools find, inspect and edit a disposable AppKit window.
+
 ## Windows x64
 
 Extract `Roder-Flash-x86_64-pc-windows-msvc.zip` to a writable folder.

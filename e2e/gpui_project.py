@@ -44,9 +44,12 @@ class Model(BaseHTTPRequestHandler):
                          thread=self.server.worker)
         else:
             delta = {"content": "Release verified." if review else "Worker assigned."}
-        reason = "tool_calls" if "tool_calls" in delta else "stop"
         print("model", request.get("model"), "manager" if manager else "worker",
-              "review" if review else "initial", reason, flush=True)
+              "review" if review else "initial", flush=True)
+        self.respond(delta)
+
+    def respond(self, delta):
+        reason = "tool_calls" if "tool_calls" in delta else "stop"
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()

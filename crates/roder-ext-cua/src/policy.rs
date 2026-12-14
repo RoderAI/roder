@@ -20,7 +20,7 @@ impl PolicyContributor for CuaPolicy {
                 reason: "desktop input is disabled in Plan mode".into(),
             },
             PolicyMode::Default => PolicyContribution::RequireApproval {
-                reason: Some("operate the thread's remote desktop".into()),
+                reason: Some("operate the thread's configured desktop".into()),
             },
             PolicyMode::AcceptAll | PolicyMode::Bypass => PolicyContribution::Abstain,
         })

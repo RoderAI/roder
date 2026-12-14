@@ -48,6 +48,9 @@ pub(crate) fn spec(name: &str) -> ToolSpec {
         properties["window_id"] = json!({"type":"integer","minimum":1,"description":"Exact window from cua_list_windows, including dialog windows."});
         required.extend(["pid", "window_id"]);
     }
+    if name == "list_windows" {
+        properties["query"] = json!({"type":"string","minLength":1,"maxLength":256,"description":"Case-insensitive literal substring of app name or window title. Prefer a narrow query, e.g. Simulator, especially when windows_omitted_from_text is present."});
+    }
     if name == "launch_app" {
         properties["bundle_id"] = json!({"type":"string","minLength":1,"maxLength":256,"description":"Exact installed macOS bundle identifier from cua_list_apps."});
         required.push("bundle_id");
