@@ -187,7 +187,7 @@ impl Workspace {
             .map(|d| thread_details(d, &title, alert, color, background, c))
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .when(working && !matches!(alert, Some(Alert::Request(_))), |d| {
-                d.child(div().flex_none().size(px(6.)).rounded_full().bg(ink))
+                d.child(crate::workspace::activity::Activity(ink))
             });
         if let Some(key) = key {
             let saved = layout.bookmarked(&key);

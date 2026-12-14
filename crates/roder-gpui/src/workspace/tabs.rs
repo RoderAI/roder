@@ -367,7 +367,7 @@ impl Workspace {
                 d.child(status.project_button(tab, active, c, cx))
             })
             .when(working && alert.is_none(), |d| {
-                d.child(div().flex_none().size(px(6.)).rounded_full().bg(ink))
+                d.child(super::activity::Activity(ink))
             })
             .child(
                 button(("bookmark-tab", id), icon, action, bookmark_tip, controls)
