@@ -100,6 +100,8 @@ and attachments. Click a folder to browse it, press **⌘↑** to go up, or use
 **⌘V** to paste a path. **⌘-click** selects multiple items. **Esc** cancels.
 
 Each folder gets a project tab in the same window.
+Hover over a project tab to see its open threads and click a thread to jump
+directly to it. Requests and running threads appear first.
 Local projects have a folder icon and SSH projects have a terminal
 icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
 right-click any tab to bookmark, move or close it without switching to it.

@@ -1,4 +1,5 @@
 mod appearance;
+mod jump;
 pub(super) mod menu;
 mod strip;
 
@@ -274,7 +275,7 @@ impl Workspace {
         let controls = ChromeColors { ink, ..c };
         let scroll = self.tab_scroll.clone();
         let preview = label.clone();
-        let mut description = detail;
+        let mut description = detail.clone();
         if let Some(color) = color {
             description.push_str(&format!(" · {} label", color.name()));
         }
@@ -297,12 +298,13 @@ impl Workspace {
         if let Some(n) = number {
             description.push_str(&format!(" · {}{n}", crate::input::shortcut("⌘", "Ctrl+")));
         }
+        let workspace = cx.weak_entity();
         div()
             .id(("tab", id))
             .role(Role::Tab)
             .aria_selected(active)
             .aria_label(label.clone())
-            .aria_description(description.clone())
+            .aria_description(description)
             .when(active && style.focused, |d| d.aria_active_descendant())
             .when_some(number, |d, n| {
                 d.aria_keyshortcuts(format!(
@@ -310,7 +312,10 @@ impl Workspace {
                     crate::input::shortcut("Meta+", "Control+")
                 ))
             })
-            .tooltip(move |_, cx| cx.new(|_| Tip(description.clone(), c)).into())
+            .hoverable_tooltip(move |window, cx| {
+                jump::picker(workspace.clone(), id, detail.clone(), c, window, cx)
+            })
+            .tooltip_show_delay(std::time::Duration::from_millis(280))
             .group("project-tab")
             .relative()
             .h(px(crate::titlebar::GROUP_HEIGHT))
