@@ -62,6 +62,41 @@ leave unreferenced objects. There is no automatic garbage collection: do
 not expire the prefix by age. Account for shared keys, in-flight writes
 and retained database snapshots before deleting objects.
 
+## Single-object cold archives
+
+With `s3` enabled, run `PostgresStore::migrate` before using archives.
+Keep the active store inline (do **not** call `with_payloads` here).
+The trusted host decides when each completed or failed run is cold:
+
+```rust,ignore
+use roder_durable::{archive::ArchiveCodec, payload::{AmazonS3Builder, PayloadStorage}, postgres::PostgresStore};
+let pg = PostgresStore::connect(url).await?;
+let cold = PayloadStorage::s3(AmazonS3Builder::from_env().with_bucket_name(bucket))?;
+let published = pg.archive_closed(tenant, run, &cold, ArchiveCodec::Zstd1).await?;
+
+// Separate, explicit action on a later history request:
+let history = pg.fetch_archive(tenant, run, &cold).await?;
+```
+
+One archive corresponds to **one terminal durable run**, not all turns in
+an interactive thread. The host must authorize the tenant/run and retain
+the bucket mapping. The versioned Postcard envelope preserves the initial
+request and ordered transcript JSON, tenant, run and terminal checkpoint.
+Zstandard levels 1 and 3 fall back to raw Postcard if compression does not
+shrink it. The uncompressed envelope limit is 64 MiB. Fetch verifies the
+digest, format, identity and revision count, returning the reconstructed
+request with all deltas appended plus the terminal state.
+
+Active, quarantined or object-backed runs cannot be archived. After upload,
+one PostgreSQL transaction publishes the reference and clears inline
+request and transcript payloads. Status, checkpoint, usage and settlement
+remain local. A retry after publication returns `false`. Concurrent uploads
+or a database failure may leave unused objects; the lifetime rules above
+apply. Back up the bucket with the database: after publication it is the
+only copy of the replay history. There is no automatic archival, deletion
+or history fetch in worker dispatch. Archive CPU is outside the customer
+meter. See [measurements](STORAGE_BENCHMARK.md#single-object-archive).
+
 ## Failure handling and context
 
 PostgreSQL completion retries transient SQL failures up to three times

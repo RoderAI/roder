@@ -1,7 +1,7 @@
 # PostgreSQL vs S3 payloads
 
-**Keep active windows in PostgreSQL for this workload.** Consider a single
-archive per closed window for long retention; that design is not measured here.
+**Keep active windows in PostgreSQL for this workload.** For closed runs,
+see the [single-object archive comparison](#single-object-archive).
 
 ## Reproduce
 
@@ -88,3 +88,61 @@ These are marginal payload estimates, not bills. RDS charges provisioned
 capacity, so offloading bytes may save nothing until a capacity change.
 No compute, WAL, indexes, table overhead, replicas, backup, network, KMS,
 additional fetches, failed attempts or database capacity minimums included.
+
+## Single-object archive
+
+Use the same disposable services and environment as above. This mode
+executes the five transitions in PostgreSQL, then archives one closed run
+and separately retrieves it. No object operations occur during dispatch.
+
+```sh
+cargo run --release --locked -p roder-durable --features s3 --example storage -- 30 archive > archive.csv
+python3 crates/roder-durable/examples/storage_cost.py < archive.csv
+python3 crates/roder-durable/examples/storage_cost.py --months 3 --fetches 0.1 < archive.csv
+```
+
+Same local release setup. Two fixtures: repeated Rust source as above,
+and generated log lines with changing offsets, span IDs, timing and row
+counts. Each triplet uses the same content with rotating codec order.
+30 measured trials per size, fixture and codec; 1,080 timed runs plus
+36 warmups. PostgreSQL confirmed 1,116 distinct references and 5,580
+revisions. The HTTP counters checked one PUT and one explicit GET with
+matching body lengths for each run. Retrieval checks the transcript,
+tool result and terminal state. Active execution, validation SQL and
+fixture generation are outside the archive and fetch timers.
+
+**1 MiB trace text, 30 trials per codec.** CPU is mean Rust process time,
+including serialization, checksumming and client I/O, not pure codec time.
+Wall times are medians. CPU excludes PostgreSQL and MinIO server work.
+
+| Postcard envelope | Mean object bytes | Archive CPU ms | Fetch CPU ms | Archive wall ms | Fetch wall ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Raw | 1,058,530 | 2.63 | 1.69 | 10.08 | 2.28 |
+| Zstd 1 | 203,509 | 4.01 | 1.77 | 10.02 | 2.21 |
+| Zstd 3 | 224,250 | 5.16 | 1.64 | 11.29 | 2.16 |
+
+Level 1 cut trace uploads by 80.77% at 1 MiB for 1.37 ms more average
+archive CPU than raw. On repeated source at 1 MiB, raw / level 1 / level 3
+averaged 1,083,137 / 29,434 / 14,263 bytes. Do not extrapolate source
+compression to unique conversations. Pick level 1 for the trace workload;
+level 3 gave smaller objects on repeated source.
+
+**Trace fixture, USD per million closed runs retained for one month**,
+using the assumptions above and one lifetime fetch per run. Includes
+remaining PostgreSQL payload bytes, object storage, one PUT and one GET
+($5.40 per million for requests); excludes compute and capacity overhead.
+`--fetches` models average lifetime reads per archive, not reads per month.
+
+| Text | Keep inline | Raw archive | Zstd 1 | Zstd 3 |
+| --- | ---: | ---: | ---: | ---: |
+| 32 KiB | 1.36 | 6.15 | 5.57 | 5.57 |
+| 128 KiB | 4.95 | 8.27 | 5.99 | 6.06 |
+| 512 KiB | 19.24 | 16.76 | 7.62 | 7.81 |
+| 1 MiB | 38.23 | 28.09 | 9.77 | 10.22 |
+| 2 MiB | 76.18 | 50.73 | 14.07 | 15.06 |
+| 3 MiB | 113.97 | 73.38 | 18.34 | 19.89 |
+
+At one month, level 1 beat inline storage at 512 KiB and above, not at
+128 KiB or below. The actual crossover depends on data, reads, retained
+checkpoint size and whether PostgreSQL capacity can be reduced. No fixed
+threshold is enforced.

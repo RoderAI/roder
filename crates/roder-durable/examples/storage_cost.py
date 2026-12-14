@@ -8,6 +8,42 @@ import sys
 from collections import defaultdict
 
 
+def archives(reader, args, parser):
+    groups = defaultdict(dict)
+    for row in reader:
+        fixture, size = row.pop("fixture"), int(row.pop("kib"))
+        codec, trial = row.pop("codec"), int(row.pop("trial"))
+        trials = groups[fixture, size, codec]
+        if codec not in ("raw", "z1", "z3") or trial in trials:
+            parser.error("invalid archive codec or duplicate trial")
+        trials[trial] = {k: int(v) for k, v in row.items()}
+    if not groups:
+        parser.error("empty CSV")
+    out = csv.writer(sys.stdout, lineterminator="\n")
+    out.writerow("fixture kib codec n bytes saved_pct write_cpu_ms fetch_cpu_ms "
+                 "write_p50_ms fetch_p50_ms pg_usd_per_million archive_usd_per_million".split())
+    for fixture, size in sorted({(k[0], k[1]) for k in groups}):
+        samples = [groups[fixture, size, c] for c in ("raw", "z1", "z3")]
+        if not all(s.keys() == samples[0].keys() for s in samples):
+            parser.error(f"unpaired archives: {fixture} {size}")
+        raw = statistics.mean(r["uploaded"] for r in samples[0].values())
+        for codec, trials in zip(("raw", "z1", "z3"), samples):
+            rows = list(trials.values())
+            avg = {k: statistics.mean(r[k] for r in rows) for k in rows[0]}
+            pg = avg["inline_bytes"] * args.pg * args.months / 2**30
+            stored = avg["remaining_bytes"] * args.pg + avg["uploaded"] * args.s3
+            requests = avg["puts"] * args.put + avg["gets"] * args.get * args.fetches
+            cost = stored * args.months / 2**30 + requests / 1000
+            out.writerow([
+                fixture, size, codec, len(rows), round(avg["uploaded"]),
+                round(100 * (1 - avg["uploaded"] / raw), 2),
+                *[round(avg[k + "_cpu_us"] / 1000, 3) for k in ("archive", "fetch")],
+                *[round(statistics.median(r[k + "_wall_us"] for r in rows) / 1000, 3)
+                  for k in ("archive", "fetch")],
+                round(pg * 1e6, 2), round(cost * 1e6, 2),
+            ])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pg", type=float, default=0.115, help="USD/GiB-month")
@@ -15,11 +51,15 @@ def main():
     parser.add_argument("--put", type=float, default=0.005, help="USD/1k PUTs")
     parser.add_argument("--get", type=float, default=0.0004, help="USD/1k GETs")
     parser.add_argument("--months", type=float, default=1)
+    parser.add_argument("--fetches", type=float, default=1, help="lifetime fetches per archive")
     args = parser.parse_args()
     if any(not math.isfinite(v) or v < 0 for v in vars(args).values()):
         parser.error("prices and months must be finite and nonnegative")
+    reader = csv.DictReader(sys.stdin)
+    if "codec" in (reader.fieldnames or []):
+        return archives(reader, args, parser)
     groups = defaultdict(dict)
-    for row in csv.DictReader(sys.stdin):
+    for row in reader:
         backend = row.pop("backend")
         key = int(row.pop("kib")), backend
         trial = int(row.pop("trial"))

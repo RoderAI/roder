@@ -46,14 +46,14 @@ impl PayloadStorage {
     }
 
     #[cfg(feature = "s3")]
-    async fn put(store: &dyn ObjectStore, bytes: Vec<u8>) -> Result<String> {
+    pub(crate) async fn put(store: &dyn ObjectStore, bytes: Vec<u8>) -> Result<String> {
         let key = digest(&bytes);
         let path = object_store::path::Path::from(format!("roder/v1/{key}"));
         store.put(&path, bytes.into()).await?;
         Ok(format!("{REF}{key}"))
     }
 
-    async fn get(&self, reference: &str) -> Result<Vec<u8>> {
+    pub(crate) async fn get(&self, reference: &str) -> Result<Vec<u8>> {
         let key = reference
             .strip_prefix(REF)
             .ok_or_else(|| anyhow::anyhow!("invalid blob reference"))?;

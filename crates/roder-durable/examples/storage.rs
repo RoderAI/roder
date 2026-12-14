@@ -1,4 +1,6 @@
 //! Paired storage benchmark. Use a disposable PostgreSQL schema and bucket.
+#[path = "storage/archive.rs"]
+mod archive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -178,6 +180,9 @@ async fn main() -> Result<()> {
             .with_bucket_name(bucket)
             .with_http_connector(Connector(counts.clone())),
     )?;
+    if std::env::args().nth(2).as_deref() == Some("archive") {
+        return archive::run(&url, &db, trials, storage, counts).await;
+    }
     println!(
         "kib,trial,backend,resume_us,cpu_us,wall_us,pg_bytes,gets,puts,uploaded,downloaded,kernel_ns"
     );

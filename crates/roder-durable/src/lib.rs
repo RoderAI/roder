@@ -1,4 +1,6 @@
 //! Durable Roder turns. Keep external I/O outside store calls.
+#[cfg(feature = "s3")]
+pub mod archive;
 pub mod billing;
 mod checkpoint;
 #[cfg(test)]

@@ -380,5 +380,59 @@ async fn s3_replay_after_restart() -> Result<()> {
         .await?;
     assert_eq!(b.status(&id).await?.revision, 3);
     assert_eq!(b.settle_cpu(&id, "batch", 1).await?.transitions, 4);
+    archive_round_trip(&url, storage()?).await?;
+    Ok(())
+}
+
+#[cfg(feature = "s3")]
+async fn archive_round_trip(
+    url: &str,
+    objects: roder_durable::payload::PayloadStorage,
+) -> Result<()> {
+    use roder_durable::archive::ArchiveCodec::Zstd1;
+    use roder_durable::payload::PayloadStorage;
+
+    let id = Uuid::new_v4().to_string();
+    let pg = PostgresStore::connect(url).await?;
+    let mut input = request();
+    input.metadata = json!({"extra":[false,null,{"key":"test"}]});
+    pg.start_for(&id, &id, input.clone()).await?;
+    assert!(pg.archive_closed(&id, &id, &objects, Zstd1).await.is_err());
+    for event in [tool_round(), tool_result(), Event::Failed("closed".into())] {
+        let job = pg.claim(30).await?.unwrap();
+        pg.complete(&job.lease, event).await?;
+    }
+    let before = pg.status(&id).await?;
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("roder"), b"block writes")?;
+    let broken = PayloadStorage::Objects(std::sync::Arc::new(
+        object_store::local::LocalFileSystem::new_with_prefix(dir.path())?,
+    ));
+    assert!(pg.archive_closed(&id, &id, &broken, Zstd1).await.is_err());
+    assert!(pg.fetch_archive(&id, &id, &objects).await.is_err());
+    let (a, b) = tokio::try_join!(
+        pg.archive_closed(&id, &id, &objects, Zstd1),
+        pg.archive_closed(&id, &id, &objects, Zstd1)
+    )?;
+    assert_ne!(a, b);
+    assert!(!pg.archive_closed(&id, &id, &objects, Zstd1).await?);
+    let reopened = PostgresStore::connect(url).await?;
+    assert!(
+        reopened
+            .fetch_archive("wrong", &id, &objects)
+            .await
+            .is_err()
+    );
+    let window = reopened.fetch_archive(&id, &id, &objects).await?;
+    assert_eq!(window.request.metadata, input.metadata);
+    assert_eq!(window.request.transcript.len(), 3);
+    assert!(
+        matches!(window.request.transcript.last(), Some(TranscriptItem::ToolResult(r)) if r.result == "found\nsecond line")
+    );
+    assert_eq!(window.state, before.state);
+    assert_eq!(reopened.status(&id).await?.state, before.state);
+    let bill = reopened.settle_cpu(&id, "after", 1).await?;
+    assert_eq!((bill.transitions, bill.cpu_ns), (3, before.cpu_ns));
+    assert!(reopened.claim(30).await?.is_none());
     Ok(())
 }
