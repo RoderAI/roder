@@ -74,7 +74,15 @@ impl Workspace {
     }
 
     pub(super) fn split_pane(&mut self, direction: Split, w: &mut Window, cx: &mut Context<Self>) {
-        self.split_thread(None, direction, w, cx);
+        if self
+            .tabs
+            .iter()
+            .any(|t| t.id == self.active && t.is_terminal())
+        {
+            self.new_terminal(Some(direction), w, cx);
+        } else {
+            self.split_thread(None, direction, w, cx);
+        }
     }
 
     pub(super) fn split_thread(

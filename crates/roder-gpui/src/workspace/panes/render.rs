@@ -144,6 +144,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = tab.id;
+        if let Content::Terminal { view, .. } = &tab.content {
+            if self.active == id
+                && self.focus.is_focused(window)
+                && self.switcher.is_none()
+                && !self.compact_threads()
+            {
+                window.focus(&view.read(cx).focus.clone(), cx);
+            }
+            return view.clone().into_any_element();
+        }
         if let Some(error) = &tab.error {
             return div()
                 .p_4()

@@ -137,19 +137,7 @@ impl Workspace {
     }
 
     pub(super) fn refresh_history(&mut self) {
-        let Some(tab) = self
-            .tabs
-            .iter()
-            .find(|t| t.id == self.active && t.error.is_none())
-        else {
-            return;
-        };
-        let id = tab.id;
-        tab.history_refresh.request();
-        let project = self.project_mut(tab.project_id);
-        project.history_owner = id;
-        project.loading = true;
-        project.error = None;
+        self.refresh_project_history(self.active_project_id());
     }
 
     pub(super) fn watch_history(

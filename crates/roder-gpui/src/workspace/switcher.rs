@@ -53,6 +53,7 @@ enum Choice {
     Accounts,
     Commands,
     Split(panes::Split),
+    Terminal,
     Browse,
     Project(Target),
     Folder,
@@ -336,7 +337,7 @@ impl Workspace {
                 match saved {
                     Ok(()) => {
                         for tab in &self.tabs {
-                            let _ = tab.input.send(NativeInput::SetTheme(theme.id.clone()));
+                            tab.send(NativeInput::SetTheme(theme.id.clone()));
                         }
                     }
                     Err(error) => {
@@ -368,6 +369,7 @@ impl Workspace {
                 cx.notify();
             }
             Choice::Split(direction) => self.split_pane(direction, w, cx),
+            Choice::Terminal => self.new_terminal(None, w, cx),
             Choice::Accounts => {
                 self.send(NativeInput::Accounts);
                 w.focus(&self.focus, cx);
@@ -470,6 +472,10 @@ impl Switcher {
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
+            }
+            if "new terminal".contains(q) || q == "shell" {
+                rows.push((Choice::Terminal, "New Terminal".into(), "Ctrl+`".into()));
+                suggest_host = false;
             }
             for (direction, name, keys) in [
                 (

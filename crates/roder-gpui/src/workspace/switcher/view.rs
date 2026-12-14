@@ -65,6 +65,9 @@ impl Workspace {
                 Choice::Update { .. } => Icon::Refresh,
                 Choice::Theme(_) if current => Icon::Check,
                 Choice::Tab(_) if current && matches!(s.page, Page::Active(_)) => Icon::Check,
+                Choice::Tab(id) if self.tabs.iter().any(|t| t.id == *id && t.is_terminal()) => {
+                    Icon::Terminal
+                }
                 Choice::Themes | Choice::Theme(_) => Icon::Theme,
                 Choice::Project(t) if self.bookmarks.contains(t) => Icon::Bookmark,
                 Choice::Restore(..)
@@ -76,6 +79,7 @@ impl Workspace {
                 Choice::Accounts => Icon::Account,
                 Choice::Commands => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
+                Choice::Terminal => Icon::Terminal,
                 Choice::Split(panes::Split::Down) => Icon::SplitDown,
                 Choice::Sandboxes | Choice::Compute(_) | Choice::Boat(boat::Action::List) => {
                     Icon::Sandbox

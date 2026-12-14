@@ -12,7 +12,10 @@ fn attached(id: usize, project: &Project) -> Tab {
         id,
         project_id: project.id,
         host: host.clone(),
-        history_refresh: Default::default(),
+        content: crate::workspace::Content::Chat {
+            refresh: Default::default(),
+            input: mpsc::unbounded_channel().0,
+        },
         frame: None,
         error: None,
         history: Default::default(),
@@ -20,7 +23,6 @@ fn attached(id: usize, project: &Project) -> Tab {
         chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
         disclosures: Default::default(),
         surfaces: Default::default(),
-        input: mpsc::unbounded_channel().0,
         effort: Default::default(),
         restoring_draft: false,
         saved: Some(SavedTab {

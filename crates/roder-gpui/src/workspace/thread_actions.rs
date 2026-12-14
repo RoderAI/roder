@@ -122,7 +122,10 @@ impl Workspace {
         }) else {
             return Self::action_error("Open a thread on this backend and try again.", w, cx);
         };
-        let worker = tab.history_refresh.clone();
+        let Content::Chat { refresh, .. } = &tab.content else {
+            return;
+        };
+        let worker = refresh.clone();
         if !self.pending_threads.insert((id, item.key.clone())) {
             return;
         }
@@ -154,16 +157,24 @@ impl Workspace {
     }
 
     pub(super) fn refresh_project(&mut self, target: &Target) {
-        if let Some(p) = self.projects.iter_mut().find(|p| &p.target == target)
+        if let Some(p) = self.projects.iter().find(|p| &p.target == target) {
+            self.refresh_project_history(p.id);
+        }
+    }
+
+    pub(super) fn refresh_project_history(&mut self, id: usize) {
+        if let Some(p) = self.projects.iter_mut().find(|p| p.id == id)
             && let Some(tab) = self
                 .tabs
                 .iter()
-                .find(|t| t.id == p.selected && t.error.is_none())
+                .filter(|t| t.project_id == id && !t.is_terminal() && t.error.is_none())
+                .min_by_key(|t| t.id != p.selected)
+            && let Content::Chat { refresh, .. } = &tab.content
         {
             p.history_owner = tab.id;
             p.loading = true;
             p.error = None;
-            tab.history_refresh.request();
+            refresh.request();
         }
     }
 
@@ -179,7 +190,7 @@ impl Workspace {
         if let Some(project) = self.projects.iter_mut().find(|p| &p.target == target) {
             for tab in &self.tabs {
                 if tab.project_id == project.id && ThreadKey::for_tab(tab).as_ref() == Some(key) {
-                    let _ = tab.input.send(NativeInput::ThreadRenamed {
+                    tab.send(NativeInput::ThreadRenamed {
                         backend: backend.into(),
                         thread: thread.into(),
                         title: title.clone(),

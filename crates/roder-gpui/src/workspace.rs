@@ -14,6 +14,7 @@ mod sidebar;
 mod surfaces;
 mod switcher;
 mod tabs;
+mod terminal;
 mod thread_actions;
 mod transcript;
 mod welcome;
@@ -30,13 +31,23 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 pub(crate) use transcript::{History, Jump, RowContext};
 
+enum Content {
+    Chat {
+        input: mpsc::UnboundedSender<NativeInput>,
+        refresh: roder_tui::NativeThreadRefresh,
+    },
+    Terminal {
+        view: Entity<terminal::Terminal>,
+        title: String,
+    },
+}
+
 struct Tab {
     effort: effort::EffortState,
     id: usize,
     project_id: usize,
-    history_refresh: roder_tui::NativeThreadRefresh,
+    content: Content,
     host: Option<String>,
-    input: mpsc::UnboundedSender<NativeInput>,
     frame: Option<Arc<NativeViewState>>,
     error: Option<String>,
     history: History,
@@ -112,7 +123,7 @@ impl Workspace {
         cx.observe_window_appearance(window, |app, window, _| {
             let dark = system_dark(window);
             for tab in &app.tabs {
-                let _ = tab.input.send(NativeInput::SystemAppearance { dark });
+                tab.send(NativeInput::SystemAppearance { dark });
             }
         })
         .detach();
@@ -272,25 +283,16 @@ impl Workspace {
         };
         let (history_refresh, history) = surface.thread_history();
         self.watch_history(id, history, cx);
-        self.tabs.push(Tab {
-            effort: Default::default(),
+        self.tabs.push(Tab::new(
             id,
             project_id,
-            history_refresh,
-            host: host.clone(),
-            input: port.input,
-            frame: None,
-            error: None,
-            disclosures: Default::default(),
-            surfaces: Default::default(),
-            history: Default::default(),
-            palette_scroll: Default::default(),
-            chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
-            restoring_draft: saved
-                .as_ref()
-                .is_some_and(|s| !s.draft.is_empty() || !s.images.is_empty()),
-            saved: saved.clone(),
-        });
+            host.clone(),
+            saved.clone(),
+            Content::Chat {
+                input: port.input,
+                refresh: history_refresh,
+            },
+        ));
         self.select_thread(id);
         let args = self.args.clone();
         let handle = self.runtime.clone();
@@ -375,7 +377,7 @@ impl Workspace {
                                     && f.composer.is_empty()
                                     && changed_session
                                 {
-                                    let _ = tab.input.send(NativeInput::RestoreDraft {
+                                    tab.send(NativeInput::RestoreDraft {
                                         thread: saved.thread.clone(),
                                         text: saved.draft.clone(),
                                         paths: saved.images.clone(),
@@ -484,7 +486,7 @@ impl Workspace {
 
     pub(crate) fn send_to(&self, id: usize, event: NativeInput) {
         if let Some(tab) = self.tabs.iter().find(|t| t.id == id) {
-            let _ = tab.input.send(event);
+            tab.send(event);
         }
     }
     pub(crate) fn event(&self, event: Event) {
