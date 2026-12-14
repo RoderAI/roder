@@ -259,6 +259,9 @@ impl Workspace {
                     c,
                 )
             })
+            .when(open.is_some_and(Tab::is_terminal), |d| {
+                d.child(Icon::Terminal.draw(ink).size(px(14.)))
+            })
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .when(working && !matches!(alert, Some(Alert::Request(_))), |d| {
                 d.child(crate::workspace::activity::Activity(ink))
@@ -336,8 +339,14 @@ impl Workspace {
                 button(
                     ("close-thread", id),
                     Icon::Close,
-                    "Close thread",
-                    if active {
+                    if tab.is_terminal() {
+                        "Close terminal"
+                    } else {
+                        "Close thread"
+                    },
+                    if tab.is_terminal() {
+                        "End terminal session"
+                    } else if active {
                         crate::input::shortcut("Close thread (⌘W)", "Close thread (Ctrl+W)")
                     } else {
                         "Close thread"

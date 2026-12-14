@@ -158,7 +158,10 @@ impl Render for Workspace {
             .flex_col()
             .text_color(colors.ink)
             .when(
-                !field_focused && self.switcher.is_none() && !modal_threads,
+                !field_focused
+                    && self.switcher.is_none()
+                    && !modal_threads
+                    && !tab.is_some_and(Tab::is_terminal),
                 |d| d.track_focus(&self.focus),
             )
             .on_action(
@@ -181,6 +184,7 @@ impl Render for Workspace {
             .when(
                 self.switcher.is_none()
                     && !modal_threads
+                    && !tab.is_some_and(Tab::is_terminal)
                     && tab.and_then(|t| t.frame.as_ref()?.composer_picker()) != Some("effort"),
                 |d| d.child(input),
             )

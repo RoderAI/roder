@@ -192,6 +192,31 @@ impl Workspace {
     }
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if self.switcher.is_none()
+            && !self.compact_threads()
+            && k.modifiers.control
+            && !k.modifiers.platform
+            && !k.modifiers.alt
+            && matches!(k.key.as_str(), "`" | "grave" | "~")
+        {
+            self.new_terminal(k.modifiers.shift.then_some(panes::Split::Right), w, cx);
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
+        if self
+            .tabs
+            .iter()
+            .any(|t| t.id == self.active && matches!(&t.content, Content::Terminal { view, .. } if view.read(cx).focus.is_focused(w)))
+            && !k.modifiers.platform
+        {
+            if k.modifiers.control && k.modifiers.shift && k.key == "p" {
+                self.open_active_threads(w, cx);
+                cx.stop_propagation();
+                w.prevent_default();
+            }
+            return;
+        }
         // Workspace shortcuts work in the drawer. Other keys cannot reach the
         // covered composer, even when no drawer action is bound to the key.
         if self.navigation(k, w, cx) || self.compact_threads() {

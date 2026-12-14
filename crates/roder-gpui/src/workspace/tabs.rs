@@ -11,7 +11,52 @@ use crate::theme::ChromeColors;
 use crate::typography;
 
 impl Tab {
+    pub(super) fn new(
+        id: usize,
+        project_id: usize,
+        host: Option<String>,
+        saved: Option<SavedTab>,
+        content: Content,
+    ) -> Self {
+        Self {
+            id,
+            project_id,
+            host,
+            content,
+            effort: Default::default(),
+            frame: None,
+            error: None,
+            disclosures: Default::default(),
+            surfaces: Default::default(),
+            history: Default::default(),
+            palette_scroll: Default::default(),
+            chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
+            restoring_draft: saved
+                .as_ref()
+                .is_some_and(|s| !s.draft.is_empty() || !s.images.is_empty()),
+            saved,
+        }
+    }
+
+    pub(super) fn is_terminal(&self) -> bool {
+        matches!(self.content, Content::Terminal { .. })
+    }
+
+    pub(super) fn input(&self) -> Option<&mpsc::UnboundedSender<NativeInput>> {
+        match &self.content {
+            Content::Chat { input, .. } => Some(input),
+            Content::Terminal { .. } => None,
+        }
+    }
+
+    pub(super) fn send(&self, event: NativeInput) -> bool {
+        self.input().is_some_and(|input| input.send(event).is_ok())
+    }
+
     pub(super) fn title(&self) -> String {
+        if let Content::Terminal { title, .. } = &self.content {
+            return title.clone();
+        }
         if self.error.is_some() {
             return "Connection failed".into();
         }
@@ -126,6 +171,7 @@ impl Workspace {
             - px(crate::titlebar::leading_inset(window.is_fullscreen()))
             - px(if fps { 76. } else { 0. })
             - self.titlebar.group_padding() * 4.;
+        let available = available - px(28.);
         let splits = available >= px(385.)
             && !self
                 .projects
@@ -167,6 +213,16 @@ impl Workspace {
             .titlebar
             .group(c)
             .when(splits, |bar| bar.child(self.split_buttons(c, cx)))
+            .child(
+                button(
+                    "terminal",
+                    Icon::Terminal,
+                    "New terminal",
+                    "New terminal (Ctrl+`)",
+                    c,
+                )
+                .on_click(cx.listener(|app, _, w, cx| app.new_terminal(None, w, cx))),
+            )
             .when(new_tab, |bar| {
                 bar.child(
                     button(
@@ -232,7 +288,7 @@ impl Workspace {
             .child(navigation)
             .child(strip)
             .when(fps, |bar| bar.child(super::fps::badge(c, window, cx)))
-            .when(splits || new_tab || !compact, |bar| bar.child(actions))
+            .child(actions)
             .children(controls.right);
         self.titlebar.wrap(controls, c)
     }

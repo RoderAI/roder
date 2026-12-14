@@ -70,7 +70,9 @@ fn working(tab: &Tab) -> bool {
 }
 
 pub(in crate::workspace) fn status(tab: &Tab) -> &'static str {
-    if tab.error.is_some() {
+    if tab.is_terminal() {
+        "Terminal"
+    } else if tab.error.is_some() {
         "Offline"
     } else if let Some(alert) = tab.alert() {
         alert.label()

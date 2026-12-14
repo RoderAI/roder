@@ -32,7 +32,8 @@ impl Workspace {
             .tabs
             .iter()
             .find(|t| t.id == self.active)
-            .map(|t| t.input.clone())
+            .and_then(Tab::input)
+            .cloned()
         else {
             return;
         };

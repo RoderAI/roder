@@ -113,6 +113,29 @@ app servers do not run the updater. To verify update checks with a temporary
 copy of a current build, run `python3 e2e/gpui_updates.py "bin/Roder Flash.app"`.
 This test needs cua-driver and access to the public GitHub API.
 
+## Integrated terminal
+
+Click **>_** in the title bar, press **Ctrl+`**, or choose **New Terminal**
+from **⌘K**. Use **Ctrl+Shift+`** to open a terminal to the right of a chat.
+Terminals are ordinary workspace tabs. Select one in the sidebar, split it
+with **⌘D** or **⇧⌘D**, drag its pane grip, or zoom it with **⇧⌘Return**.
+Switching away keeps the shell running. Closing the tab, project or window
+ends the session. Flash does not restart processes on relaunch.
+
+Local sessions start in the project folder. OpenSSH projects use a separate
+interactive SSH session with the project's host and path. Boat and ComputeSDK
+projects do not support the integrated terminal.
+
+The terminal uses Alacritty's Rust engine and a PTY. Scroll through up to
+20,000 history lines with the wheel or **Shift+Page Up/Down**. Drag to select,
+double-click a word or triple-click a line. Hold **Shift** to select when a
+terminal program captures the mouse. Use **⌘C/V** to copy/paste, **⌘F** to
+find text and **⌘+/−/0** to adjust or reset text size. On Linux and Windows,
+use **Ctrl+Shift** instead of **⌘** for those terminal actions.
+
+**Ctrl+C**, **Ctrl+D** and **Ctrl+P** go to the foreground program. Use
+**Ctrl+Shift+P** to switch between open tabs while the terminal has focus.
+
 ## Projects and threads
 
 **⌘K** opens a search palette over the current workspace. Your conversation,
@@ -138,7 +161,7 @@ icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
 right-click any tab to bookmark, move or close it without switching to it.
 
 To work on two threads side by side, choose **Split Right** (**⌘D**).
-Choose **Split Down** (**⇧⌘D**) to stack them. Each split opens a new thread
+Choose **Split Down** (**⇧⌘D**) to stack them. Splitting a chat opens a new thread
 in the same project. Both actions are also in **⌘K**. Pick a thread from the sidebar to show it in the
 focused pane. If it is already visible, Flash focuses its pane.
 
@@ -265,7 +288,7 @@ The **Plan** header shows how many steps are complete. Click it or press
 Set a thread objective with `/goal`. It stays pinned above the draft; hover
 over it for the full text, usage and available commands. `/goal clear` removes it.
 
-**Ctrl+P** opens a thread-only switcher across all projects in this window,
+**Ctrl+P** switches between open threads and terminals across projects in this window,
 including SSH projects. Type part of a thread title, project, path or status.
 Requests and running threads come first, and the current thread appears last.
 Use **↑/↓** or **Tab** to highlight, **Return** to switch, and **Esc** to cancel.

@@ -231,13 +231,9 @@ impl Tab {
         {
             return;
         }
-        if self
-            .input
-            .send(NativeInput::MoreHistory {
-                thread: f.thread_id.clone(),
-            })
-            .is_ok()
-        {
+        if self.send(NativeInput::MoreHistory {
+            thread: f.thread_id.clone(),
+        }) {
             self.history.warmed = true;
             self.history.requested = Some(f.history_revision);
         }
