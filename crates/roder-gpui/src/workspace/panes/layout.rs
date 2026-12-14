@@ -71,6 +71,27 @@ impl Layout {
         }
     }
 
+    /// Move threads between slots without changing any split or divider.
+    pub(super) fn swap(&mut self, a: usize, b: usize) -> bool {
+        if a == b || !self.contains(a) || !self.contains(b) {
+            return false;
+        }
+        fn exchange(tree: &mut Layout, a: usize, b: usize) {
+            match tree {
+                Layout::Leaf(id) if *id == a => *id = b,
+                Layout::Leaf(id) if *id == b => *id = a,
+                Layout::Leaf(_) => {}
+                Layout::Pair { children, .. } => {
+                    for child in children.iter_mut() {
+                        exchange(child, a, b);
+                    }
+                }
+            }
+        }
+        exchange(self, a, b);
+        true
+    }
+
     pub(crate) fn replace(&mut self, old: usize, new: usize) {
         if !self.contains(new)
             && let Some(leaf) = self.leaf_mut(old)

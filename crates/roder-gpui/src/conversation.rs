@@ -36,6 +36,7 @@ pub(crate) struct Viewport<'a> {
     pub rail_inset: Pixels,
     pub width: Pixels,
     pub height: Pixels,
+    pub split: bool,
     pub active: bool,
     pub tab: usize,
 }
@@ -155,35 +156,6 @@ pub(crate) fn conversation(
     }
     let tab = viewport.tab;
     let short = viewport.short();
-    let mut input = div()
-        .id("composer")
-        .on_drop(cx.listener(move |app, path: &std::path::PathBuf, _, _| {
-            app.send_to(tab, NativeInput::AttachFiles(vec![path.clone()]));
-        }))
-        // GPUI focuses tracked fields on mouse-down bubble. An inactive
-        // field must not take focus back after its pane was activated.
-        .when(
-            viewport.active && s.palette.is_none() && s.panel.is_none(),
-            |d| d.track_focus(focus),
-        )
-        .role(Role::TextInput)
-        .aria_label("Message")
-        .on_click(cx.listener(move |app,_,w,cx| app.focus_composer(tab,w,cx)))
-        .aria_value(s.composer.clone())
-        .cursor_text()
-        .flex()
-        .flex_col()
-        .rounded(px(22.))
-        .border_1()
-        .border_color(colors.border)
-        .bg(colors.selected)
-        .text_color(colors.selected_ink)
-        .px_2()
-        .py(px(10.))
-        .gap_2()
-        .when(short, |d| d.py(px(6.)).gap_1().rounded(px(16.)));
-
-    let tools = toolbar::actions(s, editor, colors, &viewport, cx);
     let mut footer = div()
         .flex()
         .flex_col()
@@ -220,41 +192,6 @@ pub(crate) fn conversation(
                     })),
             );
     }
-    let mut strip = div()
-        .id("attachments")
-        .max_h(viewport.attachment_limit())
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
-    let mut image_index = 0;
-    for (i, (name, path, image)) in s.attachments.iter().enumerate() {
-        let label = name.clone();
-        let caption = path.as_deref().filter(|_| *image).map_or_else(
-            || name.clone(),
-            |path| crate::images::caption(path, image_index),
-        );
-        image_index += usize::from(*image);
-        strip = strip.child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_2()
-                .when_some(path.clone().filter(|_| *image), |d, p| {
-                    d.child(crate::images::thumbnail(("attachment", i), p, 42.).w(px(42.)))
-                })
-                .child(div().flex_1().min_w_0().truncate().child(caption))
-                .child(control(("remove-image", i), "Remove").on_click(cx.listener(
-                    move |app, _, _, _| app.send(NativeInput::RemoveAttachment(i, label.clone())),
-                ))),
-        );
-    }
-    if !s.attachments.is_empty() {
-        input = input.child(strip);
-    }
-    input = input.child(crate::composer::field(
-        s, colors, accent, &viewport, editor, window, cx,
-    ));
     if s.plan_count > 0 {
         footer = footer.child(
             control("toggle-plan", format!("Plan · {} steps", s.plan_count)).on_click(cx.listener(
@@ -291,37 +228,113 @@ pub(crate) fn conversation(
                 }),
         );
     }
-    let composer = div()
-        .relative()
-        .w_full()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .child(input.child(tools).when(!s.queued.is_empty(), |d| {
-            d.shadow(vec![
-                BoxShadow::new(px(0.), px(2.), black().opacity(0.06)).blur_radius(px(18.)),
-            ])
-        }))
-        .when(
-            viewport.active
-                && !s.mentions.is_empty()
-                && editor.composition.is_none()
-                && editor.switcher.is_none(),
-            |d| {
-                d.child(mentions::popup(
-                    frame.clone(),
-                    colors,
-                    &viewport,
-                    window,
-                    cx,
-                ))
-            },
-        );
-    let composer = if s.queued.is_empty() {
-        composer
-    } else {
-        queue::stack(frame.clone(), composer, colors, &viewport, window, cx)
-    };
+    if viewport.active {
+        let mut input = div()
+            .id("composer")
+            .on_drop(cx.listener(move |app, path: &std::path::PathBuf, _, _| {
+                app.send_to(tab, NativeInput::AttachFiles(vec![path.clone()]));
+            }))
+            .when(s.palette.is_none() && s.panel.is_none(), |d| {
+                d.track_focus(focus)
+            })
+            .role(Role::TextInput)
+            .aria_label("Message")
+            .on_click(cx.listener(move |app, _, w, cx| app.focus_composer(tab, w, cx)))
+            .aria_value(s.composer.clone())
+            .cursor_text()
+            .flex()
+            .flex_col()
+            .rounded(px(22.))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.selected)
+            .text_color(colors.selected_ink)
+            .px_2()
+            .py(px(10.))
+            .gap_2()
+            .when(short, |d| d.py(px(6.)).gap_1().rounded(px(16.)));
+
+        let tools = toolbar::actions(s, editor, colors, &viewport, cx);
+        let mut strip = div()
+            .id("attachments")
+            .max_h(viewport.attachment_limit())
+            .overflow_y_scroll()
+            .flex()
+            .flex_col();
+        let mut image_index = 0;
+        for (i, (name, path, image)) in s.attachments.iter().enumerate() {
+            let label = name.clone();
+            let caption = path.as_deref().filter(|_| *image).map_or_else(
+                || name.clone(),
+                |path| crate::images::caption(path, image_index),
+            );
+            image_index += usize::from(*image);
+            strip = strip.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .when_some(path.clone().filter(|_| *image), |d, p| {
+                        d.child(crate::images::thumbnail(("attachment", i), p, 42.).w(px(42.)))
+                    })
+                    .child(div().flex_1().min_w_0().truncate().child(caption))
+                    .child(control(("remove-image", i), "Remove").on_click(cx.listener(
+                        move |app, _, _, _| {
+                            app.send(NativeInput::RemoveAttachment(i, label.clone()))
+                        },
+                    ))),
+            );
+        }
+        if !s.attachments.is_empty() {
+            input = input.child(strip);
+        }
+        input = input.child(crate::composer::field(
+            s, colors, accent, &viewport, editor, window, cx,
+        ));
+        let composer = div()
+            .relative()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(input.child(tools).when(!s.queued.is_empty(), |d| {
+                d.shadow(vec![
+                    BoxShadow::new(px(0.), px(2.), black().opacity(0.06)).blur_radius(px(18.)),
+                ])
+            }))
+            .when(
+                !s.mentions.is_empty() && editor.composition.is_none() && editor.switcher.is_none(),
+                |d| {
+                    d.child(mentions::popup(
+                        frame.clone(),
+                        colors,
+                        &viewport,
+                        window,
+                        cx,
+                    ))
+                },
+            );
+        let composer = if s.queued.is_empty() {
+            composer
+        } else {
+            queue::stack(frame.clone(), composer, colors, &viewport, window, cx)
+        };
+
+        footer = if viewport.split {
+            let reveal = Animation::new(std::time::Duration::from_millis(220))
+                .with_easing(|t| 1. - (1. - t).powi(3));
+            footer.child(
+                composer
+                    .relative()
+                    .with_animation("pane-composer", reveal, |d, t| {
+                        d.opacity(t).top(px(16. * (1. - t)))
+                    }),
+            )
+        } else {
+            footer.child(composer)
+        };
+    }
 
     div()
         .on_drop(cx.listener(move |app, paths: &ExternalPaths, _, _| {
@@ -347,7 +360,7 @@ pub(crate) fn conversation(
                 .pr(px(history::scrollbar::WIDTH))
                 .when(short, |d| d.pb_2())
                 .when(width < px(316.), |d| d.pl(px(12.)))
-                .child(footer.child(composer))
+                .child(footer)
                 .child(history::jump_gutter(scroll, colors, cx)),
         )
         .when(!s.messages.is_empty(), |d| {

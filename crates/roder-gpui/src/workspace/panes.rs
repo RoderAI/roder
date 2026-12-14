@@ -1,6 +1,7 @@
 //! A project's pane tree only owns positions. Controllers stay attached to
 //! their threads when a pane is zoomed or replaced from the sidebar.
 mod controls;
+mod drag;
 pub(super) mod layout;
 mod render;
 mod resize;
@@ -94,6 +95,7 @@ impl Workspace {
         {
             p.zoomed = !p.zoomed;
             self.resizing = None;
+            self.moving_pane = None;
             w.focus(&self.focus, cx);
             cx.notify();
         }

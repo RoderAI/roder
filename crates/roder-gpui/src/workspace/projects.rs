@@ -233,6 +233,7 @@ impl Workspace {
         let previous_project = self.active_project_id();
         let changed = self.active != id;
         self.resizing = None;
+        self.moving_pane = None;
         self.prefix = None;
         self.sidebar_cursor = None;
         self.project_menu = None;

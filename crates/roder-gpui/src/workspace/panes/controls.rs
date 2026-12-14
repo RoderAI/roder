@@ -77,15 +77,52 @@ impl Workspace {
             } else {
                 c.panel
             })
-            .child(
-                if running {
-                    Icon::Bolt
-                } else {
-                    Icon::Conversation
-                }
-                .draw(ink)
-                .size(px(14.)),
-            )
+            .when(!zoomed, |d| {
+                d.child(
+                    div()
+                        .id("move-pane")
+                        .role(Role::Button)
+                        .aria_label(format!("Drag to swap panes · {title}"))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            // A quick click can finish before the drag overlay mounts.
+                            app.moving_pane = None;
+                            app.focus_composer(id, w, cx);
+                            cx.notify();
+                        }))
+                        .size(px(24.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .cursor_grab()
+                        .hover(move |d| d.bg(c.ink.opacity(0.10)))
+                        .tooltip(move |_, cx| {
+                            cx.new(|_| Tip("Drag onto another pane to swap".into(), c))
+                                .into()
+                        })
+                        .child(Icon::Grip.draw(ink).size(px(14.)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |app, event: &MouseDownEvent, w, cx| {
+                                app.focus_composer(id, w, cx);
+                                app.moving_pane = Some(event.position);
+                                cx.notify();
+                            }),
+                        ),
+                )
+            })
+            .when(running || zoomed, |d| {
+                d.child(
+                    if running {
+                        Icon::Bolt
+                    } else {
+                        Icon::Conversation
+                    }
+                    .draw(ink)
+                    .size(px(14.)),
+                )
+            })
             .child(
                 div()
                     .id("pane-title")
