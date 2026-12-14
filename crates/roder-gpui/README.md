@@ -28,6 +28,11 @@ Run `make flash` from the repository root to build both executables. From
 your project, run `/path/to/roder/target/debug/roder flash`. Keep
 `roder-gpui` next to `roder` or put both on PATH.
 
+Flash uses the desktop’s window frame when available. On desktops that
+leave the frame to the app, the tab bar shows the configured window buttons.
+Drag empty space in the bar to move the window, double-click to maximize or
+restore, and drag an edge or corner to resize.
+
 Use **Ctrl** for **⌘**, **Alt** for **⌥** and **Shift** for **⇧** in the
 shortcuts below. **Ctrl+K** opens the workspace switcher and **Ctrl+Shift+K**
 opens thread commands. **Ctrl+A** selects the composer text. Use

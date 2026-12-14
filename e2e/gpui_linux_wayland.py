@@ -10,6 +10,46 @@ import time
 from gpui_resume import check_delivery, until
 
 
+def check_window_controls(xdo, wait_for, output):
+    # Weston positions the surface. Locate its top edge by the solid first
+    # row of Flash's default title bar, independent of the desktop offset.
+    width = int(subprocess.check_output(["xdotool", "getdisplaygeometry"]).split()[0])
+    panel = bytes.fromhex("252422")
+
+    def frame():
+        pixels = subprocess.check_output(["import", "-window", "root", "-depth", "8", "rgb:-"])
+        stride = width * 3
+        for offset in range(0, len(pixels), stride):
+            row = pixels[offset:offset + stride]
+            if row.count(panel) > 900:
+                return row.find(panel) // 3, offset // stride, row.rfind(panel) // 3 + 1
+        return None
+
+    def click(bounds, index):
+        # Weston's default layout has Close at the right, then Zoom and Minimize.
+        _, top, right = bounds
+        xdo("mousemove", str(right - 24 - index * 32), str(top + 24), "click", "1")
+
+    normal = wait_for(frame, "Flash title bar")
+    click(normal, 1)
+
+    def maximized():
+        bounds = frame()
+        if bounds and bounds[2] - bounds[0] > normal[2] - normal[0]:
+            return bounds
+        return None
+
+    enlarged = wait_for(maximized, "maximize button")
+    subprocess.run(["import", "-window", "root", output / "maximized.png"], check=True)
+    click(enlarged, 1)
+    wait_for(lambda: frame() == normal, "restore button")
+    click(normal, 2)
+    wait_for(lambda: frame() is None, "minimize button")
+    xdo("key", "super+Tab")
+    wait_for(lambda: frame() == normal, "Weston window switcher")
+    click(normal, 0)
+
+
 def run(binary, output):
     with tempfile.TemporaryDirectory(prefix="flash-wayland-") as directory:
         root = Path(directory)
@@ -60,7 +100,7 @@ def run(binary, output):
             wait_for(lambda: state()["open_sidebars"], "Wayland sidebar")
             time.sleep(0.7)
             subprocess.run(["import", "-window", "root", output / "wayland-chat.png"], check=True)
-            xdo("key", "ctrl+q")
+            check_window_controls(xdo, wait_for, output)
             assert client.wait(timeout=15) == 0
         finally:
             for proc in (client, compositor):

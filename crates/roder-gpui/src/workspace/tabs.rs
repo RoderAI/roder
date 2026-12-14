@@ -99,8 +99,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let controls = crate::titlebar::controls(window, c, cx);
         let fps = cx.has_global::<crate::app_menu::ShowFps>();
         let available = window.viewport_size().width
+            - controls.width
             - px(crate::titlebar::leading_inset(window.is_fullscreen()))
             - px(if fps { 76. } else { 0. });
         let compact = available < px(488.);
@@ -123,6 +125,7 @@ impl Workspace {
                     app.open_project(project, window, cx);
                 }
             }))
+            .children(controls.left)
             .child(self.sidebar_button(c, cx))
             .when(!tiny, |bar| {
                 bar.child(
@@ -196,6 +199,7 @@ impl Workspace {
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
                 )
             })
+            .children(controls.right)
     }
 
     fn project_tab(&self, index: usize, style: &StripStyle, cx: &Context<Self>) -> Stateful<Div> {

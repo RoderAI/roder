@@ -258,8 +258,9 @@ impl Browser {
 }
 
 impl Render for Browser {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.colors;
+        let controls = crate::titlebar::controls(window, c, cx);
         let files = self.purpose == Purpose::Attachments;
         let description = match self.selected.as_slice() {
             [] => crate::input::shortcut(
@@ -300,6 +301,7 @@ impl Render for Browser {
                     .flex()
                     .items_center()
                     .gap_1()
+                    .children(controls.left)
                     .child(
                         button(
                             "parent",
@@ -325,8 +327,10 @@ impl Render for Browser {
                         .min_w_0()
                         .flex_1()
                         .truncate()
+                        .map(|area| crate::titlebar::drag_area(area, window))
                         .text_color(c.muted),
-                    ),
+                    )
+                    .children(controls.right),
             )
             .child(div().h(px(1.)).bg(c.border))
             .when(self.items.is_empty(), |d| {
@@ -387,5 +391,6 @@ impl Render for Browser {
                             }),
                     ),
             )
+            .children(crate::titlebar::resize_edges(window))
     }
 }

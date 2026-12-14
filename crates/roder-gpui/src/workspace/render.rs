@@ -228,6 +228,7 @@ impl Render for Workspace {
                 |d| d.child(input),
             )
             .map(|root| self.project_menu_overlay(root, colors, cx))
+            .children(crate::titlebar::resize_edges(window))
     }
 }
 
