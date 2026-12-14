@@ -4,6 +4,17 @@ A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app i
 run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
 Hover over a toolbar icon to see its action.
 
+On first launch, choose **Codex**, **Claude Code**, or **Other providers**.
+If Flash can't find Claude Code, install the CLI, run `claude` to sign in,
+then select **Check again**. **Skip for now** keeps your normal startup
+settings. To start another session or revisit permissions, press ⌘K or
+Ctrl+K and search for **Set up Roder Flash**.
+
+On macOS, Accessibility and Screen Recording are optional. Select **Allow**
+for each permission you want, then approve the host macOS names in System
+Settings. Return to Flash to refresh the status. Granting access doesn't
+enable [computer use](#built-in-computer-use-on-macos) in your Roder config.
+
 Open **Accounts & providers** with ⌘K or Ctrl+K and search for “Codex”.
 Flash checks `codex login status` using Codex Desktop's bundled executable
 on Windows and macOS, then tries the local CLI. On Windows the Store app

@@ -2,6 +2,9 @@ use super::*;
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(setup) = &self.setup {
+            return self.setup_view(setup, window, cx).into_any_element();
+        }
         if let Some(p) = self.projects.iter().find(|p| p.selected == self.active) {
             let ids = if p.zoomed {
                 vec![self.active]
@@ -205,6 +208,7 @@ impl Render for Workspace {
             )
             .map(|root| self.project_menu_overlay(root, colors, window, cx))
             .children(crate::titlebar::resize_edges(window))
+            .into_any_element()
     }
 }
 

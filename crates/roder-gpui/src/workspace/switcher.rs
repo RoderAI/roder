@@ -52,6 +52,7 @@ enum Choice {
     Restore(usize, sidebar::Bookmark),
     Bookmarks,
     Accounts,
+    Setup,
     Commands,
     Split(panes::Split),
     Terminal,
@@ -292,7 +293,7 @@ impl Workspace {
             .iter()
             .any(|p| p.id == self.active_project_id() && matches!(p.target, Target::Ssh(_)))
         {
-            rows.retain(|(choice, _, _)| !matches!(choice, Choice::Accounts));
+            rows.retain(|(choice, _, _)| !matches!(choice, Choice::Accounts | Choice::Setup));
         }
         if matches!(s.page, Page::All)
             && q.contains("api")
@@ -371,6 +372,7 @@ impl Workspace {
             }
             Choice::Split(direction) => self.split_pane(direction, w, cx),
             Choice::Terminal => self.new_terminal(None, w, cx),
+            Choice::Setup => self.show_setup(w, cx),
             Choice::Accounts => {
                 self.send(NativeInput::Accounts);
                 w.focus(&self.focus, cx);
@@ -530,6 +532,24 @@ impl Switcher {
                     Choice::Accounts,
                     "Accounts & providers".into(),
                     "Codex and more ›".into(),
+                ));
+                suggest_host = false;
+            }
+            if [
+                "set up roder flash",
+                "setup",
+                "onboarding",
+                "permissions",
+                "claude code",
+                "codex",
+            ]
+            .iter()
+            .any(|term| term.contains(q))
+            {
+                rows.push((
+                    Choice::Setup,
+                    "Set up Roder Flash".into(),
+                    "New session".into(),
                 ));
                 suggest_host = false;
             }

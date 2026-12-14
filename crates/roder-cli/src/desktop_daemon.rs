@@ -43,6 +43,26 @@ pub fn desktop_workspace_dir() -> Result<PathBuf> {
     project_state_dir(&std::env::current_dir()?)
 }
 
+/// Start a new local session without inheriting a resume target or model.
+pub fn desktop_backend_args(original: &[String], backend: &str) -> Vec<String> {
+    let mut args = crate::backend_relaunch::relaunch_args(original, backend, None);
+    if backend == "roder" {
+        args.extend(["--backend".into(), backend.into()]);
+    }
+    args
+}
+
+/// Probe the same installations used by the local daemon.
+pub async fn desktop_agents() -> (bool, bool) {
+    let claude = codex::search_path(None).is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| {
+            dir.join(format!("claude{}", std::env::consts::EXE_SUFFIX))
+                .is_file()
+        })
+    });
+    (codex::detect().await.is_some(), claude)
+}
+
 fn project_state_dir(project: &Path) -> Result<PathBuf> {
     let cwd = project.canonicalize()?;
     let digest = Sha256::digest(cwd.as_os_str().as_encoded_bytes());
@@ -185,7 +205,7 @@ async fn ensure_server(
         return Ok(attached);
     }
     let mut command = Command::new(std::env::current_exe()?);
-    if dir.ends_with("codex")
+    if (dir.ends_with("codex") || dir.ends_with("claude-code"))
         && let Some(path) = codex::search_path(codex_dir)
     {
         command.env("PATH", path);
@@ -280,10 +300,7 @@ pub async fn attach_desktop_tab(
     if let Some((backend, thread, location)) = saved {
         let (current, _, _) = config(&args, &project)?;
         if current.backend.id() != backend {
-            args = crate::backend_relaunch::relaunch_args(&args, &backend, None);
-            if backend == "roder" {
-                args.extend(["--backend".into(), backend]);
-            }
+            args = desktop_backend_args(&args, &backend);
         }
         resume = Some(match location {
             roder_tui::NativeTabLocation::Thread => TuiStartup::ResumeThread(thread),
@@ -457,6 +474,17 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_backend_selection_starts_fresh_and_is_explicit() {
+        let original = ["--model", "roder/mock/mock", "resume", "old"].map(String::from);
+        for backend in ["roder", "claude-code", "codex"] {
+            assert_eq!(
+                desktop_backend_args(&original, backend),
+                ["--backend", backend]
+            );
+        }
+    }
 
     #[test]
     fn flash_project_daemon_state_uses_canonical_path() {

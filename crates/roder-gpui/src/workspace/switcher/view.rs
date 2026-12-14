@@ -129,7 +129,7 @@ impl Workspace {
                 | Choice::Draft(..)
                 | Choice::Browse => Icon::Threads,
                 Choice::Bookmarks => Icon::Bookmarks,
-                Choice::Accounts => Icon::Account,
+                Choice::Accounts | Choice::Setup => Icon::Account,
                 Choice::Commands => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
                 Choice::Terminal => Icon::Terminal,
