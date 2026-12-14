@@ -152,6 +152,12 @@ click **×** to clear it. Labels stay on this Mac across restarts and reordering
 With a tab or thread focused, press **Shift+F10** to open its menu, use
 **←** and **→** to choose a color, then press **Return** to apply or **Esc** to cancel.
 
+Right-click a thread or open **… → Work labels** to mark it **Worktree**,
+**Unmerged**, or **Unstaged**. Combine labels as needed. Hover over the row
+to read the badges. Select a checked label again to remove it, or choose
+**Clear work labels**. These are manual reminders, not live Git status:
+multiple threads can share a checkout. Color labels are independent.
+
 New projects start with the thread list closed. Use **⌘B** or the sidebar
 button to toggle it. Flash remembers the choice for each project tab when
 you switch tabs, reorder them or restart the app. Hover over the small
