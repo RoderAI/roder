@@ -138,11 +138,19 @@ pub(super) fn parse(source: &str, ink: Rgba) -> Vec<Block> {
                     doc.finish();
                 }
             }
-            Event::Start(Tag::Link { dest_url, .. }) => {
-                link = Some((doc.current.text.len(), dest_url.into_string()))
+            Event::Start(Tag::Link { dest_url, .. }) if link.is_none() => {
+                link = Some((doc.current.text.len(), dest_url.into_string(), TagEnd::Link))
             }
-            Event::End(TagEnd::Link) => {
-                if let Some((start, url)) = link.take() {
+            // Flash renders image alt text. Keep the outer destination for linked images.
+            Event::Start(Tag::Image { dest_url, .. }) if link.is_none() => {
+                link = Some((
+                    doc.current.text.len(),
+                    dest_url.into_string(),
+                    TagEnd::Image,
+                ))
+            }
+            Event::End(end @ (TagEnd::Link | TagEnd::Image)) => {
+                if let Some((start, url, _)) = link.take_if(|(_, _, expected)| *expected == end) {
                     doc.current.finish_link(start, url);
                 }
             }
