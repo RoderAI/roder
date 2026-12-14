@@ -1,3 +1,9 @@
+## 0.1.59 (2026-12-14)
+
+### Fixes
+
+- Give the Flash bookmark picker a Frost finish with softer selection and larger project paths.
+
 ## 0.1.58 (2026-12-14)
 
 ### Fixes
