@@ -7,7 +7,7 @@ use roder_api::discovery::{
     DiscoveryPromotionRecord, DiscoveryPromotionState, DiscoverySourceKind,
 };
 use roder_api::extension::ExtensionRegistryBuilder;
-use roder_api::skills::{SkillActivationState, SkillDescriptor, SkillExposure, SkillSource};
+use roder_api::skills::{Skill, SkillActivationState, SkillDescriptor, SkillExposure, SkillSource};
 use roder_api::subagents::{
     SubagentDefinition, SubagentDispatcher, SubagentPermissionMode, SubagentRequest, SubagentResult,
 };
@@ -264,11 +264,15 @@ fn skills_are_grouped_with_enabled_and_exposure_state() {
         .expect("review skill");
     assert_eq!(review.status, DiscoveryItemStatus::Disabled);
     assert!(review.tags.contains(&"global".to_string()));
-    assert!(
-        root.join("catalog")
-            .join(commit.schema.as_ref().unwrap().uri.as_str())
-            .exists()
-    );
+    let read = |item: &roder_api::discovery::DiscoveryCatalogItem| {
+        fs::read_to_string(
+            root.join("catalog")
+                .join(&item.schema.as_ref().unwrap().uri),
+        )
+        .unwrap()
+    };
+    assert!(read(commit).contains("Load commit instructions"));
+    assert!(!read(review).contains("Load review instructions"));
 }
 
 fn workflow_item(
@@ -308,19 +312,22 @@ fn skill_descriptor(
     source: SkillSource,
     activation: SkillActivationState,
     exposure: SkillExposure,
-) -> SkillDescriptor {
-    SkillDescriptor {
-        id: path.to_string(),
-        name: name.to_string(),
-        canonical_path: path.to_string(),
-        source,
-        exposure,
-        activation,
-        description: format!("{name} skill"),
-        short_description: None,
-        experimental: false,
-        diagnostics: Vec::new(),
-        agent_metadata: None,
+) -> Skill {
+    Skill {
+        body: format!("Load {name} instructions"),
+        descriptor: SkillDescriptor {
+            id: path.to_string(),
+            name: name.to_string(),
+            canonical_path: path.to_string(),
+            source,
+            exposure,
+            activation,
+            description: format!("{name} skill"),
+            short_description: None,
+            experimental: false,
+            diagnostics: Vec::new(),
+            agent_metadata: None,
+        },
     }
 }
 

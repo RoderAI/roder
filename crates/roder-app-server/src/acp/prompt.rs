@@ -37,6 +37,7 @@ impl<C: AppClient> AcpAdapter<C> {
                     model: None,
                     reasoning: None,
                     service_tier: None,
+                    supports_a2ui: false,
                     developer_context: None,
                     mcp_auth_token: None,
                     policy_mode: None,

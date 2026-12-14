@@ -349,7 +349,8 @@ only. Flash draws up to 48 unstacked bar values and displays other chart
 types or larger series as tables.
 
 Replies can include interactive [A2UI 1.0 cards](../roder-a2ui/README.md)
-in `a2ui` fences. Adjust fields directly in a card. A button that requests
+in `a2ui` fences. Flash’s system prompt points the Roder agent to the built-in
+`$flash-a2ui` skill for chart and card examples on demand. Adjust fields directly in a card. A button that requests
 an agent action inserts its message and selected context into the composer
 for review. Only sending the draft starts a turn. Unsupported blocks stay
 visible as copyable code.

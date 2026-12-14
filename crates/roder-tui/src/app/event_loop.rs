@@ -96,14 +96,8 @@ where
         mut surface: surface::Surface<'_>,
         options: TuiRunOptions,
     ) -> anyhow::Result<()> {
-        // External backends own their prompt format. Terminal-backed agents
-        // explicitly reject developerContext on turn/start.
-        self.surface_context = match &surface {
-            surface::Surface::Native(host) if self.agent_backend == AgentBackendChoice::Roder => {
-                host.developer_context
-            }
-            _ => None,
-        };
+        self.supports_a2ui =
+            matches!(&surface, surface::Surface::Native(host) if host.supports_a2ui);
         self.resume_browser_pairing().await;
         for warning in std::mem::take(&mut self.startup_warnings) {
             self.push_event(warning);

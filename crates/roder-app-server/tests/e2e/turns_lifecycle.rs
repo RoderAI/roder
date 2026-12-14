@@ -275,6 +275,7 @@ async fn runtime_drain_interrupts_pending_turn_and_reports_clean() {
             input: text_input("must not start while runtime is quiescing"),
             prompt: None,
             service_tier: None,
+            supports_a2ui: false,
             developer_context: None,
             mcp_auth_token: None,
             model_provider: None,

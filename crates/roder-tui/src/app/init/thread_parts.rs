@@ -159,7 +159,7 @@ impl<C: AppClient> TuiApp<C> {
             welcome: welcome::Welcome::default(),
             show_event_log: false,
             show_palette: false,
-            surface_context: None,
+            supports_a2ui: false,
             native_models: Default::default(),
             palette_entries: Vec::new(),
             palette_query: String::new(),
