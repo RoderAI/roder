@@ -1,3 +1,9 @@
+## 0.1.38 (2026-12-14)
+
+### Fixes
+
+- Prevent background commands from flashing console windows in Flash on Windows 11 24H2 and newer.
+
 ## 0.1.37 (2026-12-14)
 
 ### Fixes
