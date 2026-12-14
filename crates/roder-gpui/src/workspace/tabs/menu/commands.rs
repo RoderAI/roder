@@ -69,11 +69,23 @@ impl Command {
                     "Bookmark"
                 },
                 None,
-                "⇧⌘B",
+                crate::input::shortcut("⇧⌘B", "Ctrl+Shift+B"),
             ),
-            Left => ("Move Tab Left", None, "⌥⌘["),
-            Right => ("Move Tab Right", None, "⌥⌘]"),
-            Close => ("Close Tab", None, "⇧⌘W"),
+            Left => (
+                "Move Tab Left",
+                None,
+                crate::input::shortcut("⌥⌘[", "Ctrl+Alt+["),
+            ),
+            Right => (
+                "Move Tab Right",
+                None,
+                crate::input::shortcut("⌥⌘]", "Ctrl+Alt+]"),
+            ),
+            Close => (
+                "Close Tab",
+                None,
+                crate::input::shortcut("⇧⌘W", "Ctrl+Shift+W"),
+            ),
             Rename => ("Rename", Some(Icon::Pencil), "R"),
             Fork => ("Fork", Some(Icon::Fork), ""),
             Copy => ("Copy", Some(Icon::Copy), ""),

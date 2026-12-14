@@ -121,6 +121,13 @@ impl TimelineState {
                 ShellOutput(t) => ("Output", t.clone(), None),
                 System(t) => ("System", t.clone(), None),
                 Tool(_) => ("Tool", String::new(), None),
+                // Some streaming providers omit usage. A completed answer
+                // with no reported counts should only show its elapsed time.
+                TurnCompleted(t) if t.input_tokens == 0 && t.output_tokens == 0 => (
+                    "Turn",
+                    format!("Completed in {:.1}s", t.elapsed.as_secs_f32()),
+                    None,
+                ),
                 TurnCompleted(t) => (
                     "Turn",
                     format!(

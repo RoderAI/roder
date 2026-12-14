@@ -190,7 +190,7 @@ impl Renderer<'_> {
                             if matches!(k.key.as_str(), "enter" | "escape" |
                                 "delete" | "backspace" | "home" | "end" | "up" |
                                 "down" | "left" | "right" | "pageup" | "pagedown")
-                                || (k.modifiers.platform && matches!(k.key.as_str(), "a" | "v" | "x" | "c" | "z"))
+                                || (k.modifiers.secondary(cx) && matches!(k.key.as_str(), "a" | "v" | "x" | "c" | "z"))
                             {
                                 cx.stop_propagation();
                             }

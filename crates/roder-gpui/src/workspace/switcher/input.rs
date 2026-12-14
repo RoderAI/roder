@@ -4,8 +4,8 @@ use super::*;
 impl Switcher {
     pub(super) fn edit_key(&mut self, k: &Keystroke, cx: &mut Context<Workspace>) -> bool {
         match k.key.as_str() {
-            "a" if k.modifiers.platform => self.selection = 0..self.query.len(),
-            "v" if k.modifiers.platform => {
+            "a" if k.modifiers.secondary(cx) => self.selection = 0..self.query.len(),
+            "v" if k.modifiers.secondary(cx) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
                     self.replace(None, &text);
                 }

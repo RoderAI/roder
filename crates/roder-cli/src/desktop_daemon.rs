@@ -376,8 +376,20 @@ async fn run_tab<C: roder_app_server::AppClient>(
     Ok(app.requested_backend_switch().cloned())
 }
 
+pub(crate) fn require_display() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    anyhow::ensure!(
+        ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty())),
+        "Roder Flash needs a graphical desktop. Launch it from an X11 or Wayland session."
+    );
+    Ok(())
+}
+
 /// Open the native client in the caller's working directory.
 pub(crate) fn open_window(args: &[String]) -> Result<()> {
+    require_display()?;
     let sibling = std::env::current_exe()?
         .with_file_name(format!("roder-gpui{}", std::env::consts::EXE_SUFFIX));
     let mut paths = vec![sibling];
@@ -397,9 +409,7 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
-    anyhow::bail!(
-        "Install Roder Flash.app or place roder-gpui on PATH to open the native workspace"
-    )
+    anyhow::bail!("Install Roder Flash or place roder-gpui on PATH to open the native workspace")
 }
 
 #[cfg(test)]

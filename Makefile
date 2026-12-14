@@ -100,10 +100,15 @@ build: ensure-sccache prune-incremental
 
 # Package the local macOS GUI with app-servers for all supported SSH hosts.
 flash:
+ifeq ($(shell uname -s),Linux)
+	$(CARGO) build --locked --target-dir "$(CARGO_TARGET_DIR)" -p roder-gpui --bin roder-gpui -p roder --bin roder
+	@echo "Run $(CARGO_DEBUG_BIN) flash from your project"
+else
 	@test "$$(uname -s)" = Darwin || { echo 'make flash requires macOS' >&2; exit 1; }
 	python3 -B scripts/test_finish_flash_build.py
 	mise -C "$(CURDIR)" exec zig@0.14.1 aqua:rust-cross/cargo-zigbuild@0.23.3 -- \
 		env -u RUSTC_WRAPPER bash scripts/build-flash.sh "$(CARGO_TARGET_DIR)"
+endif
 
 # Use install-fast for repeated local installs: less optimization, incremental rebuilds.
 install: INSTALL_PROFILE := release

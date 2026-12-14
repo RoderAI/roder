@@ -65,6 +65,9 @@ For repeated local installs, use `make install-fast`. It installs to the same
 location but uses a separate incremental build with less optimization. The
 first build populates its own cache. Use `make install` for a release build.
 
+On Linux, run `make flash` to build the native workspace and CLI. Launch
+`target/debug/roder flash` in an X11 or Wayland session. See the [Linux setup](crates/roder-gpui/README.md#linux).
+
 On macOS, run `make flash` to build the signed local app bundle with SSH helpers
 for Mac and Linux on ARM64 and x86-64. Install mise and the Xcode command line
 tools first. Mise provides the pinned Rust, Python, Mr. Boxington, Zig, and
@@ -75,7 +78,7 @@ For development, run `mise install` to set up the toolchain and `mise run rust:t
 
 To build the CLI with Mr. Boxington instead of sccache, run
 `mise exec -- env -u RUSTC_WRAPPER mbx build -p roder --bin roder`.
-`make flash` and `make install` use Mr. Boxington; `make build` uses sccache.
+On macOS, `make flash` and `make install` use Mr. Boxington; `make build` uses sccache.
 
 ## License
 

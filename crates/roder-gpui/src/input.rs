@@ -48,3 +48,11 @@ pub fn key(k: &Keystroke, kind: KeyEventKind) -> Option<Event> {
     };
     Some(Event::Key(KeyEvent::new_with_kind(code, mods, kind)))
 }
+
+pub(crate) fn shortcut(mac: &'static str, other: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    }
+}

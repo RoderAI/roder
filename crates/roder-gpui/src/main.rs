@@ -91,39 +91,74 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     let handle = runtime.handle().clone();
+    run_workspace(move |cx: &mut App| {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        updates::start(handle.clone(), cx);
+        path_picker::init(cx);
+        app_menu::install(cx);
+        shutdown::install(cx);
+        // Allow native UI tests to target their own window without
+        // taking keyboard focus from another application.
+        let focus = std::env::var_os("RODER_FLASH_BACKGROUND").is_none();
+        let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
+        let opening = cx.open_window(
+            WindowOptions {
+                focus,
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(titlebar::options()),
+                ..Default::default()
+            },
+            move |window, cx| {
+                cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
+            },
+        );
+        cx.spawn(async move |cx| {
+            if let Err(err) = opening.await {
+                eprintln!("Could not open the Flash workspace: {err}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+        if focus {
+            cx.activate(true);
+        }
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_workspace(open: impl FnOnce(&mut App) + 'static) -> anyhow::Result<()> {
     gpui_platform::application()
         .with_quit_mode(gpui::QuitMode::Explicit)
-        .run(move |cx: &mut App| {
-            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            updates::start(handle.clone(), cx);
-            path_picker::init(cx);
-            app_menu::install(cx);
-            shutdown::install(cx);
-            // Allow native UI tests to target their own window without
-            // taking keyboard focus from another application.
-            let focus = std::env::var_os("RODER_FLASH_BACKGROUND").is_none();
-            let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
-            let opening = cx.open_window(
-                WindowOptions {
-                    focus,
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    titlebar: Some(titlebar::options()),
-                    ..Default::default()
-                },
-                move |window, cx| {
-                    cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
-                },
-            );
-            cx.spawn(async move |cx| {
-                if let Err(err) = opening.await {
-                    eprintln!("Could not open the Flash workspace: {err}");
+        .run(open);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn run_workspace(open: impl FnOnce(&mut App) + 'static) -> anyhow::Result<()> {
+    use gpui::{GraphicalEnvironment, WindowingModes, WindowingRequest};
+    use std::{cell::Cell, rc::Rc};
+
+    // GPUI panics on a failed initial connection. Request the display before
+    // opening any windows so a stale display address returns an ordinary error.
+    let mut environment = GraphicalEnvironment::detect();
+    environment.activation_token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    let failure = Rc::new(Cell::new(None));
+    let startup_error = failure.clone();
+    gpui_platform::linux(WindowingModes::all())
+        .with_windowing(WindowingRequest::Headless)
+        .with_quit_mode(gpui::QuitMode::Explicit)
+        .run(move |cx| {
+            let display = cx.request_windowing(WindowingRequest::Windowed(environment));
+            cx.spawn(async move |cx| match display.await {
+                Ok(()) => cx.update(open),
+                Err(error) => {
+                    startup_error.set(Some(
+                        error.context("Could not connect Roder Flash to the Linux desktop"),
+                    ));
                     cx.update(|cx| cx.quit());
                 }
             })
             .detach();
-            if focus {
-                cx.activate(true);
-            }
         });
-    Ok(())
+    failure.take().map_or(Ok(()), Err)
 }

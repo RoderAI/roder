@@ -85,6 +85,20 @@ impl Render for DragPreview {
 }
 
 impl Workspace {
+    #[cfg(target_os = "linux")]
+    pub(super) fn disconnect_tabs_on_close(window: &Window, cx: &Context<Self>) {
+        // Linux can retain the workspace after a window manager close. Drop the
+        // controller senders without removing tabs from the saved session.
+        let workspace = cx.weak_entity();
+        let id = window.window_handle().window_id();
+        cx.on_window_closed(move |cx, closed| {
+            if closed == id {
+                let _ = workspace.update(cx, |app, _| app.tabs.clear());
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn move_active_project(&mut self, step: isize, cx: &mut Context<Self>) {
         self.move_project_by(self.active_project_id(), step, cx);
     }
@@ -103,8 +117,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let c = self.titlebar.colors(c);
+        let controls = crate::titlebar::controls(window, c, cx);
         let fps = cx.has_global::<crate::app_menu::ShowFps>();
         let available = window.viewport_size().width
+            - controls.width
             - px(crate::titlebar::leading_inset(window.is_fullscreen()))
             - px(if fps { 76. } else { 0. })
             - self.titlebar.group_padding() * 4.;
@@ -123,12 +139,21 @@ impl Workspace {
             .child(self.sidebar_button(c, cx))
             .when(!tiny, |bar| {
                 bar.child(
-                    control("switcher", "⌘ K")
+                    control("switcher", crate::input::shortcut("⌘ K", "Ctrl+K"))
                         .aria_label("Switch projects, threads or SSH hosts")
-                        .aria_keyshortcuts("Meta+K")
+                        .aria_keyshortcuts(crate::input::shortcut("Meta+K", "Control+K"))
                         .tooltip(move |_, cx| {
-                            cx.new(|_| Tip("Switch projects, threads or SSH hosts (⌘K)".into(), c))
-                                .into()
+                            cx.new(|_| {
+                                Tip(
+                                    crate::input::shortcut(
+                                        "Switch projects, threads or SSH hosts (⌘K)",
+                                        "Switch projects, threads or SSH hosts (Ctrl+K)",
+                                    )
+                                    .into(),
+                                    c,
+                                )
+                            })
+                            .into()
                         })
                         .text_color(c.muted)
                         .rounded_full()
@@ -142,8 +167,14 @@ impl Workspace {
             .when(splits, |bar| bar.child(self.split_buttons(c, cx)))
             .when(new_tab, |bar| {
                 bar.child(
-                    button("new-tab", Icon::Plus, "New thread", "New thread (⌘T)", c)
-                        .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
+                    button(
+                        "new-tab",
+                        Icon::Plus,
+                        "New thread",
+                        crate::input::shortcut("New thread (⌘T)", "New thread (Ctrl+T)"),
+                        c,
+                    )
+                    .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
                 )
             })
             .when(!compact, |bar| {
@@ -152,7 +183,10 @@ impl Workspace {
                         "open-folder",
                         Icon::Folder,
                         "Open Folder",
-                        "Open folder (⌘O) or drop folders on the tab bar",
+                        crate::input::shortcut(
+                            "Open folder (⌘O) or drop folders on the tab bar",
+                            "Open folder (Ctrl+O) or drop folders on the tab bar",
+                        ),
                         c,
                     )
                     .on_click(cx.listener(|app, _, w, cx| app.open_folder(w, cx))),
@@ -168,8 +202,14 @@ impl Workspace {
                     .on_click(cx.listener(|app, _, w, cx| app.open_bookmarks(w, cx))),
                 )
                 .child(
-                    button("commands", Icon::Commands, "Commands", "Commands (⌃⇧K)", c)
-                        .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
+                    button(
+                        "commands",
+                        Icon::Commands,
+                        "Commands",
+                        crate::input::shortcut("Commands (⌃⇧K)", "Commands (Ctrl+Shift+K)"),
+                        c,
+                    )
+                    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
                 )
             });
         let controls = div()
@@ -186,10 +226,12 @@ impl Workspace {
                     app.open_project(project, window, cx);
                 }
             }))
+            .children(controls.left)
             .child(navigation)
             .child(strip)
             .when(fps, |bar| bar.child(super::fps::badge(c, window, cx)))
-            .when(splits || new_tab || !compact, |bar| bar.child(actions));
+            .when(splits || new_tab || !compact, |bar| bar.child(actions))
+            .children(controls.right);
         self.titlebar.wrap(controls, c)
     }
 
@@ -214,12 +256,15 @@ impl Workspace {
             (Icon::Bookmark, "Bookmark project")
         };
         let bookmark_tip = if active {
-            format!("{action} (⇧⌘B)")
+            format!(
+                "{action} ({})",
+                crate::input::shortcut("⇧⌘B", "Ctrl+Shift+B")
+            )
         } else {
             action.into()
         };
         let close_tip = if active {
-            "Close project (⌘⇧W)"
+            crate::input::shortcut("Close project (⌘⇧W)", "Close project (Ctrl+Shift+W)")
         } else {
             "Close project"
         };
@@ -250,7 +295,7 @@ impl Workspace {
             None
         };
         if let Some(n) = number {
-            description.push_str(&format!(" · ⌘{n}"));
+            description.push_str(&format!(" · {}{n}", crate::input::shortcut("⌘", "Ctrl+")));
         }
         div()
             .id(("tab", id))
@@ -259,7 +304,12 @@ impl Workspace {
             .aria_label(label.clone())
             .aria_description(description.clone())
             .when(active && style.focused, |d| d.aria_active_descendant())
-            .when_some(number, |d, n| d.aria_keyshortcuts(format!("Meta+{n}")))
+            .when_some(number, |d, n| {
+                d.aria_keyshortcuts(format!(
+                    "{}{n}",
+                    crate::input::shortcut("Meta+", "Control+")
+                ))
+            })
             .tooltip(move |_, cx| cx.new(|_| Tip(description.clone(), c)).into())
             .group("project-tab")
             .relative()

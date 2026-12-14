@@ -230,7 +230,7 @@ impl Workspace {
                     return;
                 };
                 let selected = menu.selected;
-                if m.platform && (matches!(key, "q" | "o" | "k") || (m.shift && key == "f")) {
+                if m.secondary(cx) && (matches!(key, "q" | "o" | "k") || (m.shift && key == "f")) {
                     app.project_menu = None;
                     cx.notify();
                     return;

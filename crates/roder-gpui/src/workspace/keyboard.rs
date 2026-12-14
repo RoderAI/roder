@@ -9,6 +9,7 @@ impl Workspace {
     ) -> bool {
         let m = k.modifiers;
         let key = k.key.as_str();
+        let pane_modifier = m.platform && m.control;
         let prefix = self
             .prefix
             .take()
@@ -35,7 +36,7 @@ impl Workspace {
             self.open_switcher(w, cx);
             return true;
         }
-        if m.platform && key == "b" && !m.shift && !m.alt && !m.control {
+        if m.secondary(cx) && key == "b" && !m.shift && !m.alt && !pane_modifier {
             self.toggle_sidebar(w, cx);
             return true;
         }
@@ -70,7 +71,7 @@ impl Workspace {
                 "c" => self.new_tab(w, cx),
                 _ => return false,
             }
-        } else if m.control && key == "a" {
+        } else if m.control && key == "a" && (cfg!(target_os = "macos") || m.shift) {
             let start = std::time::Instant::now();
             self.prefix = Some(start);
             cx.notify();
@@ -86,7 +87,7 @@ impl Workspace {
             .detach();
         } else if m.control && key == "tab" {
             self.adjacent(if m.shift { -1 } else { 1 }, w, cx);
-        } else if m.platform {
+        } else if m.secondary(cx) {
             match key {
                 "t" => {
                     self.hide_compact_sidebar(w, cx);
@@ -97,11 +98,13 @@ impl Workspace {
                         self.open_thread_row(tab.id, w, cx);
                     }
                 }
-                "b" if m.shift && !m.alt && !m.control => {
+                "b" if m.shift && !m.alt && !pane_modifier => {
                     self.toggle_bookmark(self.active_project_id(), cx)
                 }
-                "b" if m.alt && !m.shift && !m.control => self.toggle_active_thread_bookmark(cx),
-                "d" if !m.alt && !m.control => {
+                "b" if m.alt && !m.shift && !pane_modifier => {
+                    self.toggle_active_thread_bookmark(cx)
+                }
+                "d" if !m.alt && !pane_modifier => {
                     let direction = if m.shift {
                         panes::Split::Down
                     } else {
@@ -109,11 +112,11 @@ impl Workspace {
                     };
                     self.split_pane(direction, w, cx);
                 }
-                "enter" if m.shift && !m.alt && !m.control => {
+                "enter" if m.shift && !m.alt && !pane_modifier => {
                     self.hide_compact_sidebar(w, cx);
                     self.zoom_pane(w, cx);
                 }
-                "left" | "right" | "up" | "down" if m.control && !m.shift && !m.alt => {
+                "left" | "right" | "up" | "down" if pane_modifier && !m.shift && !m.alt => {
                     self.hide_compact_sidebar(w, cx);
                     self.focus_pane(key, w, cx);
                 }
@@ -176,7 +179,7 @@ impl Workspace {
             w.prevent_default();
             return;
         }
-        if k.modifiers.platform {
+        if k.modifiers.secondary(cx) {
             match k.key.as_str() {
                 "a" => {
                     self.selection.clear();

@@ -100,9 +100,9 @@ pub(super) fn jump_gutter(
     let follow = scroll.clone();
     gutter.child(
         icons::button(
-            "history-latest", Icon::Down, "Jump to latest", "Jump to latest  ⌘End", colors,
+            "history-latest", Icon::Down, "Jump to latest", crate::input::shortcut("Jump to latest  ⌘End", "Jump to latest  Ctrl+End"), colors,
         )
-        .aria_keyshortcuts("Meta+End")
+        .aria_keyshortcuts(crate::input::shortcut("Meta+End", "Control+End"))
         .size(px(24.))
         .relative()
         // List layout can resume following after the visibility check.

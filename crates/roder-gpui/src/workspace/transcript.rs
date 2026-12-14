@@ -407,10 +407,10 @@ impl Workspace {
             {
                 Jump::Cancel
             }
-            "home" if m.platform => Jump::Beginning,
-            "end" if m.platform => Jump::Latest,
-            "up" if m.platform && m.alt => Jump::Previous,
-            "down" if m.platform && m.alt => Jump::Next,
+            "home" if m.secondary(cx) => Jump::Beginning,
+            "end" if m.secondary(cx) => Jump::Latest,
+            "up" if m.secondary(cx) && m.alt => Jump::Previous,
+            "down" if m.secondary(cx) && m.alt => Jump::Next,
             "pageup" if !m.shift => Jump::Page(-1),
             "pagedown" if !m.shift => Jump::Page(1),
             _ => return false,

@@ -443,14 +443,26 @@ impl Switcher {
                 return;
             }
             if "open folder".contains(q) {
-                rows.push((Choice::Folder, "Open Folder".into(), "⌘O".into()));
+                rows.push((
+                    Choice::Folder,
+                    "Open Folder".into(),
+                    crate::input::shortcut("⌘O", "Ctrl+O").into(),
+                ));
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
             }
             for (direction, name, keys) in [
-                (panes::Split::Right, "Split Right", "⌘D"),
-                (panes::Split::Down, "Split Down", "⇧⌘D"),
+                (
+                    panes::Split::Right,
+                    "Split Right",
+                    crate::input::shortcut("⌘D", "Ctrl+D"),
+                ),
+                (
+                    panes::Split::Down,
+                    "Split Down",
+                    crate::input::shortcut("⇧⌘D", "Ctrl+Shift+D"),
+                ),
             ] {
                 if name.to_lowercase().contains(q) {
                     rows.push((Choice::Split(direction), name.into(), keys.into()));
@@ -458,7 +470,11 @@ impl Switcher {
                 }
             }
             if "commands".starts_with(q) {
-                rows.push((Choice::Commands, "Commands".into(), "⌃⇧K".into()));
+                rows.push((
+                    Choice::Commands,
+                    "Commands".into(),
+                    crate::input::shortcut("⌃⇧K", "Ctrl+Shift+K").into(),
+                ));
             }
             if "browse threads".starts_with(q) {
                 rows.push((Choice::Browse, "Browse threads".into(), "›".into()));
