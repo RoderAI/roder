@@ -3,6 +3,21 @@
 For the separate paired PostgreSQL vs S3 measurements, request counts and
 retention cost model, see [Storage comparison](STORAGE_BENCHMARK.md).
 
+## Tenant scheduler smoke run
+
+At `07307ac6`, one local release run (`--example load -- 32`, PostgreSQL 17
+in Docker, single unlimited tenant, 16 in-flight batches) finished 2,048 runs
+and 6,144 transitions in 2.887 s: 2,128 transitions/s including simulated
+waits and 7,903/s excluding the wait waves. Rust process CPU was 116.671 ms;
+the committed transition ledger and tenant counter both totaled 2,090,751 ns.
+Timer waves consumed 5.715 ms process CPU over 2.110 s wall time.
+
+This exercises batch claims and accounting, not listener throughput, tenant
+contention or live network calls. Process CPU excludes PostgreSQL and is not
+the billable amount. This is a single smoke measurement, not a capacity target.
+
+## Running the benchmark
+
 Run on Unix with a **dedicated disposable PostgreSQL database** and no other
 workers. The example checks for unfinished runs before starting, but claims
 are global. Each invocation creates a unique synthetic tenant and leaves the
