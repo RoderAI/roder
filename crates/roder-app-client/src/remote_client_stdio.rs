@@ -22,28 +22,69 @@ pub(crate) type Socket = WebSocketStream<Box<dyn SocketIo>>;
 const GREETING: &str = "roder-flash-ssh/1";
 
 #[derive(Clone)]
+pub enum RemoteShell {
+    OpenSsh(Vec<String>),
+    Boat(String),
+}
+
+/// Finder-launched apps do not inherit the user's interactive shell PATH.
+pub fn boat_cli() -> tokio::process::Command {
+    let exe = std::env::home_dir()
+        .map(|h| h.join(".local/bin/boat"))
+        .into_iter()
+        .chain(["/opt/homebrew/bin/boat", "/usr/local/bin/boat"].map(std::path::PathBuf::from))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| "boat".into());
+    let mut command = tokio::process::Command::new(exe);
+    command.arg("--no-update").kill_on_drop(true);
+    command
+}
+
+impl RemoteShell {
+    pub fn command(&self, script: &str) -> tokio::process::Command {
+        let mut command = match self {
+            Self::OpenSsh(args) => {
+                let mut command = tokio::process::Command::new("ssh");
+                command.args(args);
+                command
+            }
+            Self::Boat(id) => {
+                let mut command = boat_cli();
+                command.args(["ssh", id]);
+                command
+            }
+        };
+        command
+            .arg(bootstrap::shell(script))
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        command
+    }
+}
+
+#[derive(Clone)]
 pub struct SshCommand {
-    pub arguments: Vec<String>,
+    pub transport: RemoteShell,
     pub workspace: Option<String>,
     pub attach: String,
 }
 
 impl SshCommand {
     pub(crate) async fn open(&self) -> Result<Socket> {
-        let image = bootstrap::prepare(&self.arguments).await?;
+        let image = bootstrap::prepare(&self.transport).await?;
         let mut launch = image.launch(&self.attach);
         if let Some(path) = &self.workspace {
             launch = format!("cd '{}' && {launch}", path.replace('\'', "'\\''"));
         }
-        let mut child = tokio::process::Command::new("ssh")
-            .args(&self.arguments)
-            .arg(bootstrap::shell(&launch))
+        let mut child = self
+            .transport
+            .command(&launch)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .context("Start OpenSSH")?;
+            .context("Start remote transport")?;
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
         let mut line = Vec::new();

@@ -3,9 +3,12 @@ use crate::theme::{ChromeColors, readable_ink};
 use crate::typography;
 use crate::workspace::Workspace;
 use gpui::{prelude::*, *};
+use std::cell::Cell;
 
-const WIDTH: f32 = 14.;
-const INSET: f32 = 3.;
+pub(in crate::conversation) const WIDTH: f32 = 14.;
+const TOP_INSET: f32 = 3.;
+// Keep the rounded end of the thumb inside the window's curved corner.
+const BOTTOM_INSET: f32 = 8.;
 
 fn restore_height_hints(list: &ListState, previous_width: Pixels) -> bool {
     // GPUI discards even the initial height estimates on first layout and
@@ -27,18 +30,21 @@ struct Track {
 }
 
 impl Track {
-    fn new(height: Pixels, max: Pixels) -> Option<Self> {
-        let length = height - px(2. * INSET);
-        if max <= px(0.) || length <= px(2.) {
+    // The track extends past the composer. Only the part of the transcript
+    // visible above it counts toward the fraction shown by the thumb.
+    fn new(height: Pixels, viewport: Pixels, max: Pixels) -> Option<Self> {
+        let length = height - px(TOP_INSET + BOTTOM_INSET);
+        if max <= px(0.) || viewport <= px(0.) || length <= px(2.) {
             return None;
         }
-        let thumb =
-            (length * (height / (height + max))).clamp(px(26.).min(length / 2.), length - px(1.));
+        let thumb = (length * (viewport / (viewport + max)))
+            .clamp(px(26.).min(length / 2.), length - px(1.));
         Some(Self { length, thumb, max })
     }
 
-    fn read(list: &ListState) -> Option<Self> {
+    fn read(list: &ListState, bounds: Bounds<Pixels>) -> Option<Self> {
         Self::new(
+            bounds.size.height,
             list.viewport_bounds().size.height,
             list.max_offset_for_scrollbar().y,
         )
@@ -53,7 +59,7 @@ impl Track {
     }
 
     fn top(self, position: f32) -> Pixels {
-        px(INSET) + (self.length - self.thumb) * position
+        px(TOP_INSET) + (self.length - self.thumb) * position
     }
 
     // Grabbing the thumb retains the exact grab point; clicking the track
@@ -68,12 +74,13 @@ impl Track {
     }
 
     fn seek(self, y: Pixels, grab: f32) -> f32 {
-        ((y - px(INSET) - self.thumb * grab) / (self.length - self.thumb)).clamp(0., 1.)
+        ((y - px(TOP_INSET) - self.thumb * grab) / (self.length - self.thumb)).clamp(0., 1.)
     }
 }
 
 #[derive(Default)]
 struct State {
+    bounds: Cell<Bounds<Pixels>>,
     hovered: bool,
     drag: Option<Drag>,
 }
@@ -92,16 +99,16 @@ impl Drop for Drag {
 }
 
 impl Drag {
-    fn seek(&mut self, y: Pixels) {
-        if let Some(track) = Track::read(&self.list) {
-            self.position = track.seek(y - self.list.viewport_bounds().top(), self.grab);
+    fn seek(&mut self, y: Pixels, bounds: Bounds<Pixels>) {
+        if let Some(track) = Track::read(&self.list, bounds) {
+            self.position = track.seek(y - bounds.top(), self.grab);
             self.list
                 .set_offset_from_scrollbar(point(px(0.), -track.max * self.position));
         }
     }
 }
 
-pub(super) fn view(
+pub(in crate::conversation) fn view(
     thread_id: &str,
     scroll: &ListState,
     colors: ChromeColors,
@@ -114,10 +121,12 @@ pub(super) fn view(
     let dragging = model.drag.as_ref().map(|drag| drag.position);
     let highlighted = model.hovered || dragging.is_some();
     let previous_width = scroll.viewport_bounds().size.width;
-    let track = Track::read(scroll);
+    let bounds = model.bounds.get();
+    let track = Track::read(scroll, bounds);
     let position = dragging.unwrap_or_else(|| track.map_or(0., |t| t.position(scroll)));
     let percent = (position * 100.).round();
     let list = scroll.clone();
+    let measured = state.clone();
     let start = state.clone();
     let hover = state.clone();
     let end = state.clone();
@@ -134,7 +143,7 @@ pub(super) fn view(
     let adjust = |direction: f32| {
         let list = scroll.clone();
         move |_: Option<&gpui::accesskit::ActionData>, window: &mut Window, _: &mut App| {
-            if let Some(track) = Track::read(&list) {
+            if let Some(track) = Track::read(&list, bounds) {
                 let next = (track.position(&list) + direction * 0.01).clamp(0., 1.);
                 list.set_offset_from_scrollbar(point(px(0.), -track.max * next));
                 window.refresh();
@@ -176,8 +185,11 @@ pub(super) fn view(
                         app.cancel_history_jump();
                         start.update(cx, |s, cx| {
                             s.drag = None;
-                            let Some(t) = Track::read(&list) else { return };
-                            let y = e.position.y - list.viewport_bounds().top();
+                            let bounds = s.bounds.get();
+                            let Some(t) = Track::read(&list, bounds) else {
+                                return;
+                            };
+                            let y = e.position.y - bounds.top();
                             let position = t.position(&list);
                             list.scrollbar_drag_started();
                             let mut drag = Drag {
@@ -186,7 +198,7 @@ pub(super) fn view(
                                 position,
                             };
                             if y < t.top(position) || y > t.top(position) + t.thumb {
-                                drag.seek(e.position.y);
+                                drag.seek(e.position.y, bounds);
                             }
                             s.drag = Some(drag);
                             cx.notify();
@@ -195,13 +207,15 @@ pub(super) fn view(
                 )
                 .when(highlighted, |bar| {
                     let middle = track.top(position) + track.thumb / 2.;
+                    // Leave the composer actions and jump arrow unobstructed.
+                    let label_bottom = bounds.size.height - px(60.);
                     bar.child(
                         div()
                             .absolute()
                             .right(px(WIDTH + 3.))
                             .top(
                                 (middle - px(11.))
-                                    .clamp(px(0.), (track.length - px(16.)).max(px(0.))),
+                                    .clamp(px(0.), (label_bottom - px(22.)).max(px(0.))),
                             )
                             .h(px(22.))
                             .w(px(46.))
@@ -223,7 +237,7 @@ pub(super) fn view(
         .on_mouse_up_out(MouseButton::Left, release)
         .child(
             canvas(
-                |_, _, _| (),
+                move |bounds, _, cx| measured.read(cx).bounds.set(bounds),
                 move |bounds, _, window, _| {
                     // Capture moves outside the narrow rail, even if a fast drag
                     // leaves the hit target before the next frame.
@@ -235,7 +249,7 @@ pub(super) fn view(
                             if e.dragging()
                                 && let Some(drag) = &mut s.drag
                             {
-                                drag.seek(e.position.y);
+                                drag.seek(e.position.y, bounds);
                             } else {
                                 s.drag = None;
                             }
@@ -245,7 +259,7 @@ pub(super) fn view(
                     });
                     // The list has finished prepainting and released its layout borrow.
                     let resized = restore_height_hints(&paint_list, previous_width);
-                    let actual = Track::read(&paint_list);
+                    let actual = Track::read(&paint_list, bounds);
                     if resized || actual.is_some() != track.is_some() {
                         window.request_animation_frame();
                     }
@@ -293,7 +307,7 @@ mod tests {
 
     #[test]
     fn thumb_and_track_clicks_map_to_scrollable_distance() {
-        let track = Track::new(px(600.), px(2400.)).unwrap();
+        let track = Track::new(px(605.), px(450.), px(2400.)).unwrap();
         for position in [0., 0.5, 1.] {
             let y = track.top(position) + track.thumb * 0.8;
             assert!((track.seek(y, track.grab(y, position)) - position).abs() < 0.0001);
@@ -306,11 +320,22 @@ mod tests {
     }
 
     #[test]
+    fn composer_changes_the_visible_fraction_but_not_the_end_of_the_track() {
+        for viewport in [450., 300.] {
+            let track = Track::new(px(611.), px(viewport), px(1800. - viewport)).unwrap();
+            assert_eq!(track.thumb, px(viewport / 3.));
+            assert_eq!(track.top(1.) + track.thumb, px(603.));
+            assert_eq!(track.seek(px(603.), 1.), 1.);
+        }
+    }
+
+    #[test]
     fn long_transcripts_have_a_grabbable_thumb_and_short_ones_hide_it() {
-        assert!(Track::new(px(400.), px(0.)).is_none());
-        assert!(Track::new(px(0.), px(800.)).is_none());
-        let track = Track::new(px(400.), px(5_000_000.)).unwrap();
+        assert!(Track::new(px(400.), px(250.), px(0.)).is_none());
+        assert!(Track::new(px(0.), px(250.), px(800.)).is_none());
+        assert!(Track::new(px(400.), px(0.), px(800.)).is_none());
+        let track = Track::new(px(400.), px(250.), px(5_000_000.)).unwrap();
         assert!(track.thumb >= px(26.));
-        assert_eq!(track.top(1.) + track.thumb, px(397.));
+        assert_eq!(track.top(1.) + track.thumb, px(392.));
     }
 }

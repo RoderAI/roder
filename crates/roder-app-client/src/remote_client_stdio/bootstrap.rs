@@ -1,14 +1,13 @@
 //! Install only the selected Flash server in the authenticated SSH user's cache.
+use super::RemoteShell;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    process::Stdio,
     time::Duration,
 };
-use tokio::process::Command;
 
 #[derive(Deserialize)]
 struct Asset {
@@ -102,17 +101,8 @@ pub(super) fn shell(script: &str) -> String {
     format!("sh -c '{}'", script.replace('\'', "'\\''"))
 }
 
-fn ssh(args: &[String], command: &str) -> Command {
-    let mut child = Command::new("ssh");
-    child
-        .args(args)
-        .arg(shell(command))
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    child
-}
-async fn probe(args: &[String], command: &str) -> Result<String> {
-    let out = tokio::time::timeout(Duration::from_secs(40), ssh(args, command).output())
+async fn probe(transport: &RemoteShell, command: &str) -> Result<String> {
+    let out = tokio::time::timeout(Duration::from_secs(40), transport.command(command).output())
         .await
         .context("SSH host inspection timed out")??;
     ensure!(
@@ -122,9 +112,9 @@ async fn probe(args: &[String], command: &str) -> Result<String> {
     );
     String::from_utf8(out.stdout).context("Invalid response from SSH host")
 }
-pub(super) async fn prepare(args: &[String]) -> Result<Payload> {
+pub(super) async fn prepare(transport: &RemoteShell) -> Result<Payload> {
     let platform = probe(
-        args,
+        transport,
         r#"printf '\nRODER_PLATFORM %s %s\n' "$(uname -s)" "$(uname -m)""#,
     )
     .await?;
@@ -147,7 +137,7 @@ pub(super) async fn prepare(args: &[String]) -> Result<Payload> {
 file="$store/roder-{digest}"
 if [ -x "$file" ]; then hash=$(checksum "$file") || exit 1; printf '\nRODER_HASH %s\n' "${{hash%% *}}"; fi"#
     );
-    if probe(args, &check)
+    if probe(transport, &check)
         .await?
         .lines()
         .any(|l| l.strip_prefix("RODER_HASH ") == Some(digest.as_str()))
@@ -175,7 +165,7 @@ mv -f "$tmp" "$store/roder-{digest}""#
         .with_context(|| format!("Read Flash server {}", image.path.display()))?;
     let output = tokio::time::timeout(
         Duration::from_secs(600),
-        ssh(args, &install).stdin(input).output(),
+        transport.command(&install).stdin(input).output(),
     )
     .await
     .context("SSH app-server upload timed out")??;

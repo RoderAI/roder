@@ -34,6 +34,22 @@ pub(in crate::app) fn decode_response<T: serde::de::DeserializeOwned>(
     Ok(serde_json::from_value(result)?)
 }
 
+pub(super) async fn thread_request<T: serde::de::DeserializeOwned>(
+    client: &impl AppClient,
+    method: &str,
+    params: impl serde::Serialize,
+) -> anyhow::Result<T> {
+    let response = client
+        .send_request(JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(serde_json::json!(method)),
+            method: method.into(),
+            params: Some(serde_json::to_value(params)?),
+        })
+        .await;
+    decode_response(response)
+}
+
 pub(in crate::app) async fn create_single_root_workspace<C>(
     client: &C,
     cwd: &str,

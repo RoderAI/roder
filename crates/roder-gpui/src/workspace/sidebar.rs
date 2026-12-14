@@ -2,12 +2,13 @@ mod actions;
 mod compact;
 mod drag;
 mod layout;
+mod organize;
 mod peek;
 mod rows;
 
-use layout::ThreadKey;
-pub(super) use layout::{Layouts, RowCache};
+pub(in crate::workspace) use layout::{Bookmark, Layouts, RowCache, ThreadKey};
 pub(super) use peek::Peek;
+pub(super) use rows::{thread_details, with_thread_menu};
 
 use super::alerts::Alert;
 use super::*;
@@ -21,6 +22,10 @@ const ROW: f32 = 30.;
 
 pub(super) fn compact(window: &Window) -> bool {
     window.viewport_size().width < px(776.)
+}
+
+pub(super) fn dock_width(window: &Window) -> Pixels {
+    (window.viewport_size().width * 0.23).clamp(px(218.), px(274.))
 }
 
 pub(super) struct Sidebar {
@@ -73,7 +78,7 @@ impl Workspace {
         } else {
             self.sidebar_slide = None;
         }
-        let width = (window.viewport_size().width * 0.23).clamp(px(218.), px(274.));
+        let width = dock_width(window);
         Sidebar {
             width,
             visible: width * progress,
@@ -115,6 +120,20 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn refresh_visible_history(&mut self) {
+        // Claim the surface's initial result before its first frame arrives,
+        // even when the sidebar is closed. Later selections can reuse history
+        // until a view that shows it becomes visible.
+        if self.sidebar_visible
+            || self
+                .tabs
+                .iter()
+                .any(|t| t.id == self.active && t.frame.as_deref().is_none_or(Self::shows_welcome))
+        {
+            self.refresh_history();
+        }
+    }
+
     pub(super) fn refresh_history(&mut self) {
         let Some(tab) = self
             .tabs
@@ -142,23 +161,36 @@ impl Workspace {
                 let result = results.borrow_and_update().clone();
                 if this
                     .update(cx, |app, cx| {
-                        let Some(p) = app.projects.iter_mut().find(|p| p.history_owner == id)
+                        let Some(index) = app.projects.iter().position(|p| p.history_owner == id)
                         else {
                             return;
                         };
-                        let project_id = p.id;
+                        // A refresh can reorder the history between moving keyboard
+                        // focus and opening the label menu. Follow the thread itself.
+                        let p = &app.projects[index];
+                        let active = app.active_project_id() == p.id;
+                        let cursor = app.sidebar_cursor.filter(|_| active).and_then(|i| {
+                            let row = *app.thread_rows(p).get(i)?;
+                            app.row_key(p, row)
+                        });
+                        let p = &mut app.projects[index];
                         p.loading = result.is_none();
                         match result {
                             Some(Ok(threads)) => {
-                                p.history = threads;
+                                p.history =
+                                    app.thread_layouts.get(&p.target).visible_history(threads);
                                 p.error = None;
-                                app.hide_attached_threads(project_id);
                             }
                             Some(Err(message)) => p.error = Some(message),
                             None => p.history = Default::default(),
                         }
-                        if app.active_project_id() == project_id {
-                            app.sidebar_cursor = None;
+                        if active {
+                            let p = &app.projects[index];
+                            app.sidebar_cursor = cursor.and_then(|key| {
+                                app.thread_rows(p)
+                                    .iter()
+                                    .position(|row| app.row_key(p, *row).as_ref() == Some(&key))
+                            });
                             cx.notify();
                         }
                     })
@@ -171,26 +203,13 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn hide_attached_threads(&mut self, project_id: usize) {
-        let opened: std::collections::HashSet<_> = self
-            .tabs
-            .iter()
-            .filter(|t| t.project_id == project_id)
-            .filter_map(|t| {
-                t.saved
+    pub(super) fn attached_thread(&self, project: usize, thread: &NativeThread) -> Option<&Tab> {
+        self.tabs.iter().find(|t| {
+            t.project_id == project
+                && t.saved
                     .as_ref()
-                    .map(|s| (s.backend.as_str(), s.thread.as_str()))
-            })
-            .collect();
-        let is_open = |t: &NativeThread| opened.contains(&(t.backend.as_str(), t.id.as_str()));
-        if let Some(p) = self.projects.iter_mut().find(|p| p.id == project_id)
-            && p.history.iter().any(is_open)
-        {
-            p.history = p.history.iter().filter(|t| !is_open(t)).cloned().collect();
-            if self.active_project_id() == project_id {
-                self.sidebar_cursor = None;
-            }
-        }
+                    .is_some_and(|s| s.thread == thread.id && s.backend == thread.backend)
+        })
     }
 
     pub(super) fn open_history_thread(
@@ -203,36 +222,29 @@ impl Workspace {
         if self.active_project_id() != project {
             return;
         }
-        if let Some(t) = self.tabs.iter().find(|t| {
-            t.project_id == project
-                && t.saved
-                    .as_ref()
-                    .is_some_and(|s| s.thread == thread.id && s.backend == thread.backend)
-        }) {
-            self.activate(t.id, w, cx);
-        } else {
-            let target = self.project_mut(project).target.clone();
-            let host = match &target {
-                Target::Ssh(host) => Some(host.clone()),
-                Target::Local(_) => None,
-            };
-            let saved =
-                projects::take_draft(&mut self.drafts, &target, &thread.backend, &thread.id)
-                    .unwrap_or_else(|| SavedTab {
-                        thread: thread.id.clone(),
-                        backend: thread.backend.clone(),
-                        completion: Default::default(),
-                        host,
-                        folder: None,
-                        selected: false,
-                        location: roder_tui::NativeTabLocation::Thread,
-                        draft: String::new(),
-                        images: Vec::new(),
-                    });
-            self.add(project, Some(saved), w, cx);
-            self.hide_attached_threads(project);
-            self.persist();
+        if let Some(t) = self.attached_thread(project, thread) {
+            self.open_thread_row(t.id, w, cx);
+            return;
         }
+        let target = self.project_mut(project).target.clone();
+        let host = match &target {
+            Target::Ssh(host) => Some(host.clone()),
+            Target::Local(_) => None,
+        };
+        let saved = projects::take_draft(&mut self.drafts, &target, &thread.backend, &thread.id)
+            .unwrap_or_else(|| SavedTab {
+                thread: thread.id.clone(),
+                backend: thread.backend.clone(),
+                completion: Default::default(),
+                host,
+                folder: None,
+                selected: false,
+                location: roder_tui::NativeTabLocation::Thread,
+                draft: String::new(),
+                images: Vec::new(),
+            });
+        self.add(project, Some(saved), w, cx);
+        self.persist();
         self.hide_compact_sidebar(w, cx);
     }
 
@@ -255,9 +267,10 @@ impl Workspace {
             .id("thread-pane")
             .role(Role::Group)
             .aria_label("Project threads")
-            .when(self.compact_threads(), |d| {
-                d.track_focus(&self.sidebar_focus)
-            })
+            .aria_description("Arrow keys move between threads. Shift F10 opens thread actions.")
+            .track_focus(&self.sidebar_focus)
+            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+            .on_key_down(cx.listener(Self::sidebar_key_down))
             .absolute()
             .right_0()
             .top_0()
@@ -279,7 +292,7 @@ impl Workspace {
     fn floating_thread_pane(&self, p: &Project, c: ChromeColors, cx: &Context<Self>) -> Div {
         self.pane_contents(p, true, c, cx)
             .relative()
-            .w(px(300.))
+            .w(px(peek::PANE_WIDTH))
             .max_w_full()
             .max_h_full()
             .rounded(px(16.))
@@ -416,7 +429,7 @@ impl Workspace {
     }
 }
 
-fn elapsed(timestamp: i64) -> String {
+pub(super) fn elapsed(timestamp: i64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

@@ -149,15 +149,113 @@ fn warm_reads_seek_past_old_source_payloads() {
     assert_eq!(ids(&f.page(None, 2, 10000).unwrap()), ["item-4", "item-5"]);
 }
 
-#[tokio::test]
-async fn public_append_indexes_before_returning_and_concurrent_pages_are_safe() {
-    let f = Fixture::new();
-    let store = std::sync::Arc::new(JsonlThreadStore {
+async fn create_store(f: &Fixture) -> JsonlThreadStore {
+    let store = JsonlThreadStore {
         base_path: f.dir.join("store"),
-    });
+    };
     let metadata: ThreadMetadata =
         serde_json::from_slice(&std::fs::read(f.dir.join("metadata.json")).unwrap()).unwrap();
     store.create_thread(metadata).await.unwrap();
+    store
+}
+
+#[tokio::test]
+async fn streamed_deltas_reach_jsonl_immediately_and_history_on_read_or_interruption() {
+    use crate::store::HISTORY_DELTA_INTERVAL;
+
+    let f = Fixture::new();
+    let store = create_store(&f).await;
+    let thread = "thread".to_string();
+    let dir = store.base_path.join(&thread);
+    let item_log = dir.join("item_events.jsonl");
+    let offset = || {
+        open(&dir)
+            .unwrap()
+            .query_row("SELECT pos FROM offsets WHERE source=1", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+            .cast_unsigned()
+    };
+    let delta = |seq, text: &str| ThreadItemEvent {
+        seq,
+        event_id: format!("e-{seq}"),
+        thread_id: thread.clone(),
+        turn_id: "turn".into(),
+        timestamp: OffsetDateTime::UNIX_EPOCH,
+        event: ThreadItemEventKind::ItemDelta {
+            item_id: "shared".into(),
+            delta: ThreadItemDelta::AgentMessageText {
+                delta: text.into(),
+                phase: None,
+            },
+        },
+    };
+    let seq = HISTORY_DELTA_INTERVAL;
+    store
+        .append_item_event(&thread, &delta(seq, "a"))
+        .await
+        .unwrap();
+    let checkpoint = std::fs::metadata(&item_log).unwrap().len();
+    assert_eq!(offset(), checkpoint);
+    store
+        .append_item_event(&thread, &delta(seq + 1, "b"))
+        .await
+        .unwrap();
+    assert!(std::fs::metadata(&item_log).unwrap().len() > checkpoint);
+    assert_eq!(offset(), checkpoint);
+
+    // A reconnect sees the complete stream even between index checkpoints.
+    let page = store
+        .read_history_page(&thread, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(&page.turns[0].items[0], ThreadItem::AgentMessage { text, .. } if text == "ab")
+    );
+    store
+        .append_item_event(&thread, &delta(seq + 2, "c"))
+        .await
+        .unwrap();
+    let timestamp = OffsetDateTime::UNIX_EPOCH + time::Duration::seconds(1);
+    store
+        .append_event(
+            &thread,
+            &EventEnvelope {
+                event_id: "interrupt".into(),
+                seq: 1,
+                timestamp,
+                source: EventSource::Core,
+                kind: "turn.interrupted".into(),
+                thread_id: Some(thread.clone()),
+                turn_id: Some("turn".into()),
+                event: RoderEvent::TurnInterrupted(TurnInterrupted {
+                    thread_id: thread.clone(),
+                    turn_id: "turn".into(),
+                    usage: None,
+                    timestamp,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(offset(), std::fs::metadata(&item_log).unwrap().len());
+    let page = store
+        .read_history_page(&thread, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.turns[0].status, ThreadHistoryTurnStatus::Interrupted);
+    assert!(
+        matches!(&page.turns[0].items[0], ThreadItem::AgentMessage { text, .. } if text == "abc")
+    );
+}
+
+#[tokio::test]
+async fn public_append_indexes_before_returning_and_concurrent_pages_are_safe() {
+    let f = Fixture::new();
+    let store = std::sync::Arc::new(create_store(&f).await);
     let thread = "thread".to_string();
     for seq in 0..12 {
         store

@@ -116,7 +116,9 @@ def run(binary, root, replace_copy):
             act(panel, "Open workspace in Roder Flash", "click")
 
         opened = wait_session([source, target], 1, hidden=True)
-        assert windows(proc.pid, "Roder Flash") == [window]
+        assert windows(proc.pid, "Roder Flash") == [
+            dict(pid=proc.pid, window_id=window["window_id"])
+        ]
         assert list(workspace(target).glob("*/endpoint.json"))
         assert opened[1]["thread"] != original["thread"]
         assert not opened[1].get("draft")
@@ -134,7 +136,7 @@ def run(binary, root, replace_copy):
             wait_session([source, target], active, hidden=True)
             wait_label(window, draft)
 
-        key(window, "super+d")
+        key(window, "super+shift+b")
         bookmarks = desktop / "bookmarks.json"
         until(lambda: bookmarks.exists() and json.loads(bookmarks.read_text()) == [
             {"Local": str(target)}
@@ -149,15 +151,23 @@ def run(binary, root, replace_copy):
         wait_label(window, "Move Tab Left")
         key(window, "Escape")
         until(lambda: 'AXMenu "Project tab actions"' not in call("get_window_state", **window, include_screenshot=False)["tree_markdown"], "project menu dismissal")
+        # Background key delivery deactivates the window between presses.
+        # The menu closes on deactivation, so Escape reaches the tab strip.
+        background = "RODER_FLASH_BACKGROUND" in os.environ
+        if background:
+            key(window, "F6")
         key(window, "shift+Left")
         moved = wait_session([target, source], 0, hidden=True)
         assert moved[0]["thread"] == opened[1]["thread"]
         assert moved[0]["draft"] == "A different draft"
         key(window, "shift+F10")
         wait_label(window, "Move Tab Right")
-        key(window, "Down")
-        key(window, "Down")
-        key(window, "Return")
+        if background:
+            act(window, "Move Tab Right", "click")
+        else:
+            key(window, "Down")
+            key(window, "Down")
+            key(window, "Return")
         wait_session([source, target], 1, hidden=True)
         key(window, "shift+Left")
         wait_session([target, source], 0, hidden=True)
@@ -193,7 +203,7 @@ def run(binary, root, replace_copy):
         wait_thread_rows(window, [first, second])
 
         # Bookmarking promotes the active thread independently of the project.
-        key(window, "super+shift+d")
+        key(window, "super+alt+b")
         wait_label(window, 'AXButton "Remove thread bookmark"')
         wait_thread_rows(window, [second, first])
         layouts = workspace(source) / "thread-layouts.json"

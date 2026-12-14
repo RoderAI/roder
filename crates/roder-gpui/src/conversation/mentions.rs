@@ -17,6 +17,7 @@ struct Menu {
 pub(super) fn popup(
     frame: Arc<NativeViewState>,
     colors: ChromeColors,
+    viewport: &super::Viewport<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
@@ -26,7 +27,7 @@ pub(super) fn popup(
     } else {
         colors.selected
     };
-    let height = (window.viewport_size().height * 0.36)
+    let height = (viewport.height * 0.36)
         .clamp(px(ROW), px(5. * ROW))
         .min(px(count as f32 * ROW));
     let menu = window.use_state(cx, |_, _| Menu::default());
@@ -54,6 +55,7 @@ pub(super) fn popup(
     .track_scroll(&scroll)
     .h(height)
     .w_full();
+    let tab = viewport.tab;
     let panel = div()
         .id("composer-mentions")
         .role(Role::ListBox)
@@ -71,7 +73,9 @@ pub(super) fn popup(
         .border_color(colors.border)
         .bg(background)
         .p(px(6.))
-        .on_mouse_down_out(cx.listener(|app, _, _, _| app.send(NativeInput::ClosePicker)))
+        .on_mouse_down_out(
+            cx.listener(move |app, _, _, _| app.send_to(tab, NativeInput::ClosePicker)),
+        )
         .child(list)
         .child(super::scrollbar(scroll, height, colors.muted));
     crate::motion::fade_in(panel, "mentions-enter")

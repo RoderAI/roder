@@ -8,6 +8,31 @@ impl Workspace {
         self.sidebar_compact && self.sidebar_visible
     }
 
+    pub(super) fn sidebar_key_down(
+        &mut self,
+        e: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let k = &e.keystroke;
+        let m = k.modifiers;
+        if m.platform || m.control || m.alt {
+            return;
+        }
+        match k.key.as_str() {
+            "f10" if m.shift => self.compact_thread_key(k, window, cx),
+            // The drawer traps focus and handles navigation in Workspace::navigation.
+            _ if self.compact_threads() => return,
+            "up" | "down" | "enter" | "space" => self.compact_thread_key(k, window, cx),
+            "tab" if m.shift => window.focus_prev(cx),
+            "tab" => window.focus_next(cx),
+            "escape" | "f6" => window.focus(&self.focus, cx),
+            _ => {}
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
     pub(in crate::workspace) fn compact_thread_key(
         &mut self,
         key: &Keystroke,
@@ -34,6 +59,18 @@ impl Workspace {
             return;
         };
         match key.key.as_str() {
+            "f10" if key.modifiers.shift => {
+                let row = rows[cursor];
+                if let Some(key) = self.row_key(project, row)
+                    && let Some(title) = self.row_title(project, row)
+                {
+                    let scroll = project.scroll.0.borrow().base_handle.clone();
+                    let bounds = scroll.bounds();
+                    let y = bounds.top() + scroll.offset().y + px(ROW * (cursor + 1) as f32);
+                    let anchor = point(bounds.left(), y.clamp(bounds.top(), bounds.bottom()));
+                    self.open_thread_menu(project.id, Bookmark { key, title }, anchor, cx);
+                }
+            }
             "up" | "down" | "tab" => {
                 let reverse = key.key == "up" || (key.key == "tab" && key.modifiers.shift);
                 let next = next_index(&rows, cursor, reverse);

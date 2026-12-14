@@ -20,10 +20,11 @@ use std::time::Duration;
 
 use anyhow::Context;
 use futures::StreamExt;
-use roder_api::events::EventEnvelope;
+use roder_api::events::{EventEnvelope, EventReceiver};
 use roder_protocol::{JsonRpcError, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -73,7 +74,6 @@ struct Pending {
     tx: oneshot::Sender<JsonRpcResponse>,
 }
 
-#[derive(Clone)]
 enum Transport {
     Node(RemoteNodeConnection),
     Ssh(crate::remote_client_stdio::SshCommand),
@@ -81,11 +81,12 @@ enum Transport {
 
 struct Inner {
     closed: watch::Receiver<()>,
-    connection: Transport,
     next_id: AtomicU64,
     pending: Mutex<HashMap<u64, Pending>>,
     outbound: Mutex<Option<mpsc::UnboundedSender<Message>>>,
-    events: broadcast::Sender<EventEnvelope>,
+    // Tokio preallocates every slot. Keep the full burst capacity without
+    // reserving the largest event variant 1,024 times for each idle tab.
+    events: broadcast::Sender<Arc<EventEnvelope>>,
     notifications: broadcast::Sender<JsonRpcNotification>,
 }
 
@@ -110,12 +111,20 @@ impl RemoteAppClient {
     }
 
     async fn connect_transport(connection: Transport) -> anyhow::Result<Self> {
+        // Fail eagerly on trust or auth errors, before starting the reconnect loop.
+        let socket = open_socket(&connection).await?;
+        let client = Self::new();
+        let driver = spawn_connection_driver(client.inner.clone(), socket).await;
+        tokio::spawn(reconnect_loop(client.inner.clone(), connection, driver));
+        Ok(client)
+    }
+
+    fn new() -> Self {
         let (events, _) = broadcast::channel(1024);
         let (notifications, _) = broadcast::channel(1024);
         let (lifetime, closed) = watch::channel(());
         let inner = Arc::new(Inner {
             closed,
-            connection,
             next_id: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
             outbound: Mutex::new(None),
@@ -123,15 +132,10 @@ impl RemoteAppClient {
             notifications,
         });
 
-        // First connection is established eagerly so trust/auth failures
-        // surface to the caller instead of a background retry loop.
-        let socket = open_socket(&inner.connection).await?;
-        spawn_connection_driver(inner.clone(), socket).await;
-        tokio::spawn(reconnect_loop(inner.clone()));
-        Ok(Self {
+        Self {
             inner,
             _lifetime: lifetime,
-        })
+        }
     }
 
     pub async fn request(&self, request: JsonRpcRequest) -> JsonRpcResponse {
@@ -197,7 +201,7 @@ impl RemoteAppClient {
 
 #[async_trait::async_trait]
 impl AppClient for RemoteAppClient {
-    type EventReceiver = broadcast::Receiver<EventEnvelope>;
+    type EventReceiver = EventReceiver;
     type NotificationReceiver = broadcast::Receiver<JsonRpcNotification>;
 
     async fn send_request(&self, request: JsonRpcRequest) -> JsonRpcResponse {
@@ -205,7 +209,7 @@ impl AppClient for RemoteAppClient {
     }
 
     fn subscribe_events(&self) -> Self::EventReceiver {
-        self.inner.events.subscribe()
+        EventReceiver::subscribe(&self.inner.events)
     }
 
     fn subscribe_notifications(&self) -> Self::NotificationReceiver {
@@ -249,48 +253,47 @@ async fn open_socket(transport: &Transport) -> anyhow::Result<SecureSocket> {
     Ok(socket)
 }
 
-async fn spawn_connection_driver(inner: Arc<Inner>, socket: SecureSocket) {
+async fn spawn_connection_driver(inner: Arc<Inner>, socket: SecureSocket) -> JoinHandle<()> {
     let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<Message>();
     // Install the outbound sender before spawning so a request issued
     // immediately after `connect()` returns can never observe the link as
     // offline while the driver task is still starting up.
     *inner.outbound.lock().await = Some(outbound_tx);
-    {
-        let inner = inner.clone();
-        tokio::spawn(async move {
-            let (mut write, mut read) = socket.split();
-            let writer = tokio::spawn(async move {
-                while let Some(message) = outbound_rx.recv().await {
-                    if send_message(&mut write, message).await.is_err() {
-                        break;
-                    }
+    tokio::spawn(async move {
+        let (mut write, mut read) = socket.split();
+        let mut writer = tokio::spawn(async move {
+            while let Some(message) = outbound_rx.recv().await {
+                if send_message(&mut write, message).await.is_err() {
+                    break;
                 }
-            });
-
-            let mut closed = inner.closed.clone();
-            while let Some(message) = tokio::select! {
-                _ = closed.changed() => None,
-                frame = read.next() => frame,
-            } {
-                let Ok(Message::Text(text)) = message else {
-                    continue;
-                };
-                route_frame(&inner, &text).await;
-            }
-
-            // Connection lost: fail every pending request explicitly.
-            *inner.outbound.lock().await = None;
-            writer.abort();
-            let mut pending = inner.pending.lock().await;
-            for (_, entry) in pending.drain() {
-                let _ = entry.tx.send(error_response(
-                    entry.original_id,
-                    -32000,
-                    "remote node connection lost; the request was not replayed".into(),
-                ));
             }
         });
-    }
+
+        let mut closed = inner.closed.clone();
+        while let Some(message) = tokio::select! {
+            _ = closed.changed() => None,
+            _ = &mut writer => None,
+            frame = read.next() => frame,
+        } {
+            match message {
+                Ok(Message::Text(text)) => route_frame(&inner, &text).await,
+                Ok(Message::Close(_)) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+
+        // Connection lost: fail every pending request explicitly.
+        *inner.outbound.lock().await = None;
+        writer.abort();
+        let mut pending = inner.pending.lock().await;
+        for (_, entry) in pending.drain() {
+            let _ = entry.tx.send(error_response(
+                entry.original_id,
+                -32000,
+                "remote node connection lost; the request was not replayed".into(),
+            ));
+        }
+    })
 }
 
 async fn route_frame(inner: &Arc<Inner>, text: &str) {
@@ -316,7 +319,7 @@ async fn route_frame(inner: &Arc<Inner>, text: &str) {
     };
     if notification.method == NODE_EVENT_METHOD {
         if let Ok(envelope) = serde_json::from_value::<EventEnvelope>(notification.params) {
-            let _ = inner.events.send(envelope);
+            let _ = inner.events.send(Arc::new(envelope));
         }
         return;
     }
@@ -326,30 +329,31 @@ async fn route_frame(inner: &Arc<Inner>, text: &str) {
 /// Background reconnect: when the connection drops, retry with capped
 /// exponential backoff. The pairing token is single-use, so reconnects rely
 /// on the (now enrolled) controller certificate only.
-async fn reconnect_loop(inner: Arc<Inner>) {
-    let mut backoff = RECONNECT_MIN;
+async fn reconnect_loop(inner: Arc<Inner>, mut connection: Transport, mut driver: JoinHandle<()>) {
+    if let Transport::Node(node) = &mut connection {
+        node.pairing_token = None;
+    }
+    let mut closed = inner.closed.clone();
     loop {
-        let mut closed = inner.closed.clone();
-        tokio::select! {
-            _ = closed.changed() => return,
-            _ = tokio::time::sleep(backoff) => {}
-        }
-        let connected = inner.outbound.lock().await.is_some();
-        if connected {
-            backoff = RECONNECT_MIN;
-            continue;
-        }
-        let mut connection = inner.connection.clone();
-        if let Transport::Node(node) = &mut connection {
-            node.pairing_token = None;
-        }
-        match open_socket(&connection).await {
-            Ok(socket) => {
-                spawn_connection_driver(inner.clone(), socket).await;
-                backoff = RECONNECT_MIN;
-            }
-            Err(_) => {
-                backoff = (backoff * 2).min(RECONNECT_MAX);
+        // A healthy connection has no polling timer. Only reconnect once
+        // the previous driver has cleared the sender and failed pending RPCs.
+        let _ = driver.await;
+        let mut backoff = RECONNECT_MIN;
+        loop {
+            let attempt = async {
+                tokio::time::sleep(backoff).await;
+                open_socket(&connection).await
+            };
+            let result = tokio::select! {
+                _ = closed.changed() => return,
+                result = attempt => result,
+            };
+            match result {
+                Ok(socket) => {
+                    driver = spawn_connection_driver(inner.clone(), socket).await;
+                    break;
+                }
+                Err(_) => backoff = (backoff * 2).min(RECONNECT_MAX),
             }
         }
     }
@@ -367,3 +371,6 @@ fn error_response(id: Option<serde_json::Value>, code: i32, message: String) -> 
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;

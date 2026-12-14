@@ -1,0 +1,141 @@
+use super::{Layout, Rect, Split};
+
+fn nested() -> Layout {
+    let mut layout = Layout::Leaf(11);
+    layout.split(11, 12, Split::Right);
+    layout.split(11, 13, Split::Down);
+    layout
+}
+
+#[test]
+fn replacing_and_closing_only_affects_the_target_leaf() {
+    let mut layout = nested();
+    layout.replace(13, 12);
+    layout.split(12, 11, Split::Down);
+    assert_eq!(layout.ids(), [11, 13, 12]);
+    layout.replace(13, 14);
+    assert!(!layout.contains(13));
+    assert_eq!(layout.remove(13), None);
+    assert_eq!(layout.remove(12), Some(14));
+    assert_eq!(layout.ids(), [11, 14]);
+    assert_eq!(layout.remove(11), Some(14));
+    assert_eq!(layout.remove(14), None);
+    assert_eq!(layout, Layout::Leaf(14));
+}
+
+#[test]
+fn snapshot_roundtrip_preserves_resizing_and_prunes_unavailable_threads() {
+    let mut layout = nested();
+    layout.resize(&[], 700., 0., 1100., 900.);
+    let snapshot = layout.remap(|id| Some(id - 11)).unwrap();
+    let json = serde_json::to_string(&snapshot).unwrap();
+    let saved: Layout = serde_json::from_str(&json).unwrap();
+    assert_eq!(saved.remap(|index| Some(index + 11)), Some(layout));
+    assert_eq!(
+        saved
+            .remap(|index| (index != 1).then_some(index))
+            .unwrap()
+            .ids(),
+        [0, 2]
+    );
+    assert_eq!(saved.remap(|_| Some(99)), Some(Layout::Leaf(99)));
+    assert_eq!(saved.remap(|_| None), None);
+}
+
+#[test]
+fn mixed_splits_tile_the_project_without_overlap() {
+    let (panes, dividers) = nested().geometry(1007., 607.);
+    assert_eq!(
+        panes,
+        [
+            (
+                11,
+                Rect {
+                    x: 0.,
+                    y: 0.,
+                    width: 500.,
+                    height: 300.
+                }
+            ),
+            (
+                13,
+                Rect {
+                    x: 0.,
+                    y: 307.,
+                    width: 500.,
+                    height: 300.
+                }
+            ),
+            (
+                12,
+                Rect {
+                    x: 507.,
+                    y: 0.,
+                    width: 500.,
+                    height: 607.
+                }
+            ),
+        ]
+    );
+    assert_eq!(dividers[0].direction, Split::Right);
+    assert!(dividers[0].path.is_empty());
+    assert_eq!(
+        dividers[0].rect,
+        Rect {
+            x: 500.,
+            y: 0.,
+            width: 7.,
+            height: 607.
+        }
+    );
+    assert_eq!(dividers[1].direction, Split::Down);
+    assert_eq!(dividers[1].path, [false]);
+    assert_eq!(
+        dividers[1].rect,
+        Rect {
+            x: 0.,
+            y: 300.,
+            width: 500.,
+            height: 7.
+        }
+    );
+}
+
+#[test]
+fn nested_drag_uses_project_coordinates_and_respects_descendant_minima() {
+    let mut layout = Layout::Leaf(1);
+    layout.split(1, 2, Split::Right);
+    layout.split(2, 3, Split::Right);
+    layout.resize(&[true], 1162.5, 10., 1507., 800.);
+    let (panes, _) = layout.geometry(1507., 800.);
+    assert_eq!(panes[0].1.width, 750.);
+    assert_eq!(panes[1].1.width, 402.);
+    assert_eq!(panes[2].1.width, 341.);
+    layout.resize(&[], 2000., 10., 1507., 800.);
+    let (panes, _) = layout.geometry(1507., 800.);
+    assert_eq!(panes[0].1.width, 853.);
+    assert_eq!(panes[1].1.width, 320.);
+    assert_eq!(panes[2].1.width, 320.);
+    layout.resize(&[], -10., 10., 1507., 800.);
+    assert_eq!(layout.geometry(1507., 800.).0[0].1.width, 320.);
+}
+
+#[test]
+fn shrinking_below_minima_keeps_panes_in_bounds_without_losing_the_old_ratio() {
+    let mut layout = nested();
+    layout.resize(&[false], 0., 1000., 1007., 607.);
+    let normal = layout.geometry(1007., 607.);
+    assert_eq!(normal.0[1].1.height, 220.);
+    for size in [0., 3., 7., 200., 401.] {
+        let (panes, dividers) = layout.geometry(size, size);
+        for rect in panes
+            .iter()
+            .map(|(_, r)| r)
+            .chain(dividers.iter().map(|d| &d.rect))
+        {
+            assert!(rect.width >= 0. && rect.height >= 0.);
+            assert!(rect.x + rect.width <= size && rect.y + rect.height <= size);
+        }
+    }
+    assert_eq!(layout.geometry(1007., 607.), normal);
+}

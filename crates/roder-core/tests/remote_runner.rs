@@ -248,7 +248,7 @@ fn mock_runner_thread_request(workspace: &std::path::Path) -> roder_core::Create
 
 async fn start_and_wait(
     runtime: &Arc<Runtime>,
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
+    events: &mut roder_api::events::EventReceiver,
     thread_id: &str,
     message: &str,
 ) {

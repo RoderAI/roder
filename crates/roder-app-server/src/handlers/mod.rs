@@ -15,6 +15,7 @@ mod system;
 mod tasks;
 mod team;
 mod thread;
+mod thread_actions;
 mod turn;
 mod vcs;
 #[cfg(feature = "webwright")]
@@ -34,6 +35,7 @@ pub(crate) fn build_router() -> RpcRouter {
     provider::register(&mut router);
     auth::register(&mut router);
     thread::register(&mut router);
+    thread_actions::register(&mut router);
     turn::register(&mut router);
     team::register(&mut router);
     workspace::register(&mut router);

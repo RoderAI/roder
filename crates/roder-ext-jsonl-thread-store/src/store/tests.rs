@@ -149,15 +149,19 @@ async fn write_event_without_metadata(
 async fn fork_metadata_round_trips_across_store_instances() {
     let env = TestStore::new("fork-roundtrip");
     let now = OffsetDateTime::UNIX_EPOCH;
+    let checkout = env.root.join("parent-repo-worktree");
+    fs::create_dir_all(&checkout).await.unwrap();
+    let file = checkout.join("README.md");
+    fs::write(&file, "keep this worktree").await.unwrap();
     let fork = WorkspaceFork {
         ownership: Some(ForkOwnership {
             creator_thread_id: Some("parent-thread".into()),
-            owner_thread_id: Some("fork-thread".into()),
+            owner_thread_id: Some("child-thread".into()),
         }),
-        id: test_workspace("parent-repo-worktree"),
+        id: checkout.display().to_string(),
         provider_id: "git-worktree".to_string(),
         source_workspace: test_workspace("parent-repo").into(),
-        workspace: test_workspace("parent-repo-worktree").into(),
+        workspace: checkout,
         status: ForkStatus::Active,
         provenance: ForkProvenance {
             branch: Some("roder/fork/experiment".to_string()),
@@ -188,6 +192,11 @@ async fn fork_metadata_round_trips_across_store_instances() {
     assert_eq!(loaded.parent_thread_id.as_deref(), Some("parent-thread"));
     assert_eq!(loaded.forked_from_turn_id.as_deref(), Some("turn-7"));
     assert_eq!(loaded.workspace_fork, Some(fork));
+    assert!(reopened.delete_thread(&loaded.thread_id).await.unwrap());
+    assert_eq!(
+        fs::read_to_string(file).await.unwrap(),
+        "keep this worktree"
+    );
 }
 
 #[tokio::test]

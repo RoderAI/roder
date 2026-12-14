@@ -227,6 +227,10 @@ Threads and turns:
 | `thread/history/read` | Read a bounded chronological item page without loading a complete snapshot. |
 | `thread/resume` | Resume a stored thread and return its first bounded history page and lifecycle snapshot. |
 | `thread/unload` | Cancel and drain work, then release live resources while preserving the conversation. |
+| `thread/rename` | Change the saved title of an idle thread. |
+| `thread/branch` | Copy a conversation in the same workspace. |
+| `thread/move` | Reassign a saved thread to another registered project. |
+| `thread/delete` | Permanently remove a saved conversation from the JSONL store. |
 | `thread/archive` | Archive a thread and remove it from active listings. |
 | `thread/goal/get` | Read the thread goal state. |
 | `thread/goal/set` | Create or update the thread goal state. |
@@ -1756,6 +1760,113 @@ Behavior:
   cleanup returns a server error. Backend-close failure retains the cached runner
   so a subsequent unload can retry.
 
+### `thread/rename`
+
+Set the saved title for an idle native conversation. The name is trimmed and
+must be nonempty and single-line. Refresh `thread/list` after success to pick
+up the title and preview on other clients.
+
+Request
+
+```json
+{ "threadId": "thread-123", "name": "Review changes" }
+```
+
+Response
+
+```json
+{ "threadId": "thread-123", "name": "Review changes" }
+```
+
+Invalid names return `-32602`. All native saved-thread actions in this section
+require a single non-reserved conversation ID. Running turns, unfinished
+cleanup and storage errors return `-32000` with `data.details`. Wait for the
+turn to finish before retrying.
+
+### `thread/branch`
+
+Copy an idle native conversation into a new thread in the same working
+directory. Omit `fromTurnId` to include the entire conversation or pass a
+saved turn ID to branch immediately before that turn.
+
+Request
+
+```json
+{ "threadId": "thread-123" }
+```
+
+Response with selected `thread` fields
+
+```json
+{
+  "thread": {
+    "id": "thread-456",
+    "name": "Review changes (fork)",
+    "parentThreadId": "thread-123",
+    "cwd": "/Users/me/project",
+    "status": { "type": "idle", "activeTurnId": null, "activeFlags": [] }
+  }
+}
+```
+
+The server emits `thread/started` with the new thread. Use `thread/resume`
+with its ID to load copied user messages and final answers. The child
+inherits model settings and the parent's effective permission mode. Tool
+execution, approvals, automation and ownership of any worktree stay with the
+parent. Native branches omit the optional draft prompt and images. Unknown
+branch points and runner-bound threads return `-32000`. Use `thread/fork`
+when the new conversation needs its own checkout.
+
+### `thread/move`
+
+Reassign an idle local thread to a registered project. Resolve the destination
+with `workspace/list` or `workspace/create` on the same server first. The
+optional `rootId` defaults to the workspace's default root.
+
+Request
+
+```json
+{ "threadId": "thread-456", "workspaceId": "ws-2", "rootId": "root-2" }
+```
+
+Response
+
+```json
+{ "threadId": "thread-456", "cwd": "/Users/me/other-project" }
+```
+
+The history and ID stay intact. The next turn uses the selected directory.
+No workspace files are moved. Refresh the saved thread before sending more
+input. A stale turn request racing a move can fail with `-32000`. Unknown
+roots or unsupported request fields such as a raw `cwd` return `-32602`.
+The hosted gateway disallows this method. Worktree-bound and runner-bound
+threads, active goals and event subscriptions prevent a move and return
+`-32000`. Pause goals and cancel subscriptions before retrying.
+
+### `thread/delete`
+
+Permanently remove an idle native conversation from the JSONL store.
+Obtain user confirmation before calling this method. The server removes
+saved thread data and releases live caches. Workspace files and any owned
+worktree remain on disk.
+
+Request
+
+```json
+{ "threadId": "thread-456" }
+```
+
+Response
+
+```json
+{ "threadId": "thread-456", "deleted": true }
+```
+
+The JSONL store reserves the removed ID to reject late writes. Missing or
+already archived IDs return `deleted: false`. Active goals and stores without
+delete support return `-32000`. After a successful deletion, refresh
+`thread/list` and discard local state for that ID.
+
 ### `thread/archive`
 
 Purpose: Archive a thread and remove it from active app-server thread
@@ -1780,9 +1891,10 @@ Response:
 
 Behavior:
 
-- Calls the runtime thread archive path for the supplied `threadId`.
-- Removes in-memory protocol thread, selected model, and active-turn state for
-  the thread.
+- Requires an idle thread. Pause active goals and wait for turn cleanup before archiving.
+- Moves saved JSONL data into the archive and clears cached protocol state,
+  selected model and thread credentials after a successful archive.
+- Missing or already archived IDs return `archived: false` with the JSONL store.
 - After archive, `thread/list` no longer returns the thread and `thread/read`
   returns `{ "thread": null }`.
 

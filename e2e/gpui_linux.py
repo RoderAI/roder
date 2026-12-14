@@ -180,7 +180,7 @@ def run(binary, output, root, history_cli=None):
         paste(str(second))
         key("Return")
         until(lambda: active().get("folder") == str(second), "second project")
-        key("ctrl+d")
+        key("ctrl+shift+b")
         key("ctrl+shift+f")
         capture("projects")
         key("ctrl+1")

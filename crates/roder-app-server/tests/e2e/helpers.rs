@@ -263,7 +263,7 @@ pub(crate) async fn wait_for_image_recorded_request(
 }
 
 pub(crate) async fn wait_for_event(
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
+    events: &mut roder_api::events::EventReceiver,
     thread_id: &str,
     kind: &str,
 ) -> roder_api::events::EventEnvelope {
@@ -279,7 +279,7 @@ pub(crate) async fn wait_for_event(
 }
 
 pub(crate) async fn wait_for_global_event(
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
+    events: &mut roder_api::events::EventReceiver,
     kind: &str,
 ) -> roder_api::events::EventEnvelope {
     loop {

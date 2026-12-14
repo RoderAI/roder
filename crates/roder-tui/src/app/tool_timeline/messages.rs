@@ -72,9 +72,13 @@ impl TimelineState {
     }
 
     pub fn push_user(&mut self, text: impl Into<String>) {
+        self.push_prompt(text.into(), NativePrompt::Submitted);
+    }
+
+    pub(in crate::app) fn push_prompt(&mut self, text: String, origin: NativePrompt) {
         self.auto_follow = true;
         self.selected = None;
-        self.push_item(TimelineItemKind::User(text.into(), Vec::new()));
+        self.push_item(TimelineItemKind::User(text, Vec::new(), origin));
     }
 
     pub fn attach_images_to_last_item(
@@ -83,7 +87,7 @@ impl TimelineState {
     ) {
         if let Some(index) = self.items.len().checked_sub(1) {
             let paths: Vec<_> = paths.into_iter().collect();
-            if let TimelineItemKind::User(_, originals) = &mut self.items[index].kind {
+            if let TimelineItemKind::User(_, originals, _) = &mut self.items[index].kind {
                 originals.clone_from(&paths);
             }
             self.image_previews.attach(index, paths);
@@ -129,9 +133,14 @@ impl TimelineState {
         }
     }
 
-    pub fn restore_user(&mut self, text: String, images: &[roder_api::transcript::InputImage]) {
+    pub fn restore_user(
+        &mut self,
+        text: String,
+        images: &[roder_api::transcript::InputImage],
+        turn: Arc<str>,
+    ) {
         let paths = self.stored_images.paths(images);
-        self.push_user(text);
+        self.push_prompt(text, NativePrompt::Saved(turn));
         self.attach_images_to_last_item(paths);
     }
 
@@ -154,11 +163,13 @@ impl TimelineState {
         self.push_assistant_delta_at(text, phase, now);
     }
 
+    #[cfg(test)]
     pub fn push_assistant_delta_immediate(&mut self, text: &str, phase: Option<String>) {
         if let Some(TimelineItem {
             kind: TimelineItemKind::Assistant(existing),
         }) = self.items.last_mut()
             && existing.phase == phase
+            && existing.completed_reply.is_none()
         {
             existing.text.push_str(text);
             existing.sync_animation();
@@ -183,6 +194,7 @@ impl TimelineState {
             kind: TimelineItemKind::Assistant(existing),
         }) = self.items.last_mut()
             && existing.phase == phase
+            && existing.completed_reply.is_none()
         {
             existing.push_delta(text, now);
             self.refresh_last_message();
@@ -267,7 +279,27 @@ impl TimelineState {
 
     pub fn push_turn_completed(&mut self, summary: TurnCompletedSummary) {
         self.flush_streaming_animation();
+        self.complete_reply(NativeCompletedReply {
+            saved_turn: None,
+            elapsed: Some(summary.wall_elapsed.unwrap_or(summary.elapsed)),
+        });
         self.push_item(TimelineItemKind::TurnCompleted(summary));
+    }
+
+    fn complete_reply(&mut self, reply: NativeCompletedReply) {
+        for (index, item) in self.items.iter_mut().enumerate().rev() {
+            match &mut item.kind {
+                TimelineItemKind::Assistant(message) => {
+                    message.mark_completed(reply);
+                    self.mutate_item(index);
+                    break;
+                }
+                TimelineItemKind::User(..)
+                | TimelineItemKind::TurnCompleted(_)
+                | TimelineItemKind::Error(_) => break,
+                _ => {}
+            }
+        }
     }
 
     pub fn flush_streaming_animation(&mut self) -> bool {
@@ -398,7 +430,7 @@ pub(in crate::app) fn reasoning_visible_body(text: &str) -> String {
 impl TimelineItem {
     pub(super) fn transcript_text(&self) -> Option<&str> {
         match &self.kind {
-            TimelineItemKind::User(text, _)
+            TimelineItemKind::User(text, ..)
             | TimelineItemKind::TerminalNotice(text)
             | TimelineItemKind::System(text)
             | TimelineItemKind::Error(text)

@@ -45,7 +45,7 @@ pub(super) fn view(
     message: &Arc<NativeMessage>,
     row: usize,
     colors: ChromeColors,
-    app: &Workspace,
+    app: &crate::workspace::RowContext<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {

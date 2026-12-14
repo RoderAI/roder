@@ -48,7 +48,7 @@ use super::plan_review::PlanReviewRow;
 use super::scroll_accel::{ScrollAccelState, ScrollDirection, ScrollSettings};
 use super::stream_animation::StreamAnimator;
 use super::subagent_trace::SubagentTraceRow;
-use super::{Theme, short_id};
+use super::{NativeCompletedReply, NativePrompt, Theme, short_id};
 use crate::transcript::context_menu::TranscriptContextMenu;
 use crate::transcript::fold::{TranscriptFoldState, TranscriptFoldStateCodec};
 use preview::tool_label;
@@ -102,7 +102,7 @@ pub(super) fn fallback_entry(name: impl Into<String>) -> ToolTimelineEntry {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 enum TimelineItemKind {
-    User(String, Vec<std::path::PathBuf>),
+    User(String, Vec<std::path::PathBuf>, NativePrompt),
     Assistant(AssistantMessage),
     Reasoning(AnimatedMessage),
     System(String),
@@ -170,10 +170,20 @@ struct AssistantMessage {
     source_id: crate::transcript::source_copy::SourceMessageId,
     text: String,
     phase: Option<String>,
+    completed_reply: Option<NativeCompletedReply>,
     animator: StreamAnimator,
 }
 
 impl AssistantMessage {
+    fn mark_completed(&mut self, reply: NativeCompletedReply) {
+        // Some providers do not label phases. Never treat commentary as a final answer.
+        if matches!(self.phase.as_deref(), None | Some("" | "final_answer"))
+            && !self.text.trim().is_empty()
+        {
+            self.completed_reply = Some(reply);
+        }
+    }
+
     fn streaming(text: &str, phase: Option<String>, now: Instant) -> Self {
         let mut animator = StreamAnimator::default();
         animator.push_delta(text, now);
@@ -181,6 +191,7 @@ impl AssistantMessage {
             source_id: crate::transcript::source_copy::SourceMessageId::fresh(),
             text: text.to_string(),
             phase,
+            completed_reply: None,
             animator,
         }
     }
@@ -193,6 +204,7 @@ impl AssistantMessage {
             source_id: crate::transcript::source_copy::SourceMessageId::fresh(),
             text,
             phase,
+            completed_reply: None,
             animator,
         }
     }
@@ -202,6 +214,7 @@ impl AssistantMessage {
         self.animator.push_delta(text, now);
     }
 
+    #[cfg(test)]
     fn sync_animation(&mut self) {
         self.animator.sync_to_text(&self.text);
     }
@@ -209,7 +222,9 @@ impl AssistantMessage {
 
 impl PartialEq for AssistantMessage {
     fn eq(&self, other: &Self) -> bool {
-        self.text == other.text && self.phase == other.phase
+        self.text == other.text
+            && self.phase == other.phase
+            && self.completed_reply == other.completed_reply
     }
 }
 
@@ -226,6 +241,7 @@ impl std::fmt::Debug for AssistantMessage {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) struct TurnCompletedSummary {
+    pub wall_elapsed: Option<Duration>,
     pub elapsed: Duration,
     pub input_tokens: u32,
     pub output_tokens: u32,

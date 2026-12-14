@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use roder_api::events::EventEnvelope;
+use roder_api::events::{EventEnvelope, EventReceiver};
 use roder_protocol::{JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use tokio::sync::broadcast;
 
@@ -23,6 +23,17 @@ pub trait AppEventReceiver: Send {
 pub trait AppNotificationReceiver: Send {
     async fn recv(&mut self) -> Result<JsonRpcNotification, broadcast::error::RecvError>;
     fn try_recv(&mut self) -> Result<JsonRpcNotification, broadcast::error::TryRecvError>;
+}
+
+#[async_trait]
+impl AppEventReceiver for EventReceiver {
+    async fn recv(&mut self) -> Result<EventEnvelope, broadcast::error::RecvError> {
+        self.recv().await
+    }
+
+    fn try_recv(&mut self) -> Result<EventEnvelope, broadcast::error::TryRecvError> {
+        self.try_recv()
+    }
 }
 
 #[async_trait]

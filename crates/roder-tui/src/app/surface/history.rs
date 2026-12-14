@@ -1,5 +1,8 @@
-//! Project history lives outside the high-frequency transcript frame. Loading
-//! the list never opens a picker or changes the active composer.
+//! Project history lives outside the high-frequency transcript frame. Listing
+//! and managing saved threads never opens a picker or changes the active composer.
+mod actions;
+pub use actions::{NativeThreadAction, NativeThreadOutcome};
+
 use std::sync::Arc;
 
 use tokio::sync::{Notify, watch};
@@ -23,12 +26,15 @@ pub struct NativeThread {
 pub type NativeThreadHistory = Option<Result<Arc<[NativeThread]>, String>>;
 
 #[derive(Clone, Default)]
-pub struct NativeThreadRefresh(Arc<Notify>);
+pub struct NativeThreadRefresh {
+    pending: Arc<Notify>,
+    actions: actions::Port,
+}
 
 impl NativeThreadRefresh {
     /// Coalesce repeated refresh clicks, including requests before attachment.
     pub fn request(&self) {
-        self.0.notify_one();
+        self.pending.notify_one();
     }
 }
 
@@ -75,11 +81,16 @@ impl NativeSurface {
         let client = app.client.clone();
         let project = app.project_cwd().map(str::to_owned);
         let backend = app.agent_backend.id();
+        let mut actions = refresh.attach_actions();
         Some(tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = results.closed() => break,
-                    _ = refresh.0.notified() => {}
+                    Some(action) = actions.recv() => {
+                        action.run(&client, backend).await;
+                        continue;
+                    }
+                    _ = refresh.pending.notified() => {}
                 }
                 let list = load(&client, project.as_deref(), backend).await;
                 if results
@@ -189,7 +200,7 @@ mod tests {
         let (refresh, mut history) = surface.thread_history();
         refresh.request();
         // Simulate the old backend consuming its notification before cancellation.
-        refresh.0.notified().await;
+        refresh.pending.notified().await;
         let worker = surface.serve_thread_history(&app).unwrap();
         tokio::time::timeout(Duration::from_secs(2), history.changed())
             .await

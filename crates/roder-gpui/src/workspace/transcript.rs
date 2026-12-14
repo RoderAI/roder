@@ -1,9 +1,33 @@
 //! Navigation and paging belong to the attached thread, not the window.
 use super::*;
+use crate::conversation::progress::{self, Row};
 use std::{cell::Cell, rc::Rc};
 
 // Start the next fetch well before the reader reaches the first measured row.
 const PREFETCH_ROWS: usize = 36;
+
+// List rows are built lazily in prepaint. Bind all row state to their
+// original thread, even if another pane owns the keyboard at that point.
+pub(crate) struct RowContext<'a> {
+    pub(super) tab: &'a mut Tab,
+    pub selection: &'a crate::selection::Selection,
+}
+impl Workspace {
+    pub(crate) fn row_context<'a>(
+        &'a mut self,
+        id: usize,
+        empty: &'a crate::selection::Selection,
+    ) -> Option<RowContext<'a>> {
+        Some(RowContext {
+            tab: self.tabs.iter_mut().find(|t| t.id == id)?,
+            selection: if self.active == id {
+                &self.selection
+            } else {
+                empty
+            },
+        })
+    }
+}
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Seek {
@@ -15,8 +39,10 @@ enum Seek {
 
 #[derive(Default)]
 pub(crate) struct History {
+    pub rows: Arc<[Row]>,
     pub turns: Arc<[usize]>,
     pub prepended_turns: usize,
+    partial_reply: Option<usize>,
     seek: Rc<Cell<Seek>>,
     // Several short turns can fit at the bottom. GPUI clamps their scroll
     // offsets to the same position, so keep the exact turn chosen by the user.
@@ -67,31 +93,65 @@ impl History {
                 seek.set(Seek::None);
                 target.set(None);
             });
-        } else if let Some(row) = self.target.get() {
+        }
+        if old.is_none_or(|old| !Arc::ptr_eq(&old.messages, &new.messages)) {
+            let reuse = prepended == 0
+                && old.is_some_and(|old| progress::same_layout(&old.messages, &new.messages));
+            let rows = if reuse {
+                self.rows.clone()
+            } else {
+                progress::project(&new.messages, &self.rows, prepended, None)
+            };
+            crate::conversation::update_list(list, old, new, &self.rows, &rows, prepended);
             if list.is_following_tail()
                 && old.is_some_and(|o| new.messages.len() != o.messages.len() + prepended)
             {
                 self.target.set(None);
-            } else {
-                self.target.set(Some(row + prepended));
             }
-        }
-        if old.is_none_or(|old| !Arc::ptr_eq(&old.messages, &new.messages)) {
-            let indices = new
-                .messages
-                .iter()
-                .enumerate()
-                .filter_map(|(i, m)| (m.role == "You").then_some(i));
-            if !self.turns.iter().copied().eq(indices.clone()) {
-                self.turns = indices.collect();
-            }
-            if prepended > 0 {
-                self.prepended_turns += self.turns.partition_point(|&i| i < prepended);
+            if !reuse {
+                self.set_rows(rows, new, prepended);
             }
         }
         if new.history_error.is_some() && !self.pending(new.history_revision) {
             self.seek.set(Seek::None);
         }
+    }
+
+    fn set_rows(&mut self, rows: Arc<[Row]>, frame: &NativeViewState, prepended: usize) {
+        let target = self
+            .target
+            .get()
+            .and_then(|i| self.rows.get(i))
+            .map(|row| row.source() + prepended);
+        self.rows = rows;
+        self.target
+            .set(target.and_then(|source| self.visible_index(source)));
+        let indices = self.rows.iter().enumerate().filter_map(|(i, row)| {
+            matches!(row, Row::Message(source) if frame.messages[*source].role == "You")
+                .then_some(i)
+        });
+        if !self.turns.iter().copied().eq(indices.clone()) {
+            self.turns = indices.collect();
+        }
+        // The newest page may end in an answer whose prompt is several
+        // pages back. Continue paging while this partial turn is on screen.
+        self.partial_reply = self
+            .rows
+            .iter()
+            .take(self.turns.first().copied().unwrap_or(self.rows.len()))
+            .position(|row| frame.messages[row.source()].completed_reply.is_some());
+        if prepended > 0 {
+            self.prepended_turns += self
+                .turns
+                .partition_point(|&i| self.rows[i].source() < prepended);
+        }
+    }
+
+    // Tools, text selections and embedded views use stable source positions.
+    // Only GPUI's list and navigation controls use visible positions.
+    pub(super) fn visible_index(&self, source: usize) -> Option<usize> {
+        let i = self.rows.partition_point(|row| row.source() < source);
+        (self.rows.get(i) == Some(&Row::Message(source))).then_some(i)
     }
 
     fn pending(&self, revision: u64) -> bool {
@@ -102,6 +162,9 @@ impl History {
         !self.warmed
             || self.seek.get() != Seek::None
             || fits
+            || self
+                .partial_reply
+                .is_some_and(|reply| top <= reply || self.turns.is_empty())
             || (!following && top <= PREFETCH_ROWS)
     }
 
@@ -124,7 +187,9 @@ impl Tab {
             .frame
             .as_deref()
             .filter(|old| old.thread_id == next.thread_id && old.backend == next.backend);
-        let prepended = crate::conversation::update_list(&self.chat_scroll, old, next);
+        let prepended = old.map_or(0, |old| {
+            next.prepended_rows.saturating_sub(old.prepended_rows)
+        });
         self.surfaces
             .rebase(old.is_none(), prepended, next.messages.len());
         if old.is_none() {
@@ -178,6 +243,40 @@ impl Tab {
 }
 
 impl Workspace {
+    pub(crate) fn toggle_progress(&mut self, reply: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active) else {
+            return;
+        };
+        let Some(frame) = &tab.frame else { return };
+        let history = &mut tab.history;
+        let Some(end) = history.visible_index(reply) else {
+            return;
+        };
+        let Some(header) = history.rows[..end]
+            .iter()
+            .rposition(|row| matches!(row, Row::Progress { reply: i, .. } if *i == reply))
+        else {
+            return;
+        };
+        let rows = progress::project(&frame.messages, &history.rows, 0, Some(reply));
+        let shared_tail = history.rows[end..]
+            .iter()
+            .rev()
+            .zip(rows.iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let inserted = rows.len() - shared_tail - header - 1;
+        tab.chat_scroll.pause_following_tail();
+        tab.chat_scroll
+            .splice(header + 1..history.rows.len() - shared_tail, inserted);
+        if inserted > 0 {
+            crate::conversation::estimate_rows(&tab.chat_scroll);
+        }
+        history.set_rows(rows, frame, 0);
+        self.selection.clear();
+        cx.notify();
+    }
+
     pub(crate) fn local_transcript_root(&self) -> Option<&std::path::Path> {
         let project = self.active_project_id();
         let target = &self.projects.iter().find(|p| p.id == project)?.target;
@@ -187,11 +286,11 @@ impl Workspace {
         }
     }
 
-    pub(super) fn prepare_transcript(&mut self) {
+    pub(super) fn prepare_transcript(&mut self, id: usize) {
         if self.switcher.is_some() {
             return;
         }
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active) else {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else {
             return;
         };
         let Some(f) = &tab.frame else { return };
@@ -233,8 +332,8 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn jump_to_message(&self, index: usize, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) {
+    pub(crate) fn jump_to_message(&self, id: usize, index: usize, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter().find(|t| t.id == id) {
             tab.jump_to(index);
             cx.notify();
         }
@@ -339,6 +438,21 @@ mod tests {
         assert!(h.needs_page(0, true, true));
         h.seek.set(Seek::Beginning);
         assert!(h.needs_page(9999, true, false));
+    }
+
+    #[test]
+    fn fetches_the_start_of_a_visible_completed_turn_across_multiple_pages() {
+        let mut h = History {
+            warmed: true,
+            partial_reply: Some(319),
+            ..Default::default()
+        };
+        assert!(h.needs_page(300, true, false));
+        h.turns = vec![320, 330, 335].into();
+        assert!(h.needs_page(300, false, false));
+        assert!(!h.needs_page(335, true, false));
+        h.partial_reply = None;
+        assert!(!h.needs_page(300, true, false));
     }
 
     #[test]

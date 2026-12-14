@@ -66,19 +66,19 @@ fn draft(event: &Action) -> String {
     }
 }
 
-impl Workspace {
+impl RowContext<'_> {
     pub(crate) fn surface(
         &mut self,
         key: (usize, usize),
         source: &str,
         colors: (Rgba, ChromeColors),
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<Workspace>,
     ) -> Option<Entity<SurfaceView>> {
         if source.len() > 2 * 1024 * 1024 {
             return None;
         }
-        let tab = self.tabs.iter_mut().find(|t| t.id == self.active)?;
+        let tab = &mut *self.tab;
         let frame = tab.frame.as_ref()?;
         let streaming = frame.working && key.0 + 1 == frame.messages.len();
         let theme = palette(frame, colors.0, colors.1);
@@ -119,8 +119,8 @@ impl Workspace {
             cx.observe(&view, move |app, entity, cx| {
                 if let Some(tab) = app.tabs.iter().find(|t| t.id == id)
                     && let Some(entry) = tab.surfaces.0.iter().find(|e| e.view == entity)
+                    && let Some(row) = tab.history.visible_index(entry.key.0)
                 {
-                    let row = entry.key.0;
                     tab.chat_scroll.remeasure_items(row..row + 1);
                     cx.notify();
                 }

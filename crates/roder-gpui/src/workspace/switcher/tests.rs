@@ -65,3 +65,14 @@ fn update_search_tracks_checking_and_restart_and_respects_explicit_ssh() {
     assert_eq!(rows.len(), 1);
     assert!(matches!(&rows[0].0, Choice::Ssh(host) if host == "update"));
 }
+
+#[test]
+fn split_search_lists_both_directions_without_guessing_an_ssh_host() {
+    let mut switcher = Switcher::default();
+    switcher.replace(None, "split");
+    let mut rows = Vec::new();
+    switcher.add_actions("split", &mut rows, None);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1, "Split Right");
+    assert_eq!(rows[1].1, "Split Down");
+}

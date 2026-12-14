@@ -42,12 +42,19 @@ impl Selection {
     }
     /// Recreate the same text runs as the renderer on demand. A Shift-click
     /// can span thousands of rows that the virtual list has never painted.
-    pub fn copy(&self, messages: &[Arc<NativeMessage>]) -> Option<String> {
+    pub fn copy(
+        &self,
+        messages: &[Arc<NativeMessage>],
+        visible: impl Fn(usize) -> bool,
+    ) -> Option<String> {
         let (a, b) = self.anchor.zip(self.head)?;
         let ((first, _), _) = a.min(b);
         let (last, _) = a.max(b);
         let mut result = String::new();
         for (offset, message) in messages.get(first..=last.0)?.iter().enumerate() {
+            if !visible(first + offset) {
+                continue;
+            }
             let mut index = 0;
             let mut append = |text: &str, separator: &str, decorations: &[Range<usize>]| {
                 let id = (first + offset, index);
@@ -178,6 +185,8 @@ mod tests {
     fn message(role: &'static str, text: &str) -> Arc<NativeMessage> {
         Arc::new(NativeMessage {
             role,
+            prompt: None,
+            completed_reply: None,
             text: text.into(),
             detail: None,
             color: Color::Reset,
@@ -195,7 +204,10 @@ mod tests {
         selection.prepend(78);
         let mut messages = vec![message("You", "earlier"); 82];
         messages.push(message("Roder", "pinned"));
-        assert_eq!(selection.copy(&messages).as_deref(), Some("pinned"));
+        assert_eq!(
+            selection.copy(&messages, |_| true).as_deref(),
+            Some("pinned")
+        );
         assert_eq!(selection.head, Some(((82, 0), 0)));
     }
 
@@ -212,14 +224,17 @@ mod tests {
                 anchor: Some(from),
                 head: Some(to),
             };
-            assert_eq!(selection.copy(&messages).as_deref(), Some("↗ café + docs."));
+            assert_eq!(
+                selection.copy(&messages, |_| true).as_deref(),
+                Some("↗ café + docs.")
+            );
         }
         let a = "↗ café".len();
         let selection = Selection {
             anchor: Some(((0, 0), a)),
             head: Some(((0, 0), a + "\u{202f}↗\u{fe0e}".len())),
         };
-        assert_eq!(selection.copy(&messages), None);
+        assert_eq!(selection.copy(&messages, |_| true), None);
     }
 
     #[test]
@@ -235,7 +250,13 @@ mod tests {
             anchor: Some(((1_002, 0), 3)),
             head: Some(((0, 0), 5)),
         };
-        let copied = selection.copy(&messages).unwrap();
+        assert_eq!(
+            selection
+                .copy(&messages, |i| i == 0 || i == 1002)
+                .as_deref(),
+            Some("begin\nend")
+        );
+        let copied = selection.copy(&messages, |_| true).unwrap();
         assert_eq!(
             copied,
             format!(
@@ -247,6 +268,6 @@ mod tests {
             anchor: Some(((1_001, 7), 4)),
             head: Some(((1_001, 6), 0)),
         };
-        assert_eq!(cell.copy(&messages).as_deref(), Some("1 ms"));
+        assert_eq!(cell.copy(&messages, |_| true).as_deref(), Some("1 ms"));
     }
 }

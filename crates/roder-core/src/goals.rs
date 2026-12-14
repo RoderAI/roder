@@ -171,6 +171,16 @@ impl RuntimeGoalController {
         resume_on_open: bool,
     ) -> anyhow::Result<()> {
         if let Some(path) = self.goal_path(&goal.thread_id) {
+            // Goals can precede conversation metadata. A late write must still
+            // respect the store's reservation for retired conversation IDs.
+            if let Some(store) = &self.thread_store {
+                store
+                    .validate_thread_mutation(
+                        &goal.thread_id,
+                        roder_api::thread::ThreadMutation::GoalWrite,
+                    )
+                    .await?;
+            }
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent)
                     .await

@@ -1,4 +1,4 @@
-use super::layout::{Bookmark, Layout, Row};
+use super::layout::{Layout, Row};
 use super::*;
 use std::rc::Rc;
 
@@ -111,7 +111,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn row_key(&self, p: &Project, row: Row) -> Option<ThreadKey> {
+    pub(super) fn row_key(&self, p: &Project, row: Row) -> Option<ThreadKey> {
         match row {
             Row::Open(id) => self
                 .tabs
@@ -129,6 +129,27 @@ impl Workspace {
         }
     }
 
+    pub(super) fn row_title(&self, p: &Project, row: Row) -> Option<String> {
+        match row {
+            Row::Open(id) => self.tabs.iter().find(|t| t.id == id).map(Tab::title),
+            Row::Recent(i) => p.history.get(i).map(|t| t.title.clone()),
+            Row::Saved(i) => self
+                .thread_layouts
+                .get(&p.target)
+                .bookmarks
+                .get(i)
+                .map(|b| b.title.clone()),
+            Row::Section(_) => None,
+        }
+    }
+
+    pub(in crate::workspace) fn thread_bookmarked(&self, project: usize, key: &ThreadKey) -> bool {
+        self.projects
+            .iter()
+            .find(|p| p.id == project)
+            .is_some_and(|p| self.thread_layouts.get(&p.target).bookmarked(key))
+    }
+
     pub(in crate::workspace) fn toggle_active_thread_bookmark(&mut self, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.iter().find(|t| t.id == self.active)
             && let Some(key) = ThreadKey::for_tab(tab)
@@ -144,7 +165,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn toggle_thread_bookmark(
+    pub(in crate::workspace) fn toggle_thread_bookmark(
         &mut self,
         project: usize,
         item: Bookmark,
@@ -202,12 +223,7 @@ impl Workspace {
                 continue;
             };
             if &key == from {
-                title = match row {
-                    Row::Open(id) => self.tabs.iter().find(|t| t.id == id).map(Tab::title),
-                    Row::Recent(i) => Some(p.history[i].title.clone()),
-                    Row::Saved(i) => Some(layout.bookmarks[i].title.clone()),
-                    Row::Section(_) => None,
-                };
+                title = self.row_title(p, row);
             }
             if !pinned.contains(&key) {
                 regular.push(key);

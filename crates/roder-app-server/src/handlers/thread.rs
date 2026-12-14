@@ -31,9 +31,6 @@ pub(crate) fn register(router: &mut RpcRouter) {
         .typed("thread/compact", |s, p| {
             Box::pin(s.handle_thread_compact(p))
         })
-        .typed("thread/archive", |s, p| {
-            Box::pin(s.handle_thread_archive(p))
-        })
         .typed("thread/fork", |s, p| Box::pin(s.handle_thread_fork(p)))
         .typed("thread/fork_status", |s, p| {
             Box::pin(s.handle_thread_fork_status(p))
@@ -365,31 +362,6 @@ impl AppServer {
             Default::default()
         };
         Ok(serde_json::to_value(ThreadReadResult { thread, lifecycle }).unwrap())
-    }
-
-    async fn handle_thread_archive(
-        &self,
-        params: ThreadArchiveParams,
-    ) -> Result<serde_json::Value, JsonRpcError> {
-        let archived = self
-            .runtime
-            .archive_thread(&params.thread_id)
-            .await
-            .map_err(internal_error)?;
-        self.protocol_threads
-            .write()
-            .await
-            .remove(&params.thread_id);
-        self.protocol_thread_models
-            .write()
-            .await
-            .remove(&params.thread_id);
-        roder_api::mcp_auth::clear_thread_token(&params.thread_id);
-        Ok(serde_json::to_value(ThreadArchiveResult {
-            thread_id: params.thread_id,
-            archived,
-        })
-        .unwrap())
     }
 
     async fn handle_thread_set_agent_swarm_mode(

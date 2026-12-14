@@ -10,12 +10,12 @@ pub(super) fn seed_events_for_child(
     events: &[EventEnvelope],
     from_turn_id: Option<&str>,
 ) -> anyhow::Result<Vec<EventEnvelope>> {
-    let mut ordered: Vec<&EventEnvelope> = events.iter().collect();
-    ordered.sort_by_key(|envelope| envelope.seq);
+    // The event bus sequence restarts with the daemon. The store's append
+    // order remains chronological across process restarts.
 
     let cutoff = match from_turn_id {
         Some(turn_id) => {
-            let last = ordered
+            let last = events
                 .iter()
                 .rposition(|envelope| envelope.turn_id.as_deref() == Some(turn_id))
                 .ok_or_else(|| {
@@ -23,10 +23,10 @@ pub(super) fn seed_events_for_child(
                 })?;
             last + 1
         }
-        None => ordered.len(),
+        None => events.len(),
     };
 
-    Ok(ordered[..cutoff]
+    Ok(events[..cutoff]
         .iter()
         .filter(|envelope| match &envelope.event {
             RoderEvent::TurnStarted(_)
@@ -39,7 +39,7 @@ pub(super) fn seed_events_for_child(
                 .is_some_and(forkable_agent_transcript_item),
             _ => false,
         })
-        .map(|envelope| (*envelope).clone())
+        .cloned()
         .collect())
 }
 
@@ -205,6 +205,21 @@ mod tests {
                     )
             )
         }));
+    }
+
+    #[test]
+    fn seed_events_preserve_append_order_after_daemon_restart() {
+        let mut events = turn_events(90, "first", "before restart");
+        events.extend(turn_events(1, "second", "after restart"));
+        let all = seed_events_for_child(&events, None).unwrap();
+        assert_eq!(
+            all.iter().map(|event| event.seq).collect::<Vec<_>>(),
+            [90, 91, 92, 1, 2, 3]
+        );
+        assert_eq!(
+            seed_events_for_child(&events, Some("first")).unwrap().len(),
+            3
+        );
     }
 
     #[test]

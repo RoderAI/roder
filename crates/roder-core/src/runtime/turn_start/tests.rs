@@ -30,6 +30,15 @@ impl ThreadStore for PromptStore {
         self.store.list_threads().await
     }
 
+    // Exercise the same metadata-only workspace check as the JSONL store.
+    // The trait default would turn it into a full history read in this fixture.
+    async fn load_thread_metadata(
+        &self,
+        thread_id: &ThreadId,
+    ) -> anyhow::Result<Option<ThreadMetadata>> {
+        self.store.load_thread_metadata(thread_id).await
+    }
+
     async fn load_thread(&self, thread_id: &ThreadId) -> anyhow::Result<Option<ThreadSnapshot>> {
         self.full_reads.fetch_add(1, Ordering::Relaxed);
         self.store.load_thread(thread_id).await
