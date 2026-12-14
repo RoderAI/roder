@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import tempfile
@@ -10,6 +11,42 @@ import time
 
 from gpui_long_history import seed, solid_png
 from gpui_resume import check_delivery, until
+
+
+def check_openbox_controls(window, output, xdo, client):
+    def info():
+        return subprocess.check_output(["xwininfo", "-id", window], text=True,
+                                       env=dict(os.environ, LC_ALL="C"))
+
+    def bounds():
+        fields = dict(re.findall(r"^\s*([^:\n]+):\s*(-?\d+)$", info(), re.MULTILINE))
+        return tuple(int(fields[name]) for name in (
+            "Absolute upper-left X", "Absolute upper-left Y", "Relative upper-left Y",
+            "Width", "Height"))
+
+    def click(frame, index):
+        # The default Openbox theme places 16px buttons at the right edge.
+        x, y, title_height, width, _ = frame
+        assert title_height > 0, "missing native title bar"
+        xdo("mousemove", str(x + width - 10 - index * 16),
+            str(y - title_height // 2), "click", "1")
+
+    normal = bounds()
+    subprocess.run(["import", "-window", "root", output / "x11-window.png"], check=True)
+    click(normal, 1)
+    screen = tuple(map(int, xdo("getdisplaygeometry").split()))
+    until(lambda: bounds()[3] == screen[0], "native maximize")
+    click(bounds(), 1)
+    until(lambda: bounds() == normal, "native restore")
+    click(normal, 2)
+    until(lambda: "Map State: IsUnMapped" in info(), "native minimize")
+    xdo("windowactivate", "--sync", window)
+    until(lambda: "Map State: IsViewable" in info(), "reactivated window")
+    # Openbox maps the window before its iconify animation ends.
+    time.sleep(0.5)
+    until(lambda: bounds() == normal, "restored window position")
+    click(normal, 0)
+    assert client.wait(timeout=15) == 0
 
 
 def check_history(window, output, key, client):
@@ -173,7 +210,7 @@ def run(binary, output, root, history_cli=None):
         key("ctrl+v")
         until(lambda: active().get("images"), "pasted image")
         capture("attachment")
-        quit_app()
+        check_openbox_controls(window, output, xdo, clients[-1])
     finally:
         for client in clients:
             if client.poll() is None:

@@ -385,7 +385,7 @@ jobs:
       - name: Install Linux build and desktop test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip weston openbox imagemagick dbus-x11
+          sudo apt-get install -y clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip x11-utils weston openbox imagemagick dbus-x11
       - run: cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
       - *flash-cli-archives
       - *flash-mac-components

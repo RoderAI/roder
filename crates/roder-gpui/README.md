@@ -38,7 +38,7 @@ shortcuts below. **Ctrl+K** opens the workspace switcher and **Ctrl+Shift+K**
 opens thread commands. **Ctrl+A** selects the composer text. Use
 **Ctrl+Shift+A** for the two-key prefix.
 
-To run the Linux desktop regression, install `xvfb xauth xdotool xclip weston openbox
+To run the Linux desktop regression, install `xvfb xauth xdotool xclip x11-utils weston openbox
 imagemagick dbus-x11 mesa-vulkan-drivers` and run the following from the repo.
 It uses a temporary workspace and mock model, and saves PNGs in the output directory.
 
