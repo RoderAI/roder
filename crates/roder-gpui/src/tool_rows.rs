@@ -24,7 +24,7 @@ pub fn activity(
     let mut body = div()
         .w_full()
         .px_3()
-        .py(px(1.))
+        .py(px(4.))
         .min_w_0()
         .flex()
         .flex_col()

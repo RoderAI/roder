@@ -65,7 +65,7 @@ pub(super) fn transcript(
                         .min_w_0()
                         .when(!user, |d| d.w_full())
                         .px(inset_x)
-                        .py(px(if user { 10. } else { 3. }))
+                        .py(px(if user { 10. } else { 5. }))
                         .when(user, |d| {
                             d.bg(if s.custom_theme() {
                                 rgb(theme::color(s.user_background, 0x28252d))

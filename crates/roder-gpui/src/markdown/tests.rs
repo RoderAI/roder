@@ -58,7 +58,7 @@ fn tables_have_a_single_larger_gap_on_either_side() {
     assert_eq!(table.gap_before(before), 12.);
     assert_eq!(after.gap_before(table), 12.);
     assert_eq!(table.gap_before(table), 12.);
-    assert_eq!(more.gap_before(after), 6.);
+    assert_eq!(more.gap_before(after), 9.);
 }
 
 #[test]
@@ -86,7 +86,8 @@ fn nested_lists_preserve_numbering_indent_and_only_one_task_marker() {
     assert_eq!(blocks[1].indent, blocks[0].gutter);
     assert_eq!(blocks[0].gutter, blocks[3].gutter);
     assert_eq!(blocks[3].indent, 0.);
-    assert!(blocks[3].gap_before(&blocks[2]) < blocks[4].gap_before(&blocks[3]));
+    assert_eq!(blocks[3].gap_before(&blocks[2]), 4.);
+    assert_eq!(blocks[4].gap_before(&blocks[3]), 9.);
 }
 
 #[test]
