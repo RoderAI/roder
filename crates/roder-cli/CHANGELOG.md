@@ -1,3 +1,9 @@
+## 0.7.24 (2026-12-14)
+
+### Fixes
+
+- Smooth split-pane focus and composer transitions in Roder Flash, add Cmd+Enter to steer a running turn, and show accepted queued steers in the thread.
+
 ## 0.7.23 (2026-12-14)
 
 ### Fixes

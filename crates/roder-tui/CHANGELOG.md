@@ -1,3 +1,13 @@
+## 0.5.4 (2026-12-14)
+
+### Features
+
+- Follow the system light or dark appearance in Roder Flash and separate sidebar sections with spacing instead of short divider lines.
+
+### Fixes
+
+- Smooth split-pane focus and composer transitions in Roder Flash, add Cmd+Enter to steer a running turn, and show accepted queued steers in the thread.
+
 ## 0.5.3 (2026-12-14)
 
 ### Fixes
