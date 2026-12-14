@@ -9020,7 +9020,6 @@ name = "roder-http-kit"
 version = "0.1.2"
 dependencies = [
  "anyhow",
- "async-stream",
  "bytes",
  "futures",
  "reqwest",
