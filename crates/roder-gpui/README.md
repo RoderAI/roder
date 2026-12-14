@@ -138,6 +138,11 @@ use **Ctrl+Shift** instead of **⌘** for those terminal actions.
 
 ## Projects and threads
 
+Press **⌘R** (**Ctrl+Shift+R** on Linux and Windows) to rename the focused
+thread or terminal. Type over the selected name and press **Return** to save
+or **Esc** to cancel. Terminal names last for the session and take precedence
+over titles sent by the shell.
+
 **⌘K** opens a search palette over the current workspace. Your conversation,
 sidebar and draft stay in place. Click outside to dismiss the palette or use
 **Escape** to go back one level at a time.

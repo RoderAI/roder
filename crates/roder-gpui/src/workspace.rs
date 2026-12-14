@@ -39,7 +39,7 @@ enum Content {
     },
     Terminal {
         view: Entity<terminal::Terminal>,
-        title: String,
+        title: terminal::Title,
     },
 }
 

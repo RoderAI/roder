@@ -7,6 +7,33 @@ mod paint;
 use super::*;
 use engine::Session;
 
+#[derive(Default)]
+pub(super) struct Title {
+    shell: String,
+    exited: bool,
+    pub(super) custom: Option<String>,
+}
+
+impl Title {
+    pub(super) fn name(&self, id: usize) -> String {
+        if let Some(custom) = &self.custom {
+            custom.clone()
+        } else if self.shell.is_empty() || self.exited {
+            format!("Terminal {id}")
+        } else {
+            format!("Terminal {id} · {}", self.shell)
+        }
+    }
+
+    pub(super) fn label(&self, id: usize) -> String {
+        let mut name = self.name(id);
+        if self.exited {
+            name.push_str(" · Exited");
+        }
+        name
+    }
+}
+
 pub(super) struct Terminal {
     session: Session,
     pub(super) focus: FocusHandle,
@@ -111,20 +138,13 @@ impl Workspace {
         let view = cx.new(|cx| Terminal::create(session, events, w, cx));
         let id = self.next_id;
         self.next_id += 1;
-        let name = format!("Terminal {id}");
-        let title = name.clone();
         cx.subscribe(&view, move |app, view, _: &TitleChanged, cx| {
             if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id)
                 && let Content::Terminal { title, .. } = &mut tab.content
             {
                 let term = view.read(cx);
-                *title = if term.exited {
-                    format!("{name} · Exited")
-                } else if term.title.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{name} · {}", term.title)
-                };
+                title.shell.clone_from(&term.title);
+                title.exited = term.exited;
                 cx.notify();
             }
         })
@@ -140,8 +160,30 @@ impl Workspace {
             project,
             host,
             None,
-            Content::Terminal { view, title },
+            Content::Terminal {
+                view,
+                title: Default::default(),
+            },
         ));
         self.open_thread_row(id, w, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Title;
+
+    #[test]
+    fn manual_terminal_name_survives_shell_titles_and_exit() {
+        let mut title = Title::default();
+        assert_eq!(title.label(3), "Terminal 3");
+        title.shell = "zsh".into();
+        assert_eq!(title.label(3), "Terminal 3 · zsh");
+        title.custom = Some("Build".into());
+        title.shell = "cargo".into();
+        assert_eq!(title.label(3), "Build");
+        title.exited = true;
+        assert_eq!(title.label(3), "Build · Exited");
+        assert_eq!(title.name(3), "Build");
     }
 }

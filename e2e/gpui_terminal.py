@@ -36,8 +36,17 @@ def run(binary, root):
             return list(map(int, path.read_text().splitlines()[number - 1].split()))
 
         wait_label(window, 'AXTextField "Message"')
+        key(window, "super+r")
+        wait_label(window, 'AXTextField "Thread name"')
+        act(window, "Thread name", "type_text", text="Build notes")
+        key(window, "Return")
+        wait_label(window, 'AXTextField "Message"')
         act(window, "New terminal", "click")
         first = probe(1)
+        key(window, "super+r")
+        wait_label(window, 'AXTextField "Terminal name"')
+        act(window, "Terminal name", "type_text", text="Build shell")
+        key(window, "Return")
         key(window, "super+f")
         for letter in "termprobe":
             key(window, letter)
@@ -45,6 +54,7 @@ def run(binary, root):
         key(window, "Escape")
         key(window, "super+d")
         wait_label(window, 'AXButton "Close Pane"')
+        wait_label(window, "Pane · Build shell")
         second = probe(2)
         assert first[0] != second[0] and first[2] > second[2], (first, second)
         key(window, "super+w")
@@ -52,7 +62,10 @@ def run(binary, root):
         assert first == third, (first, third)
         key(window, "super+w")
         wait_label(window, 'AXTextField "Message"')
-        print("Passed: shell input, project cwd, split, resize, focus, close, chat restore.")
+        key(window, "super+r")
+        wait_label(window, 'AXTextField "Thread name" = "Build notes"')
+        key(window, "Escape")
+        print("Passed: rename chat and shell, shell input, cwd, split, resize, focus, close, chat restore.")
     finally:
         if proc.poll() is None:
             proc.terminate()

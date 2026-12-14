@@ -147,6 +147,21 @@ impl Render for Workspace {
         let command_held = window.modifiers().secondary(cx);
         div()
             .id("workspace")
+            // Capture before a terminal, sidebar, or text field handles the key.
+            .capture_key_down(cx.listener(|app, e: &KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                let m = k.modifiers;
+                let rename = if cfg!(target_os = "macos") {
+                    m.platform && !m.control && !m.shift
+                } else {
+                    m.control && m.shift && !m.platform
+                };
+                if rename && !m.alt && k.key == "r" {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    app.rename_active(window, cx);
+                }
+            }))
             .on_modifiers_changed(cx.listener(move |_, event: &ModifiersChangedEvent, _, cx| {
                 if event.modifiers.secondary(cx) != command_held {
                     cx.notify();

@@ -55,7 +55,7 @@ impl Tab {
 
     pub(super) fn title(&self) -> String {
         if let Content::Terminal { title, .. } = &self.content {
-            return title.clone();
+            return title.label(self.id);
         }
         if self.error.is_some() {
             return "Connection failed".into();
