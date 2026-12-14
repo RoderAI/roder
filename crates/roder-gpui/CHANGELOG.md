@@ -1,3 +1,9 @@
+## 0.1.28 (2026-12-14)
+
+### Fixes
+
+- Show the native macOS glass background between split panes while keeping conversations opaque.
+
 ## 0.1.27 (2026-12-14)
 
 ### Fixes
