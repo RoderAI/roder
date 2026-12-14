@@ -1,5 +1,8 @@
 # Concurrent durable waits
 
+For the separate paired PostgreSQL vs S3 measurements, request counts and
+retention cost model, see [Storage comparison](STORAGE_BENCHMARK.md).
+
 Run on Unix with a **dedicated disposable PostgreSQL database** and no other
 workers. The example checks for unfinished runs before starting, but claims
 are global. Each invocation creates a unique synthetic tenant and leaves the

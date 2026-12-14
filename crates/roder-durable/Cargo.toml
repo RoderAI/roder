@@ -34,3 +34,7 @@ libc.workspace = true
 async-trait.workspace = true
 prost = "0.14"
 tempfile.workspace = true
+
+[[example]]
+name = "storage"
+required-features = ["s3"]
