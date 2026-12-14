@@ -29,12 +29,18 @@ def run(binary, root):
         def probe(number):
             for letter in "termprobe":
                 key(window, letter)
-            key(window, "Return")
+            key(window, "ctrl+m" if number == 1 else "Return")
             path = root / "proof"
             until(lambda: path.exists() and len(path.read_text().splitlines()) >= number,
                   "terminal command output in the project")
             return list(map(int, path.read_text().splitlines()[number - 1].split()))
 
+        wait_label(window, 'AXTextField "Message"')
+        key(window, "ctrl+m")
+        wait_label(window, 'AXTextField "Search models"')
+        key(window, "z")
+        wait_label(window, 'AXTextField "Search models" = "z"')
+        key(window, "ctrl+m")
         wait_label(window, 'AXTextField "Message"')
         key(window, "super+r")
         wait_label(window, 'AXTextField "Thread name"')

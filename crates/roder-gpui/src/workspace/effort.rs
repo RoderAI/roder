@@ -279,6 +279,7 @@ impl Workspace {
             .child(
                 control("change-model", format!("{}  ›", f.model_label))
                     .aria_label("Change model")
+                    .aria_keyshortcuts("Control+M")
                     .py_0()
                     .max_w_full()
                     .truncate()
