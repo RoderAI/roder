@@ -1,3 +1,9 @@
+## 0.1.37 (2026-12-14)
+
+### Fixes
+
+- Mark individual Flash threads with persistent Worktree, Unmerged and Unstaged badges from the Work labels menu.
+
 ## 0.1.36 (2026-12-14)
 
 ### Fixes
