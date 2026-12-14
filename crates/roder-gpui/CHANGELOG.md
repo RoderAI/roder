@@ -1,3 +1,9 @@
+## 0.1.58 (2026-12-14)
+
+### Fixes
+
+- Show draft attachments in a single horizontally scrollable row in Flash, with a trash button for each attachment.
+
 ## 0.1.57 (2026-12-14)
 
 ### Features
