@@ -9,9 +9,15 @@ enum Focus {
     Confirm,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Subject {
+    Thread(sidebar::Bookmark),
+    Terminal(usize),
+}
+
 pub(super) struct Dialog {
     project: usize,
-    item: sidebar::Bookmark,
+    subject: Subject,
     delete: bool,
     focus: Focus,
 }
@@ -40,12 +46,16 @@ impl Switcher {
         } else {
             item.title.clone()
         };
+        Self::for_subject(project, Subject::Thread(item), query, delete)
+    }
+
+    fn for_subject(project: usize, subject: Subject, query: String, delete: bool) -> Self {
         Self {
             selection: 0..query.len(),
             query,
             page: Page::Thread(Dialog {
                 project,
-                item,
+                subject,
                 delete,
                 focus: if delete { Focus::Cancel } else { Focus::Name },
             }),
@@ -55,6 +65,45 @@ impl Switcher {
 }
 
 impl Workspace {
+    pub(in crate::workspace) fn rename_active(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .switcher
+            .as_ref()
+            .is_some_and(|s| matches!(s.page, Page::Thread(_)))
+        {
+            return;
+        }
+        let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else {
+            return;
+        };
+        let dialog = match &tab.content {
+            Content::Terminal { title, .. } => Switcher::for_subject(
+                tab.project_id,
+                Subject::Terminal(tab.id),
+                title.name(tab.id),
+                false,
+            ),
+            Content::Chat { .. } => {
+                let Some(key) = sidebar::ThreadKey::for_tab(tab) else {
+                    return Self::action_error(
+                        "Wait for the thread to open before renaming it.",
+                        w,
+                        cx,
+                    );
+                };
+                Switcher::for_thread(
+                    tab.project_id,
+                    sidebar::Bookmark {
+                        key,
+                        title: tab.title(),
+                    },
+                    false,
+                )
+            }
+        };
+        self.open_name_dialog(dialog, w, cx);
+    }
+
     pub(in crate::workspace) fn thread_dialog(
         &mut self,
         project: usize,
@@ -63,10 +112,15 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_name_dialog(Switcher::for_thread(project, item, delete), w, cx);
+    }
+
+    fn open_name_dialog(&mut self, dialog: Switcher, w: &mut Window, cx: &mut Context<Self>) {
+        self.project_menu = None;
         self.hide_compact_sidebar(w, cx);
         self.prefix = None;
         self.composition = None;
-        self.switcher = Some(Switcher::for_thread(project, item, delete));
+        self.switcher = Some(dialog);
         w.focus(&self.focus, cx);
         cx.notify();
     }
@@ -80,14 +134,30 @@ impl Workspace {
         else {
             return;
         };
-        let action = if dialog.delete {
-            NativeThreadAction::Delete
-        } else if !query.trim().is_empty() {
-            NativeThreadAction::Rename(query.trim().into())
-        } else {
+        if !dialog.delete && query.trim().is_empty() {
+            return;
+        }
+        if let Subject::Terminal(id) = dialog.subject {
+            if let Some(tab) = self
+                .tabs
+                .iter_mut()
+                .find(|t| t.id == id && t.project_id == dialog.project)
+                && let Content::Terminal { title, .. } = &mut tab.content
+            {
+                title.custom = Some(query.trim().into());
+            }
+            self.dismiss_switcher(w, cx);
+            return;
+        }
+        let Subject::Thread(item) = &dialog.subject else {
             return;
         };
-        let (project, item) = (dialog.project, dialog.item.clone());
+        let action = if dialog.delete {
+            NativeThreadAction::Delete
+        } else {
+            NativeThreadAction::Rename(query.trim().into())
+        };
+        let (project, item) = (dialog.project, item.clone());
         self.dismiss_switcher(w, cx);
         self.thread_operation(project, item, action, w, cx);
     }
@@ -124,7 +194,10 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Div {
         let delete = dialog.delete;
-        let title = if delete {
+        let terminal = matches!(dialog.subject, Subject::Terminal(_));
+        let title = if terminal {
+            "Rename terminal"
+        } else if delete {
             "Delete thread?"
         } else {
             "Rename thread"
@@ -153,34 +226,44 @@ impl Workspace {
                     .text_size(px(typography::TITLE))
                     .font_weight(FontWeight::SEMIBOLD),
             );
-        if delete {
+        if delete && let Subject::Thread(item) = &dialog.subject {
             let warning = "This permanently deletes the conversation and its unsent draft. Project files are untouched.";
             body = body
                 .child(
-                    label("thread-dialog-target", dialog.item.title.clone())
+                    label("thread-dialog-target", item.title.clone())
                         .truncate()
                         .font_weight(FontWeight::MEDIUM),
                 )
                 .child(label("thread-dialog-warning", warning.into()).text_color(c.muted));
         } else {
             body = body.child(
-                self.switcher_field(s, "Thread name", dialog.editing(), c, cx)
-                    .h(px(34.))
-                    .px_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(if dialog.editing() { c.ink } else { c.border })
-                    .cursor_text()
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        if let Some(Switcher {
-                            page: Page::Thread(dialog),
-                            ..
-                        }) = &mut app.switcher
-                        {
-                            dialog.focus = Focus::Name;
-                            cx.notify();
-                        }
-                    })),
+                self.switcher_field(
+                    s,
+                    if terminal {
+                        "Terminal name"
+                    } else {
+                        "Thread name"
+                    },
+                    dialog.editing(),
+                    c,
+                    cx,
+                )
+                .h(px(34.))
+                .px_2()
+                .rounded_md()
+                .border_1()
+                .border_color(if dialog.editing() { c.ink } else { c.border })
+                .cursor_text()
+                .on_click(cx.listener(|app, _, _, cx| {
+                    if let Some(Switcher {
+                        page: Page::Thread(dialog),
+                        ..
+                    }) = &mut app.switcher
+                    {
+                        dialog.focus = Focus::Name;
+                        cx.notify();
+                    }
+                })),
             );
         }
         let button = |label: &'static str, focus: Focus| {
@@ -237,7 +320,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Focus, Page, Switcher, sidebar};
+    use super::{Focus, Page, Subject, Switcher, sidebar};
 
     fn thread() -> sidebar::Bookmark {
         sidebar::Bookmark {
@@ -255,8 +338,22 @@ mod tests {
         let Page::Thread(dialog) = s.page else {
             panic!();
         };
-        assert_eq!(dialog.item, thread());
+        assert_eq!(dialog.subject, Subject::Thread(thread()));
         assert_eq!(dialog.project, 4);
+    }
+
+    #[test]
+    fn rename_targets_the_original_terminal_with_its_name_selected() {
+        let mut s =
+            Switcher::for_subject(3, Subject::Terminal(8), "Terminal 8 · zsh".into(), false);
+        s.replace(None, "Build");
+        assert_eq!(s.query, "Build");
+        let Page::Thread(dialog) = s.page else {
+            panic!()
+        };
+        assert_eq!(dialog.subject, Subject::Terminal(8));
+        assert_eq!(dialog.project, 3);
+        assert!(dialog.editing());
     }
 
     #[test]
