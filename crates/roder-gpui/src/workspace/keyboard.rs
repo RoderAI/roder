@@ -37,6 +37,30 @@ impl Workspace {
             self.open_active_threads(w, cx);
             return true;
         }
+        if key == "m"
+            && m.control
+            && !m.platform
+            && !m.alt
+            && !m.shift
+            && !prefix
+            && self.switcher.is_none()
+            && let Some(frame) = self
+                .tabs
+                .iter()
+                .find(|t| t.id == self.active)
+                .and_then(|t| t.frame.as_deref())
+                .filter(|f| f.panel.is_none())
+        {
+            let input = if frame.composer_picker() == Some("models") {
+                NativeInput::ClosePicker
+            } else {
+                NativeInput::Models
+            };
+            self.hide_compact_sidebar(w, cx);
+            w.focus(&self.focus, cx);
+            self.send(input);
+            return true;
+        }
         if m.control && m.shift && key == "k" && self.switcher.is_none() {
             self.send(NativeInput::Commands);
             return true;

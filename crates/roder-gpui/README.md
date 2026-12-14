@@ -419,6 +419,10 @@ The same test accepts `--pi` to exercise the Pi process adapter with the
 repository's external backend fixture, including selection, confirmation,
 cancellation, multiline editing and restoring a pending request.
 
+Press **Ctrl+M** in a chat to search models directly. Type to filter, use
+the arrow keys to highlight a model, and press **Return** to select it.
+Press **Esc** or **Ctrl+M** again to dismiss the picker.
+
 Click the model in the composer to adjust reasoning effort. Drag the slider
 and release to apply, or preview with the arrow keys and press **Return**.
 **Esc** cancels a preview. Click the model name inside the popup or press
