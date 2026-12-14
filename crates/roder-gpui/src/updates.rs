@@ -1,6 +1,10 @@
 //! The updater belongs to the installed Mac client, never the persistent server.
 mod feed;
 mod install;
+mod progress;
+use progress::Progress;
+pub(crate) use progress::panel;
+use tokio::sync::watch;
 
 use crate::app_menu;
 use anyhow::{Context, Result};
@@ -48,7 +52,7 @@ impl Installation {
             .is_some_and(|elapsed| elapsed < INTERVAL)
     }
 
-    async fn check(self, manual: bool) -> Result<Status> {
+    async fn check(self, manual: bool, progress: watch::Sender<Progress>) -> Result<Status> {
         fs::create_dir_all(&self.state)?;
         // Each project has its own process. Serialize downloads, and use the
         // installed version so other open windows can offer a restart too.
@@ -74,15 +78,20 @@ impl Installation {
         }
         let dir = tempfile::tempdir()?;
         let zip = dir.path().join("Flash.zip");
-        let next = feed::download(&running, &zip).await?;
-        let result = if let Some(next) = next {
-            if !manual && !self.automatic() {
-                return Ok(Status::Skipped);
+        let next = feed::download(&running, &zip, &progress).await?;
+        let result = match next {
+            feed::Availability::Current => Status::Current,
+            feed::Availability::Pending(version) => Status::Pending(version),
+            feed::Availability::Available(next) => {
+                if !manual && !self.automatic() {
+                    return Ok(Status::Skipped);
+                }
+                progress.send_replace(Progress::Verifying);
+                install::apply(&self.bundle, &zip, &installed, &next, || {
+                    progress.send_replace(Progress::Installing);
+                })?;
+                Status::Ready(next)
             }
-            install::apply(&self.bundle, &zip, &installed, &next)?;
-            Status::Ready(next)
-        } else {
-            Status::Current
         };
         let _ = fs::write(self.state.join("last-check"), b"");
         Ok(result)
@@ -91,6 +100,7 @@ impl Installation {
 
 enum Status {
     Current,
+    Pending(Version),
     Skipped,
     Busy,
     Ready(Version),
@@ -106,7 +116,7 @@ impl Global for Updater {}
 
 enum Phase {
     Idle,
-    Checking,
+    Working(Progress),
     Ready(Version),
 }
 
@@ -120,10 +130,11 @@ impl Phase {
         UpdateCommand {
             title: match self {
                 Self::Idle => "Check for Updates…".into(),
-                Self::Checking => "Checking for Updates…".into(),
+                Self::Working(Progress::Downloading(_)) => "Downloading Flash…".into(),
+                Self::Working(stage) => stage.label(),
                 Self::Ready(version) => format!("Restart to Use Flash {version}…"),
             },
-            enabled: !matches!(self, Self::Checking),
+            enabled: !matches!(self, Self::Working(_)),
         }
     }
 }
@@ -139,7 +150,7 @@ pub(crate) fn run_command(cx: &mut App) {
     // while the palette was open. Prompts need the active window released.
     match cx.try_global::<Updater>().map(|updater| &updater.phase) {
         Some(Phase::Idle) => check(true, cx),
-        Some(Phase::Checking) => {}
+        Some(Phase::Working(_)) => {}
         Some(Phase::Ready(_)) => cx.defer(restart),
         None => cx.defer(|cx| {
             notice(
@@ -219,13 +230,30 @@ fn check(manual: bool, cx: &mut App) {
     if !matches!(updater.phase, Phase::Idle) || (!manual && !updater.installation.automatic()) {
         return;
     }
-    updater.phase = Phase::Checking;
+    let initial = if manual {
+        Progress::Checking
+    } else {
+        Progress::Background
+    };
+    updater.phase = Phase::Working(initial);
+    let (progress, mut receiver) = watch::channel(initial);
     let task = updater
         .runtime
-        .spawn(updater.installation.clone().check(manual));
+        .spawn(updater.installation.clone().check(manual, progress));
     app_menu::refresh(cx);
     cx.refresh_windows();
     cx.spawn(async move |cx| {
+        while receiver.changed().await.is_ok() {
+            let stage = *receiver.borrow_and_update();
+            cx.update(|cx| {
+                let updater = cx.global_mut::<Updater>();
+                let same_stage = matches!(updater.phase, Phase::Working(Progress::Downloading(_)))
+                    && matches!(stage, Progress::Downloading(_));
+                updater.phase = Phase::Working(stage);
+                if !same_stage { app_menu::refresh(cx); }
+                cx.refresh_windows();
+            });
+        }
         let result = task
             .await
             .context("Update task stopped")
@@ -239,6 +267,10 @@ fn check(manual: bool, cx: &mut App) {
                         restart(cx);
                     }
                 }
+                Ok(Status::Pending(version)) if manual => notice(
+                    cx, PromptLevel::Info, "Flash update isn’t available yet",
+                    &format!("Flash {version} has no Mac download yet. You’re running {VERSION}. Check again later."),
+                ),
                 Ok(Status::Current) if manual => notice(
                     cx,
                     PromptLevel::Info,

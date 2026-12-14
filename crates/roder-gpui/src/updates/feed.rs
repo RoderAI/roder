@@ -1,5 +1,6 @@
 //! Public, stable Flash releases. This repository also publishes unrelated
 //! packages, so neither the repository's latest release nor its order suffices.
+use super::{Progress, watch};
 use std::path::Path;
 use std::time::Duration;
 
@@ -33,6 +34,12 @@ struct Asset {
     digest: Option<String>,
 }
 
+pub(super) enum Availability<T> {
+    Current,
+    Pending(Version),
+    Available(T),
+}
+
 struct Update {
     version: Version,
     size: u64,
@@ -42,7 +49,8 @@ struct Update {
 async fn latest<F: Future<Output = Result<Vec<Release>>>>(
     current: &Version,
     fetch: impl Fn(usize) -> F,
-) -> Result<Option<Update>> {
+) -> Result<Availability<Update>> {
+    let mut pending: Option<Version> = None;
     for page in 1..=MAX_PAGES {
         let releases = fetch(page).await?;
         let mut last = releases.len() < PER_PAGE;
@@ -61,18 +69,24 @@ async fn latest<F: Future<Output = Result<Vec<Release>>>>(
                     last = true;
                     return None;
                 }
-                let asset = release
+                let Some(asset) = release
                     .assets
                     .into_iter()
-                    .find(|asset| asset.name == ARCHIVE && asset.state == "uploaded")?;
+                    .find(|asset| asset.name == ARCHIVE && asset.state == "uploaded")
+                else {
+                    if pending.as_ref().is_none_or(|v| v < &version) {
+                        pending = Some(version);
+                    }
+                    return None;
+                };
                 Some((version, asset))
             })
             .max_by(|a, b| a.0.cmp(&b.0));
         if let Some((version, asset)) = candidate {
-            return validate(version, asset).map(Some);
+            return validate(version, asset).map(Availability::Available);
         }
         if last {
-            return Ok(None);
+            return Ok(pending.map_or(Availability::Current, Availability::Pending));
         }
     }
     bail!("Could not locate a Flash release within {MAX_PAGES} pages of GitHub releases")
@@ -125,7 +139,11 @@ async fn releases(client: &Client, page: usize) -> Result<Vec<Release>> {
     serde_json::from_slice(&bytes).context("Invalid release feed")
 }
 
-pub(super) async fn download(current: &Version, destination: &Path) -> Result<Option<Version>> {
+pub(super) async fn download(
+    current: &Version,
+    destination: &Path,
+    progress: &watch::Sender<Progress>,
+) -> Result<Availability<Version>> {
     let client = Client::builder()
         .user_agent(concat!("Roder-Flash/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
@@ -151,9 +169,12 @@ pub(super) async fn download(current: &Version, destination: &Path) -> Result<Op
         .read_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(600))
         .build()?;
-    let Some(update) = latest(current, |page| releases(&client, page)).await? else {
-        return Ok(None);
+    let update = match latest(current, |page| releases(&client, page)).await? {
+        Availability::Current => return Ok(Availability::Current),
+        Availability::Pending(version) => return Ok(Availability::Pending(version)),
+        Availability::Available(update) => update,
     };
+    progress.send_replace(Progress::Downloading(0));
     // Construct a first-party URL using only the parsed version. Ignore any
     // download URLs in release metadata.
     let response = client
@@ -165,11 +186,16 @@ pub(super) async fn download(current: &Version, destination: &Path) -> Result<Op
         .await
         .map_err(reqwest::Error::without_url)
         .context("Could not download the Flash update")?;
-    save(response, &update, destination).await?;
-    Ok(Some(update.version))
+    save(response, &update, destination, progress).await?;
+    Ok(Availability::Available(update.version))
 }
 
-async fn save(mut response: Response, update: &Update, destination: &Path) -> Result<()> {
+async fn save(
+    mut response: Response,
+    update: &Update,
+    destination: &Path,
+    progress: &watch::Sender<Progress>,
+) -> Result<()> {
     ensure!(
         response.status() == StatusCode::OK,
         "Update returned HTTP {}",
@@ -196,6 +222,13 @@ async fn save(mut response: Response, update: &Update, destination: &Path) -> Re
             .context("Update too large")?;
         digest.update(&chunk);
         file.write_all(&chunk).await?;
+        let percent = ((update.size - remaining) * 100 / update.size) as u8;
+        progress.send_if_modified(|stage| {
+            let next = Progress::Downloading(percent);
+            let changed = *stage != next;
+            *stage = next;
+            changed
+        });
     }
     ensure!(remaining == 0, "Incomplete update download");
     ensure!(
@@ -213,6 +246,15 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
+    impl Availability<Update> {
+        fn available(self) -> Update {
+            let Self::Available(update) = self else {
+                panic!("expected downloadable update")
+            };
+            update
+        }
+    }
+
     fn release(tag: &str) -> Value {
         json!({
             "tag_name": tag, "draft": false, "prerelease": false,
@@ -223,7 +265,7 @@ mod tests {
         })
     }
 
-    async fn select(releases: Vec<Value>) -> Result<Option<Update>> {
+    async fn select(releases: Vec<Value>) -> Result<Availability<Update>> {
         let releases = &releases;
         latest(&Version::new(0, 1, 8), |page| async move {
             assert_eq!(page, 1);
@@ -254,12 +296,17 @@ mod tests {
             release("roder-gpui/v0.1.7"),
             release("roder-gpui/v2.0.0/extra"),
         ];
-        assert!(select(vec![]).await.unwrap().is_none());
-        assert!(select(releases.clone()).await.unwrap().is_none());
+        assert!(matches!(
+            select(vec![]).await.unwrap(),
+            Availability::Current
+        ));
+        assert!(
+            matches!(select(releases.clone()).await.unwrap(), Availability::Pending(v) if v == Version::new(1,3,0))
+        );
         releases.push(release("roder-gpui/v0.1.10"));
         releases.push(release("roder-gpui/v0.1.9"));
         assert_eq!(
-            select(releases).await.unwrap().unwrap().version,
+            select(releases).await.unwrap().available().version,
             Version::new(0, 1, 10)
         );
     }
@@ -286,7 +333,7 @@ mod tests {
         })
         .await
         .unwrap()
-        .unwrap();
+        .available();
         assert_eq!(found.version, Version::new(0, 3, 0));
     }
 
@@ -306,7 +353,7 @@ mod tests {
             })
             .await
             .unwrap();
-            assert!(result.is_none());
+            assert!(matches!(result, Availability::Current));
         }
     }
 
@@ -342,17 +389,29 @@ mod tests {
         let update = select(vec![release("roder-gpui/v0.2.0")])
             .await
             .unwrap()
-            .unwrap();
+            .available();
+        let (progress, receiver) = watch::channel(Progress::Checking);
         for (status, body) in [(403, "abc"), (200, "ab"), (200, "abcd"), (200, "xyz")] {
             let response = http::Response::builder().status(status).body(body).unwrap();
-            assert!(save(response.into(), &update, &destination).await.is_err());
+            assert!(
+                save(response.into(), &update, &destination, &progress)
+                    .await
+                    .is_err()
+            );
             assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
         }
         let valid = || http::Response::new("abc").into();
-        save(valid(), &update, &destination).await.unwrap();
+        save(valid(), &update, &destination, &progress)
+            .await
+            .unwrap();
+        assert_eq!(*receiver.borrow(), Progress::Downloading(100));
         assert_eq!(std::fs::read(&destination).unwrap(), b"abc");
         std::fs::write(&destination, b"keep").unwrap();
-        assert!(save(valid(), &update, &destination).await.is_err());
+        assert!(
+            save(valid(), &update, &destination, &progress)
+                .await
+                .is_err()
+        );
         assert_eq!(std::fs::read(&destination).unwrap(), b"keep");
     }
 }
