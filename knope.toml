@@ -124,6 +124,21 @@ versioned_files = [
 ]
 changelog = "crates/roder-dist-hosted/CHANGELOG.md"
 
+[packages."roder-durable"]
+versioned_files = [
+    "crates/roder-durable/Cargo.toml",
+    "Cargo.lock",
+    { path = "Cargo.toml", dependency = "roder-durable" },
+]
+changelog = "crates/roder-durable/CHANGELOG.md"
+
+[packages."roder-durable-worker"]
+versioned_files = [
+    "crates/roder-durable-worker/Cargo.toml",
+    "Cargo.lock",
+]
+changelog = "crates/roder-durable-worker/CHANGELOG.md"
+
 [packages."roder-dynamic-workflows"]
 versioned_files = [
     "crates/roder-dynamic-workflows/Cargo.toml",

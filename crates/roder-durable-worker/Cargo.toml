@@ -1,0 +1,21 @@
+[package]
+name = "roder-durable-worker"
+version = "0.1.0"
+edition.workspace = true
+description = "Host-controlled durable inference and remote tool dispatch"
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[dependencies]
+anyhow.workspace = true
+roder-api.workspace = true
+roder-core = { workspace = true, features = ["durable"] }
+roder-durable.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+futures.workspace = true
+tempfile.workspace = true

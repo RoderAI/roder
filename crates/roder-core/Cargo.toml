@@ -8,12 +8,16 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 
+[features]
+durable = ["dep:roder-durable"]
+
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 futures.workspace = true
 roder-api.workspace = true
+roder-durable = { workspace = true, optional = true }
 roder-edit-core.workspace = true
 roder-dynamic-workflows.workspace = true
 roder-roadmap.workspace = true

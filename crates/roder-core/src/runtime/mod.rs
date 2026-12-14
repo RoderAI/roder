@@ -6,6 +6,8 @@ mod codex_v2;
 mod compaction_flow;
 mod compaction_template;
 mod config;
+#[cfg(feature = "durable")]
+mod durable;
 mod eager_tools;
 mod events_cache;
 mod execution_receipts;

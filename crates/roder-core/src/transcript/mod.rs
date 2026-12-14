@@ -160,7 +160,7 @@ impl Runtime {
         .await;
     }
 
-    async fn prior_transcript(
+    pub(crate) async fn prior_transcript(
         &self,
         thread_id: &ThreadId,
         current_turn_id: &TurnId,

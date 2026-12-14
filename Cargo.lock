@@ -4185,6 +4185,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
+name = "humantime"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5102,6 +5108,16 @@ dependencies = [
 
 [[package]]
 name = "md-5"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
+dependencies = [
+ "cfg-if",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "md-5"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
@@ -5923,6 +5939,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "object_store"
+version = "0.12.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fbfbfff40aeccab00ec8a910b57ca8ecf4319b335c542f2edcd19dd25a1e2a00"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "form_urlencoded",
+ "futures",
+ "http",
+ "http-body-util",
+ "humantime",
+ "hyper",
+ "itertools 0.14.0",
+ "md-5 0.10.6",
+ "parking_lot",
+ "percent-encoding",
+ "quick-xml 0.38.4",
+ "rand 0.9.5",
+ "reqwest 0.12.28",
+ "ring",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "walkdir",
+ "wasm-bindgen-futures",
+ "web-time",
+]
+
+[[package]]
 name = "oid-registry"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5962,7 +6014,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "hkdf 0.13.0",
- "md-5",
+ "md-5 0.11.0",
  "num",
  "num-bigint-dig",
  "pbkdf2",
@@ -6657,6 +6709,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "prost"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "528ac67416ff8646872a3c02cad9cc4ee5dc9f9540c9b10771855c95cb2e5ae1"
+dependencies = [
+ "bytes",
+ "prost-derive",
+]
+
+[[package]]
+name = "prost-derive"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
+dependencies = [
+ "anyhow",
+ "itertools 0.14.0",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "psm"
 version = "0.1.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6720,6 +6795,16 @@ name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
+
+[[package]]
+name = "quick-xml"
+version = "0.38.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b66c2058c55a409d601666cffe35f04333cf1013010882cec174a7467cd4e21c"
+dependencies = [
+ "memchr",
+ "serde",
+]
 
 [[package]]
 name = "quick-xml"
@@ -7324,6 +7409,48 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "reqwest"
+version = "0.12.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures-core",
+ "futures-util",
+ "h2",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "js-sys",
+ "log",
+ "percent-encoding",
+ "pin-project-lite",
+ "quinn",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sync_wrapper",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tower",
+ "tower-http",
+ "tower-service",
+ "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-streams 0.4.2",
+ "web-sys",
+]
+
+[[package]]
+name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
@@ -7362,7 +7489,7 @@ dependencies = [
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm-streams",
+ "wasm-streams 0.5.0",
  "web-sys",
 ]
 
@@ -7514,7 +7641,7 @@ dependencies = [
  "futures",
  "qrcode",
  "rand 0.10.3",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-api-transcript",
  "roder-config",
@@ -7547,7 +7674,7 @@ dependencies = [
  "ignore",
  "rand 0.10.3",
  "rcgen",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-app-client",
  "roder-automations",
@@ -7636,7 +7763,7 @@ dependencies = [
  "base64 0.23.1",
  "dirs 7.0.0",
  "rand 0.10.3",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "serde",
  "serde_json",
@@ -7664,7 +7791,7 @@ version = "0.7.1"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-skills",
  "serde",
@@ -7714,6 +7841,7 @@ dependencies = [
  "regex",
  "roder-api",
  "roder-context",
+ "roder-durable",
  "roder-dynamic-workflows",
  "roder-edit-core",
  "roder-ext-git",
@@ -7757,6 +7885,45 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "toml 1.1.8+spec-1.1.0",
  "uuid",
+]
+
+[[package]]
+name = "roder-durable"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "futures",
+ "hex",
+ "libc",
+ "object_store",
+ "postcard",
+ "prost",
+ "roder-api",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx-core",
+ "sqlx-postgres",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "zstd",
+]
+
+[[package]]
+name = "roder-durable-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "futures",
+ "roder-api",
+ "roder-core",
+ "roder-durable",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -7826,7 +7993,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-config",
  "roder-http-kit",
@@ -7846,7 +8013,7 @@ dependencies = [
  "dirs 7.0.0",
  "flate2",
  "libc",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "semver",
  "serde_json",
@@ -7872,7 +8039,7 @@ dependencies = [
  "crc32fast",
  "futures",
  "http",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-config",
  "roder-http-kit",
@@ -7887,7 +8054,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-mcp",
  "semver",
@@ -7906,7 +8073,7 @@ dependencies = [
  "base64 0.23.1",
  "futures",
  "image",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "rustls",
  "semver",
@@ -8001,7 +8168,7 @@ dependencies = [
  "futures",
  "h2",
  "http",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "semver",
  "serde",
@@ -8029,7 +8196,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-web-search",
  "semver",
@@ -8045,7 +8212,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-openai-responses",
  "semver",
@@ -8074,7 +8241,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8103,7 +8270,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "semver",
  "serde",
@@ -8119,7 +8286,7 @@ version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8135,7 +8302,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8151,7 +8318,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8167,7 +8334,7 @@ version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-memory",
  "semver",
@@ -8186,7 +8353,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-openai-chat-completions",
  "serde_json",
@@ -8217,7 +8384,7 @@ dependencies = [
  "futures",
  "iana-time-zone",
  "image",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-codex-auth",
  "roder-config",
@@ -8256,7 +8423,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "dirs 7.0.0",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-openai-chat-completions",
  "roder-http-kit",
@@ -8290,7 +8457,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "libc",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "semver",
  "serde",
@@ -8367,7 +8534,7 @@ dependencies = [
  "async-stream",
  "async-trait",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-config",
  "roder-http-kit",
@@ -8382,7 +8549,7 @@ version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8398,7 +8565,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8418,7 +8585,7 @@ dependencies = [
  "dirs 7.0.0",
  "futures",
  "httpdate",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8436,7 +8603,7 @@ version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8454,7 +8621,7 @@ dependencies = [
  "async-trait",
  "dirs 7.0.0",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-config",
  "roder-http-kit",
@@ -8470,7 +8637,7 @@ version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-openai-responses",
  "semver",
@@ -8484,7 +8651,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-web-search",
  "semver",
@@ -8499,7 +8666,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-web-search",
  "semver",
@@ -8581,7 +8748,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-openai-responses",
  "roder-http-kit",
@@ -8597,7 +8764,7 @@ version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-runner-hosted-common",
  "semver",
@@ -8659,7 +8826,7 @@ version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "serde",
  "serde_json",
@@ -8696,7 +8863,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-runner-hosted-common",
  "roder-protocol",
@@ -8756,7 +8923,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-openai-chat-completions",
  "roder-ext-openai-responses",
@@ -8770,7 +8937,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-web-search",
  "semver",
@@ -8816,7 +8983,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-web-search",
  "semver",
@@ -8846,7 +9013,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "ring",
  "roder-api",
  "roder-ext-anthropic",
@@ -8913,7 +9080,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-ext-openai-chat-completions",
  "roder-http-kit",
@@ -8929,7 +9096,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "semver",
@@ -8946,7 +9113,7 @@ dependencies = [
  "async-trait",
  "dirs 7.0.0",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-code-index",
  "roder-codex-auth",
@@ -9044,7 +9211,7 @@ dependencies = [
  "pulldown-cmark",
  "ratatui",
  "regex",
- "reqwest",
+ "reqwest 0.13.5",
  "roder",
  "roder-a2ui",
  "roder-app-client",
@@ -9067,7 +9234,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "futures",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "serde",
  "serde_json",
@@ -9143,7 +9310,7 @@ dependencies = [
  "base64 0.23.1",
  "dirs 7.0.0",
  "rand 0.10.3",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "serde",
  "serde_json",
@@ -9254,7 +9421,7 @@ version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-trait",
- "reqwest",
+ "reqwest 0.13.5",
  "roder-api",
  "roder-http-kit",
  "serde",
@@ -10206,7 +10373,7 @@ dependencies = [
  "hmac 0.13.0",
  "itoa",
  "log",
- "md-5",
+ "md-5 0.11.0",
  "memchr",
  "rand 0.10.3",
  "serde",
@@ -11649,6 +11816,19 @@ dependencies = [
 
 [[package]]
 name = "wasm-streams"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "wasm-streams"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d1ec4f6517c9e11ae630e200b2b65d193279042e28edd4a2cda233e46670bbb"
@@ -11755,7 +11935,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0"
 dependencies = [
  "proc-macro2",
- "quick-xml",
+ "quick-xml 0.41.0",
  "quote",
 ]
 
@@ -12839,7 +13019,7 @@ checksum = "a6c2ad15e0e922856ee89afe862b8992334bbe7953adad56cd1199358cb30566"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
- "quick-xml",
+ "quick-xml 0.41.0",
  "x11",
 ]
 

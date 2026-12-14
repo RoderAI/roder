@@ -1,0 +1,47 @@
+[package]
+name = "roder-durable"
+default-run = "roder-durable"
+version = "0.1.0"
+edition.workspace = true
+description = "Native checkpointed Roder turns and metered execution"
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[features]
+s3 = ["dep:hex", "dep:object_store", "dep:sha2", "dep:zstd"]
+
+[dependencies]
+anyhow.workspace = true
+futures.workspace = true
+hex = { version = "0.4", optional = true }
+object_store = { version = "0.12", features = ["aws"], optional = true }
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+roder-api.workspace = true
+rusqlite.workspace = true
+serde = { workspace = true, features = ["derive", "rc"] }
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+sqlx-core.workspace = true
+sqlx-postgres.workspace = true
+tokio.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+zstd = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+prost = "0.14"
+tempfile.workspace = true
+
+[[example]]
+name = "storage"
+required-features = ["s3"]
+
+[[bin]]
+name = "roder-durable-maintenance"
+path = "src/bin/maintenance.rs"
+required-features = ["s3"]

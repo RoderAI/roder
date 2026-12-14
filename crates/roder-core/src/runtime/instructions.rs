@@ -8,6 +8,26 @@ use roder_api::tools::{ToolChoice, ToolSpec};
 use super::turn_driver::TurnState;
 use super::*;
 
+pub(super) fn round_instructions(
+    mut instructions: InstructionBundle,
+    overrides: &ThreadTurnOverrides,
+    developer_context: Option<&str>,
+    profile: RuntimeProfile,
+    model_profile: Option<&ModelHarnessProfile>,
+) -> InstructionBundle {
+    if let Some(extra) = &overrides.developer_instructions {
+        instructions = apply_thread_developer_instructions(instructions, extra);
+    }
+    if let Some(context) = developer_context {
+        instructions = apply_turn_developer_context(instructions, context);
+    }
+    instructions = apply_runtime_profile(instructions, profile);
+    if let Some(profile) = model_profile {
+        instructions = apply_model_instruction_overlay(instructions, profile);
+    }
+    instructions
+}
+
 pub(super) struct BuiltRoundRequest {
     pub(super) request: AgentInferenceRequest,
     pub(super) compaction_instructions: InstructionBundle,
@@ -203,17 +223,13 @@ impl Runtime {
             speed_policy_decision,
             routing_decision,
         } = params;
-        let mut instructions = state.req.instructions.clone();
-        if let Some(extra) = &state.thread_overrides.developer_instructions {
-            instructions = apply_thread_developer_instructions(instructions, extra);
-        }
-        if let Some(context) = state.req.developer_context.as_deref() {
-            instructions = apply_turn_developer_context(instructions, context);
-        }
-        let mut instructions = apply_runtime_profile(instructions, state.runtime_profile);
-        if let Some(profile) = &state.model_profile {
-            instructions = apply_model_instruction_overlay(instructions, profile);
-        }
+        let mut instructions = round_instructions(
+            state.req.instructions.clone(),
+            &state.thread_overrides,
+            state.req.developer_context.as_deref(),
+            state.runtime_profile,
+            state.model_profile.as_ref(),
+        );
         let has_task_ledger = transcript_has_task_ledger(&state.transcript);
         if state.req.task_ledger_required
             && state.runtime_profile == RuntimeProfile::Eval
