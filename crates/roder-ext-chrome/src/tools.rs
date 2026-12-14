@@ -5,6 +5,7 @@
 //! browser-origin results as untrusted. The tool set is data-driven (see
 //! [`tool_defs`]) so new browser capabilities only need a table entry.
 
+mod browser;
 use std::sync::Arc;
 
 use roder_api::chrome::{ChromeController, bridge};
@@ -37,7 +38,7 @@ fn tab_target() -> Value {
 }
 
 fn tool_defs() -> Vec<ChromeToolDef> {
-    vec![
+    let mut defs = vec![
         ChromeToolDef {
             name: "chrome_tabs_list",
             description: "List the Chrome tabs visible to the user (id, title, url, active).",
@@ -272,7 +273,9 @@ fn tool_defs() -> Vec<ChromeToolDef> {
                 })
             },
         },
-    ]
+    ];
+    defs.extend(browser::definitions());
+    defs
 }
 
 /// `ToolSpec`s for every chrome tool (used by manifests and tests).

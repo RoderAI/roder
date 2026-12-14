@@ -24,7 +24,7 @@ There are four layers, connected in a single chain:
                                                                             +--  TUI panel / CLI
 ```
 
-1. **MV3 extension** (`/Users/pz/w/roder-web-extention`, v0.3.0). TypeScript +
+1. **MV3 extension** (`/Users/pz/w/roder-web-extention`, v0.4.0). TypeScript +
    React. A service worker holds the WebSocket connection; content scripts do
    DOM snapshots and actions; the side panel/popup/options pages show state and
    pairing. It speaks the JSON wire envelope below.
@@ -48,8 +48,18 @@ There are four layers, connected in a single chain:
 Load the built extension in Chrome, then use `/chrome` in Flash. Choose **Pair
 browser** and **Open pairing page**. **List tabs** shows up to nine web tabs.
 Select one to insert its numeric ID into your prompt. Page titles stay out of
-the prompt. The extension side panel can send messages to an existing Flash
-thread and show replies.
+the prompt. In the Chrome side panel, select a recent thread or choose **+ New** and
+pick a Flash workspace. Right-click a web page or selection and choose **Ask
+Roder Flash** to put quoted context in the draft. Review the draft before
+sending. Page text, captions and other browser results are untrusted data.
+
+Use the paperclip to stage one file up to 10 MiB for the active document.
+Its single-use reference expires after 10 minutes, on disconnect, or when
+another file replaces it. Attaching to a file input can trigger a site's
+own automatic upload. Enable **Download** under **Sites** for same-origin
+downloads. Bookmark and history access are optional Chrome permissions
+controlled by the extension settings. Search returns up to 20 matches with
+query strings and fragments removed. History covers the last seven days.
 
 Flash groups adjacent Chrome calls. The card shows the current action and
 latest successful visible-tab capture. Click the image to open it or expand
@@ -420,7 +430,11 @@ not-supported error; "Not yet" = no surface yet.
 | Evaluate JS                        | P1   | `chrome_eval`                                          | Implemented   | protected: control mode + eval site perm |
 | Recording (action trace)           | P1   | `chrome_recording_start` / `chrome/recording/start`    | Implemented   | JSON action trace |
 | Per-origin permissions             | P0   | `chrome/permissions/list` / `chrome/permissions/update`| Implemented   | inspect/interact/eval/debugger/download/upload/recording/schedule |
-| File upload                        | P2   | `page/upload`                                          | **Stub**      | MV3 cannot synthesize a file chooser; asks user to attach via page UI |
+| File upload | P2 | `chrome_upload` | Implemented | One file staged in the side panel |
+| File download | P2 | `chrome_download` | Implemented | Same-origin requests on enabled sites |
+| Captions | P2 | `chrome_captions` | Implemented | Loaded text tracks or visible YouTube transcript |
+| Bookmarks | P2 | `chrome_bookmark`, `chrome_bookmarks_search` | Implemented | Requires bookmark access |
+| History | P2 | `chrome_history_search` | Implemented | Requires history access |
 | GIF / video capture                | P2   | —                                                      | **Not yet**   | only single-frame screenshots today |
 | Native messaging                   | P2   | —                                                      | **Not yet**   | pairing is WebSocket-only |
 | Scheduling                         | P2   | `schedule` site-permission flag exists                 | **Not yet**   | permission flag reserved; no scheduler wired |

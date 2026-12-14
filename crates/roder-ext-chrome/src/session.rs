@@ -93,6 +93,12 @@ pub fn is_untrusted_kind(kind: &str) -> bool {
             | "debug/console/read"
             | "debug/network/read"
             | "page/extract"
+            | "page/captions"
+            | "page/upload"
+            | "page/download"
+            | "bookmark/add"
+            | "bookmarks/search"
+            | "history/search"
     )
 }
 
