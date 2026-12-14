@@ -5,9 +5,13 @@ run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
 Hover over a toolbar icon to see its action.
 
 Open **Accounts & providers** with ⌘K or Ctrl+K and search for “Codex”.
-Flash checks `codex login status` locally. New local threads with no configured
-model, backend or provider can use a signed-in Codex CLI automatically.
-**Use local Codex** starts a thread with the CLI, which manages its own login.
+Flash checks `codex login status` using Codex Desktop's bundled executable
+on Windows and macOS, then tries the local CLI. On Windows the Store app
+works even when `codex` isn't on PATH. New local threads with no configured
+model, backend, provider or separate Roder Codex login prefer a signed-in
+Desktop installation. **Use local Codex** opens a thread with that sign-in.
+Codex manages the account. Flash doesn't copy credentials or take over an
+actively running conversation.
 For Roder's own tools, choose **Use Roder** if needed, then **Sign in to Codex**
 in Accounts to connect separately through your browser. SSH projects use
 the remote machine's configuration.
@@ -46,6 +50,9 @@ This local ZIP supports local projects. The release workflow passes the
 four matching server binaries via `--server`. The smoke test needs a
 Windows desktop with Direct3D 11. It opens an isolated mock workspace,
 waits for its local server, and closes the window.
+To verify reuse on a machine already signed in to Codex Desktop, append
+`--codex-desktop` to the test command. This opens a new Codex thread with
+only System32 on PATH and sends no prompt.
 
 ## Linux
 

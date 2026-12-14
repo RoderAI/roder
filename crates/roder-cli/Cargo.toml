@@ -58,6 +58,9 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tokio.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Storage_Packaging_Appx"] }
+
 [features]
 # Build-time distributions; see docs/distributions.md. `base` is what the
 # released binary ships, `full` turns every extension on.
