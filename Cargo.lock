@@ -7409,7 +7409,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.35"
+version = "0.7.36"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -9029,7 +9029,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.59"
+version = "0.1.60"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
