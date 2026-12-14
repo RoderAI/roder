@@ -1,3 +1,9 @@
+## 0.7.34 (2026-12-14)
+
+### Fixes
+
+- Keep incoming messages in order while context compaction finishes instead of cancelling and restarting it for each new message.
+
 ## 0.7.33 (2026-12-14)
 
 ### Fixes
