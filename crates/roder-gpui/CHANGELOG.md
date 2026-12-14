@@ -1,3 +1,9 @@
+## 0.1.61 (2026-12-14)
+
+### Fixes
+
+- Click a local file link to save a copy, Command-click or Ctrl-click to reveal files outside the project, and Shift-click to copy the path.
+
 ## 0.1.60 (2026-12-14)
 
 ### Fixes
