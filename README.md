@@ -8,6 +8,16 @@ Roder is in alpha. The protocol and extension APIs can change between releases.
 
 ## Quick start
 
+[Choose Roder CLI, Flash, or both](https://dl.roder.sh/) on Apple Silicon Macs and Linux.
+For the terminal app, run
+
+```sh
+curl -fsSL https://dl.roder.sh/install | bash
+```
+
+Use `/install/flash` for Flash or `/install/both` for both apps.
+To preview the install plan, replace `bash` with `bash -s -- --dry-run`.
+
 **Apple Silicon macOS** · Install with Homebrew.
 
 ```sh
