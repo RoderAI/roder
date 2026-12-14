@@ -78,18 +78,6 @@ impl Runtime {
             metadata: serde_json::json!({}),
         })
     }
-
-    pub(crate) async fn compaction_steering(
-        &self,
-        turn_id: &TurnId,
-    ) -> Option<tokio::sync::watch::Receiver<u64>> {
-        let active = self.active_turns.read().await.get(turn_id).cloned()?;
-        let mut receiver = active.steer_changed.subscribe();
-        if !active.steers.lock().await.is_empty() {
-            receiver.mark_changed();
-        }
-        Some(receiver)
-    }
 }
 
 #[cfg(test)]

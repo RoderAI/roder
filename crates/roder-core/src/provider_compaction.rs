@@ -16,27 +16,6 @@ pub(crate) enum NativeCompactionOutcome {
         window: Vec<TranscriptItem>,
         reduced_tool_count: u32,
     },
-    Preempted(Vec<TranscriptItem>),
-}
-
-#[derive(Debug)]
-struct CompactionPreempted;
-impl std::fmt::Display for CompactionPreempted {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("compaction preempted by new input")
-    }
-}
-impl std::error::Error for CompactionPreempted {}
-
-async fn preemptible<T>(
-    future: impl std::future::Future<Output = anyhow::Result<T>>,
-    steering: &mut Option<tokio::sync::watch::Receiver<u64>>,
-) -> anyhow::Result<T> {
-    if let Some(steering) = steering {
-        tokio::select! { biased; _ = crate::runtime::sampling::wait_for_steer(steering) => Err(CompactionPreempted.into()), result = future => result }
-    } else {
-        future.await
-    }
 }
 
 impl Runtime {
@@ -67,7 +46,6 @@ impl Runtime {
             let developer = request.instructions.developer.get_or_insert_default();
             developer.push_str(&format!("\nCompaction must preserve: {hint}"));
         }
-        let mut steering = self.compaction_steering(turn_id).await;
         let attempts = if options.cache_expiry.is_some() {
             1
         } else {
@@ -94,17 +72,13 @@ impl Runtime {
                 tool_executor: None,
             };
             let outcome: anyhow::Result<Option<Vec<TranscriptItem>>> = async {
-                let Some(mut stream) =
-                    preemptible(engine.compact_turn(ctx, request.clone()), &mut steering).await?
-                else {
+                let Some(mut stream) = engine.compact_turn(ctx, request.clone()).await? else {
                     return Ok(None);
                 };
                 self.begin_compaction_usage(turn_id).await;
                 let mut boundary = None;
                 let mut completed = false;
-                while let Some(event) =
-                    preemptible(async { Ok(stream.next().await) }, &mut steering).await?
-                {
+                while let Some(event) = stream.next().await {
                     match event? {
                         InferenceEvent::ProviderMetadata(metadata) => {
                             if metadata["kind"] == "reliability_retry_attempt" {
@@ -178,9 +152,6 @@ impl Runtime {
             .await;
             spent = spent.saturating_add(1);
             match outcome {
-                Err(error) if error.is::<CompactionPreempted>() => {
-                    return Ok(NativeCompactionOutcome::Preempted(transcript.to_vec()));
-                }
                 Err(error)
                     if spent < attempts
                         && error
@@ -196,23 +167,12 @@ impl Runtime {
                         + std::time::Duration::from_millis(
                             roder_api::reliability::provider_retry_delay_ms(&policy, spent),
                         );
-                    if preemptible(
-                        async {
-                            tokio::time::sleep_until(
-                                failure
-                                    .retry_not_before
-                                    .map_or(deadline, |server| server.max(deadline)),
-                            )
-                            .await;
-                            Ok(())
-                        },
-                        &mut steering,
+                    tokio::time::sleep_until(
+                        failure
+                            .retry_not_before
+                            .map_or(deadline, |server| server.max(deadline)),
                     )
-                    .await
-                    .is_err()
-                    {
-                        return Ok(NativeCompactionOutcome::Preempted(transcript.to_vec()));
-                    }
+                    .await;
                 }
                 Ok(Some(window)) => {
                     return Ok(NativeCompactionOutcome::Compacted {

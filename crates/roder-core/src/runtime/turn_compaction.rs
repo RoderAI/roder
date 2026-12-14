@@ -11,6 +11,7 @@ mod tests;
 
 pub(super) struct TurnCompaction {
     round_start: usize,
+    started: bool,
     candidate: Option<serde_json::Value>,
     progress: Option<CompactionProgress>,
 }
@@ -19,6 +20,7 @@ impl TurnCompaction {
     pub(super) fn new(round_start: usize) -> Self {
         Self {
             round_start,
+            started: false,
             candidate: None,
             progress: None,
         }
@@ -28,9 +30,16 @@ impl TurnCompaction {
         self.candidate.is_some()
     }
 
+    pub(super) fn defers_steering(&self) -> bool {
+        self.started || self.pending()
+    }
+
     /// Provider item completion is progress, not a successful history commit.
     pub(super) fn observe(&mut self, event: &mut InferenceEvent) -> anyhow::Result<bool> {
         match event {
+            InferenceEvent::Compaction(progress) if progress.status == "started" => {
+                self.started = true;
+            }
             InferenceEvent::Compaction(progress) if progress.status == "completed" => {
                 if let Some(item) = &progress.item {
                     self.stage(item)?;

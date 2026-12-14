@@ -202,7 +202,7 @@ async fn failed_compaction_preserves_history_and_usage_after_cold_restart() {
 }
 
 #[tokio::test]
-async fn steering_preemption_discards_staged_candidate_but_keeps_observed_usage() {
+async fn cancellation_discards_staged_candidate_but_keeps_observed_usage() {
     let dir = tempfile::tempdir().unwrap();
     let staged = Arc::new(tokio::sync::Notify::new());
     let engine = Arc::new(TransactionEngine {
@@ -212,29 +212,21 @@ async fn steering_preemption_discards_staged_candidate_but_keeps_observed_usage(
     });
     let live = runtime(dir.path(), engine.clone());
     let thread = live.create_thread(None).await.unwrap().thread_id;
-    let turn = "preempted-compaction".to_string();
+    let turn = "cancelled-compaction".to_string();
     persist_history(&live, &thread, &turn).await;
-    let (sender, receiver) = tokio::sync::watch::channel(0);
-    let steer = tokio::spawn(async move {
-        staged.notified().await;
-        sender.send(1).unwrap();
-        sender
-    });
     let history = original_history();
-    let result = preemptible(
-        live.compact_with_provider(
+    let options = Default::default();
+    tokio::select! {
+        _ = staged.notified() => (),
+        _ = live.compact_with_provider(
             &thread,
             &turn,
             "transactional",
             "model",
             &history,
-            &Default::default(),
-        ),
-        &mut Some(receiver),
-    )
-    .await;
-    assert!(result.err().unwrap().is::<CompactionPreempted>());
-    let _sender = steer.await.unwrap();
+            &options,
+        ) => panic!("compaction should still be pending"),
+    }
     assert_replay_and_billing(&live, &thread, 40).await;
     drop(live);
     assert_replay_and_billing(&runtime(dir.path(), engine), &thread, 40).await;
