@@ -261,6 +261,11 @@ The **Plan** header shows how many steps are complete. Click it or press
 Set a thread objective with `/goal`. It stays pinned above the draft; hover
 over it for the full text, usage and available commands. `/goal clear` removes it.
 
+**Ctrl+P** opens a thread-only switcher across all projects in this window,
+including SSH projects. Type part of a thread title, project, path or status.
+Requests and running threads come first, and the current thread appears last.
+Use **↑/↓** or **Tab** to highlight, **Return** to switch, and **Esc** to cancel.
+
 **⌘K** or **Ctrl+K** searches open projects, bookmarks, threads, commands and remote hosts.
 **Ctrl+Shift+K** opens the thread commands.
 Type **theme** and choose **Change theme**. Search by name or use the arrow

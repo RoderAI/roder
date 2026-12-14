@@ -25,6 +25,7 @@ impl Workspace {
             Page::SetupSsh => "Clone current GitHub project · SSH alias or user@host",
             Page::Ssh => "SSH alias or ssh://user@host/path",
             Page::Bookmarks => "Search bookmarked projects",
+            Page::Active(_) => "Switch open threads · Search by thread, project or status",
             Page::Themes(_) => "Search themes",
             Page::All => "Search projects, threads, commands, SSH hosts or paste a folder path",
         };
@@ -63,6 +64,7 @@ impl Workspace {
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                 Choice::Update { .. } => Icon::Refresh,
                 Choice::Theme(_) if current => Icon::Check,
+                Choice::Tab(_) if current && matches!(s.page, Page::Active(_)) => Icon::Check,
                 Choice::Themes | Choice::Theme(_) => Icon::Theme,
                 Choice::Project(t) if self.bookmarks.contains(t) => Icon::Bookmark,
                 Choice::Restore(..)

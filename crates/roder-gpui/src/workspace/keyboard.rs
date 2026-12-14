@@ -33,6 +33,10 @@ impl Workspace {
             self.slide_peek_out(cx);
             return true;
         }
+        if key == "p" && m.control && !m.platform && !m.alt && !m.shift && !prefix {
+            self.open_active_threads(w, cx);
+            return true;
+        }
         if m.control && m.shift && key == "k" && self.switcher.is_none() {
             self.send(NativeInput::Commands);
             return true;

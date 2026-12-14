@@ -1,6 +1,7 @@
 use super::*;
 use std::ops::Range;
 
+mod active;
 mod boat;
 mod checkout;
 mod compute;
@@ -17,6 +18,7 @@ mod view;
 enum Page {
     #[default]
     All,
+    Active(Vec<active::Entry>),
     Bookmarks,
     Boat(boat::Screen),
     Compute(compute::Screen),
@@ -117,7 +119,7 @@ impl Workspace {
         if self
             .switcher
             .as_ref()
-            .is_some_and(|s| !matches!(s.page, Page::Bookmarks))
+            .is_some_and(|s| !matches!(s.page, Page::Bookmarks | Page::Active(_)))
         {
             self.switcher = None;
         } else {
@@ -162,6 +164,9 @@ impl Workspace {
             return Vec::new();
         }
         let q = s.query.trim().to_lowercase();
+        if let Page::Active(entries) = &s.page {
+            return active::results(entries, &q);
+        }
         if let Page::SshProgress(_, label) = &s.page {
             return vec![(Choice::Status, label.clone(), "Git clone".into())];
         }
