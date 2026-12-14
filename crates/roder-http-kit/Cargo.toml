@@ -10,7 +10,6 @@ readme = "README.md"
 
 [dependencies]
 anyhow.workspace = true
-async-stream.workspace = true
 bytes.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["json", "query", "stream"] }

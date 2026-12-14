@@ -10,4 +10,4 @@ Release by default: after verifying completed user-facing changes, merge and rel
 
 Formatting: `rustfmt.toml` is stable-only and identical to ComposalAI/vex's. Run `make fmt` before committing; `make fmt-check` must pass.
 
-Lints: `make clippy` (`cargo clippy --workspace --all-targets --no-deps --features roder-app-server/e2e-tests -- -D warnings`, so the e2e tests are linted too; `make check-distributions` lints the minimal, base and full builds) must pass. Fix lints rather than allowing them; a targeted `#[allow(clippy::...)]` needs a reason comment.
+Lints: `make clippy` checks libraries and binaries. `make clippy-all` checks all targets, including app-server e2e tests. `make check-distributions` lints the minimal, base, and full builds. All three checks must pass. Fix lints rather than allowing them. A targeted `#[allow(clippy::...)]` needs a reason comment.

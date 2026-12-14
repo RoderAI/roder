@@ -63,8 +63,12 @@ description = "Format Rust sources"
 run = "cargo fmt --all"
 
 [tasks."rust:clippy"]
-description = "Run Rust clippy across the workspace"
+description = "Lint workspace libraries and binaries"
 run = "make clippy"
+
+[tasks."rust:clippy:all"]
+description = "Lint all workspace targets, including tests"
+run = "make clippy-all"
 
 [tasks."rust:test"]
 description = "Run Rust tests across the workspace (nextest + app-server e2e)"
@@ -114,4 +118,4 @@ depends = ["rust:test", "python:test"]
 
 [tasks.ci]
 description = "Run the full local verification stack"
-depends = ["rust:fmt", "rust:clippy", "rust:test", "python:test"]
+depends = ["rust:fmt", "rust:clippy:all", "rust:test", "python:test"]
