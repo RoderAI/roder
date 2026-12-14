@@ -1,3 +1,9 @@
+## 0.1.44 (2026-12-14)
+
+### Features
+
+- Open interactive terminals as regular Flash tabs and split them alongside conversations.
+
 ## 0.1.43 (2026-12-14)
 
 ### Fixes
