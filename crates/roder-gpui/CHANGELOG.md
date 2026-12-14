@@ -1,3 +1,9 @@
+## 0.1.51 (2026-12-14)
+
+### Fixes
+
+- Guide agents to inspect live app and Simulator windows with built-in computer use when enabled. Filter windows by app or title, keep window IDs inline on busy desktops, and report missing macOS permissions.
+
 ## 0.1.50 (2026-12-14)
 
 ### Fixes
