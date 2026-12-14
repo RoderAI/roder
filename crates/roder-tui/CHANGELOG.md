@@ -1,3 +1,9 @@
+## 0.5.10 (2026-12-14)
+
+### Fixes
+
+- Show live addition and removal counts and a rolling diff in Flash while patches stream. Recognize raw patch input as well as JSON.
+
 ## 0.5.9 (2026-12-14)
 
 ### Fixes
