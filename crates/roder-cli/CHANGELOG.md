@@ -1,3 +1,9 @@
+## 0.7.32 (2026-12-14)
+
+### Fixes
+
+- Name new Flash conversations with concise task titles instead of clipped opening prompts. Update the sidebar and bookmarks in the background while preserving manual names.
+
 ## 0.7.31 (2026-12-14)
 
 ### Fixes
