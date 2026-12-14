@@ -1,6 +1,6 @@
 use super::layout::Row;
 use super::*;
-use crate::workspace::labels::Label;
+use crate::workspace::labels::{Label, WorkLabel};
 
 fn description(alert: Option<Alert>, color: Option<Label>) -> Option<String> {
     match (alert, color) {
@@ -16,16 +16,23 @@ pub(in crate::workspace) fn thread_details(
     title: &str,
     alert: Option<Alert>,
     color: Option<Label>,
+    work: &[WorkLabel],
     background: Rgba,
     c: ChromeColors,
 ) -> Stateful<Div> {
-    let description = description(alert, color);
+    let description = work.iter().fold(description(alert, color), |detail, tag| {
+        Some(match detail {
+            Some(text) => format!("{text} · {}", tag.name()),
+            None => tag.name().to_owned(),
+        })
+    });
     let tip = match &description {
         Some(detail) => format!("{title} · {detail}"),
         None => title.to_owned(),
     };
     row.when_some(description, |d, detail| d.aria_description(detail))
         .when_some(color, |d, label| d.child(label.marker(background)))
+        .children(work.iter().map(|tag| tag.badge(background)))
         .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
 }
 
@@ -148,6 +155,9 @@ impl Workspace {
         let ink = if active { c.selected_ink } else { c.ink };
         let background = if active { c.selected } else { c.panel };
         let color = key.as_ref().and_then(|key| self.thread_color(project, key));
+        let work = key
+            .as_ref()
+            .map_or(&[][..], |key| self.labels.work(&p.target, key));
         // Group hover styles are applied after layout. Decide which controls
         // need space before measuring the title, including during a drag.
         let row_id = (project, index);
@@ -208,7 +218,7 @@ impl Workspace {
                 focused && self.sidebar_cursor.map_or(active, |i| i == index),
                 |d| d.aria_active_descendant().border_1().border_color(ink),
             )
-            .map(|d| thread_details(d, &title, alert, color, background, c))
+            .map(|d| thread_details(d, &title, alert, color, work, background, c))
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .when(working && !matches!(alert, Some(Alert::Request(_))), |d| {
                 d.child(crate::workspace::activity::Activity(ink))

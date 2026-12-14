@@ -58,6 +58,21 @@ impl Workspace {
         {
             return;
         }
+        if let Command::Tag(label) = command
+            && let Some(thread) = &open.thread
+        {
+            if let Err(err) = self.labels.toggle_work(
+                self.dir.parent().unwrap(),
+                &project.target,
+                &thread.key,
+                label,
+            ) {
+                Self::action_error(&format!("Could not save work labels: {err}"), w, cx);
+            } else if label.is_some() {
+                self.project_menu = Some(open);
+            }
+            return;
+        }
         if command.submenu() || command == Command::Back {
             if command == Command::Move {
                 open.destinations.clear();
