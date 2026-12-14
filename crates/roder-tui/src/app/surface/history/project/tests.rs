@@ -143,6 +143,46 @@ async fn project_manager_is_reused_and_cannot_target_itself_or_another_folder() 
 }
 
 #[tokio::test]
+async fn persistent_mode_continues_due_work_without_a_worker_event() -> Result<()> {
+    let data = tempfile::tempdir()?;
+    let app = test_app(data.path())?;
+    let folder = tempfile::tempdir()?;
+    let root = folder.path().canonicalize()?;
+    let manager = open(&app.client, &root).await?;
+    for status in ["doing", "todo", "blocked", "done"] {
+        execute(
+            &app.client,
+            &root,
+            "project_issue",
+            json!({
+                "title":status,"detail":"Verify tests","status":status
+            }),
+        )
+        .await?;
+    }
+    let store = Store::open(&root)?;
+    let (_, port) = crate::NativeSurface::new();
+    let mut host = Host::new(&app.client, Some(root.clone()), port.frames);
+    let refresh = crate::NativeThreadRefresh::default();
+    let review = || host::Event::Review(manager.id.clone());
+    host.handle(review(), &app.client, &refresh).await?;
+    assert_eq!(store.reviews_used()?, 0);
+    rusqlite::Connection::open(root.join(".roder/project/project.sqlite3"))?
+        .execute("UPDATE issues SET updated=unixepoch()-180", [])?;
+    store.set_persistent(false)?;
+    host.handle(review(), &app.client, &refresh).await?;
+    assert_eq!(store.reviews_used()?, 0);
+    store.set_persistent(true)?;
+    host.handle(review(), &app.client, &refresh).await?;
+    assert_eq!(store.reviews_used()?, 1);
+    let board = Store::board(&root)?;
+    assert_eq!(board.checkpoints.len(), 1);
+    assert_eq!(board.checkpoints[0].attempt, 1);
+    assert!(board.checkpoints[0].next_check > time::OffsetDateTime::now_utc().unix_timestamp());
+    Ok(())
+}
+
+#[tokio::test]
 async fn reviews_respect_pause_and_consume_one_budget_slot_per_batch() -> Result<()> {
     use crate::NativeThreadRefresh;
     let data = tempfile::tempdir()?;

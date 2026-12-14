@@ -75,8 +75,7 @@ impl<R: AppNotificationReceiver> Host<R> {
                     self.expedited = false;
                     if let Some(f) = self.frames.borrow().as_ref()
                         && self.managers.contains(&f.session_thread_id)
-                        && !f.working && !f.model_switch_pending && f.palette.is_none()
-                        && f.attention.is_none() && f.queued.is_empty() && f.composer.is_empty() && f.attachments.is_empty() {
+                        && idle(f) {
                         return Event::Review(f.session_thread_id.clone());
                     }
                 }
@@ -120,7 +119,13 @@ impl<R: AppNotificationReceiver> Host<R> {
                     return Ok(());
                 }
                 let watched = store.pending()?;
-                if watched.is_empty() {
+                let mut checks = if store.persistent()? {
+                    store.checkpoints()?
+                } else {
+                    Vec::new()
+                };
+                let now = time::OffsetDateTime::now_utc().unix_timestamp();
+                if watched.is_empty() && checks.iter().all(|c| c.next_check > now) {
                     return Ok(());
                 }
                 let list =
@@ -133,6 +138,15 @@ impl<R: AppNotificationReceiver> Host<R> {
                 }) {
                     return Ok(());
                 }
+                // Do not interrupt a user who started typing during thread/list.
+                if self
+                    .frames
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|f| f.session_thread_id != id || !idle(f))
+                {
+                    return Ok(());
+                }
                 let (events, ready): (Vec<_>, Vec<_>) = list
                     .iter()
                     .filter_map(|t| {
@@ -142,14 +156,40 @@ impl<R: AppNotificationReceiver> Host<R> {
                     })
                     .take(12)
                     .unzip();
-                let Some(review) = store.reserve(&events)? else {
+                checks.retain(|check| {
+                    let Some(thread) = &check.thread else {
+                        return check.next_check <= now;
+                    };
+                    if ready
+                        .iter()
+                        .any(|update| update["thread"] == thread.as_str())
+                    {
+                        return true;
+                    }
+                    check.next_check <= now
+                        && list
+                            .iter()
+                            .find(|t| t.id == *thread)
+                            .is_none_or(|t| t.status.active_turn_id.is_none())
+                });
+                checks.truncate(12);
+                let Some(review) = store.reserve(&events, &checks)? else {
                     return Ok(());
                 };
+                let context = include_str!("persistent.txt");
                 let prompt = format!(
-                    "Automatic review (no new authorization). Worker updates: {}. Inspect evidence, reconcile the board, unblock authorized work, and report material changes.",
-                    Value::Array(ready)
+                    "Automatic project review. Worker updates: {}. Active issue checkpoints (Unix seconds): {}.",
+                    Value::Array(ready),
+                    json!(checks)
                 );
-                if let Err(error) = start(client, &id, &prompt).await {
+                let params = json!({
+                    "threadId":id,
+                    "prompt":prompt,
+                    "policyMode":"default",
+                    "developerContext":context
+                });
+                let result: Result<Value> = thread_request(client, "turn/start", params).await;
+                if let Err(error) = result {
                     store.retry_review(review)?;
                     return Err(error);
                 }
@@ -158,6 +198,17 @@ impl<R: AppNotificationReceiver> Host<R> {
         }
         Ok(())
     }
+}
+
+fn idle(f: &NativeViewState) -> bool {
+    !f.working
+        && !f.model_switch_pending
+        && f.palette.is_none()
+        && f.panel.is_none()
+        && f.attention.is_none()
+        && f.queued.is_empty()
+        && f.composer.is_empty()
+        && f.attachments.is_empty()
 }
 
 pub(super) fn review_phase(t: &Thread, notified: bool) -> Option<&'static str> {

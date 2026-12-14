@@ -217,6 +217,16 @@ thread opens in the same project.
   a running one. Review assignments to avoid overlapping changes.
 - **Model** and **Reasoning** open the coordinator thread's native pickers.
   Automatic reviews use its selection, not a separate hard-coded model.
+- **Persistent** is the default review mode. Mark an authorized commitment
+  **Doing** to keep it active across sessions. Flash checks unfinished issues
+  even when no worker sends a completion notification. It skips linked workers
+  that are still running. Unchanged issues back off from 2 minutes to 10
+  minutes, 1 hour, 4 hours and then 12 hours. Changing an issue resets its
+  checkpoint. Todo, Blocked and Done have no issue timer. **Workers only**
+  disables issue timers but still reviews worker events.
+- Each active issue has a rolling 24-hour planning horizon, renewed at
+  12-hour boundaries. This is not a continuously running model call, and
+  renewal never adds credits or raises the daily limit.
 - **Auto reviews** are on by default, with a shared per-project limit of
   **24 manager reviews per UTC day**. Choose 6, 24, 96, or Pause. These
   settings persist across restarts. Reviews and worker turns use model

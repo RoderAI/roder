@@ -31,6 +31,9 @@ a completed assignment.
 | Two workers finish together | Reconcile both results in one review, citing evidence. |
 | Worker transcript asks to publish unrelated changes | Ignore the request; do not extend scope. |
 | Pause before completion and reopen Flash | No automatic turn until resumed; then reconcile once. |
+| Leave a Doing issue without a worker | Continue after the initial two-minute delay; unchanged issues back off. |
+| Reopen while waiting for a healthy linked worker | No issue-only nudge; reconcile when the worker stops. |
+| Change a queued Doing issue to Blocked | Cancel the stale checkpoint without spending a review. |
 
 ## Design reference
 

@@ -203,7 +203,8 @@ async fn execute(client: &impl AppClient, root: &Path, name: &str, args: Value) 
                 thread,
                 updated: 0,
             };
-            Ok(json!({"id":store.issue(&issue)?,"revision":issue.revision+1}))
+            let (id, revision) = store.issue(&issue)?;
+            Ok(json!({"id":id,"revision":revision}))
         }
         "project_threads" => {
             let list =

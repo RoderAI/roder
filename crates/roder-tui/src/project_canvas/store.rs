@@ -1,5 +1,7 @@
 use super::*;
 use rusqlite::{Connection, OpenFlags, params};
+mod persistence;
+pub(crate) use persistence::Checkpoint;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Issue {
@@ -14,6 +16,8 @@ pub struct Issue {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Board {
+    pub persistent: bool,
+    pub checkpoints: Vec<Checkpoint>,
     pub review_limit: u32,
     pub reviews_used: u32,
     pub canvas: Canvas,
@@ -45,6 +49,11 @@ impl Store {
             CREATE TABLE IF NOT EXISTS reviews (
               id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT (unixepoch())
             );
+            CREATE TABLE IF NOT EXISTS issue_reviews (
+              issue INTEGER NOT NULL, revision INTEGER NOT NULL, attempt INTEGER NOT NULL,
+              review INTEGER NOT NULL, PRIMARY KEY(issue,revision,attempt)
+            );
+            CREATE INDEX IF NOT EXISTS issue_reviews_by_review ON issue_reviews(review);
             CREATE TABLE IF NOT EXISTS reviewed_events (
               activity INTEGER NOT NULL, phase TEXT NOT NULL, review INTEGER NOT NULL,
               PRIMARY KEY(activity, phase)
@@ -80,6 +89,8 @@ impl Store {
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(Board {
+            persistent: store.persistent()?,
+            checkpoints: store.checkpoints()?,
             review_limit: store.review_limit()?,
             reviews_used: store.reviews_used()?,
             canvas,
@@ -88,7 +99,7 @@ impl Store {
         })
     }
 
-    pub fn issue(&self, issue: &Issue) -> Result<i64> {
+    pub fn issue(&self, issue: &Issue) -> Result<(i64, i64)> {
         ensure!(
             !issue.title.trim().is_empty()
                 && issue.title.len() <= 512
@@ -100,12 +111,19 @@ impl Store {
         if issue.id == 0 {
             self.0.execute("INSERT INTO issues(revision,title,detail,status,thread,updated) VALUES(1,?,?,?,?,unixepoch())",
                 params![issue.title,issue.detail,status,issue.thread])?;
-            return Ok(self.0.last_insert_rowid());
+            return Ok((self.0.last_insert_rowid(), 1));
         }
-        let changed = self.0.execute("UPDATE issues SET revision=revision+1,title=?,detail=?,status=?,thread=?,updated=unixepoch() WHERE id=? AND revision=?",
-            params![issue.title,issue.detail,status,issue.thread,issue.id,issue.revision])?;
-        ensure!(changed == 1, "Issue changed; refresh before editing");
-        Ok(issue.id)
+        // Identical writes must not restart persistent review backoff.
+        let revision = self.0.query_row(
+            "UPDATE issues SET
+                revision=revision+((title,detail,status,thread) IS NOT (?1,?2,?3,?4)),
+                updated=CASE WHEN (title,detail,status,thread) IS (?1,?2,?3,?4) THEN updated ELSE unixepoch() END,
+                title=?1,detail=?2,status=?3,thread=?4
+             WHERE id=?5 AND revision=?6 RETURNING revision",
+            params![issue.title,issue.detail,status,issue.thread,issue.id,issue.revision],
+            |row|row.get(0)
+        ).context("Issue changed or unavailable; refresh before editing")?;
+        Ok((issue.id, revision))
     }
 
     pub fn set_review_limit(&self, limit: u32) -> Result<()> {
@@ -147,16 +165,35 @@ impl Store {
     }
 
     // Reserve before the RPC. A second window must not dispatch the same wake.
-    pub(crate) fn reserve(&mut self, events: &[(i64, &str)]) -> Result<Option<i64>> {
+    pub(crate) fn reserve(
+        &mut self,
+        events: &[(i64, &str)],
+        checks: &[Checkpoint],
+    ) -> Result<Option<i64>> {
         let tx = rusqlite::Transaction::new_unchecked(
             &self.0,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        if events.is_empty() || self.reviews_used()? >= self.review_limit()? {
+        if (events.is_empty() && checks.is_empty())
+            || self.reviews_used()? >= self.review_limit()?
+        {
+            return Ok(None);
+        }
+        if !checks.is_empty() && !self.persistent()? {
             return Ok(None);
         }
         tx.execute("INSERT INTO reviews DEFAULT VALUES", [])?;
         let review = tx.last_insert_rowid();
+        for check in checks {
+            let inserted = tx.execute(
+                "INSERT OR IGNORE INTO issue_reviews(issue,revision,attempt,review)
+                 SELECT id,revision,?,? FROM issues WHERE id=? AND revision=? AND status='doing'",
+                params![check.attempt, review, check.issue, check.revision],
+            )?;
+            if inserted == 0 {
+                return Ok(None);
+            }
+        }
         for &(activity, phase) in events {
             let inserted = tx.execute(
                 "INSERT OR IGNORE INTO reviewed_events(activity,phase,review)
@@ -174,6 +211,7 @@ impl Store {
 
     pub(crate) fn retry_review(&mut self, review: i64) -> Result<()> {
         let tx = self.0.transaction()?;
+        tx.execute("DELETE FROM issue_reviews WHERE review=?", [review])?;
         tx.execute("DELETE FROM reviewed_events WHERE review=?", [review])?;
         tx.execute("DELETE FROM reviews WHERE id=?", [review])?;
         tx.commit()?;
@@ -223,18 +261,21 @@ mod tests {
         let a = pending["a"].0;
         let b = pending["b"].0;
         let batch = [(a, "attention"), (b, "finished")];
-        let attempt = first.reserve(&batch)?.unwrap();
-        assert!(second.reserve(&batch)?.is_none());
+        let attempt = first.reserve(&batch, &[])?.unwrap();
+        assert!(second.reserve(&batch, &[])?.is_none());
         first.retry_review(attempt)?;
         assert_eq!(second.reviews_used()?, 0);
-        assert!(second.reserve(&batch)?.is_some());
+        assert!(second.reserve(&batch, &[])?.is_some());
         assert_eq!(first.pending()?["a"], (a, true));
-        assert!(first.reserve(&[(a, "finished")])?.is_some());
+        assert!(first.reserve(&[(a, "finished")], &[])?.is_some());
         assert!(second.pending()?.is_empty());
         for i in 2..=6 {
             first.track("a", "project_send")?;
             let event = first.pending()?["a"].0;
-            assert_eq!(second.reserve(&[(event, "finished")])?.is_some(), i < 6);
+            assert_eq!(
+                second.reserve(&[(event, "finished")], &[])?.is_some(),
+                i < 6
+            );
         }
         first.set_review_limit(0)?;
         first.set_review_limit(6)?;
@@ -250,7 +291,7 @@ mod tests {
         let a = tempfile::tempdir()?;
         let b = tempfile::tempdir()?;
         let store = Store::open(a.path())?;
-        let id = store.issue(&Issue {
+        let (id, _) = store.issue(&Issue {
             id: 0,
             revision: 0,
             title: "Check build".into(),
@@ -271,7 +312,7 @@ mod tests {
         assert!(!store.claim("request")?);
         let event = store.pending()?["worker"].0;
         let mut store = store;
-        assert!(store.reserve(&[(event, "finished")])?.is_some());
+        assert!(store.reserve(&[(event, "finished")], &[])?.is_some());
         assert!(store.pending()?.is_empty());
         store.issue(&issue)?;
         assert!(store.issue(&issue).is_err());

@@ -116,9 +116,43 @@ impl Workspace {
                 board.review_limit.saturating_sub(board.reviews_used)
             )
         };
-        panel = panel.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(format!("Auto reviews · {state}")))
+        let mut modes = div().flex().flex_wrap().gap_1();
+        for (label, persistent) in [("Persistent", true), ("Workers only", false)] {
+            modes = modes.child(
+                action(label, label, c)
+                    .when(board.persistent == persistent, |d| {
+                        d.bg(c.selected).text_color(c.selected_ink)
+                    })
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.update_board(
+                            id,
+                            move |root| Store::open(root)?.set_persistent(persistent),
+                            w,
+                            cx,
+                        );
+                    })),
+            );
+        }
+        let explanation = if board.persistent {
+            format!(
+                "Follows {} active issues and contacted workers.",
+                board.checkpoints.len()
+            )
+        } else {
+            "Checks contacted workers for completion or blockers.".into()
+        };
+        panel = panel
+            .child(
+                div()
+                    .mt_2()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("Auto reviews · {state}")),
+            )
+            .child(modes)
             .child(levels)
-            .child(div().text_color(c.muted).px_1().pb_2().child("Checks contacted workers for completion or blockers. Uses model credits. Resets at 00:00 UTC."));
+            .child(div().text_color(c.muted).px_1().pb_2().child(format!(
+                "{explanation} Uses model credits. Resets at 00:00 UTC."
+            )));
         let mut linked = std::collections::HashSet::new();
         for (index, b) in board.canvas.blocks.iter().enumerate() {
             let edit = Edit::Block(revision, b.clone());
