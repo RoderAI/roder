@@ -22,6 +22,10 @@ pub enum NativeInput {
     },
     /// Refresh this tab after Flash has saved the shared theme preference.
     SetTheme(String),
+    /// Follow the native window without persisting a terminal theme change.
+    SystemAppearance {
+        dark: bool,
+    },
     /// Preview in this window only. None restores the exact pre-picker palette.
     PreviewTheme(Option<String>),
     ToggleDictation,

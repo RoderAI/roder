@@ -17,6 +17,21 @@ impl<C: AppClient> TuiApp<C> {
             }
             return;
         }
+        if let NativeInput::SystemAppearance { dark } = command {
+            if host.system_dark.replace(dark) != Some(dark) {
+                // Update the rollback palette without interrupting a live preview.
+                if let Some((theme, id)) = &mut host.theme_before_preview {
+                    std::mem::swap(theme, &mut self.theme);
+                    std::mem::swap(id, &mut self.active_theme_id);
+                    self.follow_system_theme(dark);
+                    std::mem::swap(theme, &mut self.theme);
+                    std::mem::swap(id, &mut self.active_theme_id);
+                } else {
+                    self.follow_system_theme(dark);
+                }
+            }
+            return;
+        }
         // A theme change is independent of the focused dialog or running turn.
         if let NativeInput::PreviewTheme(_) | NativeInput::SetTheme(_) = &command {
             // Restore the exact original first, including when a project lacks

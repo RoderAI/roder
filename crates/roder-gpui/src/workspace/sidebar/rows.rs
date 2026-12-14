@@ -95,13 +95,14 @@ impl Workspace {
             Row::Section(name) => {
                 return div()
                     .h(px(ROW))
-                    .px_2()
+                    .w_full()
+                    .px(px(7.))
+                    .when(index != 0, |d| d.pt(px(6.)))
                     .flex()
                     .items_center()
                     .text_size(px(typography::SMALL))
                     .text_color(c.muted)
                     .font_weight(FontWeight::MEDIUM)
-                    .when(index != 0, |d| d.border_t_1().border_color(c.border))
                     .child(name)
                     .into_any_element();
             }

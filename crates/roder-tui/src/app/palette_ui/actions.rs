@@ -219,6 +219,27 @@ where
         self.push_event(format!("theme: switched to {id}"));
     }
 
+    pub(in crate::app) fn follow_system_theme(&mut self, dark: bool) {
+        let current = self.active_theme_id.as_deref().unwrap_or("default");
+        let target = match (current, dark) {
+            ("default", false) => "light".to_owned(),
+            ("light", true) => "default".to_owned(),
+            ("dracula" | "tokyo-night", false) => format!("{current}-light"),
+            ("dracula-light" | "tokyo-night-light", true) => {
+                current.trim_end_matches("-light").to_owned()
+            }
+            (_, true) if current.ends_with("-light") => {
+                format!("{}-dark", current.trim_end_matches("-light"))
+            }
+            (_, false) if current.ends_with("-dark") => {
+                format!("{}-light", current.trim_end_matches("-dark"))
+            }
+            _ => return,
+        };
+        // A standalone custom theme stays intact if its counterpart isn't installed.
+        self.load_session_theme(&target);
+    }
+
     // Each tab resolves project overrides independently. Keep the textarea
     // intact so switching colors preserves the draft, selection and undo stack.
     pub(super) fn load_session_theme(&mut self, id: &str) -> bool {
