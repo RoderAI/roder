@@ -1,3 +1,9 @@
+## 0.1.29 (2026-12-14)
+
+### Fixes
+
+- Group split threads together in pane order at the top of the Flash sidebar, including bookmarked threads.
+
 ## 0.1.28 (2026-12-14)
 
 ### Fixes
