@@ -1,3 +1,9 @@
+## 0.1.26 (2026-12-14)
+
+### Fixes
+
+- Match the height of the selected project tab to the navigation and action controls in Flash.
+
 ## 0.1.25 (2026-12-14)
 
 ### Fixes
