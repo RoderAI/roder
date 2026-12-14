@@ -33,6 +33,7 @@ pub struct AppServer {
     pub(crate) workflows: crate::workflows::AppWorkflowService,
     pub(crate) tasks: BackgroundRunner,
     pub(crate) persist_user_config: bool,
+    pub(crate) automatic_thread_titles: bool,
     pub(crate) features: AppServerFeatureConfig,
     pub(crate) automation_supervisor: Option<roder_automations::AutomationSupervisorHandle>,
     pub(crate) protocol_threads: RwLock<std::collections::HashMap<String, Thread>>,
@@ -115,6 +116,11 @@ impl AppServer {
 
     pub fn with_user_config_persistence(mut self) -> Self {
         self.persist_user_config = true;
+        self
+    }
+
+    pub fn with_automatic_thread_titles(mut self) -> Self {
+        self.automatic_thread_titles = true;
         self
     }
 

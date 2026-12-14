@@ -412,6 +412,7 @@ pub struct NativeSurface {
     cols: u16,
     frames: watch::Sender<Option<Arc<NativeViewState>>>,
     input: mpsc::UnboundedReceiver<NativeInput>,
+    input_sender: mpsc::WeakUnboundedSender<NativeInput>,
 }
 
 pub struct NativeWindowPort {
@@ -447,6 +448,7 @@ impl NativeSurface {
                 cols: 100,
                 frames,
                 input: events,
+                input_sender: input.downgrade(),
             },
             NativeWindowPort {
                 frames: view,

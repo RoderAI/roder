@@ -4,6 +4,7 @@ mod actions;
 mod project;
 pub use actions::{NativeThreadAction, NativeThreadOutcome};
 
+use roder_app_client::AppNotificationReceiver;
 use std::sync::Arc;
 
 use tokio::sync::{Notify, watch};
@@ -95,11 +96,33 @@ impl NativeSurface {
             .filter(|root| backend == "roder" && root.to_str() == project.as_deref())
             .map(ToOwned::to_owned);
         let frames = self.frames.subscribe();
+        let input = self.input_sender.clone();
+        let mut titles = client.subscribe_notifications();
+        let mut listen = backend == "roder";
         Some(tokio::spawn(async move {
             let mut coordinator = project::Host::new(&client, local, frames);
             loop {
                 tokio::select! {
                     _ = results.closed() => break,
+                    notification = titles.recv(), if listen => {
+                        match notification {
+                            Ok(n) if n.method == "thread/name/updated" => {
+                                if let Ok(update) = serde_json::from_value::<roder_protocol::ThreadRenameResult>(n.params)
+                                    && let Some(sender) = input.upgrade()
+                                {
+                                    let _ = sender.send(super::NativeInput::ThreadRenamed {
+                                        backend: backend.into(),
+                                        thread: update.thread_id,
+                                        title: update.name,
+                                    });
+                                    refresh.request();
+                                }
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => listen = false,
+                            _ => {}
+                        }
+                        continue;
+                    }
                     _ = refresh.project_changed.notified() => {
                         coordinator.check_soon();
                         continue;

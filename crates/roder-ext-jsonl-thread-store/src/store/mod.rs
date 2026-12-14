@@ -61,6 +61,32 @@ impl ThreadStore for JsonlThreadStore {
         self.update_thread_metadata(metadata).await
     }
 
+    async fn replace_prompt_title(
+        &self,
+        id: &ThreadId,
+        first_message: &str,
+        title: &str,
+    ) -> anyhow::Result<bool> {
+        let id = id.clone();
+        let fallback = checkpoints::title_from_user_text(first_message);
+        let title = title.to_owned();
+        self.mutate_thread_index(move |store| async move {
+            let Some(mut metadata) = store.load_thread_metadata(&id).await? else {
+                return Ok((false, ThreadIndexChange::None));
+            };
+            if metadata.title != fallback
+                || fallback.is_none()
+                || metadata.parent_thread_id.is_some()
+            {
+                return Ok((false, ThreadIndexChange::None));
+            }
+            metadata.title = Some(title);
+            write_metadata_file(&store.thread_dir(&id).join("metadata.json"), &metadata).await?;
+            Ok((true, ThreadIndexChange::upsert(&metadata)))
+        })
+        .await
+    }
+
     async fn update_thread_metadata(
         &self,
         metadata: ThreadMetadata,
