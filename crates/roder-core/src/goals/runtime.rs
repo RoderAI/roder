@@ -1,6 +1,30 @@
 use super::*;
 
 impl RuntimeGoalController {
+    /// Keep a saved thread change from racing a goal write or continuation.
+    pub(crate) async fn idle_goal_guard(
+        &self,
+        id: &ThreadId,
+    ) -> anyhow::Result<tokio::sync::OwnedMutexGuard<()>> {
+        let guard = self.mutation.clone().lock_owned().await;
+        anyhow::ensure!(
+            !self
+                .load_goal(id)
+                .await?
+                .is_some_and(|goal| goal.status.is_active()),
+            "pause the active goal before moving or removing the thread"
+        );
+        Ok(guard)
+    }
+
+    pub(crate) async fn forget_thread(&self, id: &ThreadId) {
+        let mut cache = self.cache.lock().await;
+        cache.resume_on_open.remove(id);
+        cache.goals.remove(id);
+        cache.empty_turns.remove(id);
+        cache.continuation_requests.remove(id);
+    }
+
     pub(crate) async fn continuation_request(
         &self,
         thread_id: &ThreadId,

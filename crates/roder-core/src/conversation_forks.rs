@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use anyhow::Context;
 use roder_api::events::{
     EventEnvelope, RoderEvent, ThreadCreated, ThreadForkFailed, ThreadForkRemoved,
     ThreadForkRequested, ThreadForked, ThreadId, TurnId,
@@ -106,6 +107,90 @@ impl Runtime {
             store.append_event(child_thread_id, event).await?;
         }
         Ok(())
+    }
+
+    /// Copy a saved conversation without creating or acquiring ownership of a checkout.
+    /// An explicit branch point excludes that turn so it may be edited and resubmitted.
+    pub async fn branch_thread(
+        &self,
+        parent_id: &ThreadId,
+        from_turn_id: Option<TurnId>,
+    ) -> anyhow::Result<ThreadMetadata> {
+        let _admission = self.idle_thread_admission(parent_id).await?;
+        let store = self.thread_store.as_ref().context("no thread store")?;
+        let parent = store
+            .load_thread(parent_id)
+            .await?
+            .context("thread not found")?;
+        let metadata = parent.metadata.context("missing parent metadata")?;
+        anyhow::ensure!(
+            &metadata.thread_id == parent_id,
+            "mismatched thread metadata"
+        );
+        anyhow::ensure!(
+            metadata.runner_binding.is_none()
+                && metadata.runner_destination.is_none()
+                && metadata.runner_state.is_none(),
+            "cannot branch a thread bound to a remote runner"
+        );
+        let mut events = seed_events_for_child(&parent.events, from_turn_id.as_deref())?;
+        if let Some(turn_id) = &from_turn_id {
+            let cutoff = events
+                .iter()
+                .position(|event| event.turn_id.as_ref() == Some(turn_id))
+                .context("missing branch point")?;
+            events.truncate(cutoff);
+        }
+        let child_id = uuid::Uuid::new_v4().to_string();
+        for envelope in &mut events {
+            let id = match &mut envelope.event {
+                RoderEvent::TurnStarted(event) => &mut event.thread_id,
+                RoderEvent::TurnCompleted(event) => &mut event.thread_id,
+                RoderEvent::TurnFailed(event) => &mut event.thread_id,
+                RoderEvent::TurnInterrupted(event) => &mut event.thread_id,
+                RoderEvent::TranscriptItemAppended(event) => &mut event.thread_id,
+                _ => anyhow::bail!("unsupported event in conversation history"),
+            };
+            id.clone_from(&child_id);
+            envelope.thread_id = Some(child_id.clone());
+            envelope.event_id = uuid::Uuid::new_v4().to_string();
+        }
+        let now = OffsetDateTime::now_utc();
+        let child = ThreadMetadata {
+            thread_id: child_id.clone(),
+            title: Some(format!(
+                "{} (fork)",
+                metadata.title.as_deref().unwrap_or("Untitled thread")
+            )),
+            parent_thread_id: Some(parent_id.clone()),
+            forked_from_turn_id: from_turn_id,
+            workspace_fork: None,
+            created_at: now,
+            updated_at: now,
+            message_count: 0,
+            usage: None,
+            ..metadata
+        };
+        let policy = self.effective_policy_mode_for_thread(parent_id).await;
+        let seed = async {
+            self.seed_child_thread(store, child, &child_id, events)
+                .await?;
+            self.set_thread_policy_mode(&child_id, policy).await
+        }
+        .await;
+        if let Err(error) = seed {
+            let _ = store.archive_thread(&child_id).await;
+            return Err(error);
+        }
+        self.emit(RoderEvent::ThreadCreated(ThreadCreated {
+            thread_id: child_id.clone(),
+            timestamp: now,
+        }))
+        .await;
+        store
+            .load_thread_metadata(&child_id)
+            .await?
+            .context("missing branch metadata")
     }
 
     /// Forks `parent_thread_id` into a new child thread backed by a fresh

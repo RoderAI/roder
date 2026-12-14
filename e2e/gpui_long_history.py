@@ -96,20 +96,26 @@ def check_jump_spacing(win):
                   if c.get("role") == "AXButton" and c.get("label") == "Jump to latest")
     composer = next(c["frame"] for c in controls
                     if c.get("role") == "AXTextField" and c.get("label") == "Message")
-    transcript = next(c["frame"] for c in controls
-                      if c.get("role") == "AXScrollBar" and c.get("label") == "Conversation position")
-    inset = transcript["x"] + transcript["w"] - (button["x"] + button["w"])
+    bar = next(c["frame"] for c in controls
+               if c.get("role") == "AXScrollBar" and c.get("label") == "Conversation position")
+    inset = bar["x"] - (button["x"] + button["w"])
     toolbar_y = composer["y"] + composer["h"] - 26
     assert abs(button["w"] - 24) <= 1 and abs(button["h"] - 24) <= 1, button
-    assert abs(inset - 3) <= 1, (button, transcript)
+    assert abs(inset - 3) <= 1, (button, bar)
     assert button["x"] >= composer["x"] + composer["w"], (button, composer)
-    assert button["y"] >= transcript["y"] + transcript["h"], (button, transcript)
+    assert button["y"] + button["h"] <= bar["y"] + bar["h"], (button, bar)
     assert abs(button["y"] + button["h"] / 2 - toolbar_y) <= 1, (button, composer)
 
 
 def turn_position(view):
-    match = re.search(r"Turn (\d+) / (\d+)", view)
+    match = re.search(r'AXSlider "Jump to turn" = "Turn (\d+) of (\d+)', view)
     return tuple(map(int, match.groups())) if match else (0, 0)
+
+
+def check_no_turn_bar(view):
+    for label in ("Jump to beginning", "Previous turn", "Next turn"):
+        assert f'AXButton "{label}"' not in view, label
+    assert not re.search(r'AXStaticText "Turn \d+ / \d+', view)
 
 
 def check_history(win, root, count, last, hd, tool_gallery):
@@ -119,6 +125,7 @@ def check_history(win, root, count, last, hd, tool_gallery):
     if count > 81 and (not hd or tool_gallery):
         until(lambda: turn_position(tree(win))[1] > 80, "automatic fetch of older turns")
     view = tree(win)
+    check_no_turn_bar(view)
     assert 'AXButton "Load earlier messages"' not in view
     assert last in view and 'AXButton "Jump to latest"' not in view, "prefetch moved the transcript"
     if first in view or count == 1:
@@ -143,7 +150,7 @@ def check_history(win, root, count, last, hd, tool_gallery):
         until(lambda: last in tree(win), "latest turn after prefetch")
 
     started = time.monotonic()
-    act(win, "Jump to beginning", "click")
+    key(win, "super+Home")
     # The stress run can span hundreds of pages. Give the seek a timeout
     # proportional to the fixture size, without sending any more clicks.
     deadline = started + max(45, count / 40)
@@ -155,6 +162,7 @@ def check_history(win, root, count, last, hd, tool_gallery):
     else:
         raise AssertionError(f"Jump to beginning stalled at {turn_position(view)}")
     print(f"Reached oldest turn in one jump and {time.monotonic()-started:.2f}s.", flush=True)
+    check_no_turn_bar(view)
     check_jump_spacing(win)
     # Short conversations can fit entirely in the viewport. This path only
     # runs when the oldest and latest turns were on different screens.
@@ -164,6 +172,10 @@ def check_history(win, root, count, last, hd, tool_gallery):
         current, total = turn_position(view)
         # A tool gallery replaces the final user prompt in this fixture.
         assert current == 1 and total >= count - int(tool_gallery), (current, total)
+        key(win, "super+alt+Down")
+        until(lambda: turn_position(tree(win))[0] == 2, "next turn shortcut")
+        key(win, "super+alt+Up")
+        until(lambda: turn_position(tree(win))[0] == 1, "previous turn shortcut")
 
     if count >= 24:
         check_scrubbing(win, root, first, last)
@@ -179,7 +191,13 @@ def history_controls(win, root):
     scale = snap["screenshot_width"] / bounds["width"]
     frames = {e.get("label"): e["frame"] for e in snap["elements"] if e.get("frame")}
     bar, rail = frames["Conversation position"], frames["Jump to turn"]
+    # Only the right scrollbar extends past the transcript alongside the composer.
+    assert abs(bar["y"] - bounds["y"] - 48) <= 1, bar
+    assert abs(bar["y"] + bar["h"] - bounds["y"] - bounds["height"]) <= 1, (bar, bounds)
+    assert rail["y"] + rail["h"] <= frames["Message"]["y"], rail
     assert rail["x"] + rail["w"] < bar["x"], (rail, bar)
+    preview = frames["Preview threads"]
+    assert preview["y"] + preview["h"] < rail["y"], (preview, rail)
 
     def point(frame, y):
         return ((frame["x"] + frame["w"]/2 - bounds["x"]) * scale,
@@ -190,20 +208,34 @@ def history_controls(win, root):
 
 def check_scrubbing(win, root, first, last):
     bar, rail, point = history_controls(win, root)
-    start = point(bar, 10)
-    end = point(bar, bar["h"] * 0.25)
-    call("drag", **win, from_x=start[0], from_y=start[1], to_x=end[0], to_y=end[1],
-         duration_ms=500, steps=24)
+
+    def drag(start, end):
+        call("drag", **win, from_x=start[0], from_y=start[1], to_x=end[0], to_y=end[1],
+             duration_ms=185, steps=14)
+
+    def at_latest():
+        view = tree(win)
+        return last in view and 'AXButton "Jump to latest"' not in view
+
+    # Hit the thumb just above the macOS corner resize target.
+    bottom = point(bar, bar["h"] - 18)
+    drag(point(bar, 14), bottom)
+    until(at_latest, "scrollbar drag from the first turn to the last")
+    drag(bottom, point(bar, bar["h"] * 0.25))
     until(lambda: first not in (view := tree(win)) and last not in view
-          and 'AXButton "Jump to latest"' in view, "scrollbar drag into history")
+          and 'AXButton "Jump to latest"' in view, "dragging the thumb from the window bottom")
+    call("click", **win, x=bottom[0], y=bottom[1])
+    until(at_latest, "scrollbar click beside the composer returns to latest")
     # The rail centres sparse turns and samples dense histories. Its middle
     # always represents the middle turn, independent of viewport height.
     x, y = point(rail, rail["h"] / 2)
     call("click", **win, x=x, y=y)
 
     def jumped():
-        current, total = turn_position(tree(win))
-        return total > 1 and abs((current - 1) / (total - 1) - 0.5) < 0.08
+        view = tree(win)
+        current, total = turn_position(view)
+        return (first not in view and last not in view and total > 1
+                and abs((current - 1) / (total - 1) - 0.5) < 0.08)
     until(jumped, "turn rail click in the middle of the transcript")
 
 
@@ -230,6 +262,10 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
         started = time.monotonic()
         proc, win = start(binary, root, thread)
         processes.append(proc)
+        if os.environ.get("RODER_FLASH_BACKGROUND"):
+            # WindowServer can report the new window before AX can resize it.
+            until(lambda: "AXWindow" in tree(win), "native window for the history layout")
+            call("set_window_frame", **win, x=16, y=56, width=950, height=684)
         last = f"agentMessage-{count - 1:05}"
         until(lambda: last in tree(win), "latest turn on cold resume")
         print(f"{count} turns restored to latest in {time.monotonic()-started:.2f}s", flush=True)

@@ -35,6 +35,10 @@ pub(super) struct PendingTurnRequest {
 }
 
 impl PromptAdmission {
+    pub(super) fn awaiting_receipt(&self) -> bool {
+        self.probe.is_some() || !self.accepted.is_empty()
+    }
+
     pub(super) fn reset_rendered_thread(&mut self, thread_id: &str) {
         self.rendered.retain(|(thread, _)| thread != thread_id);
     }
@@ -175,12 +179,12 @@ impl<C: AppClient> TuiApp<C> {
             self.prompt_admission
                 .submission_order
                 .insert(prompt.client_id, sequence);
-            let display = if steering {
-                format!("steer: {}", prompt.display)
+            if steering {
+                self.timeline
+                    .push_prompt(format!("steer: {}", prompt.display), NativePrompt::Steer);
             } else {
-                prompt.display.clone()
-            };
-            self.timeline.push_user(display);
+                self.timeline.push_user(prompt.display.clone());
+            }
             self.timeline
                 .attach_images_to_last_item(prompt.preview_paths.iter().cloned());
             self.thread_message_count = self.thread_message_count.saturating_add(1);

@@ -6,7 +6,7 @@ mod thread_mode;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
-use roder_api::events::EventEnvelope;
+use roder_api::events::EventReceiver;
 use roder_api::inference_routing::ModelSelectionMode;
 use roder_commands::CommandsRegistry;
 use roder_core::Runtime;
@@ -197,7 +197,7 @@ impl AppServer {
             .cloned()
     }
 
-    pub fn subscribe_events(&self) -> broadcast::Receiver<EventEnvelope> {
+    pub fn subscribe_events(&self) -> EventReceiver {
         self.runtime.subscribe_events()
     }
 

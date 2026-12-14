@@ -78,7 +78,7 @@ impl Workspace {
             .h(px(appearance::HEIGHT + 4.))
             .px(px(2.))
             .rounded_full()
-            .bg(appearance::track(c))
+            .bg(self.titlebar.track_fill(appearance::track(c)))
             .shadow(vec![BoxShadow::new(px(0.), px(1.), black().opacity(0.10)).blur_radius(px(2.)).inset()])
             .flex_initial()
             .min_w_0()
@@ -104,13 +104,14 @@ impl Workspace {
                     }
                 }),
             );
+        let active_id = self.active_project_id();
         let style = StripStyle {
-            active_id: self.active_project_id(),
+            active_id,
             focused,
             max_width,
             show_shortcuts: window.modifiers().secondary(cx) || focused,
             colors: c,
-            surface: appearance::Surface::new(c),
+            surface: appearance::Surface::new(c, self.project_color(active_id)),
         };
         for index in 0..self.projects.len() {
             strip = strip.child(self.project_tab(index, &style, cx));

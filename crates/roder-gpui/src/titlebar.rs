@@ -1,3 +1,6 @@
+mod material;
+pub(crate) use material::{Material, vertical};
+
 use crate::{
     icons::{Icon, Tip},
     theme::ChromeColors,
@@ -93,7 +96,7 @@ pub(crate) fn controls(window: &Window, colors: ChromeColors, cx: &App) -> Contr
 fn window_button(button: WindowButton, maximized: bool, colors: ChromeColors) -> Stateful<Div> {
     let (icon, label) = match button {
         WindowButton::Minimize => (Icon::Minimize, "Minimize window"),
-        WindowButton::Maximize if maximized => (Icon::Restore, "Restore window"),
+        WindowButton::Maximize if maximized => (Icon::RestoreWindow, "Restore window"),
         WindowButton::Maximize => (Icon::Maximize, "Maximize window"),
         WindowButton::Close => (Icon::Close, "Close window"),
     };

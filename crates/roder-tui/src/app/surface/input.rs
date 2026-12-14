@@ -14,6 +14,12 @@ pub enum NativeQueueAction {
 }
 
 pub enum NativeInput {
+    /// A successful server rename may arrive after this tab has switched threads.
+    ThreadRenamed {
+        backend: String,
+        thread: String,
+        title: String,
+    },
     /// Refresh this tab after Flash has saved the shared theme preference.
     SetTheme(String),
     ToggleDictation,

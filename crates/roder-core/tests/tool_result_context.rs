@@ -165,10 +165,7 @@ async fn oversized_tool_result_is_capped_before_next_provider_request() {
     assert!(!tool_result.result.contains(&"x".repeat(50_000)));
 }
 
-async fn wait_for_completed(
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
-    thread_id: &str,
-) {
+async fn wait_for_completed(events: &mut roder_api::events::EventReceiver, thread_id: &str) {
     loop {
         let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
             .await

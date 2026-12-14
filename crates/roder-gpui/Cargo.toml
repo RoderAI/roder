@@ -1,6 +1,6 @@
 [package]
 name = "roder-gpui"
-version = "0.1.18"
+version = "0.1.19"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -13,7 +13,7 @@ image.workspace = true
 anyhow.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
-roder = { version = "0.7.18", path = "../roder-cli" }
+roder = { version = "0.7.19", path = "../roder-cli" }
 roder-tui.workspace = true
 roder-config.workspace = true
 ratatui.workspace = true
@@ -25,7 +25,8 @@ tempfile.workspace = true
 pulldown-cmark.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSWorkspace"] }
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAccessibility", "NSGlassEffectView", "NSResponder", "NSView", "NSWorkspace", "objc2-core-foundation"] }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 libc.workspace = true

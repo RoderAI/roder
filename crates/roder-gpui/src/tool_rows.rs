@@ -14,7 +14,7 @@ use roder_tui::{NativeInput, NativeMessage, NativeToolCall, NativeViewState, Too
 pub fn activity(
     row: usize,
     frame: &NativeViewState,
-    app: &Workspace,
+    app: &crate::workspace::RowContext<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
@@ -67,7 +67,7 @@ fn call_row(
     row: usize,
     message: &std::sync::Arc<NativeMessage>,
     colors: ChromeColors,
-    app: &Workspace,
+    app: &crate::workspace::RowContext<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {

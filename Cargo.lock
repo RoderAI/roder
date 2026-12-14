@@ -7370,7 +7370,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.18"
+version = "0.7.19"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -8986,7 +8986,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -8995,6 +8995,7 @@ dependencies = [
  "http",
  "image",
  "libc",
+ "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "pulldown-cmark",
  "ratatui",
@@ -9149,7 +9150,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.4.36"
+version = "0.4.37"
 dependencies = [
  "anyhow",
  "async-trait",

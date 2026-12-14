@@ -1,5 +1,5 @@
 use super::*;
-use roder_app_server::remote_client_stdio::{self, SshCommand};
+use roder_app_server::remote_client_stdio::{self, RemoteShell, SshCommand};
 use roder_protocol::JsonRpcRequest;
 
 /// SSH destinations accept an OpenSSH alias or [user@]host, optionally followed
@@ -34,10 +34,21 @@ fn parse_destination(value: &str) -> Result<(String, Option<u16>, Option<String>
     Ok((host.into(), port, path))
 }
 
-pub(super) async fn connect_remote(
-    target: &str,
-    backend: &str,
-) -> Result<(RemoteAppClient, Endpoint, String, Option<String>)> {
+pub fn remote_shell(target: &str) -> Result<(RemoteShell, Option<String>)> {
+    if let Some(destination) = target.strip_prefix("boat://") {
+        let (id, path) = destination
+            .split_once('/')
+            .map_or((destination, None), |(id, path)| {
+                (id, Some(format!("/{path}")))
+            });
+        anyhow::ensure!(
+            id.strip_prefix("bx_")
+                .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+                && !destination.chars().any(char::is_control),
+            "Invalid Boat destination"
+        );
+        return Ok((RemoteShell::Boat(id.into()), path));
+    }
     let (host, port, path) = parse_destination(target)?;
     let mut arguments = [
         "-T",
@@ -57,15 +68,23 @@ pub(super) async fn connect_remote(
     if let Some(port) = port {
         arguments.extend(["-p".into(), port.to_string()]);
     }
+    arguments.extend(["--".into(), host]);
+    Ok((RemoteShell::OpenSsh(arguments), path))
+}
+
+pub(super) async fn connect_remote(
+    target: &str,
+    backend: &str,
+) -> Result<(RemoteAppClient, Endpoint, String, Option<String>)> {
+    let (transport, path) = remote_shell(target)?;
     anyhow::ensure!(
         backend
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-'),
         "Invalid backend"
     );
-    arguments.extend(["--".into(), host]);
     let client = RemoteAppClient::connect_ssh(SshCommand {
-        arguments,
+        transport,
         workspace: path,
         attach: format!("app-server --ssh-attach --backend {backend}"),
     })
@@ -137,5 +156,39 @@ mod tests {
         for invalid in ["", "-X", "host;cmd", "host:65536", "host:0"] {
             assert!(parse_destination(invalid).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod boat_tests {
+    use super::*;
+
+    #[test]
+    fn boat_transport_is_explicit_and_preserves_paths() {
+        let (shell, dir) = remote_shell("boat://bx_a123/home/user/my project").unwrap();
+        assert!(matches!(shell,RemoteShell::Boat(id) if id=="bx_a123"));
+        assert_eq!(dir.as_deref(), Some("/home/user/my project"));
+        assert!(matches!(
+            remote_shell("bx_a123").unwrap().0,
+            RemoteShell::OpenSsh(_)
+        ));
+        for invalid in [
+            "boat://--help",
+            "boat://bx_",
+            "boat://bx_foo;cmd",
+            "boat://bx_foo/dir\ncmd",
+        ] {
+            assert!(remote_shell(invalid).is_err());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires RODER_LIVE_BOAT_TARGET and a bundled Flash server"]
+    async fn boat_attach_live() {
+        let target = std::env::var("RODER_LIVE_BOAT_TARGET").unwrap();
+        assert!(target.starts_with("boat://"));
+        let (client, _, cwd, _) = connect_remote(&target, "roder").await.unwrap();
+        assert_eq!(Some(cwd), remote_shell(&target).unwrap().1);
+        drop(client);
     }
 }

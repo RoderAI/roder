@@ -194,38 +194,6 @@ impl Runtime {
         Ok(None)
     }
 
-    pub async fn archive_thread(&self, thread_id: &str) -> anyhow::Result<bool> {
-        let id = thread_id.to_owned();
-        let admission = self.thread_admission(&id).await;
-        self.cancel_idle_compaction(&id).await;
-        let archived = if let Some(store) = &self.thread_store {
-            store.archive_thread(&thread_id.to_string()).await?
-        } else {
-            false
-        };
-        drop(admission);
-        if archived {
-            self.thread_events.remove_thread(thread_id).await;
-            let workspace = self.config.read().await.workspace.clone();
-            crate::hooks::run_lifecycle(
-                self,
-                &thread_id.to_string(),
-                &SESSION_HOOK_TURN_ID.to_string(),
-                workspace.as_deref(),
-                "SessionEnd",
-                Some("clear"),
-                serde_json::json!({"reason": "archive"}),
-            )
-            .await;
-            self.thread_item_cache
-                .lock()
-                .await
-                .remove_thread(&thread_id.to_string());
-            self.evict_runner_session(&thread_id.to_string()).await;
-        }
-        Ok(archived)
-    }
-
     pub async fn effective_policy_mode_for_thread(&self, thread_id: &str) -> PolicyMode {
         if let Some(mode) = self.teams.policy_mode_for_thread(thread_id).await {
             return mode;

@@ -1,4 +1,5 @@
 use super::ThreadKey;
+use crate::workspace::labels::Label;
 use crate::{icons::Icon, theme::ChromeColors, typography, workspace::Workspace};
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -15,6 +16,7 @@ pub(super) fn draggable(
     project: usize,
     key: &ThreadKey,
     title: String,
+    color: Option<Label>,
     colors: ChromeColors,
     cx: &Context<Workspace>,
 ) -> Stateful<Div> {
@@ -39,6 +41,7 @@ pub(super) fn draggable(
             cx.new(|_| Preview {
                 viewport,
                 title: title.clone(),
+                color,
                 colors,
                 last_frame: Instant::now(),
             })
@@ -57,6 +60,7 @@ pub(super) fn draggable(
 struct Preview {
     viewport: ScrollHandle,
     title: String,
+    color: Option<Label>,
     colors: ChromeColors,
     last_frame: Instant,
 }
@@ -99,6 +103,7 @@ impl Render for Preview {
             .text_size(px(typography::UI))
             .font_weight(FontWeight::MEDIUM)
             .child(Icon::Grip.draw(c.selected_ink.opacity(0.7)).size(px(12.)))
+            .when_some(self.color, |d, color| d.child(color.marker(c.selected)))
             .child(div().min_w_0().truncate().child(self.title.clone()))
     }
 }

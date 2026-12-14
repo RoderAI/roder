@@ -13,7 +13,7 @@ from gpui_long_history import seed, solid_png
 from gpui_resume import check_delivery, until
 
 
-def check_openbox_controls(window, output, xdo, client):
+def check_openbox_controls(window, output, xdo):
     def info():
         return subprocess.check_output(["xwininfo", "-id", window], text=True,
                                        env=dict(os.environ, LC_ALL="C"))
@@ -46,7 +46,6 @@ def check_openbox_controls(window, output, xdo, client):
     time.sleep(0.5)
     until(lambda: bounds() == normal, "restored window position")
     click(normal, 0)
-    assert client.wait(timeout=15) == 0
 
 
 def check_history(window, output, key, client):
@@ -92,13 +91,17 @@ def run(binary, output, root, history_cli=None):
         return subprocess.check_output(["xdotool", *args], text=True).strip()
 
     def launch(*args):
-        client = subprocess.Popen([binary, "--config-dir", config, "--model", "roder/mock/mock", *args],
-                                  cwd=root, env=env)
+        with (root / "client.log").open("w") as log:
+            client = subprocess.Popen(
+                [binary, "--config-dir", config, "--model", "roder/mock/mock", *args],
+                cwd=root, env=env, stderr=log,
+            )
         clients.append(client)
 
         def find():
             if client.poll() is not None:
-                raise RuntimeError(f"Flash exited with status {client.returncode}")
+                log = (root / "client.log").read_text()
+                raise RuntimeError(log or f"Flash exited with status {client.returncode}")
             try:
                 return xdo("search", "--onlyvisible", "--pid", str(client.pid), "--name", "Roder Flash")
             except subprocess.CalledProcessError:
@@ -119,9 +122,14 @@ def run(binary, output, root, history_cli=None):
         time.sleep(0.7)
         subprocess.run(["import", "-window", window, output / f"{name}.png"], check=True)
 
-    def quit_app():
-        key("ctrl+q")
-        assert clients[-1].wait(timeout=15) == 0
+    def quit_app(shortcut="ctrl+q"):
+        if shortcut:
+            key(shortcut)
+        else:
+            check_openbox_controls(window, output, xdo)
+        status = clients[-1].wait(timeout=15)
+        log = (root / "client.log").read_text()
+        assert status == 0 and "Timed out waiting for Flash controllers" not in log, log
 
     try:
         if history_cli:
@@ -145,6 +153,8 @@ def run(binary, output, root, history_cli=None):
 
         until(lambda: state()["tabs"], "first thread")
         thread = config / "threads" / active()["thread"]
+        endpoint = next(session.parent.glob("*/endpoint.json"))
+        daemon = json.loads(endpoint.read_text())
         capture("workspace")
         key("ctrl+k")
         capture("switcher")
@@ -177,7 +187,8 @@ def run(binary, output, root, history_cli=None):
         draft = "Saved draft — café"
         paste(draft)
         until(lambda: active().get("draft") == draft, "Unicode draft")
-        quit_app()
+        # Exercise the window manager close path as well as Ctrl+Q.
+        quit_app("alt+F4")
         window = launch()
         capture("restored")
         subprocess.run(["xclip", "-selection", "clipboard"], input=b"sentinel", check=True)
@@ -186,7 +197,19 @@ def run(binary, output, root, history_cli=None):
         key("ctrl+c")
         until(lambda: subprocess.check_output(["xclip", "-selection", "clipboard", "-o"],
                                               text=True) == draft, "restored composer")
-        key("Right")
+        # A restored draft alone does not prove that the new client reattached.
+        assert active()["thread"] == thread.name
+        assert json.loads(endpoint.read_text()) == daemon
+        messages.append("After client restart")
+        paste(messages[-1])
+        until(lambda: active().get("draft") == messages[-1], "resumed draft")
+        key("Return")
+        until(lambda: events.read_text().count('"turn.completed"') == len(messages),
+              "completed turn on the original thread")
+        check_delivery(thread, messages)
+        assert json.loads(endpoint.read_text()) == daemon
+        paste(draft)
+        until(lambda: active().get("draft") == draft, "project draft")
         key("ctrl+shift+k")
         capture("commands")
         key("Escape")
@@ -196,7 +219,7 @@ def run(binary, output, root, history_cli=None):
         paste(str(second))
         key("Return")
         until(lambda: active().get("folder") == str(second), "second project")
-        key("ctrl+d")
+        key("ctrl+shift+b")
         key("ctrl+shift+f")
         capture("projects")
         key("ctrl+1")
@@ -210,7 +233,7 @@ def run(binary, output, root, history_cli=None):
         key("ctrl+v")
         until(lambda: active().get("images"), "pasted image")
         capture("attachment")
-        check_openbox_controls(window, output, xdo, clients[-1])
+        quit_app(None)
     finally:
         for client in clients:
             if client.poll() is None:

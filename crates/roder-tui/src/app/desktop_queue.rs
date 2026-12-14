@@ -2,6 +2,15 @@ use super::*;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 
+// Give all idle tabs a common deadline so the runtime can wake once per
+// refresh interval. The first queue read and user actions are still immediate.
+fn next_refresh(now: Instant) -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let elapsed = now.saturating_duration_since(*START.get_or_init(|| now));
+    let phase = elapsed.as_nanos() % POLL_INTERVAL.as_nanos();
+    now + (POLL_INTERVAL - Duration::from_nanos(phase as u64))
+}
+
 #[derive(Default)]
 pub(super) struct DesktopQueue {
     thread_id: Option<String>,
@@ -20,6 +29,12 @@ struct QueueEdit {
 }
 
 impl DesktopQueue {
+    pub(super) fn time_until_refresh(&self, now: Instant) -> Duration {
+        self.next_poll
+            .map(|deadline| deadline.saturating_duration_since(now))
+            .unwrap_or(POLL_INTERVAL)
+    }
+
     pub(super) fn editing(&self) -> Option<u64> {
         self.edit.as_ref().map(|edit| edit.id)
     }
@@ -153,7 +168,7 @@ impl<C: AppClient> TuiApp<C> {
             match self.desktop_queue_call(params).await {
                 Ok(rows) => {
                     if self.desktop_queue.thread_id.as_deref() == Some(&thread) {
-                        self.desktop_queue.next_poll = Some(Instant::now() + POLL_INTERVAL);
+                        self.desktop_queue.next_poll = Some(next_refresh(Instant::now()));
                         changed |= self.replace_desktop_rows(rows, Some(&prompt)).await;
                     }
                 }
@@ -208,7 +223,7 @@ impl<C: AppClient> TuiApp<C> {
         if self.desktop_queue.next_poll.is_some_and(|t| now < t) {
             return changed;
         }
-        self.desktop_queue.next_poll = Some(now + POLL_INTERVAL);
+        self.desktop_queue.next_poll = Some(next_refresh(now));
         let mut params = serde_json::json!({"action":"list","threadId":thread});
         if let Some(edit) = &self.desktop_queue.edit {
             params["token"] = Value::String(edit.token.clone());

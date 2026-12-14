@@ -1,11 +1,12 @@
 use super::*;
 
+fn completed(turn: &Turn, active: Option<&str>) -> bool {
+    turn.status == "completed" && turn.error.is_none() && active != Some(turn.id.as_str())
+}
+
 fn completed_from_history(thread: &Thread) -> Option<&str> {
     thread.turns.as_deref()?.iter().rev().find_map(|turn| {
-        (turn.status == "completed"
-            && turn.error.is_none()
-            && thread.status.active_turn_id.as_ref() != Some(&turn.id))
-        .then_some(turn.id.as_str())
+        completed(turn, thread.status.active_turn_id.as_deref()).then_some(turn.id.as_str())
     })
 }
 
@@ -30,15 +31,70 @@ pub(super) fn last_completed_turn(
         .map(str::to_owned)
 }
 
+#[derive(Debug, Default)]
+pub(in crate::app) struct SeenTurn {
+    item_ids: HashSet<String>,
+    saw_reply: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::app) struct ResumeItem {
+    pub turn: Arc<str>,
+    pub item: Item,
+    pub completed_reply: Option<NativeCompletedReply>,
+}
+
+#[cfg(test)]
+impl From<Item> for ResumeItem {
+    fn from(item: Item) -> Self {
+        Self {
+            turn: Arc::from("test"),
+            item,
+            completed_reply: None,
+        }
+    }
+}
+
 pub(super) fn take_unseen_items(
     turns: Vec<Turn>,
-    seen: &mut HashSet<(String, String)>,
-) -> Vec<Item> {
+    active: Option<&str>,
+    seen: &mut HashMap<String, SeenTurn>,
+) -> Vec<ResumeItem> {
     let mut items = Vec::new();
     for turn in turns {
-        for item in turn.items {
-            if seen.insert((turn.id.clone(), resume_item_id(&item).to_owned())) {
-                items.push(item);
+        // Pages arrive newest first and can split a turn. Only its last
+        // assistant item can be a reply, even if the next page has more.
+        let success = completed(&turn, active);
+        let turn_id = Arc::<str>::from(turn.id.as_str());
+        let seen = seen.entry(turn.id).or_default();
+        let last = turn.items.iter().rposition(
+            |item| matches!(item, Item::AgentMessage { text, .. } if !text.trim().is_empty()),
+        );
+        let mark_reply = success && !seen.saw_reply;
+        seen.saw_reply |= last.is_some();
+        for (index, item) in turn.items.into_iter().enumerate() {
+            if seen.item_ids.insert(resume_item_id(&item).to_owned()) {
+                let completed_reply = (mark_reply
+                    && last == Some(index)
+                    && matches!(
+                        &item,
+                        Item::AgentMessage {
+                            status: None | Some(ThreadItemStatus::Completed),
+                            ..
+                        }
+                    ))
+                .then(|| NativeCompletedReply {
+                    saved_turn: Some(turn_id.clone()),
+                    elapsed: turn
+                        .duration_ms
+                        .and_then(|ms| u64::try_from(ms).ok())
+                        .map(Duration::from_millis),
+                });
+                items.push(ResumeItem {
+                    turn: turn_id.clone(),
+                    item,
+                    completed_reply,
+                });
             }
         }
     }
@@ -59,9 +115,9 @@ pub(super) fn resume_item_id(item: &Item) -> &str {
 }
 
 pub(super) fn split_resume_items(
-    items: Vec<Item>,
+    items: Vec<ResumeItem>,
     use_compaction_boundary: bool,
-) -> (Vec<Item>, Vec<Item>) {
+) -> (Vec<ResumeItem>, Vec<ResumeItem>) {
     if items.len() <= RESUME_VISIBLE_TAIL_ITEMS {
         return (Vec::new(), items);
     }
@@ -69,7 +125,7 @@ pub(super) fn split_resume_items(
         .iter()
         .enumerate()
         .rev()
-        .find_map(|(index, item)| matches!(item, Item::Compaction { .. }).then_some(index + 1))
+        .find_map(|(index, item)| matches!(item.item, Item::Compaction { .. }).then_some(index + 1))
         // Pi writes the summary after the entries it keeps. The position of
         // the marker in the transcript is not a boundary for display.
         .filter(|start| use_compaction_boundary && items.len().saturating_sub(*start) <= RESUME_VISIBLE_TAIL_ITEMS);

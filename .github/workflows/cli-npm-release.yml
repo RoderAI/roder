@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [boxduty-8x, ubuntu-24.04-arm, macos-15]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,7 +50,7 @@ jobs:
   pack:
     needs: test
     if: inputs.release_sha != '' && github.ref == 'refs/heads/master' && github.repository == 'RoderAI/roder'
-    runs-on: ubuntu-24.04
+    runs-on: boxduty-8x
     timeout-minutes: 10
     permissions:
       contents: read
@@ -95,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [boxduty-8x, ubuntu-24.04-arm, macos-15]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,6 +126,7 @@ jobs:
 
   publish:
     needs: verify
+    # npm trusted publishing requires a GitHub-hosted runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     concurrency:

@@ -114,12 +114,13 @@ impl Alert {
                 .flex_none()
                 .child(
                     self.mark(surface, false)
-                        .group_hover("thread", |d| d.hidden()),
+                        .group_hover("thread", |d| d.invisible().max_w_0().px_0()),
                 )
                 .child(
                     self.mark(surface, true)
-                        .hidden()
-                        .group_hover("thread", |d| d.flex()),
+                        .invisible()
+                        .max_w_0()
+                        .group_hover("thread", |d| d.visible().max_w(px(21.))),
                 )
         } else {
             self.mark(surface, false)

@@ -1,3 +1,11 @@
+## 0.1.19 (2026-12-14)
+
+### Features
+
+#### Choose light and dark palettes from 19 VS Code-inspired theme families in Flash
+
+Open Change theme and search by family to preview the background, accent and text colors.
+
 ## 0.1.18 (2026-12-13)
 
 ### Features

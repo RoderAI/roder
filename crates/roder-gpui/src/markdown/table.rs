@@ -2,7 +2,9 @@ use super::{Block, Renderer, Table};
 use gpui::{FontFeatures, FontWeight, Role, div, prelude::*, px};
 use pulldown_cmark::Alignment;
 
-const CELL_PADDING: f32 = 11.;
+const CELL_PADDING_X: f32 = 11.;
+const CELL_PADDING_Y: f32 = 8.;
+const LINE_HEIGHT: f32 = 18.;
 
 struct Column {
     alignment: Alignment,
@@ -29,7 +31,7 @@ fn columns(table: &Table) -> Vec<Column> {
                 .get(index)
                 .copied()
                 .unwrap_or(Alignment::None),
-            minimum: CELL_PADDING * 2. + 7. * length.min(14) as f32,
+            minimum: CELL_PADDING_X * 2. + 7. * length.min(14) as f32,
             grow: length as f32,
         })
         .collect()
@@ -46,7 +48,7 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .text_size(px(12.5))
-            .line_height(px(18.))
+            .line_height(px(LINE_HEIGHT))
             .font_features(FontFeatures(vec![("tnum".into(), 1)].into()));
         for (r, mut cells) in table.rows.into_iter().enumerate() {
             let header = r == 0;
@@ -56,7 +58,7 @@ impl Renderer<'_> {
                 .w_full()
                 .flex()
                 .flex_none()
-                .min_h(px(30.))
+                .min_h(px(LINE_HEIGHT + 2. * CELL_PADDING_Y))
                 .when(header, |d| {
                     d.bg(colors.panel.blend(colors.ink.opacity(0.035)))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -89,8 +91,8 @@ impl Renderer<'_> {
                             d.justify_center()
                         })
                         .when(column.alignment == Alignment::Right, |d| d.justify_end())
-                        .px(px(CELL_PADDING))
-                        .py(px(6.))
+                        .px(px(CELL_PADDING_X))
+                        .py(px(CELL_PADDING_Y))
                         .child(self.text(cell, content)),
                 );
             }
