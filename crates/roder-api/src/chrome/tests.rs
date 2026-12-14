@@ -8,7 +8,7 @@ fn status_reports_disconnected_by_default() {
     assert!(!status.connected);
     assert_eq!(status.client_count, 0);
     assert!(status.enabled);
-    assert_eq!(status.mode, ChromePermissionMode::Assist);
+    assert_eq!(status.mode, ChromePermissionMode::Control);
 }
 
 #[tokio::test]

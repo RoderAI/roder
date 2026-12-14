@@ -24,7 +24,7 @@ There are four layers, connected in a single chain:
                                                                             +--  TUI panel / CLI
 ```
 
-1. **MV3 extension** (`/Users/pz/w/roder-web-extention`, v0.2.0). TypeScript +
+1. **MV3 extension** (`/Users/pz/w/roder-web-extention`, v0.3.0). TypeScript +
    React. A service worker holds the WebSocket connection; content scripts do
    DOM snapshots and actions; the side panel/popup/options pages show state and
    pairing. It speaks the JSON wire envelope below.
@@ -43,12 +43,23 @@ There are four layers, connected in a single chain:
    (`/chrome` slash command, plus a Ctrl+K command palette entry) and the CLI exposes
    `roder --chrome` / `roder chrome status|enable|disable|reconnect`.
 
-### Computer-use primitive repairs in the audit branches
+### Chrome activity in Flash
 
-The paired extension changes are local to branch `pz/computer-use-primitives` in
-`/Users/pz/.codex/worktrees/browser-extension-audit/roder-web-extention`; they
-must be installed together with the Roder audit branch. They are not a claim
-that the existing installed extension has been updated.
+Load the built extension in Chrome, then use `/chrome` in Flash. Choose **Pair
+browser** and **Open pairing page**. **List tabs** shows up to nine web tabs.
+Select one to insert its numeric ID into your prompt. Page titles stay out of
+the prompt. The extension side panel can send messages to an existing Flash
+thread and show replies.
+
+Flash groups adjacent Chrome calls. The card shows the current action and
+latest successful visible-tab capture. Click the image to open it or expand
+the disclosure to review the calls. A capture updates after an action, so
+it may show the previous page while another action runs. The preview is a
+bounded JPEG, separate from explicit screenshots. Flash uses temporary files
+for display. Turn off **Show visible tab previews** in extension settings to
+stop automatic captures. Visible content can include private information.
+
+### Browser input
 
 Click, type, keypress and wheel input use tab-targeted `chrome.debugger` CDP
 commands. Type verifies an editable target and actual focus first. Select is a
@@ -67,7 +78,7 @@ and cancellation. Masking is heuristic, not an exhaustive secret detector.
 
 A dropped or timed-out Rust dispatch sends
 `{"type":"command/cancel","targetId":"<corr>"}` to the same extension client.
-The extension aborts running input or removes a pending approval, releases held
+The extension aborts running input, releases held
 input and removes masks. Disconnection cancels its pending/running commands.
 Recovery remains best effort if Chrome is unreachable or the extension exits.
 The connected Chrome profile remains the user's selected profile; use an
@@ -393,10 +404,10 @@ not-supported error; "Not yet" = no surface yet.
 | Activate tab                       | P0   | `chrome_tab_activate` / `chrome/tabs/activate`         | Implemented   | |
 | Close tab                          | P1   | `chrome_tab_close` / `chrome/tabs/close`               | Implemented   | |
 | Tab group                          | P1   | `chrome_tabs_group` / `chrome/tabs/group`              | Implemented   | one reusable orange `Roder` group per window |
-| Navigate                           | P0   | `chrome_navigate` / `chrome/tabs/navigate`            | Implemented   | protected: control mode + approval |
+| Navigate                           | P0   | `chrome_navigate` / `chrome/tabs/navigate`            | Implemented   | protected: control mode |
 | DOM snapshot (aria/forms)          | P0   | `chrome_page_snapshot` / `chrome/page/snapshot`        | Implemented   | the tool renders controls (ref, role, label, value, state) before the text, then forms and iframes, within 18,000 characters and 150 lines; boxes are not asked for or shown (the `chrome/page/snapshot` method is unchanged); `untrusted:true` |
 | Page text                          | P1   | `chrome_page_text` / `chrome/page/getText`             | Implemented   | optional `selector`/`ref`/`text` reads one element; also via snapshot `include:["text"]`; extension only (Desktop browser: explicit "not supported", use `chrome_page_snapshot`) |
-| Screenshot                         | P0   | `chrome_screenshot`                                    | Implemented   | full visible-tab PNG data URL; **region crop not supported in MV3 SW** |
+| Screenshot                         | P0   | `chrome_screenshot`                                    | Implemented   | visible-tab PNG with optional CSS viewport crop via the bridge |
 | Click                              | P0   | `chrome_click` / `chrome/page/action`                  | Implemented   | by selector, visible text, or snapshot ref |
 | Type                               | P0   | `chrome_type`                                          | Implemented   | optional submit |
 | Keypress                           | P1   | `chrome_keypress`                                      | Implemented   | |
@@ -408,7 +419,7 @@ not-supported error; "Not yet" = no surface yet.
 | Network read                       | P0   | `chrome_network_read` / `chrome/debug/network`         | Implemented   | metadata only, no bodies/headers; redacted URLs; needs attach |
 | Evaluate JS                        | P1   | `chrome_eval`                                          | Implemented   | protected: control mode + eval site perm |
 | Recording (action trace)           | P1   | `chrome_recording_start` / `chrome/recording/start`    | Implemented   | JSON action trace |
-| Per-origin permissions             | P0   | `chrome/permissions/list` / `chrome/permissions/update`| Implemented   | inspect/interact/eval/debugger/download/upload/recording/schedule/alwaysAllow |
+| Per-origin permissions             | P0   | `chrome/permissions/list` / `chrome/permissions/update`| Implemented   | inspect/interact/eval/debugger/download/upload/recording/schedule |
 | File upload                        | P2   | `page/upload`                                          | **Stub**      | MV3 cannot synthesize a file chooser; asks user to attach via page UI |
 | GIF / video capture                | P2   | —                                                      | **Not yet**   | only single-frame screenshots today |
 | Native messaging                   | P2   | —                                                      | **Not yet**   | pairing is WebSocket-only |
@@ -453,37 +464,19 @@ left where they are.
 
 `chrome/setMode` selects one of:
 
-- **observe** — chat, tab status, connection state only.
-- **assist** (default) — inspect actions run when the site permits; privileged
-  actions queue for user approval.
-- **control** — enabled actions execute within the approved plan and site
-  scope; protected actions still require explicit approval.
+- **observe** allows reading the page and listing tabs.
+- **assist** also allows ordinary input on permitted sites.
+- **control** is the default and allows navigation and enabled actions directly.
 
-The mode is pushed to the extension as a `session/mode` command whenever it
-changes, so both sides gate on the same value. It can only narrow what runs: the
-extension's own capability toggles (options page) and its per-origin site
-permissions remain the user's ceiling and are never raised from the wire.
-Pairing grants a usable default — inspection, navigation and input, in `assist`
-mode so each privileged action waits for approval — while eval, debugger,
-downloads, uploads and recording stay off until the user turns them on.
-
-### Action classes
-
-- **Inspect** (`tabs/list`, `page/snapshot`, `debug/console`, `debug/network`)
-  — generally allowed.
-- **Interact** (`click`, `type`, `keypress`, `scroll`, `select`) — require
-  interact permission; in the extension also require control mode + input
-  capability.
-- **Protected** (`eval`, navigation, downloads, uploads) — require control mode
-  **plus** user approval. Denied means stop, not work around.
-- **Prohibited** (solving/bypassing CAPTCHAs, handling raw payment-card or
-  credential data) — always refused.
+The browser integration has no per-action approval queue. The extension
+checks site permissions and capability settings before acting. Inspection,
+navigation and input start enabled. Debug logging, evaluation and recording
+are opt-in. Disconnect the extension to stop control.
 
 ### Per-origin site permissions
 
 The extension stores a permission record per origin with flags: `inspect`,
-`interact`, `eval`, `debugger`, `download`, `upload`, `recording`, `schedule`,
-`alwaysAllow`. Defaults are inspect-only; everything else is opt-in. A grant on
+`interact`, `eval`, `debugger`, `download`, `upload`, `recording`, `schedule`. Inspection and interaction start enabled. A grant on
 one origin never transfers to another. Chrome internal pages (`chrome://`) and
 extension pages are never controlled, and only `http:`/`https:` URLs are
 accepted.
@@ -514,7 +507,7 @@ secrets out of it. By construction:
 | **Extension not detected** | Not paired, or wrong URL/token | Re-copy the URL + token from `roder app-server --remote` (or the `/chrome` panel) into the options page; confirm `roder chrome status` shows a client. |
 | **Service worker idle** | MV3 service workers are evicted when idle | Open the side panel/popup or trigger any command to wake it; the next command reconnects. Use `roder chrome reconnect` if needed. |
 | **Debugger attach blocked** | Another DevTools/debugger is attached, or no `debugger` site permission | Close DevTools for that tab; grant the `debugger` permission for the origin in the extension. Console/network reads require this. |
-| **Permission denied** | Action class not allowed by mode, or site permission missing | Switch to the right mode (`chrome/setMode`), approve the queued action, and grant the per-origin flag. Protected actions need control mode + approval. |
+| **Permission denied** | Action class not allowed by mode, or site permission missing | Switch to the right mode (`chrome/setMode`), and grant the per-origin flag. Protected actions need control mode. |
 | **No active tab** | Target tab closed, or focus on a `chrome://`/extension page | Activate a normal http(s) tab; pass an explicit `tabId`. Internal pages are never controllable. |
 | **Connection drops** | Network blip, server restart, or token rotation | The extension auto-reconnects when `autoConnect` is on; otherwise reconnect from options or run `roder chrome reconnect`. Re-pair if the token changed. |
 

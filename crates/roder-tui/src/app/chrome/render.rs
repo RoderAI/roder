@@ -156,9 +156,9 @@ fn chrome_panel_lines<'a>(
         if tabs.titles.is_empty() {
             lines.push(Line::from(Span::styled("(no tabs)", theme.muted())));
         } else {
-            for title in &tabs.titles {
+            for (number, title) in (1..).zip(&tabs.titles) {
                 lines.push(Line::from(vec![
-                    Span::styled("• ", theme.subtle()),
+                    Span::styled(format!("{number} "), theme.subtle()),
                     Span::styled(title.clone(), theme.text()),
                 ]));
             }

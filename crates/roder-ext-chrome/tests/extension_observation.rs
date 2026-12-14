@@ -81,3 +81,15 @@ include!("extension_observation/old_build.rs");
 include!("extension_observation/budget.rs");
 include!("extension_observation/snapshots.rs");
 include!("extension_observation/same_tab.rs");
+
+#[tokio::test]
+async fn chrome_preview_is_not_model_text() {
+    let extension = Arc::new(Scripted::default());
+    let url = "data:image/jpeg;base64,/9j/2Q==";
+    extension.reply("page/getText", Ok(json!({"text":"Example", "preview":url})));
+    let reply = call(&registry(&extension), "chrome_page_text", json!({})).await;
+    assert!(reply.text.contains("Example"));
+    assert!(!reply.text.contains(url));
+    assert_eq!(reply.data["chromePreview"], url);
+    assert!(reply.data["content"].get("preview").is_none());
+}

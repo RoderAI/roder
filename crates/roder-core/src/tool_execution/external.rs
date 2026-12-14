@@ -122,7 +122,7 @@ impl Runtime {
             display_payload: tool_display_payload(Some(&call.name), Some(&parsed_args), None),
             is_error: resolution.is_error,
         };
-        self.persist_and_emit_tool_result(thread_id, turn_id, &item)
+        self.persist_and_emit_tool_result(thread_id, turn_id, &item, None)
             .await?;
         Ok(item)
     }

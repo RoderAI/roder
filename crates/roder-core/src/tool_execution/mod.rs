@@ -172,7 +172,7 @@ impl Runtime {
             Ok(arguments) => arguments,
             Err(error) => {
                 let item = validation_error_tool_result(&call.id, &call.name, &parsed_args, error);
-                self.persist_and_emit_tool_result(thread_id, turn_id, &item)
+                self.persist_and_emit_tool_result(thread_id, turn_id, &item, None)
                     .await?;
                 self.emit(crate::retrieval_metrics::route_failed_event(
                     thread_id,
@@ -356,6 +356,7 @@ impl Runtime {
         thread_id: &ThreadId,
         turn_id: &TurnId,
         item: &ToolResultRecord,
+        preview: Option<serde_json::Value>,
     ) -> anyhow::Result<()> {
         self.persist_turn_item(
             thread_id,
@@ -363,12 +364,16 @@ impl Runtime {
             &roder_api::transcript::TranscriptItem::ToolResult(item.clone()),
         )
         .await?;
+        let mut display_payload = item.display_payload.clone();
+        if let Some(preview) = preview {
+            display_payload.get_or_insert_with(|| serde_json::json!({}))["chromePreview"] = preview;
+        }
         self.emit(RoderEvent::ToolCallCompleted(ToolCallCompleted {
             thread_id: thread_id.clone(),
             turn_id: turn_id.clone(),
             tool_id: item.id.clone(),
             tool_name: item.name.clone(),
-            display_payload: item.display_payload.clone(),
+            display_payload,
             is_error: item.is_error,
             output: Some(item.result.clone()),
             timestamp: OffsetDateTime::now_utc(),
@@ -402,7 +407,7 @@ impl Runtime {
             display_payload,
             is_error: true,
         };
-        self.persist_and_emit_tool_result(thread_id, turn_id, &item)
+        self.persist_and_emit_tool_result(thread_id, turn_id, &item, None)
             .await?;
         Ok(item)
     }

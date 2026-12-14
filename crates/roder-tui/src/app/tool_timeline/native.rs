@@ -163,6 +163,7 @@ impl TimelineState {
             };
             let images = match &item.kind {
                 User(_, paths, _) => paths.clone(),
+                Tool(t) if t.entry.name.starts_with("chrome_") => self.image_previews.paths(index),
                 Tool(t) if matches!(t.status, super::ToolTimelineStatus::Completed) => {
                     super::tool_image_paths(
                         &self.image_origin,
@@ -202,11 +203,15 @@ impl TimelineState {
                 images,
             };
             if !message.tools.is_empty()
-                && message.images.is_empty()
                 && let Some(previous) = group.as_mut()
                 && !previous.tools.is_empty()
-                && previous.images.is_empty()
+                && previous.tools[0].is_chrome() == message.tools[0].is_chrome()
+                && (message.tools[0].is_chrome()
+                    || (message.images.is_empty() && previous.images.is_empty()))
             {
+                if !message.images.is_empty() {
+                    previous.images = message.images;
+                }
                 previous.tools.append(&mut message.tools);
             } else {
                 if let Some(complete) = group.replace(message) {
@@ -317,6 +322,10 @@ impl super::ToolTimelineTool {
 const INTEGRATION_SUFFIX: &str = " integration";
 
 impl NativeToolCall {
+    pub fn is_chrome(&self) -> bool {
+        self.integration_name() == Some("Chrome")
+    }
+
     /// Provider label for grouping related native tool activity.
     pub fn integration_name(&self) -> Option<&str> {
         self.title.strip_suffix(INTEGRATION_SUFFIX)
@@ -326,6 +335,34 @@ impl NativeToolCall {
 // Split the MCP namespace before formatting the title. The subject identifies
 // the operation, while its arguments stay in the expandable input section.
 fn integration_headline(name: &str) -> Option<(String, String)> {
+    if let Some(action) = name.strip_prefix("chrome_") {
+        let label = match action {
+            "tabs_list" => "Checking open tabs",
+            "tab_open" => "Opening a tab",
+            "tab_close" => "Closing a tab",
+            "tab_activate" => "Switching tabs",
+            "tabs_group" => "Organizing tabs",
+            "navigate" => "Navigating to a page",
+            "page_snapshot" => "Inspecting the page",
+            "page_text" => "Reading page text",
+            "screenshot" => "Capturing the visible tab",
+            "click" => "Clicking an element",
+            "type" => "Entering text",
+            "keypress" => "Pressing a key",
+            "select" => "Choosing an option",
+            "scroll" => "Scrolling the page",
+            "highlight" => "Highlighting an element",
+            "console_read" => "Reading the console",
+            "network_read" => "Checking network activity",
+            _ => {
+                return Some((
+                    "Chrome integration".into(),
+                    super::preview::tool_title(action),
+                ));
+            }
+        };
+        return Some(("Chrome integration".into(), label.into()));
+    }
     let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
     if server.is_empty() {
         return None;
@@ -362,5 +399,40 @@ fn media_title(name: &str, status: super::ToolTimelineStatus, count: usize) -> S
         Failed => format!("{action} {noun}"),
         Completed if count > 1 => format!("{completed} {count} images"),
         Completed => format!("{completed} {noun}"),
+    }
+}
+
+impl TimelineState {
+    pub(in crate::app) fn attach_chrome_preview(
+        &mut self,
+        tool_id: &str,
+        payload: Option<&serde_json::Value>,
+    ) {
+        let Some(index) = self.tool_indices.get(tool_id).copied() else {
+            return;
+        };
+        let TimelineItemKind::Tool(tool) = &self.items[index].kind else {
+            return;
+        };
+        if !tool.entry.name.starts_with("chrome_") {
+            return;
+        }
+        let Some(payload) = payload else { return };
+        let url = payload["chromePreview"]
+            .as_str()
+            .filter(|s| s.len() <= 256 * 1024 && s.starts_with("data:image/jpeg;base64,"))
+            .or_else(|| {
+                (tool.entry.name == "chrome_screenshot")
+                    .then(|| payload["__view_image"]["image_url"].as_str())
+                    .flatten()
+                    .filter(|s| {
+                        s.len() <= 12 * 1024 * 1024 && s.starts_with("data:image/png;base64,")
+                    })
+            });
+        if let Some(path) = url.and_then(|url| self.stored_images.materialize(url)) {
+            self.image_previews.attach(index, [path]);
+            self.invalidate_render_cache();
+            self.mutate_item(index);
+        }
     }
 }

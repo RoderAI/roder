@@ -247,9 +247,35 @@ pub(crate) async fn run(
         Shape::Plain => None,
         _ => Some(observer.turn.lock().await),
     };
-    let value = controller
+    let mut value = controller
         .dispatch(ChromeCommand::with_params(kind, asked))
         .await?;
+    // Keep previews out of the page description and model-facing result text.
+    let preview = value
+        .as_object_mut()
+        .and_then(|fields| fields.remove("preview"));
+    let (mut data, text) =
+        describe_result(controller, observer, kind, params, included, shape, value).await?;
+    if let Some(preview) = preview.filter(|v| {
+        v.as_str().is_some_and(|url| {
+            url.len() <= 256 * 1024 && url.starts_with("data:image/jpeg;base64,")
+        })
+    }) && let Some(fields) = data.as_object_mut()
+    {
+        fields.insert("chromePreview".into(), preview);
+    }
+    Ok((data, text))
+}
+
+async fn describe_result(
+    controller: &dyn ChromeController,
+    observer: &ActionObserver,
+    kind: &str,
+    params: &Value,
+    included: Option<Vec<Value>>,
+    shape: Shape,
+    value: Value,
+) -> Result<(Value, String), ChromeError> {
     let replied = match shape {
         Shape::Plain => None,
         Shape::Snapshot => snapshot_of(&value),
