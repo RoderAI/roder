@@ -58,9 +58,22 @@ Discovery dedups by basename — a `.roder/themes/midnight.css` shadows a `~/.ro
 
 ## Bundled themes
 
-The repo ships 10 themes you can copy or fork:
+In Flash, open **Change theme** and search by family or type **light** or **dark**.
+The swatches show the background, accent and text colors.
 
-`default`, `midnight`, `solarized`, `minimal`, `high-contrast`, `gruvbox`, `dracula`, `tokyo-night`, `light`, `focus`.
+The following families have both light and dark palettes. These are independent
+Roder adaptations inspired by VS Code themes. Companion palettes and contrast
+adjustments are specific to Roder.
+
+- Andromeda, Atom One, Ayu, Bearded, Catppuccin
+- Cobalt2, Community Material, Dracula, GitHub, Monokai Pro
+- Night Owl, One Dark Pro, One Monokai, Palenight, Shades of Purple
+- SynthWave 84, Tal7aouy, Tokyo Night, Winter Is Coming
+
+Use the lowercase hyphenated family name followed by `-dark` or `-light`
+for the stylesheet ID, for example `github-light`. Dracula Dark and Tokyo Night
+Dark use `dracula` and `tokyo-night`. The other bundled themes are `default`,
+`midnight`, `solarized`, `minimal`, `high-contrast`, `gruvbox`, `light` and `focus`.
 
 Start by reading `themes/default.css` — it declares every variable Roder understands. Override only the ones you care about; the rest fall back to the compiled-in palette.
 
