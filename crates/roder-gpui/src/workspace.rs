@@ -62,7 +62,6 @@ struct Tab {
 
 pub struct Workspace {
     titlebar: crate::titlebar::Material,
-    policy_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     ultra_track: Entity<effort::UltraTrack>,
     model_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     tabs: Vec<Tab>,
@@ -161,7 +160,6 @@ impl Workspace {
         window.focus(&focus, cx);
         let mut app = Self {
             titlebar: crate::titlebar::Material::new(window, cx),
-            policy_anchor: Default::default(),
             model_anchor: Default::default(),
             ultra_track: cx.new(|_| effort::UltraTrack),
             launch: Target::local(std::env::current_dir().expect("workspace directory")),

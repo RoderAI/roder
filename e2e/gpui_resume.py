@@ -106,8 +106,10 @@ def run(binary, root, pi=False):
     try:
         proc, window = open_client()
         wait_label(window, 'AXTextField "Message"')
+        snapshot = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
+        assert not re.search(r'AXButton "(?:Bypass|Approve|Accept All|Plan|Change permissions[^"]*)"',
+                             snapshot), snapshot
         if pi:
-            snapshot = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
             model = next(label for label in re.findall(r'AXButton "([^"]+)"', snapshot) if label in ("initial","example/initial","pi/example/initial"))
             act(window, model, "click")
             act(window, "Change model", "click")
@@ -138,13 +140,6 @@ def run(binary, root, pi=False):
             wait_label(window, 'AXStaticText "Extra high"')
             key(window, "Escape")
             print("Switched the running Pi thread to its reasoning model with xhigh effort.", flush=True)
-            for current, target in [("Bypass", "Approve"), ("Approve", "Accept All"),
-                                    ("Accept All", "Plan"), ("Plan", "Bypass")]:
-                act(window, current, "click")
-                wait_label(window, 'AXTextField "Search permissions"')
-                act(window, target, "click")
-                wait_label(window, 'AXTextField "Message"')
-            wait_label(window, 'AXButton "Bypass"')
             act(window, "Message", "type_text", text="/dialogs", delay_ms=10)
             key(window, "Return")
             wait_label(window, 'AXButton "B"')

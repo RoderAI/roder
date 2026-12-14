@@ -241,13 +241,6 @@ impl Workspace {
         .inset_0()
     }
 
-    pub(crate) fn policy_anchor(&self, frame: &NativeViewState) -> impl IntoElement + use<> {
-        Self::picker_anchor(
-            self.policy_anchor.clone(),
-            frame.composer_picker() == Some("modes"),
-        )
-    }
-
     fn picker(
         &self,
         tab: &Tab,
@@ -261,23 +254,9 @@ impl Workspace {
 
         let size = window.viewport_size();
         let effort = kind == "effort";
-        let modes = kind == "modes";
-        let width = px(match kind {
-            "effort" => 256.,
-            "models" => 328.,
-            _ => 370.,
-        })
-        .min(size.width - px(24.));
-        let anchor = if modes {
-            self.policy_anchor.get()
-        } else {
-            self.model_anchor.get()
-        };
-        let left = if modes {
-            anchor.left()
-        } else {
-            anchor.right() - width
-        };
+        let width = px(if effort { 256. } else { 328. }).min(size.width - px(24.));
+        let anchor = self.model_anchor.get();
+        let left = anchor.right() - width;
         // An upper pane's trigger can sit near the top of the window.
         // Flip the popover below it when there is more room there.
         let above = anchor.top() - px(crate::titlebar::HEIGHT + 10.);
@@ -308,12 +287,8 @@ impl Workspace {
                 })
                 .child(self.effort_view(tab, frame, cx))
         } else {
-            let height = if modes {
-                px(274.).min(available)
-            } else {
-                let count = frame.palette.as_ref().expect("open picker").entries.len();
-                crate::palette::models::height(count, available)
-            };
+            let count = frame.palette.as_ref().expect("open picker").entries.len();
+            let height = crate::palette::models::height(count, available);
             popup.h(height).child(crate::palette::panel(
                 frame.clone(),
                 &tab.palette_scroll,

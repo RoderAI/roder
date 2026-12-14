@@ -471,8 +471,7 @@ ID or provider. Hover over a model for its full ID. Selecting a new model applie
 it immediately at its default effort. If the slider opens, you can adjust
 effort or dismiss it without undoing the model change. Dots mark the available levels
 on the solid blue slider. Ultra uses an animated gradient that respects
-Reduce Motion on macOS. Click the permission mode beside the attachment
-button to review the available modes and select one.
+Reduce Motion on macOS.
 
 Click the microphone to dictate into the current draft. Click its red stop
 button to transcribe, or press **Esc** to cancel. Switching tabs cancels

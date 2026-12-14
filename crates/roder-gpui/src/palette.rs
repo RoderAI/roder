@@ -28,7 +28,6 @@ pub fn panel(
             ("Search accounts", "Close commands")
         }
         Some("models") => ("Search models", "Close models"),
-        Some("modes") => ("Search permissions", "Close permissions"),
         _ => ("Search commands and threads", "Close commands"),
     };
 
