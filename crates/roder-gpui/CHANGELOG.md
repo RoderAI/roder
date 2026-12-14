@@ -1,3 +1,9 @@
+## 0.1.32 (2026-12-14)
+
+### Fixes
+
+- Animate visible work folding into the "Worked for" disclosure when a turn finishes or progress is manually collapsed. Respect Reduce Motion.
+
 ## 0.1.31 (2026-12-14)
 
 ### Fixes
