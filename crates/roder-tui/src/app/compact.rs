@@ -1,7 +1,20 @@
 use roder_app_client::AppClient;
 use roder_protocol::{JsonRpcRequest, ThreadCompactParams, ThreadCompactResult};
 
-use super::{TuiApp, decode_response, slash_command_suffix};
+use super::{AgentBackendChoice, TuiApp, decode_response, slash_command_suffix};
+
+pub(super) fn skipped(reason: &str) -> String {
+    let reason = match reason {
+        "turn_active" => "wait for the current turn to finish",
+        "empty_transcript" => "the conversation is empty",
+        "new_input" => "new input arrived",
+        "prune_sufficient" => "trimming tool output was enough",
+        "below_threshold" | "hysteresis" => "there is enough context space",
+        "already_compacted_this_turn" => "already compacted this turn",
+        other => other,
+    };
+    format!("Context compaction skipped: {reason}")
+}
 
 impl<C> TuiApp<C>
 where
@@ -24,10 +37,13 @@ where
         )
         .await
         {
+            // The Roder server also delivers the start and measured result
+            // on the event stream. Other backends may only send the RPC reply.
+            Ok(result) if result.compacted && self.agent_backend == AgentBackendChoice::Roder => {}
             Ok(result) => {
                 if result.compacted {
                     self.timeline
-                        .push_system(super::format_compaction_completed(
+                        .push_compaction_result(super::format_compaction_completed(
                             Some(result.estimated_tokens_before),
                             Some(result.estimated_tokens_after),
                             None,
@@ -36,8 +52,7 @@ where
                     let reason = result
                         .reason
                         .unwrap_or_else(|| "nothing to compact".to_string());
-                    self.timeline
-                        .push_system(format!("Context compaction skipped: {reason}."));
+                    self.timeline.push_compaction_result(skipped(&reason));
                 }
             }
             Err(err) => self.record_error(format!("thread/compact failed: {err}")),

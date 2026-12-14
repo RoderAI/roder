@@ -4,6 +4,72 @@ use super::*;
 use crate::theme::ChromeColors;
 use std::sync::Arc;
 
+fn compaction(
+    index: usize,
+    message: &roder_tui::NativeMessage,
+    selection: &crate::selection::Selection,
+    colors: ChromeColors,
+    accent: Rgba,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    use crate::icons::Icon;
+    let running = message.role == "Compacting";
+    let body = &message.text;
+    let title_end = body.find([':', '(']).unwrap_or(body.len());
+    let title = HighlightStyle {
+        font_weight: Some(FontWeight::MEDIUM),
+        color: Some(colors.ink.into()),
+        ..Default::default()
+    };
+    let block = (index, 0);
+    let text = StyledText::new(body.clone()).with_highlights(selection.highlights(
+        block,
+        body,
+        vec![(0..title_end, title)],
+        accent,
+    ));
+    let rule = || div().flex_1().min_w_0().h(px(1.)).bg(colors.border);
+    let icon = if running {
+        Icon::Refresh.draw(accent)
+    } else {
+        Icon::Compact.draw(colors.muted)
+    };
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .px(px(12.))
+        .py(px(8.))
+        .gap(px(10.))
+        .child(rule())
+        .child(
+            div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap(px(6.))
+                .child(icon.size(px(14.)).flex_none())
+                .child(
+                    crate::selection::selectable(
+                        div(),
+                        block,
+                        body.len(),
+                        text.layout().clone(),
+                        cx,
+                    )
+                    .id(("compaction", index))
+                    .role(Role::Label)
+                    .aria_label(body.clone())
+                    .min_w_0()
+                    .text_size(px(typography::UI))
+                    .line_height(px(18.))
+                    .text_color(colors.muted)
+                    .child(text),
+                ),
+        )
+        .child(rule())
+}
+
 pub(super) fn transcript(
     frame: Arc<NativeViewState>,
     viewport: &Viewport<'_>,
@@ -44,7 +110,9 @@ pub(super) fn transcript(
                 let s = frame.as_ref();
                 let user = m.role == "You";
                 let inset_x = px(if user { 16. } else { 12. });
-                let row = if !m.tools.is_empty() {
+                let row = if matches!(m.role, "Compacting" | "Compaction") {
+                    compaction(i, m, row_state.selection, colors, accent, cx)
+                } else if !m.tools.is_empty() {
                     crate::tool_rows::activity(i, frame, &row_state, window, cx)
                 } else {
                     let heading = div()

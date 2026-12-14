@@ -80,6 +80,10 @@ where
         self.current_turn_output_tokens = 0;
         self.current_turn_reasoning_tokens = None;
         self.current_turn_total_tokens = 0;
+        if self.compaction_active {
+            self.timeline
+                .finish_compaction("Context compaction interrupted.".into());
+        }
         self.clear_compaction_progress();
         self.working_status = Default::default();
     }
@@ -116,7 +120,7 @@ where
             }
             RoderEvent::ContextCompactionSkipped(ev) if self.compaction_active => {
                 self.timeline
-                    .push_system(format!("Context compaction skipped: {}", ev.reason));
+                    .finish_compaction(super::compact::skipped(&ev.reason));
                 self.clear_compaction_progress();
             }
             RoderEvent::TurnLifecycleUpdated(ev)
