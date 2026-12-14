@@ -135,7 +135,7 @@ impl Workspace {
                 (Icon::Bookmark, "Bookmark thread")
             };
             let hint = if active {
-                format!("{label} (⌘⇧D)")
+                format!("{label} ({}D)", crate::input::shortcut("⌘⇧", "Ctrl+Shift+"))
             } else {
                 label.into()
             };
@@ -150,7 +150,9 @@ impl Workspace {
                     ChromeColors { ink, ..c },
                 )
                 .size(px(21.))
-                .when(active, |d| d.aria_keyshortcuts("Meta+Shift+D"))
+                .when(active, |d| {
+                    d.aria_keyshortcuts(crate::input::shortcut("Meta+Shift+D", "Control+Shift+D"))
+                })
                 .when(!saved && (!active || alert.is_some()), |d| {
                     d.hidden().group_hover("thread", |d| d.flex())
                 })
@@ -172,7 +174,7 @@ impl Workspace {
                     Icon::Close,
                     "Close thread",
                     if active {
-                        "Close thread (⌘W)"
+                        crate::input::shortcut("Close thread (⌘W)", "Close thread (Ctrl+W)")
                     } else {
                         "Close thread"
                     },

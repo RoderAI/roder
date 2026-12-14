@@ -30,7 +30,10 @@ impl Workspace {
         if choices.is_empty() {
             list = list.child(div().px_3().py_2().text_color(c.muted).child(
                 if matches!(s.page, Page::Bookmarks) && self.bookmarks.is_empty() {
-                    "Use ⌘D to bookmark the current project."
+                    crate::input::shortcut(
+                        "Use ⌘D to bookmark the current project.",
+                        "Use Ctrl+D to bookmark the current project.",
+                    )
                 } else {
                     "No matches"
                 },

@@ -81,8 +81,8 @@ pub(super) fn navigation(
         "history-first",
         Icon::First,
         "Jump to beginning",
-        "Meta+Home",
-        "⌘Home",
+        crate::input::shortcut("Meta+Home", "Control+Home"),
+        crate::input::shortcut("⌘Home", "Ctrl+Home"),
         Jump::Beginning,
     ));
     if let Some(error) = state
@@ -108,8 +108,8 @@ pub(super) fn navigation(
                 "history-prev",
                 Icon::Up,
                 "Previous turn",
-                "Meta+Alt+ArrowUp",
-                "⌘⌥↑",
+                crate::input::shortcut("Meta+Alt+ArrowUp", "Control+Alt+ArrowUp"),
+                crate::input::shortcut("⌘⌥↑", "Ctrl+Alt+↑"),
                 Jump::Previous,
             ))
             .child(
@@ -121,8 +121,8 @@ pub(super) fn navigation(
                 "history-next",
                 Icon::Down,
                 "Next turn",
-                "Meta+Alt+ArrowDown",
-                "⌘⌥↓",
+                crate::input::shortcut("Meta+Alt+ArrowDown", "Control+Alt+ArrowDown"),
+                crate::input::shortcut("⌘⌥↓", "Ctrl+Alt+↓"),
                 Jump::Next,
             ));
     }
@@ -155,9 +155,9 @@ pub(super) fn jump_gutter(
     let follow = scroll.clone();
     gutter.child(
         icons::button(
-            "history-latest", Icon::Down, "Jump to latest", "Jump to latest  ⌘End", colors,
+            "history-latest", Icon::Down, "Jump to latest", crate::input::shortcut("Jump to latest  ⌘End", "Jump to latest  Ctrl+End"), colors,
         )
-        .aria_keyshortcuts("Meta+End")
+        .aria_keyshortcuts(crate::input::shortcut("Meta+End", "Control+End"))
         .size(px(24.))
         .relative()
         // List layout can resume following after the visibility check.

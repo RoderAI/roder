@@ -358,7 +358,7 @@ impl Workspace {
                             },
                             Icon::Plus,
                             "New thread",
-                            "New thread (⌘T)",
+                            crate::input::shortcut("New thread (⌘T)", "New thread (Ctrl+T)"),
                             c,
                         )
                         .on_click(cx.listener(|app, _, w, cx| {
@@ -371,10 +371,10 @@ impl Workspace {
                             "dock-threads",
                             Icon::Sidebar,
                             action,
-                            format!("{action} (⌘B)"),
+                            format!("{action} ({}B)", crate::input::shortcut("⌘", "Ctrl+")),
                             c,
                         )
-                        .aria_keyshortcuts("Meta+B")
+                        .aria_keyshortcuts(crate::input::shortcut("Meta+B", "Control+B"))
                         .size(px(26.))
                         .on_click(cx.listener(|app, _, w, cx| app.toggle_sidebar(w, cx))),
                     ),

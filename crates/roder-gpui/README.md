@@ -15,6 +15,34 @@ the window detaches the client. Reopen from the same directory to restore the
 project order, selected threads, drafts and sidebar visibility. When opened
 from Finder, the packaged app uses the last launch directory.
 
+## Linux
+
+Use an X11 or Wayland desktop with Vulkan drivers. For a release archive,
+extract the matching `Roder-Flash-<target>.tar.gz` and keep `bin` and
+`Resources` together. Add the extracted `Roder-Flash/bin` to PATH and run
+`roder-gpui` from a project. With the CLI installed, `roder flash` also works.
+
+For a source build on Ubuntu 24.04, install the repository Rust toolchain,
+`clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev`.
+Run `make flash` from the repository root to build both executables. From
+your project, run `/path/to/roder/target/debug/roder flash`. Keep
+`roder-gpui` next to `roder` or put both on PATH.
+
+Use **Ctrl** for **⌘**, **Alt** for **⌥** and **Shift** for **⇧** in the
+shortcuts below. **Ctrl+K** opens the workspace switcher and **Ctrl+Shift+K**
+opens thread commands. **Ctrl+A** selects the composer text. Use
+**Ctrl+Shift+A** for the two-key prefix.
+
+To run the Linux desktop regression, install `xvfb xauth xdotool xclip weston openbox
+imagemagick dbus-x11 mesa-vulkan-drivers` and run the following from the repo.
+It uses a temporary workspace and mock model, and saves PNGs in the output directory.
+
+```sh
+xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- sh -c '
+  openbox &
+  python3 e2e/gpui_linux.py target/debug/roder-gpui /tmp/flash-screenshots --wayland --cli target/debug/roder'
+```
+
 ## Updates on macOS
 
 Install **Roder Flash.app** in `/Applications` or `~/Applications`. On Apple
@@ -270,6 +298,6 @@ reopening the remote thread. The test expects a packaged app.
 
 To include additional hosts in a local macOS app bundle, pass one
 `--server PLATFORM=/path/to/roder` argument per cross-built CLI to
-`scripts/package-gpui-macos.py`. The platform keys are `macos-aarch64`,
+`scripts/package-gpui.py`. The platform keys are `macos-aarch64`,
 `macos-x86_64`, `linux-aarch64` and `linux-x86_64`. The script includes
 the build machine's native CLI from beside the GPUI binary by default.
