@@ -35,6 +35,21 @@ fn parse_destination(value: &str) -> Result<(String, Option<u16>, Option<String>
 }
 
 pub fn remote_shell(target: &str) -> Result<(RemoteShell, Option<String>)> {
+    if let Some(destination) = target.strip_prefix("computesdk://") {
+        let (id, path) = destination
+            .split_once('/')
+            .map_or((destination, None), |(id, path)| {
+                (id, Some(format!("/{path}")))
+            });
+        anyhow::ensure!(
+            !destination.chars().any(char::is_control),
+            "Invalid ComputeSDK path"
+        );
+        let sandbox = remote_client_stdio::Compute::new(id, || {
+            crate::compute::config()?.resolve_auth_token()
+        })?;
+        return Ok((RemoteShell::Compute(sandbox), path));
+    }
     if let Some(destination) = target.strip_prefix("boat://") {
         let (id, path) = destination
             .split_once('/')
@@ -190,5 +205,57 @@ mod boat_tests {
         let (client, _, cwd, _) = connect_remote(&target, "roder").await.unwrap();
         assert_eq!(Some(cwd), remote_shell(&target).unwrap().1);
         drop(client);
+    }
+}
+
+#[cfg(test)]
+mod compute_tests {
+    use super::*;
+    #[test]
+    fn compute_destination_is_a_sandbox_and_an_optional_workspace() {
+        let target = "computesdk://12345678-0000-0000-0000-123456789abc/home/user/project one";
+        let (shell, dir) = remote_shell(target).unwrap();
+        assert!(matches!(shell, RemoteShell::Compute(_)));
+        assert_eq!(dir.as_deref(), Some("/home/user/project one"));
+        for invalid in [
+            "computesdk://",
+            "computesdk://--help",
+            "computesdk://../other",
+        ] {
+            assert!(remote_shell(invalid).is_err());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires RODER_LIVE_COMPUTE_TARGET and a compatible Flash server"]
+    async fn compute_attach_live() -> Result<()> {
+        let target = std::env::var("RODER_LIVE_COMPUTE_TARGET")?;
+        assert!(target.starts_with("computesdk://"));
+        let (client, endpoint, cwd, _) = connect_remote(&target, "roder").await?;
+        assert!(cwd.starts_with('/'));
+        assert!(endpoint.pid > 0);
+        for (method, params) in [
+            ("thread/list", serde_json::json!({"limit":5})),
+            ("fs/readDirectory", serde_json::json!({"path":cwd})),
+        ] {
+            let response = client
+                .request(JsonRpcRequest {
+                    jsonrpc: "2.0".into(),
+                    id: Some(2.into()),
+                    method: method.into(),
+                    params: Some(params),
+                })
+                .await;
+            anyhow::ensure!(
+                response.result.is_some(),
+                "{method} failed: {:?}",
+                response.error
+            );
+        }
+        drop(client);
+        let (_, again, path, _) = connect_remote(&target, "roder").await?;
+        assert_eq!(again.pid, endpoint.pid);
+        assert_eq!(path, cwd);
+        Ok(())
     }
 }

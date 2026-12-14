@@ -301,7 +301,7 @@ impl Workspace {
             Choice::Status => unreachable!("Disabled status row"),
             Choice::CloneSsh(host) => self.setup_ssh(picker, host, w, cx),
             Choice::Boat(action) => self.boat(picker, action, w, cx),
-            Choice::Compute(command) => self.compute(picker, command, w, cx),
+            Choice::Compute(command) => self.compute(picker, command, cx),
             Choice::Sandboxes | Choice::Connect | Choice::SetupSsh | Choice::Themes => {
                 picker.open(match choice {
                     Choice::Sandboxes => Page::Sandboxes,

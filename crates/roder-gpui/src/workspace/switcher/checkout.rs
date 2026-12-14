@@ -120,12 +120,9 @@ case "${{origin%.git}}" in
 esac
 printf '\nFLASH_DIR %s\n' "$(pwd -P)""#
     );
-    let out = timeout(Duration::from_secs(300), shell.command(&script).output()).await??;
-    ensure!(
-        out.status.success(),
-        "Check Git access and the existing ~/{name} folder"
-    );
-    let stdout = String::from_utf8(out.stdout)?;
+    let stdout = timeout(Duration::from_secs(300), shell.run(&script))
+        .await?
+        .with_context(|| format!("Check Git access and the existing ~/{name} folder"))?;
     let dir = stdout
         .lines()
         .last()
