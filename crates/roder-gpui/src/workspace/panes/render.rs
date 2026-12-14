@@ -10,7 +10,7 @@ impl Workspace {
         project: &Project,
         sidebar: &sidebar::Sidebar,
         focus: &FocusHandle,
-        chrome: ChromeColors,
+        (chrome, ground): (ChromeColors, Rgba),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -91,6 +91,7 @@ impl Workspace {
                 .text_color(colors.ink)
                 .when(split, |d| {
                     d.role(Role::Group)
+                        .bg(ground)
                         .aria_label(format!("Pane · {}", tab.title()))
                         .rounded(px(9.))
                         .border_1()

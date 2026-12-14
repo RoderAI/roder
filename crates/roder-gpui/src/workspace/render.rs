@@ -33,6 +33,10 @@ impl Render for Workspace {
                 .find_map(|t| t.frame.as_deref())
         });
         let colors = crate::theme::ChromeColors::new(appearance);
+        let split = current.is_some_and(|p| p.is_split() && !p.zoomed);
+        let ground = rgb(appearance
+            .and_then(|f| f.background)
+            .map_or(GROUND, |color| crate::theme::color(color, GROUND)));
         let field_focused = tab.and_then(|t| t.frame.as_ref()).is_some_and(|f| {
             f.composer_picker() != Some("effort")
                 && f.panel.as_ref().is_none_or(|p| p.field.is_some())
@@ -56,7 +60,7 @@ impl Render for Workspace {
             )
         });
         let conversation = if let Some(p) = current {
-            self.pane_grid(p, &sidebar, &view_focus, colors, window, cx)
+            self.pane_grid(p, &sidebar, &view_focus, (colors, ground), window, cx)
         } else {
             window.remove_window();
             div()
@@ -66,9 +70,8 @@ impl Render for Workspace {
             .map(|p| self.thread_pane(p, &sidebar, colors, cx));
         let mut body = div()
             .relative()
-            .bg(rgb(appearance
-                .and_then(|f| f.background)
-                .map_or(GROUND, |color| crate::theme::color(color, GROUND))))
+            .occlude()
+            .bg(self.titlebar.workspace_fill(ground, split))
             .flex()
             .flex_1()
             .min_w_0()
@@ -165,6 +168,7 @@ impl Render for Workspace {
                     app.event(event);
                 }
             }))
+            .children(self.titlebar.glass_layer(split))
             .child(self.tab_bar(colors, window, cx))
             .child(body)
             .when(

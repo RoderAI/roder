@@ -91,18 +91,35 @@ impl Material {
             ])
     }
 
+    pub fn glass_layer(&self, split: bool) -> Option<Div> {
+        // A NativeView cuts through earlier GPUI paint. Keep one attachment
+        // behind both the bar and the exposed space between opaque panes.
+        self.glass.clone().map(|glass| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .map(|d| if split { d.h_full() } else { d.h(px(HEIGHT)) })
+                .child(glass)
+        })
+    }
+
+    pub fn workspace_fill(&self, ground: Rgba, split: bool) -> Rgba {
+        if self.translucent && split {
+            ground.opacity(0.)
+        } else {
+            ground
+        }
+    }
+
     pub fn wrap(&self, controls: Div, c: ChromeColors) -> Div {
         let bar = div().relative().flex_none().w_full().h(px(HEIGHT));
         if !self.translucent {
             return bar.child(controls.bg(c.panel).border_b_1().border_color(c.border));
         }
         let [top, bottom] = bar_stops(c.panel);
-        // A NativeView cuts through earlier GPUI paint. Its foreground sibling
-        // owns the entire hit area so tab drags and titlebar clicks stay in GPUI.
-        bar.when_some(self.glass.clone(), |bar, glass| {
-            bar.child(div().absolute().inset_0().child(glass))
-        })
-        .child(
+        bar.child(
             controls
                 .occlude()
                 .bg(vertical(top, bottom))
@@ -181,6 +198,7 @@ mod tests {
         assert_eq!(solid.colors(c).ink, c.ink);
         assert_eq!(solid.track_fill(c.panel), c.panel);
         assert_eq!(solid.group_padding(), px(0.));
+        assert_eq!(solid.workspace_fill(c.panel, true), c.panel);
     }
 
     #[test]
@@ -190,6 +208,8 @@ mod tests {
             glass: None,
         };
         let dark = ChromeColors::new(None);
+        assert_eq!(glass.workspace_fill(dark.panel, true).a, 0.);
+        assert_eq!(glass.workspace_fill(dark.panel, false), dark.panel);
         let light = ChromeColors {
             panel: rgb(0xf0eee6),
             ink: rgb(0x1f1f1f),
