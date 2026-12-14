@@ -292,6 +292,46 @@ async fn desktop_move_uses_authoritative_rows_and_refreshes_a_stale_drop() {
 }
 
 #[tokio::test]
+async fn desktop_steer_renders_only_after_acceptance() {
+    let (client, replies) = ControlledClient::new(2);
+    let mut app = app(client.clone());
+    app.active_turn_id = Some("live".into());
+    app.desktop_queue.rows.push((9, "follow up".into()));
+    let input = pending_turn_input(
+        "follow up".into(),
+        vec![InputImage {
+            image_url: "data:image/png;base64,SGVsbG8=".into(),
+        }],
+    );
+    for (sender, response) in replies
+        .into_iter()
+        .zip([rejected("turn changed"), rows(json!(input))])
+    {
+        sender.send(response).unwrap();
+    }
+    app.change_desktop_queue(9, NativeQueueAction::Steer).await;
+    assert_eq!(app.desktop_queue.rows.len(), 1);
+    assert!(
+        !app.native_view_state()
+            .messages
+            .iter()
+            .any(|m| m.prompt == Some(NativePrompt::Steer))
+    );
+    app.change_desktop_queue(9, NativeQueueAction::Steer).await;
+    assert!(app.desktop_queue.rows.is_empty());
+    let state = app.native_view_state();
+    let mut steers = state
+        .messages
+        .iter()
+        .filter(|m| m.prompt == Some(NativePrompt::Steer));
+    let message = steers.next().unwrap();
+    assert_eq!(message.text, "steer: follow up");
+    assert_eq!(message.images.len(), 1);
+    assert!(steers.next().is_none());
+    assert_eq!(client.requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn desktop_add_reuses_the_local_preview_until_removal() {
     let (client, replies) = ControlledClient::new(2);
     let mut app = app(client.clone());

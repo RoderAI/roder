@@ -174,6 +174,7 @@ the selected thread are saved in the window that opened the project.
 | Split the focused pane right or down | **⌘D** or **⇧⌘D** |
 | Focus the pane in a direction | **⌃⌘** + **←**, **→**, **↑** or **↓** |
 | Expand the focused pane or restore the split layout | **⇧⌘Return** |
+| Steer the running turn with the current draft | **⌘Return** |
 | Bookmark or unbookmark the current project | **⇧⌘B** |
 | Bookmark or unbookmark the current thread | **⌥⌘B** |
 | Move the current thread up or down among open threads | **⌘⌥⇧[** or **⌘⌥⇧]** |
@@ -207,7 +208,7 @@ no effect. For questions, **Previous** or **Esc** revisits the prior answer.
 
 Closing the last thread also closes its project. Closing the last project
 keeps its threads for the next launch. Use **Queue** to run a follow-up after
-the current turn or **Steer now** to send it into the current turn.
+the current turn or **Steer now** (**⌘Return** on Mac) to send it into the current turn.
 
 **⌘K** or **Ctrl+K** searches open projects, bookmarks, threads, commands and remote hosts.
 **Ctrl+Shift+K** opens the thread commands.
