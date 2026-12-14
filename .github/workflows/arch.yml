@@ -1,0 +1,87 @@
+name: Arch packages
+on:
+  workflow_call:
+    inputs:
+      package:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      package:
+        type: choice
+        options: [roder, roder-flash]
+        required: true
+      version:
+        description: Published Linux version without v
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    env:
+      PACKAGE: ${{ inputs.package }}
+      VERSION: ${{ inputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release archive and package with makepkg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          case "$PACKAGE" in
+            roder) tag="roder/v$VERSION"; name=roder ;;
+            roder-flash) tag="roder-gpui/v$VERSION"; name=Roder-Flash ;;
+            *) exit 1 ;;
+          esac
+          archive="$name-$ARCH-unknown-linux-gnu.tar.gz"
+          digest=$(gh release view "$tag" --json assets | jq -er --arg file "$archive" '.assets[] | select(.name == $file) | .digest')
+          mkdir dist
+          gh release download "$tag" -p "$archive" -D dist
+          scripts/package-arch.sh "$PACKAGE" "$VERSION" "$ARCH" "dist/$archive" "${digest#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-${{ inputs.package }}-${{ matrix.arch }}
+          path: dist/*.pkg.tar.zst*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: arch-${{ inputs.package }}-*
+          merge-multiple: true
+      - name: Attach both architectures to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="roder/v$VERSION"
+          if [[ "$PACKAGE" == roder-flash ]]; then tag="roder-gpui/v$VERSION"; fi
+          for arch in x86_64 aarch64; do
+            file="$PACKAGE-$VERSION-1-$arch.pkg.tar.zst"
+            sha256sum -c "$file.sha256"
+            assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            if ! grep -Fxq "$file" <<< "$assets"; then
+              gh release upload "$tag" "$file" "$file.sha256"
+            fi
+          done

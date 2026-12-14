@@ -1,0 +1,37 @@
+# Built by scripts/package-arch.sh from a verified Roder Linux release.
+pkgname=$RODER_PACKAGE
+pkgver=$RODER_VERSION
+pkgrel=1
+arch=('x86_64' 'aarch64')
+license=('MIT')
+url='https://roder.sh'
+depends=('glibc' 'gcc-libs' 'ca-certificates')
+options=('!strip' '!debug')
+source=('linux.tar.gz')
+sha256sums=("$RODER_SHA256")
+
+if [[ $pkgname == roder-flash ]]; then
+    pkgdesc='Native desktop workspace for local and remote coding agents'
+    url='https://roder.sh/flash/'
+    depends+=('libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'fontconfig' 'vulkan-icd-loader' 'wayland' 'libx11')
+    optdepends=('vulkan-driver: GPU support' 'openssh: remote workspaces' 'xdg-utils: open links')
+else
+    pkgdesc='Terminal coding agent and Roder CLI'
+    optdepends=('roder-flash: launch the native workspace with roder flash' 'openssh: remote workspaces')
+fi
+
+package() {
+    install -Dm644 "$startdir/LICENCE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    if [[ $pkgname == roder ]]; then
+        install -Dm755 "roder-$CARCH-unknown-linux-gnu/roder" "$pkgdir/usr/bin/roder"
+    else
+        local app="$pkgdir/usr/lib/roder-flash"
+        install -Dm755 Roder-Flash/bin/* "$app/bin/roder-flash"
+        cp -r Roder-Flash/Resources "$app/"
+        test -s "$app/Resources/flash-servers/manifest.json"
+        install -d "$pkgdir/usr/bin"
+        ln -s ../lib/roder-flash/bin/roder-flash "$pkgdir/usr/bin/roder-flash"
+        install -Dm644 "$startdir/roder-flash-icon.png" "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/roder-flash.png"
+        install -Dm644 "$startdir/sh.roder.workspace.desktop" "$pkgdir/usr/share/applications/sh.roder.workspace.desktop"
+    fi
+}

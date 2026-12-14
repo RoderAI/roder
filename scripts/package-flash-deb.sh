@@ -24,15 +24,7 @@ ln -s ../lib/roder-flash/bin/roder-flash "$root/usr/bin/roder-flash"
 install -Dm644 "$repo/LICENCE" "$root/usr/share/doc/roder-flash/copyright"
 install -Dm644 "$repo/docs/images/roder-flash-icon.png" \
     "$root/usr/share/icons/hicolor/1024x1024/apps/roder-flash.png"
-cat > "$root/usr/share/applications/sh.roder.workspace.desktop" <<'DESKTOP'
-[Desktop Entry]
-Name=Roder Flash
-Type=Application
-Exec=roder-flash
-Icon=roder-flash
-Terminal=false
-Categories=Development;
-DESKTOP
+install -Dm644 "$repo/packaging/sh.roder.workspace.desktop" "$root/usr/share/applications/sh.roder.workspace.desktop"
 
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: roder-flash

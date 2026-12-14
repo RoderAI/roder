@@ -569,3 +569,21 @@ jobs:
     uses: ./.github/workflows/openclaw-release.yml
     with:
       release_sha: ${{ inputs.release_sha || github.event.pull_request.merge_commit_sha }}
+
+  arch-cli:
+    needs: [release, upload-release-binaries]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/arch.yml
+    with:
+      package: roder
+      version: ${{ needs.release.outputs.cli_version }}
+
+  arch-flash:
+    needs: [release, upload-linux-flash]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/arch.yml
+    with:
+      package: roder-flash
+      version: ${{ needs.release.outputs.flash_version }}
