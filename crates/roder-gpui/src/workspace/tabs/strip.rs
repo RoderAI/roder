@@ -75,7 +75,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(2.))
-            .h(px(appearance::HEIGHT + 4.))
+            .h(px(crate::titlebar::GROUP_HEIGHT))
             .px(px(2.))
             .rounded_full()
             .bg(self.titlebar.track_fill(appearance::track(c)))

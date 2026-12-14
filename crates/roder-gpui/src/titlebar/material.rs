@@ -80,7 +80,7 @@ impl Material {
         let light = luminance(c.panel) > 0.179;
         let highlight = if light { 0.73 } else { 0.24 };
         let [top, bottom] = group_stops(c.panel);
-        row.h(px(36.))
+        row.h(px(super::GROUP_HEIGHT))
             .px(self.group_padding())
             .rounded_full()
             .bg(vertical(top, bottom))

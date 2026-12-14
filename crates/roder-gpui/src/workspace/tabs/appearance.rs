@@ -7,7 +7,7 @@ use crate::typography;
 use gpui::{prelude::*, *};
 use std::time::Duration;
 
-pub(super) const HEIGHT: f32 = 32.;
+use crate::titlebar::GROUP_HEIGHT as HEIGHT;
 
 pub(super) fn track(c: ChromeColors) -> Rgba {
     c.panel.blend(c.ink.opacity(0.05))
