@@ -85,9 +85,9 @@ impl Render for DragPreview {
 }
 
 impl Workspace {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn disconnect_tabs_on_close(window: &Window, cx: &Context<Self>) {
-        // Linux can retain the workspace after a window manager close. Drop the
+        // GPUI can retain the workspace after a native window close. Drop the
         // controller senders without removing tabs from the saved session.
         let workspace = cx.weak_entity();
         let id = window.window_handle().window_id();

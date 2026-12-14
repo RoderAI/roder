@@ -62,12 +62,15 @@ def check(root):
     assert subprocess.check_output([exe, "--version"], cwd=root).strip() == f"roder-flash {version}".encode()
     assert b"Usage: roder-flash" in subprocess.check_output([exe, "--help"], cwd=root)
     for theme in Path("themes").glob("*.css"):
-        assert theme.read_bytes() == (root / "Roder-Flash/Resources/themes" / theme.name).read_bytes()
+        packaged = root / "Roder-Flash/Resources/themes" / theme.name
+        assert theme.read_text(encoding="utf8") == packaged.read_text(encoding="utf8"), theme.name
     project = root / "Windows project"
     project.mkdir()
     config = root / "config"
-    app = subprocess.Popen([exe, project, "--config-dir", config, "--model", "roder/mock/mock"],
-                           cwd=root, stdout=subprocess.DEVNULL, stderr=sys.stderr)
+    log = root / "client.log"
+    with log.open("wb") as stderr:
+        app = subprocess.Popen([exe, project, "--config-dir", config, "--model", "roder/mock/mock"],
+                               cwd=root, stdout=subprocess.DEVNULL, stderr=stderr)
     try:
         for _ in range(120):
             if app.poll() is not None:
@@ -78,7 +81,9 @@ def check(root):
                 exercise_composer(window, session, config)
                 if not ctypes.windll.user32.PostMessageW(window, 0x0010, 0, 0):  # WM_CLOSE
                     raise RuntimeError("Cannot close Flash window")
-                assert app.wait(timeout=15) == 0
+                status = app.wait(timeout=15)
+                output = log.read_text(encoding="utf8", errors="replace")
+                assert status == 0 and "Timed out waiting for Flash controllers" not in output, output
                 return
             time.sleep(0.5)
         raise TimeoutError("Expected a visible workspace and app-server endpoint")
@@ -86,6 +91,8 @@ def check(root):
         if app.poll() is None:
             app.kill()
             app.wait()
+        if app.returncode:
+            print(log.read_text(encoding="utf8", errors="replace"), file=sys.stderr)
         for endpoint in config.glob("desktop/*/*/endpoint.json"):
             pid = json.loads(endpoint.read_bytes())["pid"]
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=False)

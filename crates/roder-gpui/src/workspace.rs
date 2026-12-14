@@ -97,7 +97,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Self::disconnect_tabs_on_close(window, cx);
         #[cfg(target_os = "macos")]
         crate::motion::refresh(cx);
