@@ -1,3 +1,9 @@
+## 0.1.55 (2026-12-14)
+
+### Fixes
+
+- Show Flash compaction status and elapsed time with subtle monochrome icons in the conversation divider.
+
 ## 0.1.54 (2026-12-14)
 
 ### Fixes
