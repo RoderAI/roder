@@ -114,6 +114,8 @@ to resize adjacent panes. Drag the grip beside a pane title onto another
 pane to swap their positions without moving the dividers. Only the focused
 pane shows its composer. Split again to combine rows and columns, or
 press **⇧⌘Return** to expand one pane and press it again to restore the layout.
+The sidebar groups split threads under **Open panes** in layout order, including
+bookmarked threads. Select a row to focus that pane.
 Each pane has its own draft and scroll position. Flash saves the layout
 for each project across restarts.
 

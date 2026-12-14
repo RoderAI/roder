@@ -6,6 +6,46 @@ fn key(id: &str) -> ThreadKey {
 }
 
 #[test]
+fn split_group_follows_pane_order_without_displacing_saved_bookmarks() {
+    let cache = RowCache::default();
+    let mut layout = Layout::default();
+    layout.toggle(bookmark("pinned"));
+    let history = Arc::from([bookmark("pinned").thread(), bookmark("closed").thread()]);
+    let live = vec![(1, Some(key("pinned"))), (2, None), (3, None)];
+    let rows = cache.rows(live.clone(), &history, &layout);
+    let grouped = cache.grouped(vec![3, 1], rows.clone());
+    assert_eq!(
+        &*grouped,
+        &[
+            Row::Section("Open panes"),
+            Row::Open(3),
+            Row::Open(1),
+            Row::Section("Threads"),
+            Row::Open(2),
+            Row::Section("Recent"),
+            Row::Recent(1),
+        ]
+    );
+    assert!(Rc::ptr_eq(
+        &grouped,
+        &cache.grouped(vec![3, 1], rows.clone())
+    ));
+    let swapped = cache.grouped(vec![1, 3, 2], rows.clone());
+    assert_eq!(
+        &swapped[1..5],
+        &[
+            Row::Open(1),
+            Row::Open(3),
+            Row::Open(2),
+            Row::Section("Recent")
+        ]
+    );
+    let replaced = cache.grouped(vec![2, 3], rows.clone());
+    assert_eq!(&replaced[3..5], &[Row::Section("Bookmarked"), Row::Open(1)]);
+    assert!(Rc::ptr_eq(&rows, &cache.rows(live, &history, &layout)));
+}
+
+#[test]
 fn attached_threads_only_appear_once_in_the_sidebar() {
     let mut layout = Layout::default();
     layout.toggle(bookmark("pinned"));
