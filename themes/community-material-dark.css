@@ -1,0 +1,28 @@
+:root {
+    background:             #263238;
+    --text:                 #eeffff;
+    --commentary:           #eeffff;
+    --muted:                #a8b7b9;
+    --subtle:               #869498;
+    --accent:               #80cbc4;
+    --accent-soft:          #c792ea;
+    --user-message-bg:      #2c3d42;
+    --tool:                 #82aaff;
+    --working:              #c792ea;
+    --working-sheen:        #80cbc4;
+    --diff-added:           #c3e88d;
+    --diff-added-bg:        #394842;
+    --diff-removed:         #f2858b;
+    --diff-removed-bg:      #3e3a40;
+    --shell:                #c792ea;
+    --error:                #f07178;
+    --border:               #6c7a7e;
+    --mode-plan:            #82aaff;
+    --mode-default:         #80cbc4;
+    --mode-accept-all:      #c3e88d;
+    --mode-bypass:          #f07178;
+    --selection-bg:         #395255;
+    --selection-fg:         #eeffff;
+    --dialog:               #80cbc4;
+    --dialog-key-bg:        #395255;
+}

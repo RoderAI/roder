@@ -55,10 +55,19 @@ impl Themes {
                     token(css.color("accent"), 0xf38ace),
                     token(css.color("text"), 0xefeeeb),
                 ];
-                let name = entry
-                    .display_name
+                let label = match entry.id.as_str() {
+                    "dracula" => "Dracula Dark",
+                    "tokyo-night" => "Tokyo Night Dark",
+                    _ => &entry.display_name,
+                };
+                let name = label
                     .split(['-', '_'])
                     .filter_map(|s| {
+                        match s {
+                            "github" => return Some("GitHub".into()),
+                            "synthwave" => return Some("SynthWave".into()),
+                            _ => {}
+                        }
                         let mut chars = s.chars();
                         Some(format!(
                             "{}{}",
@@ -125,6 +134,28 @@ impl Theme {
 mod tests {
     use super::super::{Page, Switcher};
     use super::*;
+
+    #[test]
+    fn bundled_light_themes_have_searchable_dark_counterparts() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
+        let picker = Themes::new(vec![dir], "tokyo-night");
+        assert_eq!(picker.items[picker.selected()].name, "Tokyo Night Dark");
+        let lights = picker.choices(" light");
+        assert_eq!(lights.len(), 19);
+        for (choice, name, _) in lights {
+            let Choice::Theme(light) = choice else {
+                panic!()
+            };
+            let family = name.strip_suffix(" Light").unwrap();
+            let dark = picker.choices(&format!("{} dark", family.to_lowercase()));
+            assert_eq!(dark.len(), 1, "{family}");
+            let Choice::Theme(dark) = &dark[0].0 else {
+                panic!()
+            };
+            assert!(crate::theme::luminance(light.colors[0]) > 0.5, "{family}");
+            assert!(crate::theme::luminance(dark.colors[0]) < 0.2, "{family}");
+        }
+    }
 
     #[test]
     fn theme_command_precedes_matching_threads_and_leaves_explicit_ssh_alone() {
