@@ -1,3 +1,9 @@
+## 0.1.34 (2026-12-14)
+
+### Fixes
+
+- Hide raw search citation markers in Flash replies and fade in the work summary without clipping its text.
+
 ## 0.1.33 (2026-12-14)
 
 ### Features
