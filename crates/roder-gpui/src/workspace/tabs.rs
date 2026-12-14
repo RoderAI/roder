@@ -2,6 +2,7 @@ mod appearance;
 pub(super) mod menu;
 mod strip;
 
+use super::labels::Label;
 use super::*;
 use crate::icons::{Icon, Tip, button};
 use crate::theme::ChromeColors;
@@ -50,6 +51,7 @@ struct StripStyle {
 
 struct DragPreview {
     label: String,
+    color: Option<Label>,
     remote: bool,
     colors: ChromeColors,
     width: Pixels,
@@ -57,7 +59,7 @@ struct DragPreview {
 
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let surface = appearance::Surface::new(self.colors);
+        let surface = appearance::Surface::new(self.colors, self.color);
         div()
             .relative()
             .w(self.width)
@@ -75,7 +77,8 @@ impl Render for DragPreview {
                 self.remote,
                 None,
                 surface.ink,
-                self.colors.selected,
+                surface.badge_backdrop(),
+                self.color,
             ))
             .child(div().min_w_0().truncate().child(self.label.clone()))
     }
@@ -99,30 +102,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let c = self.titlebar.colors(c);
         let fps = cx.has_global::<crate::app_menu::ShowFps>();
         let available = window.viewport_size().width
             - px(crate::titlebar::leading_inset(window.is_fullscreen()))
-            - px(if fps { 76. } else { 0. });
+            - px(if fps { 76. } else { 0. })
+            - self.titlebar.group_padding() * 4.;
+        let splits = available >= px(385.)
+            && !self
+                .projects
+                .iter()
+                .any(|p| p.selected == self.active && p.is_split());
+        let available = available - px(if splits { 54. } else { 0. });
         let compact = available < px(488.);
         let tiny = available < px(308.);
         let strip = self.project_strip(c, window, cx, tab_width(available));
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .w_full()
-            .h(px(crate::titlebar::HEIGHT))
-            .pl(px(crate::titlebar::leading_inset(window.is_fullscreen())))
-            .pr_2()
-            .bg(c.panel)
-            .border_b_1()
-            .border_color(c.border)
-            .on_drop(cx.listener(|app, paths: &ExternalPaths, window, cx| {
-                for project in dropped_projects(paths.paths()) {
-                    app.open_project(project, window, cx);
-                }
-            }))
+        let navigation = self
+            .titlebar
+            .group(c)
             .child(self.sidebar_button(c, cx))
             .when(!tiny, |bar| {
                 bar.child(
@@ -134,13 +131,16 @@ impl Workspace {
                                 .into()
                         })
                         .text_color(c.muted)
-                        .mr_1()
+                        .rounded_full()
                         .on_click(cx.listener(|app, _, w, cx| app.open_switcher(w, cx))),
                 )
-            })
-            .child(strip)
-            .when(fps, |bar| bar.child(super::fps::badge(c, window, cx)))
-            .when(!self.sidebar_visible && available >= px(250.), |bar| {
+            });
+        let new_tab = !self.sidebar_visible && available >= px(250.);
+        let actions = self
+            .titlebar
+            .group(c)
+            .when(splits, |bar| bar.child(self.split_buttons(c, cx)))
+            .when(new_tab, |bar| {
                 bar.child(
                     button("new-tab", Icon::Plus, "New thread", "New thread (⌘T)", c)
                         .on_click(cx.listener(|app, _, w, cx| app.new_tab(w, cx))),
@@ -171,7 +171,26 @@ impl Workspace {
                     button("commands", Icon::Commands, "Commands", "Commands (⌃⇧K)", c)
                         .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
                 )
-            })
+            });
+        let controls = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .w_full()
+            .h_full()
+            .pl(px(crate::titlebar::leading_inset(window.is_fullscreen())))
+            .pr_2()
+            .on_drop(cx.listener(|app, paths: &ExternalPaths, window, cx| {
+                for project in dropped_projects(paths.paths()) {
+                    app.open_project(project, window, cx);
+                }
+            }))
+            .child(navigation)
+            .child(strip)
+            .when(fps, |bar| bar.child(super::fps::badge(c, window, cx)))
+            .when(splits || new_tab || !compact, |bar| bar.child(actions));
+        self.titlebar.wrap(controls, c)
     }
 
     fn project_tab(&self, index: usize, style: &StripStyle, cx: &Context<Self>) -> Stateful<Div> {
@@ -181,6 +200,7 @@ impl Workspace {
         let c = style.colors;
         let surface = style.surface;
         let label = project.tab_label(&self.projects);
+        let color = self.project_color(id);
         let detail = project.detail();
         let alert = self.alert_target(Some(id));
         let working = self
@@ -194,7 +214,7 @@ impl Workspace {
             (Icon::Bookmark, "Bookmark project")
         };
         let bookmark_tip = if active {
-            format!("{action} (⌘D)")
+            format!("{action} (⇧⌘B)")
         } else {
             action.into()
         };
@@ -210,6 +230,9 @@ impl Workspace {
         let scroll = self.tab_scroll.clone();
         let preview = label.clone();
         let mut description = detail;
+        if let Some(color) = color {
+            description.push_str(&format!(" · {} label", color.name()));
+        }
         if bookmarked {
             description.push_str(" · Bookmarked");
         }
@@ -269,10 +292,11 @@ impl Workspace {
                 number.filter(|_| style.show_shortcuts),
                 ink,
                 if active {
-                    c.selected
+                    surface.badge_backdrop()
                 } else {
                     appearance::track(c)
                 },
+                color,
             ))
             .child(
                 div()
@@ -332,6 +356,7 @@ impl Workspace {
                     .map_or(px(144.), |b| b.size.width);
                 cx.new(|_| DragPreview {
                     label: preview.clone(),
+                    color,
                     remote,
                     colors: c,
                     width,

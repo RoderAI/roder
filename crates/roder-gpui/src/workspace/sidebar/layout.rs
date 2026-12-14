@@ -1,43 +1,48 @@
 //! Saved positions use backend + thread id. Live tab ids only last for one launch.
 use super::*;
 use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    path::Path,
+    rc::Rc,
+};
 
 const FILE: &str = "thread-layouts.json";
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-pub(super) struct ThreadKey {
+pub(in crate::workspace) struct ThreadKey {
     backend: String,
     thread: String,
 }
 
 impl ThreadKey {
-    pub(super) fn new(backend: &str, thread: &str) -> Self {
+    pub(in crate::workspace) fn new(backend: &str, thread: &str) -> Self {
         Self {
             backend: backend.into(),
             thread: thread.into(),
         }
     }
 
-    pub(super) fn for_tab(tab: &Tab) -> Option<Self> {
+    pub(in crate::workspace) fn for_tab(tab: &Tab) -> Option<Self> {
         let saved = tab.saved.as_ref()?;
         Some(Self::new(&saved.backend, &saved.thread))
     }
 
-    fn pair(&self) -> (&str, &str) {
+    pub(in crate::workspace) fn pair(&self) -> (&str, &str) {
         (&self.backend, &self.thread)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Bookmark {
+pub(in crate::workspace) struct Bookmark {
     pub key: ThreadKey,
     pub title: String,
 }
 
 impl Bookmark {
     // Also available before history refreshes, or for a different backend.
-    pub(super) fn thread(&self) -> NativeThread {
+    pub(in crate::workspace) fn thread(&self) -> NativeThread {
         NativeThread {
             id: self.key.thread.clone(),
             backend: self.key.backend.clone(),
@@ -53,6 +58,8 @@ impl Bookmark {
 pub(super) struct Layout {
     pub bookmarks: Vec<Bookmark>,
     pub order: Vec<ThreadKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<Bookmark>,
 }
 
 #[derive(Default)]
@@ -75,6 +82,7 @@ impl Layouts {
         static EMPTY: Layout = Layout {
             bookmarks: Vec::new(),
             order: Vec::new(),
+            removed: Vec::new(),
         };
         self.0
             .iter()
@@ -92,7 +100,7 @@ impl Layouts {
         // which is also written on each draft edit.
         let mut entries = self.0.clone();
         entries.retain(|(t, _)| *t != target);
-        if !layout.bookmarks.is_empty() || !layout.order.is_empty() {
+        if layout != Layout::default() {
             entries.push((target, layout));
         }
         session::save_json(dir, FILE, &entries)?;
@@ -177,7 +185,13 @@ impl Layout {
         let mut placed = vec![None; pinned + self.order.len()];
         let mut attached = Vec::new();
         let mut recent = Vec::new();
+        // Keep project history in server order for the welcome screen. Only
+        // the sidebar puts open threads in a separate section.
+        let mut opened = HashSet::new();
         for (id, key) in live {
+            if let Some(key) = key {
+                opened.insert(key.pair());
+            }
             if let Some(index) = key.as_ref().and_then(|key| positions.remove(&key.pair())) {
                 placed[index] = Some(Row::Open(*id));
             } else {
@@ -185,7 +199,11 @@ impl Layout {
             }
         }
         for (i, thread) in history.iter().enumerate() {
-            if let Some(index) = positions.remove(&(thread.backend.as_str(), thread.id.as_str())) {
+            let key = (thread.backend.as_str(), thread.id.as_str());
+            if opened.contains(&key) {
+                continue;
+            }
+            if let Some(index) = positions.remove(&key) {
                 placed[index] = Some(Row::Recent(i));
             } else {
                 recent.push(Row::Recent(i));

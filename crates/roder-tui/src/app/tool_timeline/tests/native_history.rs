@@ -12,6 +12,46 @@ fn user(index: usize) -> Item {
 }
 
 #[test]
+fn native_completed_reply_updates_only_the_final_row_and_preserves_the_terminal_summary() {
+    let mut timeline = TimelineState::default();
+    let summary = TurnCompletedSummary {
+        elapsed: Duration::from_secs(20),
+        wall_elapsed: Some(Duration::from_secs(615)),
+        input_tokens: 10,
+        output_tokens: 20,
+        reasoning_tokens: None,
+        thread_tokens: 30,
+    };
+    timeline.push_user("question");
+    timeline.push_assistant_delta("checking", Some("commentary".into()));
+    timeline.push_assistant_delta_streaming("answer", Some("final_answer".into()));
+    timeline.push_system("notice");
+    timeline.push_system("more");
+    let live = timeline.native_messages(dark_theme());
+    timeline.push_turn_completed(summary.clone());
+    let done = timeline.native_messages(dark_theme());
+    assert!(live.iter().all(|row| row.completed_reply.is_none()));
+    assert_eq!(
+        done[2].completed_reply,
+        Some(NativeCompletedReply {
+            saved_turn: None,
+            elapsed: summary.wall_elapsed
+        })
+    );
+    assert_eq!(done.last().unwrap().role, "Turn");
+    timeline.push_user("follow-up");
+    timeline.push_assistant_delta("checking again", Some("commentary".into()));
+    timeline.push_turn_completed(summary);
+    let rows = timeline.native_messages(dark_theme());
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.completed_reply.is_some())
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn paged_history_reuses_rows_while_the_tail_streams_and_composer_repaints() {
     let mut timeline = TimelineState::default();
     timeline.push_user("latest");
@@ -21,7 +61,7 @@ fn paged_history_reuses_rows_while_the_tail_streams_and_composer_repaints() {
     let mut prior = initial.clone();
     for page in (0..100).rev() {
         let start = page * 120;
-        timeline.prepend_history((start..start + 120).map(user).collect());
+        timeline.prepend_history((start..start + 120).map(user).map(Into::into).collect());
         let next = timeline.native_messages(theme);
         assert_eq!(next.len(), prior.len() + 120);
         assert!(Arc::ptr_eq(&prior[0], &next[120]));
@@ -34,7 +74,7 @@ fn paged_history_reuses_rows_while_the_tail_streams_and_composer_repaints() {
     }
 
     timeline.push_assistant_delta(" in progress", None);
-    timeline.prepend_history(vec![user(20_000)]);
+    timeline.prepend_history(vec![user(20_000).into()]);
     let next = timeline.native_messages(theme);
     assert!(Arc::ptr_eq(&prior[11_000], &next[11_001]));
     assert_eq!(initial[1].text, "answer");
@@ -54,15 +94,18 @@ fn cached_tool_groups_merge_across_both_ends_and_match_a_fresh_render() {
     timeline.push_user("next");
     record_tool(&mut timeline, "second", "read_file", "{}");
     let before = timeline.native_messages(theme);
-    timeline.prepend_history(vec![Item::ToolExecution {
-        id: "older".into(),
-        tool_call_id: "earlier".into(),
-        tool_name: "read_file".into(),
-        input: None,
-        output: Some("content".into()),
-        error: None,
-        status: ThreadItemStatus::Completed,
-    }]);
+    timeline.prepend_history(vec![
+        Item::ToolExecution {
+            id: "older".into(),
+            tool_call_id: "earlier".into(),
+            tool_name: "read_file".into(),
+            input: None,
+            output: Some("content".into()),
+            error: None,
+            status: ThreadItemStatus::Completed,
+        }
+        .into(),
+    ]);
     timeline.push_terminal_notice("configuration change");
     record_tool(&mut timeline, "third", "read_file", "{}");
     let (after, cursor) = timeline.native_frame(theme);
@@ -90,13 +133,14 @@ fn native_cursor_counts_only_visible_prepends_across_changed_tail_and_coalesced_
     timeline.focus_latest();
     assert!(Arc::ptr_eq(&old, &timeline.native_messages(theme)));
     timeline.prepend_history(vec![
-        user(2),
+        user(2).into(),
         Item::Reasoning {
             id: "hidden".into(),
             content: vec!["hidden".into()],
             summary: vec![],
             status: None,
-        },
+        }
+        .into(),
     ]);
     timeline.push_assistant_delta(" more", None);
     timeline.push_user("live");
@@ -106,7 +150,7 @@ fn native_cursor_counts_only_visible_prepends_across_changed_tail_and_coalesced_
     assert_eq!(rows[cursor].text, "current");
     assert_eq!(rows[cursor + 1].text, "partial more");
     assert_eq!(rows[cursor + 2].text, "live");
-    timeline.prepend_history(vec![user(1)]);
+    timeline.prepend_history(vec![user(1).into()]);
     let (rows, cursor) = timeline.native_frame(theme);
     assert_eq!(cursor, 2);
     assert_eq!(rows[cursor].text, "current");

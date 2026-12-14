@@ -44,8 +44,21 @@ pub(super) fn actions(
     s: &NativeViewState,
     editor: &Workspace,
     colors: ChromeColors,
+    viewport: &Viewport<'_>,
     cx: &Context<Workspace>,
 ) -> Div {
+    // Running turns add two controls. Preserve the hit targets and shed
+    // labels first as a split gets narrower.
+    let label_space = viewport.width
+        - px(if s.active_turn.is_some() { 34. } else { 0. })
+        - px(if s.working { 34. } else { 0. });
+    let policy_label = label_space >= px(490.);
+    let model_label = label_space >= px(350.);
+    let permissions = if policy_label {
+        "Change permissions".to_owned()
+    } else {
+        format!("Change permissions · {}", s.mode)
+    };
     let ink = colors.selected_ink;
     let on_surface = ChromeColors { ink, ..colors };
     let primary = ChromeColors {
@@ -57,7 +70,7 @@ pub(super) fn actions(
         .h(px(30.))
         .flex()
         .items_center()
-        .gap_1()
+        .when(model_label, |d| d.gap_1())
         .child(
             button("attach", Icon::Plus, "Add files", "Add files", on_surface)
                 .on_click(cx.listener(|app, _, _, cx| app.attach_files(cx))),
@@ -111,12 +124,15 @@ pub(super) fn actions(
                 .cursor_pointer()
                 .text_size(px(typography::UI))
                 .text_color(ink)
-                .tooltip(move |_, cx| cx.new(|_| Tip("Change permissions".into(), colors)).into())
+                .tooltip(move |_, cx| cx.new(|_| Tip(permissions.clone(), colors)).into())
                 .hover(|d| d.bg(ink.opacity(0.09)))
                 .child(Icon::Shield.draw(ink.opacity(0.75)))
-                .child(div().min_w_0().truncate().child(s.mode.clone()))
-                .child(Icon::Chevron.draw(ink.opacity(0.7)))
-                .child(editor.policy_anchor(s))
+                .when(policy_label, |d| {
+                    d.child(div().min_w_0().truncate().child(s.mode.clone()))
+                        .child(Icon::Chevron.draw(ink.opacity(0.7)))
+                })
+                .when(!policy_label, |d| d.w(px(30.)).flex_none().justify_center())
+                .when(viewport.active, |d| d.child(editor.policy_anchor(s)))
                 .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Permissions))),
         )
         .child(div().flex_1());
@@ -130,7 +146,7 @@ pub(super) fn actions(
                 .child("Switching model…"),
         );
     } else {
-        row = row.child(editor.model_trigger(s, cx));
+        row = row.child(editor.model_trigger(s, viewport, model_label, cx));
     }
     row = row.child(microphone(s.dictation, on_surface, cx));
     if let Some(turn) = s.active_turn.clone() {

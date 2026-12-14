@@ -4,7 +4,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-use roder_api::events::{EventEnvelope, EventSource, RoderEvent, ThreadId, TurnId};
+use roder_api::events::{EventEnvelope, EventReceiver, EventSource, RoderEvent, ThreadId, TurnId};
 use time::OffsetDateTime;
 use tokio::sync::broadcast;
 
@@ -41,7 +41,7 @@ impl EventFilter {
 
 #[derive(Clone)]
 pub struct EventBus {
-    sender: broadcast::Sender<EventEnvelope>,
+    sender: broadcast::Sender<Arc<EventEnvelope>>,
     next_seq: Arc<AtomicU64>,
     publication: Arc<Mutex<Publication>>,
 }
@@ -91,8 +91,8 @@ impl EventBus {
         }
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<EventEnvelope> {
-        self.sender.subscribe()
+    pub fn subscribe(&self) -> EventReceiver {
+        EventReceiver::subscribe(&self.sender)
     }
 
     pub fn emit(&self, event: RoderEvent) -> EventEnvelope {
@@ -132,7 +132,7 @@ impl EventBus {
             };
             publication.next += 1;
             if let Some(envelope) = envelope {
-                let _ = self.sender.send(envelope);
+                let _ = self.sender.send(Arc::new(envelope));
             }
         }
     }
@@ -169,6 +169,21 @@ mod tests {
         assert!(receiver.try_recv().is_err());
         drop(abandoned);
         assert_eq!(receiver.try_recv().unwrap().seq, following.seq);
+    }
+
+    #[tokio::test]
+    async fn controllers_share_a_payload_until_the_last_reader_releases_it() {
+        let bus = EventBus::new(16);
+        let mut a = bus.subscribe();
+        let mut b = bus.subscribe();
+        let emitted = bus.emit(sample_event());
+        let first = a.recv_shared().await.unwrap();
+        let second = b.recv_shared().await.unwrap();
+        assert_eq!(first.seq, emitted.seq);
+        assert!(Arc::ptr_eq(&first, &second));
+        let weak = Arc::downgrade(&first);
+        drop((first, second));
+        assert!(weak.upgrade().is_none());
     }
 
     #[tokio::test]

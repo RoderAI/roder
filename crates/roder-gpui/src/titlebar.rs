@@ -1,3 +1,6 @@
+mod material;
+pub(crate) use material::{Material, vertical};
+
 use gpui::{TitlebarOptions, point, px};
 
 pub(crate) const HEIGHT: f32 = 48.;

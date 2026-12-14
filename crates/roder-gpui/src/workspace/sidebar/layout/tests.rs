@@ -5,6 +5,31 @@ fn key(id: &str) -> ThreadKey {
     ThreadKey::new("roder", id)
 }
 
+#[test]
+fn attached_threads_only_appear_once_in_the_sidebar() {
+    let mut layout = Layout::default();
+    layout.toggle(bookmark("pinned"));
+    let history = ["pinned", "open", "other", "closed"].map(|id| bookmark(id).thread());
+    let live = [
+        (1, Some(key("pinned"))),
+        (2, Some(key("open"))),
+        (3, Some(ThreadKey::new("pi", "other"))),
+    ];
+    assert_eq!(
+        &*layout.rows(&live, &history),
+        &[
+            Row::Section("Bookmarked"),
+            Row::Open(1),
+            Row::Section("Threads"),
+            Row::Open(2),
+            Row::Open(3),
+            Row::Section("Recent"),
+            Row::Recent(2),
+            Row::Recent(3),
+        ]
+    );
+}
+
 fn bookmark(id: &str) -> Bookmark {
     Bookmark {
         key: key(id),

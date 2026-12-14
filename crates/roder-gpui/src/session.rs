@@ -2,6 +2,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
 };
 
@@ -105,12 +106,15 @@ impl SavedTab {
     }
 }
 
-#[derive(Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Default, Serialize, Deserialize, PartialEq)]
 pub struct SavedSession {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
     pub tabs: Vec<SavedTab>,
     pub active: usize,
+    /// Split leaves index this snapshot's tabs, never runtime controller IDs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panes: Vec<crate::workspace::PaneLayout>,
     /// Project addresses stay stable across tab reordering and new daemon sessions.
     #[serde(default)]
     pub open_sidebars: Vec<Target>,
@@ -135,7 +139,13 @@ impl SavedSession {
 pub(crate) fn save_json(dir: &Path, name: &str, value: &impl Serialize) -> Result<()> {
     fs::create_dir_all(dir)?;
     let file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file(), value)?;
+    // Draft saves run on the UI thread. Batch serde's small writes before
+    // atomically replacing the previous session.
+    {
+        let mut writer = BufWriter::new(file.as_file());
+        serde_json::to_writer(&mut writer, value)?;
+        writer.flush()?;
+    }
     file.persist(dir.join(name))?;
     Ok(())
 }

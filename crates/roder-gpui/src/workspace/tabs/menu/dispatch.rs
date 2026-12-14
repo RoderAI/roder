@@ -1,0 +1,230 @@
+use super::{Bookmark, Command, Selection, Target, Workspace};
+use gpui::{prelude::*, *};
+use roder_tui::NativeThreadAction;
+
+impl Command {
+    pub(super) fn shortcut(key: &str, m: Modifiers, thread: bool) -> Option<Self> {
+        match key {
+            "b" if m.platform && !m.control && (m.shift, m.alt) == (!thread, thread) => {
+                Some(Self::Bookmark)
+            }
+            "w" if m.platform && m.shift && !thread => Some(Self::Close),
+            "[" if m.platform && m.alt && !thread => Some(Self::Left),
+            "]" if m.platform && m.alt && !thread => Some(Self::Right),
+            _ if !thread || m.platform || m.control || m.alt => None,
+            "r" => Some(Self::Rename),
+            "p" => Some(Self::Bookmark),
+            "a" => Some(Self::Archive),
+            _ => None,
+        }
+    }
+}
+
+impl Workspace {
+    pub(super) fn run_action(&mut self, choice: Selection, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut open) = self.project_menu.take() else {
+            return;
+        };
+        let id = open.id;
+        cx.notify();
+        let Some(project) = self.projects.iter().find(|p| p.id == id) else {
+            return;
+        };
+        let command = match choice {
+            Selection::Color(color) => {
+                let key = open.thread.as_ref().map(|b| &b.key);
+                let current = self.color_for(id, key);
+                let next = color.filter(|&label| Some(label) != current);
+                if let Err(err) = self.set_color(id, key, next) {
+                    drop(w.prompt(
+                        PromptLevel::Warning,
+                        "Could not save color label",
+                        Some(&err.to_string()),
+                        &[PromptButton::ok("OK")],
+                        cx,
+                    ));
+                }
+                return;
+            }
+            Selection::Action(command) => command,
+        };
+        if !open
+            .actions(project, self.projects.len())
+            .contains(&command)
+        {
+            return;
+        }
+        if command.submenu() || command == Command::Back {
+            if command == Command::Move {
+                open.destinations.clear();
+                for t in self
+                    .projects
+                    .iter()
+                    .map(|p| &p.target)
+                    .chain(&self.bookmarks)
+                {
+                    if matches!(t, Target::Local(_))
+                        && *t != project.target
+                        && !open.destinations.contains(t)
+                    {
+                        open.destinations.push(t.clone());
+                    }
+                }
+            }
+            open.change_page(command);
+            self.project_menu = Some(open);
+            return;
+        }
+        let Some(thread) = open.thread else {
+            match command {
+                Command::Bookmark => self.toggle_bookmark(id, cx),
+                Command::Close => self.close_project(id, w, cx),
+                Command::Left => self.move_project_by(id, -1, cx),
+                Command::Right => self.move_project_by(id, 1, cx),
+                _ => {}
+            }
+            return;
+        };
+        let target = project.target.clone();
+        match command {
+            Command::Bookmark => self.toggle_thread_bookmark(id, thread, cx),
+            Command::Rename | Command::Delete => {
+                self.thread_dialog(id, thread, command == Command::Delete, w, cx)
+            }
+            Command::Fork => self.thread_operation(id, thread, NativeThreadAction::Fork, w, cx),
+            Command::Archive => {
+                self.thread_operation(id, thread, NativeThreadAction::Archive, w, cx)
+            }
+            Command::Remove => self.remove_from_list(id, thread, w, cx),
+            Command::CopyTitle | Command::CopyId | Command::CopyResume => {
+                let (backend, thread_id) = thread.key.pair();
+                let text = match command {
+                    Command::CopyTitle => thread.title.clone(),
+                    Command::CopyId => thread_id.to_string(),
+                    _ => resume_command(&target, backend, thread_id),
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+            Command::Flash => self.open_history_thread(id, &thread.thread(), w, cx),
+            Command::Finder | Command::Terminal => {
+                if let Target::Local(path) = target {
+                    let app = if command == Command::Finder {
+                        "Finder"
+                    } else {
+                        "Terminal"
+                    };
+                    self.open_project_in(app, path, w, cx);
+                }
+            }
+            Command::Destination(i) => {
+                if let Some(Target::Local(path)) = open.destinations.get(i) {
+                    self.move_to_folder(id, thread, path.clone(), w, cx);
+                }
+            }
+            Command::ChooseFolder => self.choose_thread_destination(id, thread, w, cx),
+            _ => {}
+        }
+    }
+
+    fn choose_thread_destination(
+        &self,
+        id: usize,
+        thread: Bookmark,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = self.pick_paths(crate::path_picker::Purpose::Projects, cx);
+        cx.spawn_in(w, async move |this, cx| {
+            if let Some(paths) = paths.await {
+                let _ = this.update_in(cx, |app, w, cx| {
+                    if paths.len() != 1 {
+                        Self::action_error("Choose one destination folder.", w, cx);
+                    } else {
+                        app.move_to_folder(id, thread, paths[0].clone(), w, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn open_project_in(
+        &self,
+        app: &'static str,
+        path: std::path::PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let task = cx.background_executor().spawn(async move {
+            std::process::Command::new("/usr/bin/open")
+                .arg("-a")
+                .arg(app)
+                .arg(path)
+                .status()
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            if !task.await.is_ok_and(|status| status.success()) {
+                let _ = this.update_in(cx, |_, w, cx| {
+                    Self::action_error(&format!("Could not open this folder in {app}."), w, cx)
+                });
+            }
+        })
+        .detach();
+    }
+}
+
+fn resume_command(target: &Target, backend: &str, id: &str) -> String {
+    fn quote(s: &str) -> String {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+    let command = format!("roder --backend {} resume {}", quote(backend), quote(id));
+    match target {
+        Target::Local(path) => format!("cd -- {} && {command}", quote(&path.to_string_lossy())),
+        Target::Ssh(_) => command,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command, Target, resume_command};
+    #[test]
+    fn menu_bookmarks_use_the_shortcut_for_the_target() {
+        for thread in [false, true] {
+            let modifiers = gpui::Modifiers {
+                platform: true,
+                shift: !thread,
+                alt: thread,
+                ..Default::default()
+            };
+            assert_eq!(
+                Command::shortcut("b", modifiers, thread),
+                Some(Command::Bookmark)
+            );
+            assert_eq!(Command::shortcut("b", modifiers, !thread), None);
+            assert_eq!(Command::shortcut("d", modifiers, thread), None);
+        }
+    }
+
+    #[test]
+    fn resume_quotes_ids_and_directories_as_literal_arguments() {
+        let path = Target::Local("/Users/user/dev's folder".into());
+        assert_eq!(
+            resume_command(&path, "roder", "one two"),
+            "cd -- '/Users/user/dev'\\''s folder' && roder --backend 'roder' resume 'one two'"
+        );
+    }
+    #[test]
+    fn letter_shortcuts_are_limited_to_threads() {
+        for (key, action) in [
+            ("r", Command::Rename),
+            ("a", Command::Archive),
+            ("p", Command::Bookmark),
+        ] {
+            assert_eq!(
+                Command::shortcut(key, Default::default(), true),
+                Some(action)
+            );
+            assert_eq!(Command::shortcut(key, Default::default(), false), None);
+        }
+    }
+}

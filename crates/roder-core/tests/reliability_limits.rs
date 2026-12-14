@@ -244,10 +244,7 @@ fn turn(thread_id: &str) -> StartTurnRequest {
     }
 }
 
-async fn wait_for_completed_turn(
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
-    thread_id: &str,
-) {
+async fn wait_for_completed_turn(events: &mut roder_api::events::EventReceiver, thread_id: &str) {
     loop {
         let envelope = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv())
             .await

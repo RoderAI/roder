@@ -32,6 +32,20 @@ pub struct ThreadListPage {
     pub backwards_cursor: Option<String>,
 }
 
+/// A persisted conversation ID must be a single, non-reserved path component.
+pub fn validate_saved_thread_id(id: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !id.is_empty()
+            && id.trim() == id
+            && !id.starts_with('.')
+            && !id.contains(['/', '\\', ':', '*', '?'])
+            && !id.chars().any(char::is_control)
+            && !is_synthetic_event_thread_id(id),
+        "invalid saved thread id"
+    );
+    Ok(())
+}
+
 /// Thread IDs reserved for system event streams that are not user-visible conversations.
 pub const SYNTHETIC_EVENT_THREAD_IDS: &[&str] = &["app-server", "runtime", "thread-workflow"];
 
@@ -373,6 +387,13 @@ impl ThreadItem {
     }
 }
 
+/// Whether a mutation requires an existing conversation or can create separate goal state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadMutation {
+    SavedConversation,
+    GoalWrite,
+}
+
 #[async_trait::async_trait]
 pub trait ThreadStore: Send + Sync {
     fn id(&self) -> ThreadStoreId;
@@ -453,9 +474,21 @@ pub trait ThreadStore: Send + Sync {
             .await?
             .map_or_else(Vec::new, |snapshot| snapshot.extension_states))
     }
+    /// Check store-specific constraints before accessing mutable thread state.
+    async fn validate_thread_mutation(
+        &self,
+        id: &ThreadId,
+        _mutation: ThreadMutation,
+    ) -> anyhow::Result<()> {
+        validate_saved_thread_id(id)
+    }
     async fn archive_thread(&self, thread_id: &ThreadId) -> anyhow::Result<bool> {
         let _ = thread_id;
         anyhow::bail!("thread store {} does not support archive", self.id())
+    }
+    /// Permanently remove the saved conversation without touching any workspace.
+    async fn delete_thread(&self, _thread_id: &ThreadId) -> anyhow::Result<bool> {
+        anyhow::bail!("thread store {} does not support deletion", self.id())
     }
     async fn append_event(
         &self,

@@ -4,10 +4,12 @@ use std::ops::Range;
 mod boat;
 mod checkout;
 mod folders;
+mod input;
 mod remote;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod tests;
 mod themes;
+mod thread;
 mod view;
 
 #[derive(Default)]
@@ -21,6 +23,7 @@ enum Page {
     SshProgress(std::sync::Arc<()>, String),
     Ssh,
     Themes(themes::Themes),
+    Thread(thread::Dialog),
 }
 
 #[derive(Default)]
@@ -41,8 +44,10 @@ enum Choice {
     Tab(usize),
     History(usize, roder_tui::NativeThread),
     Draft(usize, String, String),
+    Restore(usize, sidebar::Bookmark),
     Bookmarks,
     Commands,
+    Split(panes::Split),
     Browse,
     Project(Target),
     Folder,
@@ -149,6 +154,9 @@ impl Workspace {
         let Some(s) = &self.switcher else {
             return Vec::new();
         };
+        if matches!(s.page, Page::Thread(_)) {
+            return Vec::new();
+        }
         let q = s.query.trim().to_lowercase();
         if let Page::SshProgress(_, label) = &s.page {
             return vec![(Choice::Status, label.clone(), "SSH".into())];
@@ -228,6 +236,12 @@ impl Workspace {
             }
             if !q.is_empty() {
                 for p in &self.projects {
+                    for item in self.removed_threads(&p.target) {
+                        let title = format!("Restore thread · {}", item.title);
+                        if title.to_lowercase().contains(&q) {
+                            rows.push((Choice::Restore(p.id, item.clone()), title, p.label()));
+                        }
+                    }
                     for thread in self.matching_history(p, &q) {
                         if rows.iter().any(|(choice, _, _)| matches!(choice, Choice::Draft(id, backend, thread_id) if *id == p.id && *backend == thread.backend && *thread_id == thread.id)) {
                             continue;
@@ -318,12 +332,14 @@ impl Workspace {
                 crate::updates::run_command(cx);
             }
             Choice::Tab(id) => self.open_thread_row(id, w, cx),
+            Choice::Restore(id, item) => self.restore_thread(id, &item.key, w, cx),
             Choice::Bookmarks => self.open_bookmarks(w, cx),
             Choice::Browse => {
                 self.send(NativeInput::Threads);
                 w.focus(&self.focus, cx);
                 cx.notify();
             }
+            Choice::Split(direction) => self.split_pane(direction, w, cx),
             Choice::Commands => {
                 self.send(NativeInput::Commands);
                 w.focus(&self.focus, cx);
@@ -335,7 +351,6 @@ impl Workspace {
                         projects::take_draft(&mut self.drafts, &p.target, &backend, &thread)
                 {
                     self.add(project, Some(draft), w, cx);
-                    self.hide_attached_threads(project);
                     self.persist();
                 }
             }
@@ -363,6 +378,9 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if matches!(self.switcher.as_ref().unwrap().page, Page::Thread(_)) {
+            return self.thread_dialog_key(k, w, cx);
+        }
         let rows = self.choices(cx);
         let s = self.switcher.as_mut().unwrap();
         match k.key.as_str() {
@@ -386,44 +404,7 @@ impl Workspace {
                     self.choose(choice.clone(), w, cx);
                 }
             }
-            "a" if k.modifiers.platform => s.selection = 0..s.query.len(),
-            "v" if k.modifiers.platform => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
-                    s.replace(None, &text);
-                }
-            }
-            "backspace" | "delete" => {
-                if s.selection.is_empty() {
-                    if k.key == "backspace" {
-                        s.selection.start = s.query[..s.selection.start]
-                            .char_indices()
-                            .next_back()
-                            .map_or(0, |(i, _)| i);
-                    } else {
-                        s.selection.end += s.query[s.selection.end..]
-                            .chars()
-                            .next()
-                            .map_or(0, char::len_utf8);
-                    }
-                }
-                s.replace(None, "");
-            }
-            "left" | "right" => {
-                let pos = if k.key == "left" {
-                    s.query[..s.selection.start]
-                        .char_indices()
-                        .next_back()
-                        .map_or(0, |(i, _)| i)
-                } else {
-                    s.selection.end
-                        + s.query[s.selection.end..]
-                            .chars()
-                            .next()
-                            .map_or(0, char::len_utf8)
-                };
-                s.selection = pos..pos;
-            }
-            _ => return false,
+            _ => return s.edit_key(k, cx),
         }
         cx.notify();
         true
@@ -451,6 +432,15 @@ impl Switcher {
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
+            }
+            for (direction, name, keys) in [
+                (panes::Split::Right, "Split Right", "⌘D"),
+                (panes::Split::Down, "Split Down", "⇧⌘D"),
+            ] {
+                if name.to_lowercase().contains(q) {
+                    rows.push((Choice::Split(direction), name.into(), keys.into()));
+                    suggest_host = false;
+                }
             }
             if "commands".starts_with(q) {
                 rows.push((Choice::Commands, "Commands".into(), "⌃⇧K".into()));
@@ -492,19 +482,5 @@ impl Switcher {
         if !q.is_empty() || !matches!(self.page, Page::All) {
             self.add_destinations(q, suggest_host, rows);
         }
-    }
-
-    pub(crate) fn replace(&mut self, range: Option<Range<usize>>, text: &str) {
-        let range = range.unwrap_or_else(|| self.selection.clone());
-        if self.query.get(range.clone()).is_none() {
-            return;
-        }
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        self.query.replace_range(range.clone(), &text);
-        self.folder_error = None;
-        let cursor = range.start + text.len();
-        self.selection = cursor..cursor;
-        self.selected = 0;
-        self.scroll.scroll_to_item(0);
     }
 }

@@ -1,7 +1,14 @@
 use roder_app_client::AppClient;
-use roder_protocol::{JsonRpcRequest, ThreadRenameParams, ThreadRenameResult};
+use roder_protocol::{ThreadRenameParams, ThreadRenameResult};
 
-use super::{TuiApp, decode_response};
+use super::TuiApp;
+
+pub(super) async fn rename_thread(
+    client: &impl AppClient,
+    params: ThreadRenameParams,
+) -> anyhow::Result<ThreadRenameResult> {
+    super::rpc::thread_request(client, "thread/rename", params).await
+}
 
 impl<C: AppClient> TuiApp<C> {
     pub(super) async fn run_pi_rename_slash_command(&mut self, args: &str) {
@@ -14,16 +21,7 @@ impl<C: AppClient> TuiApp<C> {
             thread_id: self.thread_id.clone(),
             name: name.into(),
         };
-        let response = self
-            .client
-            .send_request(JsonRpcRequest {
-                jsonrpc: "2.0".into(),
-                id: Some(serde_json::json!("thread/rename")),
-                method: "thread/rename".into(),
-                params: Some(serde_json::json!(params)),
-            })
-            .await;
-        match decode_response::<ThreadRenameResult>(response) {
+        match rename_thread(&self.client, params).await {
             Ok(result) => {
                 self.timeline
                     .push_system(format!("Renamed conversation to {}.", result.name));

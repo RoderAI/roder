@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use futures::stream;
 use roder_api::catalog::PROVIDER_MOCK;
-use roder_api::events::{EventEnvelope, ThreadId};
+use roder_api::events::{EventEnvelope, EventReceiver, ThreadId};
 use roder_api::extension::{InferenceEngineId, ToolProviderId};
 use roder_api::inference::{
     AgentInferenceRequest, CompletionMetadata, InferenceCapabilities, InferenceEngine,
@@ -22,7 +22,7 @@ use roder_protocol::{
     TurnStartResult, WorkspaceCreateParams, WorkspaceCreateResult, WorkspaceRootInput,
 };
 use serde_json::json;
-use tokio::sync::{Mutex, Notify, broadcast};
+use tokio::sync::{Mutex, Notify};
 
 pub(crate) struct ToolThenFinalEngine {
     pub(crate) requests: Mutex<Vec<AgentInferenceRequest>>,
@@ -337,11 +337,7 @@ pub(crate) async fn request<T: serde::de::DeserializeOwned>(
     serde_json::from_value(res.result.unwrap()).unwrap()
 }
 
-pub(crate) async fn wait_for_event(
-    events: &mut broadcast::Receiver<EventEnvelope>,
-    thread_id: &str,
-    kind: &str,
-) {
+pub(crate) async fn wait_for_event(events: &mut EventReceiver, thread_id: &str, kind: &str) {
     loop {
         let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
             .await

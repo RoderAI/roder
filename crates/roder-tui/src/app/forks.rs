@@ -257,19 +257,11 @@ fn pi_branch_entries(thread_id: &str, result: ThreadBranchPointsResult) -> Vec<P
     .collect()
 }
 
-async fn branch_thread<C: AppClient>(
+pub(super) async fn branch_thread<C: AppClient>(
     client: &C,
     params: ThreadBranchParams,
 ) -> anyhow::Result<ThreadBranchResult> {
-    let response = client
-        .send_request(JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: Some(serde_json::json!("thread/branch")),
-            method: "thread/branch".into(),
-            params: Some(serde_json::to_value(params)?),
-        })
-        .await;
-    decode_response(response)
+    super::rpc::thread_request(client, "thread/branch", params).await
 }
 
 async fn fork_thread<C: AppClient>(

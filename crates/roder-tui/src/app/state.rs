@@ -243,11 +243,11 @@ pub(in crate::app) struct ThreadParts {
 
 #[derive(Debug, Default)]
 pub(in crate::app) struct ResumeHistoryState {
-    pub(in crate::app) older_items: Vec<Item>,
+    pub(in crate::app) older_items: Vec<thread_resume::ResumeItem>,
     pub(in crate::app) loaded_items: usize,
     pub(in crate::app) total_items: usize,
     pub(in crate::app) before: Option<String>,
-    pub(in crate::app) seen: HashSet<(String, String)>,
+    pub(in crate::app) seen: HashMap<String, thread_resume::SeenTurn>,
     pub(in crate::app) consumed_cursors: HashSet<String>,
     pub(in crate::app) revision: u64,
     pub(in crate::app) error: Option<String>,

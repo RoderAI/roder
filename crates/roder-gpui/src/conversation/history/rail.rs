@@ -46,7 +46,7 @@ impl Track {
     }
 }
 
-pub(super) fn current(turns: &[usize], scroll: &ListState) -> usize {
+fn current(turns: &[usize], scroll: &ListState) -> usize {
     if scroll.is_following_tail() {
         turns.len().saturating_sub(1)
     } else {
@@ -95,15 +95,18 @@ impl Hover {
 
 pub(super) fn view(
     frame: Arc<NativeViewState>,
-    history: &crate::workspace::History,
-    scroll: &ListState,
+    viewport: &super::Viewport<'_>,
     colors: ChromeColors,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let tab = viewport.tab;
+    let history = viewport.history;
+    let scroll = viewport.scroll;
     let turns = history.turns.clone();
     let count = turns.len();
-    let parent = div().absolute().inset_0();
+    // The hover card and its ticks share the space below the sidebar handle.
+    let parent = div().absolute().inset_0().top(viewport.rail_inset);
     if count < 2 {
         return parent;
     }
@@ -124,7 +127,7 @@ pub(super) fn view(
         let track = Track::new(height, count);
         parent.child(preview(
             &frame,
-            &turns,
+            history,
             index,
             caption.clone(),
             track,
@@ -144,7 +147,7 @@ pub(super) fn view(
         move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
             let index = selected.saturating_add_signed(direction).min(count - 1);
             state.update(cx, |state, cx| state.select(None, count, prepended, cx));
-            let _ = owner.update(cx, |app, cx| app.jump_to_message(turns[index], cx));
+            let _ = owner.update(cx, |app, cx| app.jump_to_message(tab, turns[index], cx));
         }
     };
     parent.child(
@@ -229,7 +232,7 @@ pub(super) fn view(
             .on_click(cx.listener(move |app, e: &ClickEvent, _, cx| {
                 let index = hovered.unwrap_or_else(|| state.read(cx).at(e.position().y, count));
                 state.update(cx, |state, cx| state.select(None, count, prepended, cx));
-                app.jump_to_message(turns[index], cx);
+                app.jump_to_message(tab, turns[index], cx);
                 cx.stop_propagation();
             })),
     )
@@ -237,16 +240,17 @@ pub(super) fn view(
 
 fn preview(
     frame: &NativeViewState,
-    turns: &[usize],
+    history: &crate::workspace::History,
     index: usize,
     caption: String,
     track: Track,
     colors: ChromeColors,
 ) -> Div {
-    let start = turns[index];
-    let end = turns
+    let start = history.rows[history.turns[index]].source();
+    let end = history
+        .turns
         .get(index + 1)
-        .copied()
+        .map(|&i| history.rows[i].source())
         .unwrap_or(frame.messages.len());
     let message = &frame.messages[start];
     let mut prompt = brief(&message.text, false);

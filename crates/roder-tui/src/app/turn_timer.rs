@@ -27,12 +27,16 @@ impl<C: AppClient> TuiApp<C> {
 #[derive(Debug, Default)]
 pub(super) struct TurnTimer {
     started_at: Option<Instant>,
+    // Use server time for Flash's elapsed label so a reconnect does not
+    // restart it. The terminal's active-work clock still excludes pauses.
+    pub(super) server_start: Option<time::OffsetDateTime>,
     paused_for: Duration,
     pause_started_at: Option<Instant>,
 }
 
 impl TurnTimer {
     pub(super) fn start(&mut self, now: Instant) {
+        self.server_start = None;
         self.started_at = Some(now);
         self.paused_for = Duration::ZERO;
         self.pause_started_at = None;
@@ -69,6 +73,7 @@ impl TurnTimer {
     }
 
     pub(super) fn reset(&mut self) {
+        self.server_start = None;
         self.started_at = None;
         self.paused_for = Duration::ZERO;
         self.pause_started_at = None;

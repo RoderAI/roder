@@ -157,7 +157,7 @@ fn client_for(env: BTreeMap<String, String>) -> LocalAppClient {
 /// through the public event stream.
 async fn run_cloud_agent_task(
     client: &LocalAppClient,
-    events: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
+    events: &mut roder_api::events::EventReceiver,
     input: serde_json::Value,
 ) -> (String, serde_json::Value) {
     let submitted: TasksSubmitResult = request(

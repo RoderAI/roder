@@ -10,6 +10,8 @@ pub(super) struct Project {
     pub target: Target,
     pub bookmarked: bool,
     pub selected: usize,
+    pub panes: PaneLayout,
+    pub zoomed: bool,
     pub history: Arc<[NativeThread]>,
     pub history_owner: usize,
     pub loading: bool,
@@ -25,6 +27,8 @@ impl Project {
             bookmarked,
             target,
             selected: 0,
+            panes: PaneLayout::Leaf(0),
+            zoomed: false,
             history: Default::default(),
             history_owner: 0,
             loading: false,
@@ -34,17 +38,35 @@ impl Project {
         }
     }
 
-    fn ordered_snapshot(projects: &[Self], open: &[Tab], current: usize) -> (Vec<SavedTab>, usize) {
+    fn ordered_snapshot(
+        projects: &[Self],
+        open: &[Tab],
+        current: usize,
+    ) -> (Vec<SavedTab>, usize, Vec<PaneLayout>) {
+        let mut panes = Vec::new();
         let mut tabs = Vec::new();
         let mut active = 0;
         for project in projects {
+            if project.is_split() {
+                let indices = open
+                    .iter()
+                    .filter(|tab| tab.project_id == project.id && tab.saved.is_some())
+                    .enumerate()
+                    .map(|(i, tab)| (tab.id, tabs.len() + i))
+                    .collect::<std::collections::HashMap<_, _>>();
+                if let Some(layout @ PaneLayout::Pair { .. }) =
+                    project.panes.remap(|id| indices.get(&id).copied())
+                {
+                    panes.push(layout);
+                }
+            }
             let group = project.snapshot(open);
             if project.id == current && !group.is_empty() {
                 active = tabs.len() + group.iter().position(|tab| tab.selected).unwrap_or(0);
             }
             tabs.extend(group);
         }
-        (tabs, active)
+        (tabs, active, panes)
     }
 
     pub fn label(&self) -> String {
@@ -108,7 +130,7 @@ impl Workspace {
     pub(super) fn persist(&self) {
         // Preserve the last snapshot on window close. Reopening reattaches to
         // the daemon with its original selection and any unsent drafts.
-        let (tabs, active) =
+        let (tabs, active, panes) =
             Project::ordered_snapshot(&self.projects, &self.tabs, self.active_project_id());
         if tabs.is_empty() {
             return;
@@ -116,6 +138,7 @@ impl Workspace {
         let session = SavedSession {
             tabs,
             active,
+            panes,
             hosts: self.hosts.clone(),
             open_sidebars: self.open_sidebars.clone(),
             closed: self.closed.clone(),
@@ -208,11 +231,13 @@ impl Workspace {
 
     pub(super) fn select_thread(&mut self, id: usize) {
         let previous_project = self.active_project_id();
+        let changed = self.active != id;
+        self.resizing = None;
         self.prefix = None;
         self.sidebar_cursor = None;
         self.project_menu = None;
         self.sidebar_peek = Default::default();
-        if self.active != id {
+        if changed {
             self.cancel_history_jump();
             self.leave_tab();
         }
@@ -227,18 +252,17 @@ impl Workspace {
             self.sidebar_visible = !self.sidebar_compact && self.sidebar_docked_for(project);
         }
         if project != 0 {
-            self.project_mut(project).selected = id;
+            self.project_mut(project).select_pane(id);
             self.reveal_selection();
+            if changed {
+                self.refresh_visible_history();
+            }
         }
     }
 
     pub(super) fn activate(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.iter().any(|t| t.id == id) {
-            let changed = self.active != id;
             self.select_thread(id);
-            if changed && self.sidebar_visible {
-                self.refresh_history();
-            }
             self.persist();
             w.focus(&self.focus, cx);
             cx.notify();
@@ -306,6 +330,7 @@ impl Workspace {
             return;
         };
         self.sidebar_cursor = None;
+        let next = self.project_mut(project_id).remove_pane(id).unwrap_or(next);
         let removed = self.tabs.remove(index);
         if let Some(mut saved) = removed.saved.filter(SavedTab::has_draft)
             && !self.tabs.iter().any(|t| {
@@ -329,9 +354,8 @@ impl Workspace {
         }
         if id == self.active {
             self.select_thread(next);
-            self.refresh_history();
         } else if self.project_mut(project_id).selected == id {
-            self.project_mut(project_id).selected = next;
+            self.project_mut(project_id).select_pane(next);
         } else if self.active_project_id() == project_id {
             self.refresh_history();
         }
@@ -366,9 +390,6 @@ impl Workspace {
                 .or(self.projects.last())
                 .map_or(0, |p| p.selected);
             self.select_thread(next);
-            if self.sidebar_visible {
-                self.refresh_history();
-            }
         }
         self.persist();
     }

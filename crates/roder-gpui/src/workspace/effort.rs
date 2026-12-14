@@ -42,15 +42,21 @@ fn stop_at(bounds: Bounds<Pixels>, x: Pixels, count: usize) -> usize {
 }
 
 impl Workspace {
-    pub(crate) fn model_trigger(&self, f: &NativeViewState, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn model_trigger(
+        &self,
+        f: &NativeViewState,
+        viewport: &crate::conversation::Viewport<'_>,
+        show_label: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let colors = ChromeColors::new(Some(f));
-        let open = f
-            .composer_picker()
-            .is_some_and(|p| matches!(p, "models" | "effort"));
+        let open = viewport.active
+            && f.composer_picker()
+                .is_some_and(|p| matches!(p, "models" | "effort"));
         let effort = self
             .tabs
             .iter()
-            .find(|t| t.id == self.active)
+            .find(|t| t.id == viewport.tab)
             .and_then(|tab| f.reasoning_options.get(selected_index(f, &tab.effort)))
             .unwrap_or(&f.reasoning);
         let highlight = colors.selected.blend(colors.selected_ink.opacity(0.09));
@@ -74,17 +80,29 @@ impl Workspace {
             .cursor_pointer()
             .hover(|d| d.bg(highlight))
             .when(open, |d| d.bg(highlight))
-            .child(div().truncate().min_w_0().child(f.model_label.clone()))
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(colors.composer_effort_color(effort, surface))
-                    .group_hover("model", |d| {
-                        d.text_color(colors.composer_effort_color(effort, highlight))
-                    })
-                    .child(effort_name(effort)),
-            )
-            .child(Self::picker_anchor(self.model_anchor.clone(), open))
+            .when(!show_label, |d| {
+                let tip = format!("{} · {}", f.model_label, effort_name(effort));
+                d.flex_none()
+                    .size(px(30.))
+                    .justify_center()
+                    .tooltip(move |_, cx| cx.new(|_| crate::icons::Tip(tip.clone(), colors)).into())
+                    .child(crate::icons::Icon::Model.draw(colors.selected_ink))
+            })
+            .when(show_label, |d| {
+                d.child(div().truncate().min_w_0().child(f.model_label.clone()))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(colors.composer_effort_color(effort, surface))
+                            .group_hover("model", |d| {
+                                d.text_color(colors.composer_effort_color(effort, highlight))
+                            })
+                            .child(effort_name(effort)),
+                    )
+            })
+            .when(viewport.active, |d| {
+                d.child(Self::picker_anchor(self.model_anchor.clone(), open))
+            })
             .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Effort)))
     }
 

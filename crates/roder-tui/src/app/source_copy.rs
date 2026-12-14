@@ -21,6 +21,12 @@ struct PendingClipboardCopy {
     handle: tokio::task::JoinHandle<anyhow::Result<()>>,
 }
 
+impl SourceCopyUi {
+    pub(super) fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 impl Drop for SourceCopyUi {
     fn drop(&mut self) {
         if let Some(pending) = &self.pending {

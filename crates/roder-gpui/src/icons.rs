@@ -24,10 +24,17 @@ pub(crate) enum Icon {
     Plus,
     Close,
     Folder,
+    Branch,
+    Conversation,
     Sandbox,
     Terminal,
     Threads,
+    SplitRight,
+    SplitDown,
+    Expand,
+    Restore,
     Sidebar,
+    SidebarPeek,
     Refresh,
     Bookmark,
     Bookmarked,
@@ -44,7 +51,14 @@ pub(crate) enum Icon {
     TurnRight,
     More,
     Pencil,
-    First,
+    Pin,
+    Fork,
+    Copy,
+    Archive,
+    MoveFolder,
+    RemoveFolder,
+    Open,
+    Back,
     Up,
     Down,
     Grip,
@@ -52,6 +66,7 @@ pub(crate) enum Icon {
     Steer,
     Bolt,
     Chevron,
+    ChevronRight,
     Wave,
     Search,
     Check,
@@ -72,6 +87,24 @@ impl Icon {
         }
         let data = match self {
             Self::Plus => line!("M4 12H20M12 4V20"),
+            Self::Pin => line!(
+                "M15 3L21 9L19 11L17 10L12 15L12 19L10 20L4 14L5 12L9 12L14 7L13 5Z M8 16L3 21"
+            ),
+            Self::Fork => line!("M3 12H8Q11 12 13 10L20 3M13 3H20V10M12 14L20 21M13 21H20V14"),
+            Self::Copy => line!(
+                "M7 8H13Q16 8 16 11V18Q16 21 13 21H6Q3 21 3 18V11Q3 8 7 8ZM8 8V6Q8 3 11 3H18Q21 3 21 6V13Q21 16 18 16H16"
+            ),
+            Self::Archive => {
+                line!("M5 4H19Q21 4 21 6V9H3V6Q3 4 5 4ZM4 9V18Q4 21 7 21H17Q20 21 20 18V9M10 13H14")
+            }
+            Self::MoveFolder => line!(
+                "M9 19H5Q3 19 3 16V6Q3 4 5 4H10L13 7H19Q21 7 21 9V12M3 10H21M13 18H21M18 15L21 18L18 21"
+            ),
+            Self::RemoveFolder => line!(
+                "M9 19H5Q3 19 3 16V6Q3 4 5 4H10L13 7H19Q21 7 21 9V12M3 10H21M15 15L21 21M21 15L15 21"
+            ),
+            Self::Open => line!("M5 19L19 5M7 5H19V17"),
+            Self::Back => line!("M15 5L8 12L15 19"),
             Self::Close => line!("M6 6L18 18M6 18L18 6"),
             Self::Question => line!(
                 "M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14M12 17v.1"
@@ -81,9 +114,26 @@ impl Icon {
             Self::Folder => {
                 line!("M4 5H9L12 8H20Q22 8 22 10V17Q22 20 19 20H5Q2 20 2 17V7Q2 5 4 5ZM2 11H22")
             }
+            Self::Branch => line!(
+                "M6 3V15M6 21a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9C18 15 9 11 7 15"
+            ),
+            Self::Conversation => {
+                line!("M8 18L3.5 21V7Q3.5 4 7 4H17Q20.5 4 20.5 7V15Q20.5 18 17 18Z")
+            }
             Self::Threads => line!("M3 3V8H8M3 8A9.2 9.2 0 1 1 3 15M12 7V12L15 14"),
+            Self::SplitRight => {
+                line!("M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM12 4V20")
+            }
+            Self::SplitDown => {
+                line!("M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM2 12H22")
+            }
+            Self::Expand => line!("M4 10V4H10M4 4L10 10M20 14V20H14M20 20L14 14"),
+            Self::Restore => line!("M4 10H10V4M10 10L4 4M20 14H14V20M14 14L20 20"),
             Self::Sidebar => line!(
                 "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM9 4V20M5.2 8H5.8M5.2 11H5.8"
+            ),
+            Self::SidebarPeek => line!(
+                "M5 3.5H19Q22 3.5 22 6.5V17.5Q22 20.5 19 20.5H5Q2 20.5 2 17.5V6.5Q2 3.5 5 3.5ZM8 4V20M13.5 9L16.5 12L13.5 15"
             ),
             Self::Refresh => {
                 line!("M21 4V10H15M20.5 10A8.8 8.8 0 0 0 4 8M3 20V14H9M3.5 14A8.8 8.8 0 0 0 20 16")
@@ -116,7 +166,6 @@ impl Icon {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path stroke="black" stroke-width="3.2" stroke-linecap="round" d="M5 12h.1M12 12h.1M19 12h.1"/></svg>"#
             }
             Self::Pencil => line!("M4 15L16 3Q17 2 18 3L21 6Q22 7 21 8L9 20L3 21ZM14 5L19 10"),
-            Self::First => line!("M5 4H19M5 15L12 8L19 15M12 8V21"),
             Self::Up => line!("M12 20V4M4.5 11.5L12 4L19.5 11.5"),
             Self::Down => line!("M12 4V20M4.5 12.5L12 20L19.5 12.5"),
             Self::Grip => {
@@ -129,6 +178,7 @@ impl Icon {
                 line!("M4 18H7C13 18 10 6 16 6H21M16 1.5L21 6L16 10.5M12 15Q14 18 18 18H20")
             }
             Self::Bolt => line!("M14 2L3 14H11L10 22L21 9H13Z"),
+            Self::ChevronRight => line!("M9 5L16 12L9 19"),
             Self::Chevron => line!("M5 9L12 16L19 9"),
             Self::Wave => line!("M3 10V14M7.5 6V18M12 2V22M16.5 7V17M21 10V14"),
             Self::Search => line!("M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21"),

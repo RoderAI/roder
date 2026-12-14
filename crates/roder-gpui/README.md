@@ -47,6 +47,9 @@ sidebar and draft stay in place. Click outside to dismiss the palette or use
 Open one or more folders with **⌘O** or drag them from Finder onto the tab bar.
 You can also paste a folder path such as `~/work/project` into **⌘K** and press
 **Return**. Press **⌘T** to start a thread in the current project.
+The new thread shows the project name, folder and available Git branch.
+Select one of the five most recent threads to resume it, or choose **View all**
+to search the project's history. The sidebar can stay closed.
 
 If the system dialog is unavailable, Flash opens its own picker for folders
 and attachments. Click a folder to browse it, press **⌘↑** to go up, or use
@@ -57,11 +60,30 @@ Local projects have a folder icon and SSH projects have a terminal
 icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
 right-click any tab to bookmark, move or close it without switching to it.
 
+To work on two threads side by side, choose **Split Right** (**⌘D**).
+Choose **Split Down** (**⇧⌘D**) to stack them. Each split opens a new thread
+in the same project. Both actions are also in **⌘K**. Pick a thread from the sidebar to show it in the
+focused pane. If it is already visible, Flash focuses its pane.
+
+Click a pane or use **⌃⌘** and an arrow key to focus it. Drag the divider
+to resize adjacent panes. Split again to combine rows and columns, or
+press **⇧⌘Return** to expand one pane and press it again to restore the layout.
+Each pane has its own draft and scroll position. Flash saves the layout
+for each project across restarts.
+
+Right-click a project tab or a thread in the sidebar or recent list to give
+it one of seven color labels. Project colors appear on tab icons, and
+threads have independent colored dots. Pick the checked color again or
+click **×** to clear it. Labels stay on this Mac across restarts and reordering.
+With a tab or thread focused, press **Shift+F10** to open its menu, use
+**←** and **→** to choose a color, then press **Return** to apply or **Esc** to cancel.
+
 New projects start with the thread list closed. Use **⌘B** or the sidebar
 button to toggle it. Flash remembers the choice for each project tab when
-you switch tabs, reorder them or restart the app. Hover over the
-button or the left edge of the window to open a floating list. Pick a thread
-to switch and dismiss the list, or click **Dock threads** to keep it open.
+you switch tabs, reorder them or restart the app. Hover over the small
+sidebar arrow below the tabs to slide the thread list into view. The toolbar
+button and left edge also work. Pick a thread to switch and dismiss the list,
+or click **Dock threads** to keep it open.
 Moving the pointer away or pressing **Escape** dismisses the floating list.
 In narrow windows the thread list opens over the conversation. Use the
 arrow keys and **Return** to select a thread. Dismissing the list leaves
@@ -75,7 +97,26 @@ Use **Browse threads** to search the project history.
 **⌘K** also finds recent and bookmarked threads in open projects. Search
 for **Reopen draft** to recover a closed thread with unsent text or files.
 
-Click a tab’s bookmark icon or press **⌘D** to save the project. The
+Hover over a sidebar thread and click **…**, or right-click a sidebar or
+recent thread. With the menu open, press **R** to rename, **P** to pin or
+unpin, or **A** to archive. Pinning uses the same **Bookmarked** section.
+Use **Return** or **→** to enter a submenu and **Esc** or **←** to go back.
+Available actions depend on the backend.
+
+- **Fork** opens a separate conversation with a copy of the saved history.
+- **Copy** copies the title, thread ID or a shell command to resume the
+  conversation. Run an SSH thread’s command on its host.
+- **Open in** switches to the thread in Flash or opens its local project
+  folder in Finder or Terminal.
+- **Move to project** changes the working folder of an idle local Roder
+  thread. Pick an open project, a bookmarked project or another folder.
+  The thread keeps its history, draft, pin and color. Project files stay in place.
+- **Remove from** hides the thread in this Flash workspace. Search for
+  **Restore thread** in **⌘K** with that project open to bring it back.
+- **Archive** moves a local Roder thread into the archive. **Delete** asks
+  for confirmation before permanently removing the conversation and draft.
+
+Click a tab’s bookmark icon or press **⇧⌘B** to save the project. The
 **Bookmarks** button beside the folder icon lets you reopen a closed project
 or remove a bookmark. Bookmarks are shared across Flash windows. Drafts and
 the selected thread are saved in the window that opened the project.
@@ -84,14 +125,18 @@ the selected thread are saved in the window that opened the project.
 | --- | --- |
 | Show or hide the thread sidebar | **⌘B** |
 | Start a thread in this project | **⌘T** |
-| Bookmark or unbookmark the current thread | **⌘⇧D** |
+| Split the focused pane right or down | **⌘D** or **⇧⌘D** |
+| Focus the pane in a direction | **⌃⌘** + **←**, **→**, **↑** or **↓** |
+| Expand the focused pane or restore the split layout | **⇧⌘Return** |
+| Bookmark or unbookmark the current project | **⇧⌘B** |
+| Bookmark or unbookmark the current thread | **⌥⌘B** |
 | Move the current thread up or down among open threads | **⌘⌥⇧[** or **⌘⌥⇧]** |
 | Cycle open threads in this project | **⌘⇧[** or **⌘⇧]** |
 | Jump to a pending request or unread reply across open projects | **⌘⇧U** |
 | Previous or next turn | **⌘⌥↑** or **⌘⌥↓** |
 | Scroll one screen | **Page Up** or **Page Down** |
 | Jump to the beginning or follow the latest reply | **⌘Home** or **⌘End** |
-| Close the current thread | **⌘W** |
+| Close the focused pane and detach its thread | **⌘W** |
 | Close the project and detach its threads | **⌘⇧W** |
 | Jump to a project | **⌘1–8** or **⌘9** for the last project |
 | Cycle projects | **⌘[**, **⌘]**, **Ctrl-Tab** or **Ctrl-Shift-Tab** |
@@ -206,11 +251,11 @@ and the square stops the turn.
 Scroll up to read earlier messages. Flash fetches older pages ahead of the
 viewport and keeps your place when they arrive. Drag the right scrollbar or
 click its track to move through loaded messages. Hover over the ticks on the
-left to preview a prompt and reply. Scroll over the ticks for finer control,
-then click to jump. The counter says **loaded** while older turns are still
-available. The percentage also refers to the loaded portion of the thread.
+left to preview a prompt, reply and turn number. Scroll over the ticks for
+finer control, then click to jump. The preview says **loaded** when more
+turns are available. The percentage also refers to the loaded portion of the thread.
 
-**Jump to beginning** fetches back to the first saved message. **Esc** stops
+Press **⌘Home** to load the first saved message. **Esc** stops
 the jump. **Retry history** retries a failed page. Click the down arrow in
 the bottom-right corner or press **⌘End** to follow new output again.
 

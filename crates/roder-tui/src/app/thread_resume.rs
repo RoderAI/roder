@@ -83,8 +83,16 @@ where
         self.active_turn_id = active_turn_id;
         self.last_completed_turn = last_completed_turn(&thread, &lifecycle);
         self.active_turn_timer = TurnTimer::default();
-        if self.active_turn_id.is_some() {
+        if let Some(active) = &self.active_turn_id {
+            let started = thread
+                .turns
+                .iter()
+                .flatten()
+                .find(|turn| turn.id == *active)
+                .and_then(|turn| turn.started_at)
+                .and_then(|time| time::OffsetDateTime::from_unix_timestamp(time).ok());
             self.start_active_turn_timer(Instant::now());
+            self.active_turn_timer.server_start = started;
         } else {
             self.progress.set(super::TerminalProgress::Idle);
         }
@@ -165,8 +173,12 @@ where
         if self.thread_title.is_none() {
             self.thread_title = title_from_thread(&thread);
         }
-        let mut seen = HashSet::new();
-        let items = take_unseen_items(thread.turns.unwrap_or_default(), &mut seen);
+        let mut seen = HashMap::new();
+        let items = take_unseen_items(
+            thread.turns.unwrap_or_default(),
+            self.active_turn_id.as_deref(),
+            &mut seen,
+        );
         let item_count = items.len();
         let (older_items, visible_items) = split_resume_items(items, self.provider != "pi");
         self.resume_history = ResumeHistoryState {
@@ -297,6 +309,7 @@ where
         self.resume_history.before = before;
         let batch = take_unseen_items(
             thread.turns.unwrap_or_default(),
+            thread.status.active_turn_id.as_deref(),
             &mut self.resume_history.seen,
         );
         self.resume_history.total_items += batch.len();
@@ -304,7 +317,7 @@ where
         Ok(())
     }
 
-    fn prepend_resume_batch(&mut self, batch: Vec<Item>) {
+    fn prepend_resume_batch(&mut self, batch: Vec<ResumeItem>) {
         if batch.is_empty() {
             return;
         }
@@ -324,9 +337,9 @@ where
         }
     }
 
-    fn replay_resume_items(&mut self, items: &[Item]) {
-        for item in items {
-            self.push_item(item);
+    fn replay_resume_items(&mut self, items: &[ResumeItem]) {
+        for saved in items {
+            self.push_item(saved);
         }
     }
 
@@ -339,8 +352,8 @@ where
         self.timeline.visual_height()
     }
 
-    fn push_item(&mut self, item: &Item) {
-        match item {
+    fn push_item(&mut self, saved: &ResumeItem) {
+        match &saved.item {
             Item::UserMessage { text, images, .. } => {
                 let display = super::file_context::display(text);
                 self.last_user_prompt = Some(PendingPrompt::with_images(
@@ -348,11 +361,15 @@ where
                     text.clone(),
                     images.clone(),
                 ));
-                self.timeline.restore_user(display, images);
+                self.timeline
+                    .restore_user(display, images, saved.turn.clone());
             }
             Item::AgentMessage { text, phase, .. } => {
-                self.timeline
-                    .push_assistant_delta_immediate(text, phase.clone());
+                self.timeline.restore_assistant(
+                    text.clone(),
+                    phase.clone(),
+                    saved.completed_reply.clone(),
+                );
             }
             Item::Reasoning {
                 content, summary, ..
@@ -424,4 +441,6 @@ where
 }
 
 use history::*;
-pub(super) use history::{read_thread, reasoning_blocks_text, routing_decision_summary};
+pub(super) use history::{
+    ResumeItem, SeenTurn, read_thread, reasoning_blocks_text, routing_decision_summary,
+};

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use roder_api::events::{
-    EventEnvelope, ReviewCompleted, ReviewFailed, ReviewStarted, RoderEvent, ThreadId, TurnId,
+    EventReceiver, ReviewCompleted, ReviewFailed, ReviewStarted, RoderEvent, ThreadId, TurnId,
 };
 use roder_api::inference::{InferenceEvent, InstructionBundle};
 use roder_api::review::{ReviewId, ReviewOutput, ReviewRequest, ReviewTarget};
@@ -87,7 +87,7 @@ struct StartedReview {
     handle: ReviewHandle,
     request: ReviewRequest,
     parent_thread_id: ThreadId,
-    events: broadcast::Receiver<EventEnvelope>,
+    events: EventReceiver,
 }
 
 impl Runtime {
@@ -366,7 +366,7 @@ impl Runtime {
 /// message deltas are only a fallback for providers that end a turn without
 /// one.
 async fn collect_final_answer(
-    events: &mut broadcast::Receiver<EventEnvelope>,
+    events: &mut EventReceiver,
     thread_id: &ThreadId,
     turn_id: &TurnId,
 ) -> anyhow::Result<String> {

@@ -24,7 +24,7 @@ impl Workspace {
             return true;
         }
         if key == "escape" && self.sidebar_peek.captures_escape() {
-            self.dismiss_peek(cx);
+            self.slide_peek_out(cx);
             return true;
         }
         if m.control && m.shift && key == "k" && self.switcher.is_none() {
@@ -35,7 +35,7 @@ impl Workspace {
             self.open_switcher(w, cx);
             return true;
         }
-        if m.platform && key == "b" {
+        if m.platform && key == "b" && !m.shift && !m.alt && !m.control {
             self.toggle_sidebar(w, cx);
             return true;
         }
@@ -50,6 +50,7 @@ impl Workspace {
         if self.compact_threads()
             && matches!(key, "escape" | "up" | "down" | "enter" | "space" | "tab")
             && !m.control
+            && !m.platform
         {
             self.compact_thread_key(k, w, cx);
             return true;
@@ -96,8 +97,26 @@ impl Workspace {
                         self.open_thread_row(tab.id, w, cx);
                     }
                 }
-                "d" if m.shift => self.toggle_active_thread_bookmark(cx),
-                "d" => self.toggle_bookmark(self.active_project_id(), cx),
+                "b" if m.shift && !m.alt && !m.control => {
+                    self.toggle_bookmark(self.active_project_id(), cx)
+                }
+                "b" if m.alt && !m.shift && !m.control => self.toggle_active_thread_bookmark(cx),
+                "d" if !m.alt && !m.control => {
+                    let direction = if m.shift {
+                        panes::Split::Down
+                    } else {
+                        panes::Split::Right
+                    };
+                    self.split_pane(direction, w, cx);
+                }
+                "enter" if m.shift && !m.alt && !m.control => {
+                    self.hide_compact_sidebar(w, cx);
+                    self.zoom_pane(w, cx);
+                }
+                "left" | "right" | "up" | "down" if m.control && !m.shift && !m.alt => {
+                    self.hide_compact_sidebar(w, cx);
+                    self.focus_pane(key, w, cx);
+                }
                 "w" if m.shift => self.close_project(self.active_project_id(), w, cx),
                 "w" => {
                     self.remove(self.active);
@@ -106,11 +125,13 @@ impl Workspace {
                 }
                 "[" | "]" | "{" | "}" => {
                     let step = if matches!(key, "[" | "{") { -1 } else { 1 };
-                    if m.alt && m.shift {
+                    // macOS GPUI folds Shift into punctuation, yielding braces.
+                    let thread = m.shift || matches!(key, "{" | "}");
+                    if m.alt && thread {
                         self.move_active_thread(step, cx);
                     } else if m.alt {
                         self.move_active_project(step, cx);
-                    } else if m.shift || matches!(key, "{" | "}") {
+                    } else if thread {
                         self.adjacent_thread(step, w, cx);
                     } else {
                         self.adjacent(step, w, cx);
@@ -162,8 +183,11 @@ impl Workspace {
                     self.send(NativeInput::SelectComposer);
                     return;
                 }
-                "c" if let Some(text) =
-                    self.editor().and_then(|f| self.selection.copy(&f.messages)) =>
+                "c" if let Some(text) = self.editor().and_then(|f| {
+                    let tab = self.tabs.iter().find(|t| t.id == self.active)?;
+                    self.selection
+                        .copy(&f.messages, |i| tab.history.visible_index(i).is_some())
+                }) =>
                 {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     return;
