@@ -37,11 +37,16 @@ impl Command {
 
     fn caption(self, bookmarked: bool) -> (&'static str, &'static str) {
         match self {
-            Self::Bookmark if bookmarked => ("Remove Bookmark", "⌘D"),
-            Self::Bookmark => ("Bookmark", "⌘D"),
-            Self::Left => ("Move Tab Left", "⌥⌘["),
-            Self::Right => ("Move Tab Right", "⌥⌘]"),
-            Self::Close => ("Close Tab", "⇧⌘W"),
+            Self::Bookmark if bookmarked => {
+                ("Remove Bookmark", crate::input::shortcut("⌘D", "Ctrl+D"))
+            }
+            Self::Bookmark => ("Bookmark", crate::input::shortcut("⌘D", "Ctrl+D")),
+            Self::Left => ("Move Tab Left", crate::input::shortcut("⌥⌘[", "Alt+Ctrl+[")),
+            Self::Right => (
+                "Move Tab Right",
+                crate::input::shortcut("⌥⌘]", "Alt+Ctrl+]"),
+            ),
+            Self::Close => ("Close Tab", crate::input::shortcut("⇧⌘W", "Shift+Ctrl+W")),
         }
     }
 
@@ -149,7 +154,7 @@ impl Workspace {
                 if app.project_menu.is_none() {
                     return;
                 }
-                if m.platform && (matches!(key, "q" | "o" | "k") || (m.shift && key == "f")) {
+                if m.secondary(cx) && (matches!(key, "q" | "o" | "k") || (m.shift && key == "f")) {
                     app.project_menu = None;
                     cx.notify();
                     return;
@@ -161,14 +166,16 @@ impl Workspace {
                     }
                     "enter" | "space" => app.run_project_action(open.id, open.selected, w, cx),
                     // The menu may belong to a background project. Keep its shortcuts local.
-                    "d" if m.platform => app.run_project_action(open.id, Command::Bookmark, w, cx),
-                    "w" if m.platform && m.shift => {
+                    "d" if m.secondary(cx) => {
+                        app.run_project_action(open.id, Command::Bookmark, w, cx)
+                    }
+                    "w" if m.secondary(cx) && m.shift => {
                         app.run_project_action(open.id, Command::Close, w, cx)
                     }
-                    "[" if m.platform && m.alt => {
+                    "[" if m.secondary(cx) && m.alt => {
                         app.run_project_action(open.id, Command::Left, w, cx)
                     }
-                    "]" if m.platform && m.alt => {
+                    "]" if m.secondary(cx) && m.alt => {
                         app.run_project_action(open.id, Command::Right, w, cx)
                     }
                     "escape" => {

@@ -1,4 +1,4 @@
-"""Build a macOS application bundle from an already compiled roder-gpui binary."""
+"""Build a macOS or Linux application bundle from an already compiled roder-gpui binary."""
 import argparse
 import gzip
 import hashlib
@@ -26,13 +26,14 @@ def pack_servers(servers, directory):
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def package(binary, bundle, servers):
+def package(binary, bundle, servers, linux):
     root = Path(__file__).resolve().parents[1]
-    version = tomllib.loads((root / "crates/roder-gpui/Cargo.toml").read_text())["package"]["version"]
-    contents = bundle / "Contents"
-    for directory in ("MacOS", "Resources"):
-        (contents / directory).mkdir(parents=True, exist_ok=True)
-    shutil.copy2(binary, contents / "MacOS/roder-gpui")
+    contents = bundle if linux else bundle / "Contents"
+    executable = contents / ("bin" if linux else "MacOS") / "roder-gpui"
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    (contents / "Resources").mkdir(exist_ok=True)
+    shutil.copy2(binary, executable)
+    executable.chmod(0o755)
     shutil.copyfile(root / "crates/roder-gpui/assets/models/LICENSE",
                     contents / "Resources/Lobe-Icons-LICENSE.txt")
     themes = contents / "Resources/themes"
@@ -40,6 +41,10 @@ def package(binary, bundle, servers):
     for stylesheet in (root / "themes").glob("*.css"):
         shutil.copyfile(stylesheet, themes / stylesheet.name)
     pack_servers(servers, contents / "Resources/flash-servers")
+    if linux:
+        return
+
+    version = tomllib.loads((root / "crates/roder-gpui/Cargo.toml").read_text())["package"]["version"]
     with (contents / "Info.plist").open("wb") as file:
         plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder Flash", CFBundleDisplayName="Roder Flash",
                            CFBundleExecutable="roder-gpui", CFBundlePackageType="APPL",
@@ -63,14 +68,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("--linux", action="store_true", help="Stage a Linux distribution")
     parser.add_argument("--server", action="append", default=[], metavar="PLATFORM=CLI",
                         help="Include an SSH server built for linux/macos and aarch64/x86_64")
     options = parser.parse_args()
     native = "macos-aarch64" if platform.machine() == "arm64" else "macos-x86_64"
-    servers = {native: options.binary.with_name("roder")}
+    servers = {} if options.linux else {native: options.binary.with_name("roder")}
     for argument in options.server:
         target, separator, filename = argument.partition("=")
         if not separator or target not in {"macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"}:
             parser.error("expected PLATFORM=CLI, for example linux-x86_64=target/x86_64-unknown-linux-gnu/release/roder")
         servers[target] = Path(filename)
-    package(options.binary, options.bundle, servers)
+    if not servers:
+        parser.error("Provide at least one --server for Linux")
+    package(options.binary, options.bundle, servers, options.linux)

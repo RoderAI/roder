@@ -163,7 +163,10 @@ impl Render for Workspace {
                         .bg(colors.panel)
                         .text_size(px(crate::typography::UI))
                         .text_color(colors.ink)
-                        .child("⌃A   C  New thread    N  Next project    P  Previous"),
+                        .child(crate::input::shortcut(
+                            "⌃A   C  New thread    N  Next project    P  Previous",
+                            "Ctrl+Shift+A   C  New thread    N  Next project    P  Previous",
+                        )),
                 )
             })
             .children(picker.filter(|_| !modal_threads))
@@ -182,11 +185,11 @@ impl Render for Workspace {
             .bottom(px(70.))
             .w(px(12.))
             .h(px(24.));
-        let command_held = window.modifiers().platform;
+        let command_held = window.modifiers().secondary(cx);
         div()
             .id("workspace")
             .on_modifiers_changed(cx.listener(move |_, event: &ModifiersChangedEvent, _, cx| {
-                if event.modifiers.platform != command_held {
+                if event.modifiers.secondary(cx) != command_held {
                     cx.notify();
                 }
             }))

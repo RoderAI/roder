@@ -272,18 +272,21 @@ jobs:
       sha256: ${{ steps.sign.outputs.sha256 }}
     steps:
       - *checkout-release
-      - uses: actions/download-artifact@v4
+      - &flash-cli-archives
+        uses: actions/download-artifact@v4
         with:
           pattern: roder-*-release
           path: components
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - &flash-mac-components
+        uses: actions/download-artifact@v4
         with:
           pattern: flash-*-apple-darwin
           path: components
           merge-multiple: true
 
-      - name: Bundle all four SSH servers from this release
+      - &flash-extract
+        name: Extract verified SSH servers
         shell: bash
         run: |
           set -euo pipefail
@@ -298,7 +301,9 @@ jobs:
           PYTHON
           # upload-artifact does not preserve executable permissions.
           chmod 755 components/roder-gpui
-          python3 scripts/package-gpui-macos.py components/roder-gpui "$RUNNER_TEMP/Roder Flash.app" \
+      - name: Bundle all four SSH servers
+        run: |
+          python3 scripts/package-gpui.py components/roder-gpui "$RUNNER_TEMP/Roder Flash.app" \
             --server macos-aarch64=components/aarch64-apple-darwin \
             --server macos-x86_64=components/roder \
             --server linux-aarch64=components/aarch64-unknown-linux-gnu \
@@ -358,6 +363,82 @@ jobs:
           name: flash-notarized
           path: dist/release/Roder-Flash-aarch64-apple-darwin.zip
           if-no-files-found: error
+
+  linux-flash:
+    name: Build and test Flash on Linux
+    needs: [release, release-binaries, build-flash]
+    if: needs.release.outputs.flash_changed == 'true'
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    steps:
+      - *checkout-release
+      - *install-rust
+      - name: Install Linux build and desktop test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip openbox imagemagick dbus-x11
+      - run: cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
+      - *flash-cli-archives
+      - *flash-mac-components
+      - *flash-extract
+      - name: Package Flash and test the extracted application
+        run: |
+          python3 scripts/package-gpui.py "target/${{ matrix.target }}/release/roder-gpui" Roder-Flash --linux \
+            --server macos-aarch64=components/aarch64-apple-darwin \
+            --server macos-x86_64=components/roder \
+            --server linux-aarch64=components/aarch64-unknown-linux-gnu \
+            --server linux-x86_64=components/x86_64-unknown-linux-gnu
+          archive="Roder-Flash-${{ matrix.target }}.tar.gz"
+          tar -czf "$archive" Roder-Flash
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- bash -c '
+            openbox &
+            python3 e2e/gpui_linux.py "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" screenshots'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-screenshots-${{ matrix.target }}
+          path: screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-flash-${{ matrix.target }}
+          path: Roder-Flash-*.tar.gz
+          if-no-files-found: error
+
+  upload-linux-flash:
+    name: Publish Linux Flash archives
+    needs: [release, linux-flash]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-flash-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          FLASH_VERSION: ${{ needs.release.outputs.flash_version }}
+          RELEASE_SHA: ${{ inputs.release_sha || github.event.pull_request.merge_commit_sha }}
+        run: |
+          tag="roder-gpui/v$FLASH_VERSION"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
+          assets="$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
+          for archive in Roder-Flash-*.tar.gz; do
+            if ! grep -Fxq "$archive" <<< "$assets"; then
+              gh release upload "$tag" "$archive"
+            fi
+          done
 
   upload-flash:
     name: Publish Flash update

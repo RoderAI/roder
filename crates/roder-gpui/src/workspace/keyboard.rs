@@ -27,11 +27,20 @@ impl Workspace {
             self.dismiss_peek(cx);
             return true;
         }
-        if m.platform && key == "k" {
+        if !cfg!(target_os = "macos")
+            && m.control
+            && m.shift
+            && key == "k"
+            && self.switcher.is_none()
+        {
+            self.send(NativeInput::Commands);
+            return true;
+        }
+        if m.secondary(cx) && key == "k" {
             self.open_switcher(w, cx);
             return true;
         }
-        if m.platform && key == "b" {
+        if m.secondary(cx) && key == "b" {
             self.toggle_sidebar(w, cx);
             return true;
         }
@@ -65,7 +74,7 @@ impl Workspace {
                 "c" => self.new_tab(w, cx),
                 _ => return false,
             }
-        } else if m.control && key == "a" {
+        } else if m.control && key == "a" && (cfg!(target_os = "macos") || m.shift) {
             let start = std::time::Instant::now();
             self.prefix = Some(start);
             cx.notify();
@@ -81,7 +90,7 @@ impl Workspace {
             .detach();
         } else if m.control && key == "tab" {
             self.adjacent(if m.shift { -1 } else { 1 }, w, cx);
-        } else if m.platform {
+        } else if m.secondary(cx) {
             match key {
                 "t" => {
                     self.hide_compact_sidebar(w, cx);
@@ -151,7 +160,7 @@ impl Workspace {
             w.prevent_default();
             return;
         }
-        if k.modifiers.platform {
+        if k.modifiers.secondary(cx) {
             match k.key.as_str() {
                 "a" => {
                     self.selection.clear();

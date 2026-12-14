@@ -27,6 +27,7 @@ pub(crate) fn install(cx: &mut App) {
         ]);
     } else {
         cx.bind_keys([
+            KeyBinding::new("ctrl-q", Quit, None),
             KeyBinding::new("ctrl-o", OpenFolder, None),
             KeyBinding::new("ctrl-shift-f", ToggleFps, None),
         ]);

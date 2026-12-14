@@ -157,7 +157,7 @@ impl Browser {
 
     fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        let cmd = k.modifiers.platform;
+        let cmd = k.modifiers.secondary(cx);
         match k.key.as_str() {
             "escape" => w.remove_window(),
             "w" if cmd => w.remove_window(),
@@ -262,7 +262,11 @@ impl Render for Browser {
         let c = self.colors;
         let files = self.purpose == Purpose::Attachments;
         let description = match self.selected.as_slice() {
-            [] => "Paste a path with ⌘V or drop it here".to_owned(),
+            [] => crate::input::shortcut(
+                "Paste a path with ⌘V or drop it here",
+                "Paste a path with Ctrl+V or drop it here",
+            )
+            .to_owned(),
             [path] => path.display().to_string(),
             paths => format!("{} selected", paths.len()),
         };
@@ -297,8 +301,14 @@ impl Render for Browser {
                     .items_center()
                     .gap_1()
                     .child(
-                        button("parent", Icon::Up, "Parent folder", "Parent folder  ⌘↑", c)
-                            .on_click(cx.listener(|app, _, _, cx| app.up(cx))),
+                        button(
+                            "parent",
+                            Icon::Up,
+                            "Parent folder",
+                            crate::input::shortcut("Parent folder  ⌘↑", "Parent folder  Ctrl+↑"),
+                            c,
+                        )
+                        .on_click(cx.listener(|app, _, _, cx| app.up(cx))),
                     )
                     .child(
                         control("home", "Home").on_click(cx.listener(|app, _, _, cx| {

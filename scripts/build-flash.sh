@@ -29,7 +29,7 @@ mkdir -p bin
 stage=$(mktemp -d "bin/.flash-build.XXXXXXXX")
 bundle='Roder Flash.app'
 trap 'rm -rf "$stage"' EXIT
-"$python" scripts/package-gpui-macos.py "$target_dir/debug/roder-gpui" "$stage/$bundle" \
+"$python" scripts/package-gpui.py "$target_dir/debug/roder-gpui" "$stage/$bundle" \
     --server "macos-$other_arch=$target_dir/$other_mac/debug/roder" \
     --server "linux-aarch64=$target_dir/$linux_arm/debug/roder" \
     --server "linux-x86_64=$target_dir/$linux_intel/debug/roder"

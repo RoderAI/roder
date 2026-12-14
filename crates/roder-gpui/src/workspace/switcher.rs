@@ -366,8 +366,8 @@ impl Workspace {
                     self.choose(choice.clone(), w, cx);
                 }
             }
-            "a" if k.modifiers.platform => s.selection = 0..s.query.len(),
-            "v" if k.modifiers.platform => {
+            "a" if k.modifiers.secondary(cx) => s.selection = 0..s.query.len(),
+            "v" if k.modifiers.secondary(cx) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
                     s.replace(None, &text);
                 }
@@ -427,13 +427,21 @@ impl Switcher {
                 return;
             }
             if "open folder".contains(q) {
-                rows.push((Choice::Folder, "Open Folder".into(), "⌘O".into()));
+                rows.push((
+                    Choice::Folder,
+                    "Open Folder".into(),
+                    crate::input::shortcut("⌘O", "Ctrl+O").into(),
+                ));
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
             }
             if "commands".starts_with(q) {
-                rows.push((Choice::Commands, "Commands".into(), "⌃K".into()));
+                rows.push((
+                    Choice::Commands,
+                    "Commands".into(),
+                    crate::input::shortcut("⌃K", "Ctrl+Shift+K").into(),
+                ));
             }
             if "browse threads".starts_with(q) {
                 rows.push((Choice::Browse, "Browse threads".into(), "›".into()));
