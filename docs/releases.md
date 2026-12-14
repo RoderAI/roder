@@ -299,3 +299,14 @@ components without publishing a CLI update to GitHub, npm or Homebrew.
 When both versions change, the CLI publishes as soon as its three archives
 are ready. Flash builds its GPUI app and Intel Mac server separately, so a
 Flash build or notarization failure does not delay CLI publication.
+
+## Linux runners
+
+Use `boxduty-8x` for Linux x64 jobs that run directly on the host. The runner
+includes GitHub CLI and Python. It has no local Docker daemon or passwordless
+root access. Keep these jobs on GitHub-hosted runners:
+
+- Native ARM64 jobs, since the BoxDuty pool is x64.
+- Both Linux archive builds, which run in the pinned Ubuntu 22.04 container.
+- [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), which requires a hosted runner.
+- Pull requests from forks, which must stay outside the repository's runner pool.

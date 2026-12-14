@@ -19,7 +19,7 @@ on:
 jobs:
   release:
     name: Tag and publish GitHub releases
-    runs-on: ubuntu-latest
+    runs-on: boxduty-8x
     if: >-
       github.repository_owner == 'RoderAI' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -102,6 +102,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The pinned GLIBC 2.35 build requires Docker and native Linux hosts.
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
@@ -363,7 +364,7 @@ jobs:
     name: Publish Flash update
     needs: [release, package-flash]
     if: needs.release.outputs.flash_changed == 'true'
-    runs-on: ubuntu-latest
+    runs-on: boxduty-8x
     permissions:
       contents: write
     steps:
@@ -399,7 +400,7 @@ jobs:
 
   upload-release-binaries:
     name: Upload CLI release binaries
-    runs-on: ubuntu-latest
+    runs-on: boxduty-8x
     needs: [release, release-binaries]
     if: needs.release.outputs.cli_changed == 'true'
     permissions:
@@ -424,7 +425,7 @@ jobs:
 
   homebrew:
     name: Update Homebrew tap
-    runs-on: ubuntu-latest
+    runs-on: boxduty-8x
     needs: [release, upload-release-binaries]
     # Runs in the same workflow as `knope release` (so it is not blocked by the
     # GITHUB_TOKEN "no chained workflow" rule) and syncs RoderAI/homebrew-tap to
