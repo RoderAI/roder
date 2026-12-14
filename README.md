@@ -4,7 +4,7 @@ Roder is a coding agent you can run in your terminal and a Rust runtime you can 
 
 Roder is in alpha. The protocol and extension APIs can change between releases.
 
-[Roder Flash](crates/roder-gpui/README.md) is the native GPUI workspace. Run `roder flash` in your project with Roder Flash.app or `roder-gpui` installed. Its app-server keeps running when you close the window.
+[Roder Flash](crates/roder-gpui/README.md) is the native GPUI workspace. Run `roder flash` in your project with Roder Flash.app or `roder-flash` installed. Its app-server keeps running when you close the window.
 
 ## Quick start
 
@@ -68,7 +68,7 @@ first build populates its own cache. Use `make install` for a release build.
 On Ubuntu 24.04+ or Debian 13+, [download the Flash .deb](https://roder.sh/flash/#linux) for your CPU. In the download folder, run `sudo apt install ./roder-flash_*_$(dpkg --print-architecture).deb` and open **Roder Flash** from the app menu.
 
 On Linux, run `make flash` to build the native workspace and CLI. Launch
-`target/debug/roder flash` in an X11 or Wayland session. See the [Linux setup](crates/roder-gpui/README.md#linux).
+`target/debug/roder-flash` or `target/debug/roder flash` in an X11 or Wayland session. See the [Linux setup](crates/roder-gpui/README.md#linux).
 
 On macOS, run `make flash` to build the signed local app bundle with SSH helpers
 for Mac and Linux on ARM64 and x86-64. Install mise and the Xcode command line

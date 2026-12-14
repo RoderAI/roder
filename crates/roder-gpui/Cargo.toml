@@ -7,6 +7,10 @@ repository.workspace = true
 readme = "README.md"
 description = "Roder Flash, the native GPUI workspace for Roder threads"
 
+[[bin]]
+name = "roder-flash"
+path = "src/main.rs"
+
 [dependencies]
 roder-a2ui.workspace = true
 image.workspace = true

@@ -1,4 +1,4 @@
-"""Build a macOS or Linux application bundle from an already compiled roder-gpui binary."""
+"""Build a macOS or Linux application bundle from an already compiled roder-flash binary."""
 import argparse
 import gzip
 import hashlib
@@ -29,7 +29,7 @@ def pack_servers(servers, directory):
 def package(binary, bundle, servers, linux):
     root = Path(__file__).resolve().parents[1]
     contents = bundle if linux else bundle / "Contents"
-    executable = contents / ("bin" if linux else "MacOS") / "roder-gpui"
+    executable = contents / ("bin/roder-flash" if linux else "MacOS/roder-gpui")
     executable.parent.mkdir(parents=True, exist_ok=True)
     (contents / "Resources").mkdir(exist_ok=True)
     shutil.copy2(binary, executable)

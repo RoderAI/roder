@@ -245,21 +245,23 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             package: roder-gpui
+            binary: roder-flash
           - target: x86_64-apple-darwin
             package: roder
+            binary: roder
             sign_mac_cli: true
     steps:
       - *checkout-release
       - *install-rust
       - name: Build Flash app or Intel SSH server
-        run: cargo build --locked --release -p "${{ matrix.package }}" --bin "${{ matrix.package }}" --target "${{ matrix.target }}"
+        run: cargo build --locked --release -p "${{ matrix.package }}" --bin "${{ matrix.binary }}" --target "${{ matrix.target }}"
       - *install-quill
       - *sign-mac-cli
       - name: Stage Flash component
         uses: actions/upload-artifact@v4
         with:
           name: flash-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/${{ matrix.package }}
+          path: target/${{ matrix.target }}/release/${{ matrix.binary }}
           if-no-files-found: error
 
   package-flash:
@@ -301,10 +303,10 @@ jobs:
               extract_binary(src, target, src / target, cli_version(), commit)
           PYTHON
           # upload-artifact does not preserve executable permissions.
-          chmod 755 components/roder-gpui
+          chmod 755 components/roder-flash
       - name: Bundle all four SSH servers
         run: |
-          python3 scripts/package-gpui.py components/roder-gpui "$RUNNER_TEMP/Roder Flash.app" \
+          python3 scripts/package-gpui.py components/roder-flash "$RUNNER_TEMP/Roder Flash.app" \
             --server macos-aarch64=components/aarch64-apple-darwin \
             --server macos-x86_64=components/roder \
             --server linux-aarch64=components/aarch64-unknown-linux-gnu \
@@ -395,7 +397,7 @@ jobs:
         env:
           FLASH_VERSION: ${{ needs.release.outputs.flash_version }}
         run: |
-          python3 scripts/package-gpui.py "target/${{ matrix.target }}/release/roder-gpui" Roder-Flash --linux \
+          python3 scripts/package-gpui.py "target/${{ matrix.target }}/release/roder-flash" Roder-Flash --linux \
             --server macos-aarch64=components/aarch64-apple-darwin \
             --server macos-x86_64=components/roder \
             --server linux-aarch64=components/aarch64-unknown-linux-gnu \
@@ -406,11 +408,13 @@ jobs:
           scripts/package-flash-deb.sh Roder-Flash "$FLASH_VERSION"
           sudo apt-get install -y "./roder-flash_${FLASH_VERSION}_$(dpkg --print-architecture).deb"
           desktop-file-validate /usr/share/applications/sh.roder.workspace.desktop
-          cmp "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" /usr/bin/roder-gpui
+          roder-flash --version | grep -Fx "roder-flash $FLASH_VERSION"
+          roder-flash --help
+          cmp "$RUNNER_TEMP/Roder-Flash/bin/roder-flash" /usr/bin/roder-flash
           diff -qr "$RUNNER_TEMP/Roder-Flash/Resources" /usr/lib/roder-flash/Resources
           xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- bash <<'TEST'
             openbox &
-            python3 e2e/gpui_linux.py "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" screenshots --wayland --cli "components/${{ matrix.target }}"
+            python3 e2e/gpui_linux.py "$RUNNER_TEMP/Roder-Flash/bin/roder-flash" screenshots --wayland --cli "components/${{ matrix.target }}"
           TEST
       - uses: actions/upload-artifact@v4
         if: always()

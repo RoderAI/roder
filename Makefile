@@ -101,8 +101,8 @@ build: ensure-sccache prune-incremental
 # Package the local macOS GUI with app-servers for all supported SSH hosts.
 flash:
 ifeq ($(shell uname -s),Linux)
-	$(CARGO) build --locked --target-dir "$(CARGO_TARGET_DIR)" -p roder-gpui --bin roder-gpui -p roder --bin roder
-	@echo "Run $(CARGO_DEBUG_BIN) flash from your project"
+	$(CARGO) build --locked --target-dir "$(CARGO_TARGET_DIR)" -p roder-gpui --bin roder-flash -p roder --bin roder
+	@echo "Run $(CARGO_TARGET_DIR)/debug/roder-flash or $(CARGO_DEBUG_BIN) flash from your project"
 else
 	@test "$$(uname -s)" = Darwin || { echo 'make flash requires macOS' >&2; exit 1; }
 	python3 -B scripts/test_finish_flash_build.py
