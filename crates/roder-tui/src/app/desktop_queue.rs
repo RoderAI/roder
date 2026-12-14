@@ -277,7 +277,22 @@ impl<C: AppClient> TuiApp<C> {
         };
         let params = serde_json::json!({"action":method,"threadId":self.focused_thread_id(),"id":id,"turnId":self.active_turn_id});
         match self.desktop_queue_call::<Vec<TurnInputItem>>(params).await {
-            Ok(_) => {
+            Ok(input) => {
+                // The daemon has already sent the steer. Unlike a queued start,
+                // it won't produce a new turn-start notification for display.
+                if method == "steer"
+                    && let Some((_, display)) = self.desktop_queue.rows.iter().find(|r| r.0 == id)
+                {
+                    self.timeline
+                        .push_prompt(format!("steer: {display}"), NativePrompt::Steer);
+                    let images = input.iter().filter_map(|part| {
+                        self.desktop_queue
+                            .images
+                            .materialize(part.image_url.as_deref()?)
+                    });
+                    self.timeline.attach_images_to_last_item(images);
+                    self.thread_message_count = self.thread_message_count.saturating_add(1);
+                }
                 self.desktop_queue.rows.retain(|r| r.0 != id);
                 self.desktop_queue.previews.remove(&id);
             }

@@ -117,6 +117,15 @@ impl Workspace {
                     };
                     self.split_pane(direction, w, cx);
                 }
+                "enter" if m.platform && !m.shift && !m.alt && !m.control => {
+                    if self.compact_threads() || self.composition.is_some() {
+                        return false;
+                    }
+                    let Some(turn) = self.editor().and_then(|f| f.active_turn.clone()) else {
+                        return false;
+                    };
+                    self.send(NativeInput::SteerComposer(turn));
+                }
                 "enter" if m.shift && !m.alt && !pane_modifier => {
                     self.hide_compact_sidebar(w, cx);
                     self.zoom_pane(w, cx);

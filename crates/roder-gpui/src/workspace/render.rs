@@ -24,7 +24,15 @@ impl Render for Workspace {
         let project_id = self.active_project_id();
         let current = self.projects.iter().find(|p| p.id == project_id);
         let tab = self.tabs.iter().find(|t| t.id == self.active);
-        let colors = crate::theme::ChromeColors::new(tab.and_then(|t| t.frame.as_deref()));
+        // A new controller has no frame yet. Borrow only the appearance of a
+        // sibling, never its composer, focus or transcript.
+        let appearance = tab.and_then(|t| t.frame.as_deref()).or_else(|| {
+            self.tabs
+                .iter()
+                .filter(|t| t.project_id == project_id && self.pane_visible(t.id))
+                .find_map(|t| t.frame.as_deref())
+        });
+        let colors = crate::theme::ChromeColors::new(appearance);
         let field_focused = tab.and_then(|t| t.frame.as_ref()).is_some_and(|f| {
             f.composer_picker() != Some("effort")
                 && f.panel.as_ref().is_none_or(|p| p.field.is_some())
@@ -48,7 +56,7 @@ impl Render for Workspace {
             )
         });
         let conversation = if let Some(p) = current {
-            self.pane_grid(p, &sidebar, peek.is_some(), &view_focus, window, cx)
+            self.pane_grid(p, &sidebar, &view_focus, colors, window, cx)
         } else {
             window.remove_window();
             div()
@@ -58,8 +66,8 @@ impl Render for Workspace {
             .map(|p| self.thread_pane(p, &sidebar, colors, cx));
         let mut body = div()
             .relative()
-            .bg(rgb(tab
-                .and_then(|t| t.frame.as_ref()?.background)
+            .bg(rgb(appearance
+                .and_then(|f| f.background)
                 .map_or(GROUND, |color| crate::theme::color(color, GROUND))))
             .flex()
             .flex_1()

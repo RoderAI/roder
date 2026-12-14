@@ -1,4 +1,5 @@
 mod activity;
+mod composer_motion;
 mod history;
 mod mentions;
 pub(crate) mod progress;
@@ -228,15 +229,17 @@ pub(crate) fn conversation(
                 }),
         );
     }
-    if viewport.active {
+    let reveal = composer_motion::Reveal::for_pane(&viewport, window, cx);
+    if viewport.active || reveal.amount > 0. {
         let mut input = div()
             .id("composer")
             .on_drop(cx.listener(move |app, path: &std::path::PathBuf, _, _| {
                 app.send_to(tab, NativeInput::AttachFiles(vec![path.clone()]));
             }))
-            .when(s.palette.is_none() && s.panel.is_none(), |d| {
-                d.track_focus(focus)
-            })
+            .when(
+                viewport.active && s.palette.is_none() && s.panel.is_none(),
+                |d| d.track_focus(focus),
+            )
             .role(Role::TextInput)
             .aria_label("Message")
             .on_click(cx.listener(move |app, _, w, cx| app.focus_composer(tab, w, cx)))
@@ -304,7 +307,10 @@ pub(crate) fn conversation(
                 ])
             }))
             .when(
-                !s.mentions.is_empty() && editor.composition.is_none() && editor.switcher.is_none(),
+                viewport.active
+                    && !s.mentions.is_empty()
+                    && editor.composition.is_none()
+                    && editor.switcher.is_none(),
                 |d| {
                     d.child(mentions::popup(
                         frame.clone(),
@@ -321,19 +327,7 @@ pub(crate) fn conversation(
             queue::stack(frame.clone(), composer, colors, &viewport, window, cx)
         };
 
-        footer = if viewport.split {
-            let reveal = Animation::new(std::time::Duration::from_millis(220))
-                .with_easing(|t| 1. - (1. - t).powi(3));
-            footer.child(
-                composer
-                    .relative()
-                    .with_animation("pane-composer", reveal, |d, t| {
-                        d.opacity(t).top(px(16. * (1. - t)))
-                    }),
-            )
-        } else {
-            footer.child(composer)
-        };
+        footer = footer.child(reveal.wrap(composer, viewport.active));
     }
 
     div()

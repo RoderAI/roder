@@ -9,12 +9,13 @@ impl Workspace {
         &self,
         project: &Project,
         sidebar: &sidebar::Sidebar,
-        peek: bool,
         focus: &FocusHandle,
+        chrome: ChromeColors,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let size = window.viewport_size();
+        let peek = self.can_peek();
         let left = if sidebar.overlay {
             px(0.)
         } else {
@@ -46,7 +47,10 @@ impl Workspace {
             };
             let active = self.active == id;
             let handle = peek && rect.x == 0. && rect.y == 0.;
-            let colors = ChromeColors::new(tab.frame.as_deref());
+            let colors = tab
+                .frame
+                .as_deref()
+                .map_or(chrome, |f| ChromeColors::new(Some(f)));
             let border = if split { 1. } else { 0. };
             let header = if split { HEADER } else { 0. };
             let view = window.with_id(("pane-view", id), |window| {
@@ -122,15 +126,9 @@ impl Workspace {
                 });
             grid = grid.child(pane);
         }
-        let colors = ChromeColors::new(
-            self.tabs
-                .iter()
-                .find(|t| t.id == self.active)
-                .and_then(|t| t.frame.as_deref()),
-        );
-        let grid = self.with_dividers(grid, dividers, area, colors, cx);
+        let grid = self.with_dividers(grid, dividers, area, chrome, cx);
         if self.moving_pane.is_some() && split && !project.zoomed {
-            grid.child(self.swap_overlay(panes, area, colors, cx))
+            grid.child(self.swap_overlay(panes, area, chrome, cx))
         } else {
             grid
         }
@@ -161,6 +159,10 @@ impl Workspace {
                 .into_any_element();
         }
         let Some(f) = &tab.frame else {
+            // The split header already shows the loading state.
+            if viewport.split {
+                return div().into_any_element();
+            }
             return div().p_4().child("Opening thread…").into_any_element();
         };
         if f.panel.as_ref().is_some_and(|p| !p.confirmation) {
