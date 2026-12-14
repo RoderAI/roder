@@ -1,14 +1,108 @@
 name: Windows Flash
-
 on:
   workflow_dispatch:
-
 permissions:
+  actions: read
   contents: read
-
 jobs:
-  portable:
+  ssh-servers:
+    name: SSH server (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            container: ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            container: ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            container: ''
+          - runner: macos-26
+            target: x86_64-apple-darwin
+            container: ''
+    steps:
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl git python3 binutils clang cmake lld pkg-config
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Rust for the target
+        shell: bash
+        env:
+          SERVER_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup target add "$SERVER_TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: store-ssh-${{ matrix.target }}
+          cache-on-failure: true
+      - name: Build locked release server
+        shell: bash
+        env:
+          SERVER_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p roder --bin roder --target "$SERVER_TARGET"
+          case "$SERVER_TARGET" in
+            *-linux-gnu)
+              python3 scripts/verify-linux-release.py "target/$SERVER_TARGET/release/roder" "$SERVER_TARGET"
+              ;;
+            *-apple-darwin)
+              file "target/$SERVER_TARGET/release/roder"
+              ;;
+          esac
+      - name: Install the release signing tool
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL https://raw.githubusercontent.com/anchore/quill/main/install.sh | sh -s -- -b "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Sign and notarize macOS SSH server
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          SERVER_TARGET: ${{ matrix.target }}
+          QUILL_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          QUILL_SIGN_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          QUILL_NOTARY_KEY: ${{ secrets.APPLE_NOTARIZE_KEY_BASE64 }}
+          QUILL_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARIZE_KEY_ID }}
+          QUILL_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARIZE_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          binary="target/$SERVER_TARGET/release/roder"
+          if codesign -dvv "$binary" >/dev/null 2>&1; then
+            codesign --remove-signature "$binary"
+          fi
+          quill sign-and-notarize --entitlements .github/roder-darwin-signing-entitlements.plist "$binary"
+          codesign --verify --strict "$binary"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flash-ssh-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/roder
+          if-no-files-found: error
+
+  store:
+    name: Assemble and test the full Flash MSIX
+    needs: ssh-servers
     runs-on: windows-2025
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,26 +110,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - run: cargo build --locked --release -p roder-gpui --bin roder-flash
-      - run: python scripts/package-gpui.py target/release/roder-flash.exe Roder-Flash-preview.zip --windows
-      - run: python scripts/test_flash_windows.py Roder-Flash-preview.zip
-      - uses: ./.github/actions/flash-installer
-        with:
-          archive: Roder-Flash-preview.zip
-      - name: Build Microsoft Store package
-        run: python scripts/windows/build-store-msix.py Roder-Flash-preview.zip Roder-Flash-Store-x64.msix
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Windows-Flash-Store-preview
-          path: Roder-Flash-Store-x64.msix
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: Windows-Flash-preview
-          path: |
-            Roder-Flash-preview.zip
-            Roder-Flash-Setup-x64.exe
-            Roder-Flash-Setup-x64.exe.sha256
+          run-id: 49401818161
+          github-token: ${{ github.token }}
+          path: existing
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: flash-ssh-*
+          path: servers
+      - name: Bundle and verify all four SSH servers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m zipfile -e existing/Roder-Flash-preview.zip existing
+          python scripts/package-gpui.py existing/Roder-Flash/bin/roder-flash.exe Roder-Flash-full.zip --windows \
+            --server macos-aarch64=servers/flash-ssh-aarch64-apple-darwin/roder \
+            --server macos-x86_64=servers/flash-ssh-x86_64-apple-darwin/roder \
+            --server linux-aarch64=servers/flash-ssh-aarch64-unknown-linux-gnu/roder \
+            --server linux-x86_64=servers/flash-ssh-x86_64-unknown-linux-gnu/roder
+          python scripts/test_flash_windows.py Roder-Flash-full.zip
+          python scripts/windows/build-store-msix.py Roder-Flash-full.zip Roder-Flash-Store-x64.msix
+          python scripts/verify-store-servers.py Roder-Flash-Store-x64.msix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Roder-Flash-Store-x64-full
+          path: Roder-Flash-Store-x64.msix
+          if-no-files-found: error
