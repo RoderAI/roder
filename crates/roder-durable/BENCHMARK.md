@@ -3,6 +3,70 @@
 For the separate paired PostgreSQL vs S3 measurements, request counts and
 retention cost model, see [Storage comparison](STORAGE_BENCHMARK.md).
 
+## 100,000 suspended turns, multiple processes
+
+Use an empty, disposable PostgreSQL database named `rd_scale_*`, with no
+other clients. The coordinator changes deadlines for **every** queued turn.
+Recreate the database between runs. Unix only; the second argument is an
+illustrative USD per CPU-hour, not a provider quote.
+
+```sh
+RODER_DURABLE_LOAD_POSTGRES_URL=postgres://localhost/rd_scale_test \
+  cargo run --locked --release -p roder-durable --example scale -- 100000 0.05
+```
+
+The coordinator seeds eight tenants equally, postpones the initial claims by
+a day and starts five independent listening processes. Each measures four
+seconds of idle time before the coordinator wakes all rows in one transaction.
+These are suspended database records, **not** 100,000 live HTTP connections.
+Workers claim and commit up to 32 synthetic inference/tool/inference steps at
+a time. No live API is called. One worker reserves one of its first 32 jobs
+and is killed by the coordinator. The 31 unreserved leases expire back into
+normal dispatch. The coordinator verifies that the reserved operation keeps
+its identity, rejects another reservation and rejects the dead worker's stale
+completion before committing the known mock result through reconciliation.
+This does not establish exactly-once execution of real external effects.
+
+Three release runs on a single macOS arm64 host, each with a new PostgreSQL
+17.12 Docker container. Wall time starts before the mass wakeup and ends at
+the first observation of no open runs (100 ms sampling); excludes seeding,
+idle time, worker shutdown and final verification.
+
+| Metric | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| Wake to drain (s) | 31.079 | 33.004 | 35.890 |
+| Transitions/s | 9,653 | 9,090 | 8,359 |
+| Kill to reconciliation (s), 2 s lease | 2.081 | 2.108 | 2.128 |
+| First to last tenant finish (s) | 0.948 | 0.631 | 0.699 |
+| Five workers' idle CPU over 4 s (ms) | 2.877 | 3.197 | 2.675 |
+| All worker processes CPU (s) | 6.348 | 6.169 | 6.246 |
+| Committed transition CPU (ms) | 98.575 | 91.475 | 91.603 |
+| Coordinator CPU (s) | 0.454 | 0.350 | 0.468 |
+| PostgreSQL container CPU (s) | 53.788 | 56.691 | 53.402 |
+| CPU-only USD per million transitions | 0.002805 | 0.002926 | 0.002783 |
+
+Every tenant finished 12,500 runs, each with three ledger entries. All
+tenant CPU counters matched ledger sums. Peak **sampled** leases per tenant
+were 64 (configured cap 64); sampling cannot rule out brief spikes. Per-process
+RSS high-water marks were 4.02–4.06 MiB during suspension and 5.30–5.38 MiB
+at survivor shutdown. PostgreSQL container peak memory was 1.99–2.01 GiB
+including cache, not directly comparable to process RSS.
+
+Worker CPU uses `getrusage(RUSAGE_CHILDREN)` after reaping all five children.
+The example prints worker-only cost. For the combined estimates above, take
+the delta of `/sys/fs/cgroup/cpu.stat` `usage_usec` inside the dedicated
+container immediately before and after the compiled binary, and read
+`/sys/fs/cgroup/memory.peak` afterward. Compute
+`(worker_s + coordinator_s + container_s) * 0.05 / 3600 * 1e6 / 300000`.
+This includes setup and verification CPU. Do not add the transition ledger
+again. It excludes provisioned idle capacity, storage, I/O, networking,
+replication, VM overhead, inference and tools. It is not a hosting bill.
+
+The initial diagnostic run exposed a global ready-time index scan filtering
+about 29,000 rows per tenant lookup after a bulk wake invalidated planner
+estimates. Migration now retires that index in favor of the tenant-first
+index. The diagnostic run included manual `ANALYZE` and is excluded above.
+
 ## Tenant scheduler smoke run
 
 At `07307ac6`, one local release run (`--example load -- 32`, PostgreSQL 17

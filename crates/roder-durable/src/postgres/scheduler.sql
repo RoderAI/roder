@@ -10,6 +10,9 @@ CREATE INDEX IF NOT EXISTS roder_open ON roder_durable_runs(tenant)
     WHERE closed_at IS NULL;
 CREATE INDEX IF NOT EXISTS roder_due ON roder_durable_runs(tenant,ready_at,id)
     WHERE ready_at IS NOT NULL AND quarantine IS NULL;
+-- All claims now constrain tenant. The old global order can scan every other
+-- tenant's backlog when a wakeup makes the ready_at statistics stale.
+DROP INDEX IF EXISTS roder_durable_ready;
 CREATE INDEX IF NOT EXISTS roder_active ON roder_durable_runs(tenant,ready_at)
     WHERE token IS NOT NULL;
 INSERT INTO roder_tenants(tenant,spent)

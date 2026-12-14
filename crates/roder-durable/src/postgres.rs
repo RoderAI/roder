@@ -89,8 +89,6 @@ impl PostgresStore {
              ALTER TABLE roder_durable_runs ADD COLUMN IF NOT EXISTS reserved_revision BIGINT NOT NULL DEFAULT -1;
              ALTER TABLE roder_durable_runs ADD COLUMN IF NOT EXISTS quarantine TEXT;
              ALTER TABLE roder_durable_runs ADD COLUMN IF NOT EXISTS archive_ref TEXT;
-             CREATE INDEX IF NOT EXISTS roder_durable_ready
-                ON roder_durable_runs(ready_at,id) WHERE ready_at IS NOT NULL;
              CREATE TABLE IF NOT EXISTS roder_durable_transitions(
                 run TEXT NOT NULL REFERENCES roder_durable_runs(id),
                 revision BIGINT NOT NULL, items TEXT NOT NULL,

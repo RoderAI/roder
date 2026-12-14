@@ -50,6 +50,14 @@ async fn admission_fairness_wakeup_and_accounting() -> Result<()> {
     assert_eq!(profile.transition_cpu.as_nanos(), spent as u128);
     assert!(profile.suspended >= Duration::from_millis(40));
     assert!(profile.platform_cpu > Duration::ZERO);
+    // Upgrade the original global queue without resetting tenant spend.
+    let db = PgPoolOptions::new().connect(&url).await?;
+    query("CREATE INDEX IF NOT EXISTS roder_durable_ready ON roder_durable_runs(ready_at,id) WHERE ready_at IS NOT NULL")
+        .execute(&db).await?;
+    PostgresStore::migrate(&url).await?;
+    let indexes = query("SELECT to_regclass('roder_durable_ready') IS NULL AND to_regclass('roder_due') IS NOT NULL AS tenant_only")
+        .fetch_one(&db).await?;
+    assert!(indexes.try_get::<bool, _>("tenant_only")?);
     assert!(b.claim(30).await?.is_none());
     assert_eq!(
         b.set_limits(

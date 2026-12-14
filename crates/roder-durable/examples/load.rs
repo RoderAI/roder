@@ -4,12 +4,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 use futures::{StreamExt, TryStreamExt, future::join_all, stream};
-use roder_api::inference::{AgentInferenceRequest, ModelSelection};
-use roder_api::tools::{ToolChoice, ToolSpec};
-use roder_api::transcript::{TranscriptItem, UserMessage};
+use roder_api::transcript::TranscriptItem;
 use roder_durable::postgres::PostgresStore;
-use roder_durable::{Effect, Event, Outcome};
-use serde_json::json;
+use roder_durable::{Effect, Outcome};
+#[path = "load/fixture.rs"]
+mod fixture;
+use fixture::{request, response};
 use sqlx_core::query::query;
 use sqlx_postgres::PgPoolOptions;
 use tokio::sync::Barrier;
@@ -52,38 +52,6 @@ fn process_cpu() -> Result<Duration> {
 #[cfg(not(unix))]
 fn process_cpu() -> Result<Duration> {
     anyhow::bail!("CPU accounting requires Unix")
-}
-
-fn request() -> AgentInferenceRequest {
-    AgentInferenceRequest {
-        model: ModelSelection::roder("mock", "test"),
-        instructions: Default::default(),
-        transcript: vec![TranscriptItem::UserMessage(UserMessage::text("look up"))],
-        tools: vec![ToolSpec {
-            name: "lookup".into(),
-            description: "lookup".into(),
-            parameters: json!({"type":"object"}),
-        }],
-        tool_choice: ToolChoice::Auto,
-        reasoning: Default::default(),
-        output: Default::default(),
-        runtime: Default::default(),
-        metadata: Default::default(),
-    }
-}
-
-fn response(revision: i64) -> Result<Event> {
-    Ok(serde_json::from_value(match revision {
-        0 => json!({"inference":[
-            {"ToolCallCompleted":{"id":"a","name":"lookup","arguments":"{}"}},
-            {"Completed":{"stop_reason":"tool_calls"}}
-        ]}),
-        1 => json!({"tool":{"id":"a","result":"found","is_error":false}}),
-        _ => json!({"inference":[
-            {"MessageDelta":{"text":"found"}},
-            {"Completed":{"stop_reason":"stop"}}
-        ]}),
-    })?)
 }
 
 #[tokio::main(worker_threads = 2)]
