@@ -26,6 +26,8 @@ class DesktopModel(Model):
 
     def step(self, request):
         messages = request["messages"]
+        if not request.get("tools") and "Name the task in the user's language" in json.dumps(messages):
+            return {"content": json.dumps({"title": "Verify fixture input"})}
         names = {t["function"]["name"] for t in request["tools"]}
         assert {"cua_list_windows", "cua_get_window_state", "cua_set_value"} <= names
         self.server.guided = "## Native UI verification" in json.dumps(messages)

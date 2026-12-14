@@ -118,6 +118,20 @@ impl AppServer {
                 .then(|| thread_manual_selection.and_then(|selection| selection.reasoning.clone()))
                 .flatten()
         });
+        let title_request = (self.automatic_thread_titles
+            && metadata.as_ref().is_some_and(|m| {
+                m.title.is_none()
+                    && m.message_count == 0
+                    && m.parent_thread_id.is_none()
+                    && m.external_tools.is_empty()
+            }))
+        .then(|| {
+            (
+                message.clone(),
+                provider_override.clone(),
+                model_override.clone(),
+            )
+        });
         let workspace = if let Some(metadata) = metadata {
             self.runtime
                 .prepare_stored_thread_for_turn(&params.thread_id)
@@ -161,6 +175,22 @@ impl AppServer {
             })
             .await
             .map_err(internal_error)?;
+        if let Some((message, provider, model)) = title_request {
+            let runtime = self.runtime.clone();
+            let notifications = self.protocol_notifications.clone();
+            let thread_id = params.thread_id;
+            tokio::spawn(async move {
+                if let Ok(Some(name)) = runtime
+                    .generate_thread_title(&thread_id, &message, provider, model)
+                    .await
+                {
+                    let _ = notifications.send(crate::notifications::protocol_notification(
+                        "thread/name/updated",
+                        ThreadRenameResult { thread_id, name },
+                    ));
+                }
+            });
+        }
         Ok(serde_json::to_value(TurnStartResult { turn_id }).unwrap())
     }
 

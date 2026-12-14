@@ -23,6 +23,24 @@ impl Layout {
 }
 
 impl Workspace {
+    pub(super) fn sync_bookmark_titles(&mut self, target: &Target, threads: &[NativeThread]) {
+        if self.thread_layouts.get(target).bookmarks.is_empty() {
+            return;
+        }
+        if let Err(err) = self.edit_layout(target, |layout| {
+            for item in &mut layout.bookmarks {
+                if let Some(thread) = threads
+                    .iter()
+                    .find(|t| (t.backend.as_str(), t.id.as_str()) == item.key.pair())
+                {
+                    item.title.clone_from(&thread.title);
+                }
+            }
+        }) {
+            eprintln!("Could not update bookmark titles: {err}");
+        }
+    }
+
     pub(in crate::workspace) fn removed_threads(&self, target: &Target) -> &[Bookmark] {
         &self.thread_layouts.get(target).removed
     }

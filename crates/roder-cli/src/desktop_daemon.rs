@@ -100,6 +100,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     let (runtime, model) = crate::build_runtime_with_config(options.clone(), cfg).await?;
     let mut server =
         AppServer::with_feature_config(runtime, resolve_local_app_server_feature_config()?)
+            .with_automatic_thread_titles()
             .with_user_config_persistence();
     if let Some(backend) = backend {
         server = server.with_agent_backend(backend);

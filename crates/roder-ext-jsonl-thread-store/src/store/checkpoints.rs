@@ -222,7 +222,7 @@ pub(super) fn parse_metadata_tolerant(data: &[u8]) -> serde_json::Result<(Thread
     }
 }
 
-fn title_from_user_text(text: &str) -> Option<String> {
+pub(super) fn title_from_user_text(text: &str) -> Option<String> {
     let folded = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if folded.is_empty() {
         None

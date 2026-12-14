@@ -233,6 +233,12 @@ In narrow windows the thread list opens over the conversation. Use the
 arrow keys and **Return** to select a thread. Dismissing the list leaves
 your wide-window docking preference intact.
 
+New Roder threads show the opening message until a short task title is
+ready. Flash makes one background request with a bounded excerpt of that
+message, without tools, attachments or conversation history. It uses the
+selected model (or GPT-5.6 Luna when available through Codex). If naming
+fails, the opening text remains. Manual names take precedence.
+
 Hover over any open or recent thread and click its bookmark to keep it at
 the top. Drag a row to reorder it. Dragging onto a bookmarked thread adds it
 to **Bookmarked** and dragging back out removes the bookmark. Flash saves

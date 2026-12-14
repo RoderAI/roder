@@ -166,6 +166,9 @@ impl Workspace {
                             let row = *app.thread_rows(p).get(i)?;
                             app.row_key(p, row)
                         });
+                        if let Some(Ok(threads)) = &result {
+                            app.sync_bookmark_titles(&p.target.clone(), threads);
+                        }
                         let p = &mut app.projects[index];
                         p.loading = result.is_none();
                         match result {

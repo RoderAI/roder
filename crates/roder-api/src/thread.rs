@@ -407,6 +407,16 @@ pub trait ThreadStore: Send + Sync {
     }
 
     async fn create_thread(&self, metadata: ThreadMetadata) -> anyhow::Result<ThreadMetadata>;
+    /// Replace only the store's first-message fallback under the same lock
+    /// as transcript appends. Stores without atomic title updates opt out.
+    async fn replace_prompt_title(
+        &self,
+        _id: &ThreadId,
+        _first_message: &str,
+        _title: &str,
+    ) -> anyhow::Result<bool> {
+        Ok(false)
+    }
     async fn update_thread_metadata(
         &self,
         metadata: ThreadMetadata,
