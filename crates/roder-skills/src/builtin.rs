@@ -13,6 +13,10 @@ pub fn builtin_skills() -> Vec<Skill> {
         ("webwright", WEBWRIGHT_SKILL),
         ("chrome", CHROME_SKILL),
         ("roder-config", RODER_CONFIG_SKILL),
+        (
+            "flash-sandboxes",
+            include_str!("../builtin/flash-sandboxes/SKILL.md"),
+        ),
     ]
     .into_iter()
     .filter_map(|(name, text)| {
@@ -37,7 +41,9 @@ mod tests {
     fn builtin_registry_loads_vcs_snapshot_skill_asset() {
         let skills = builtin_skills();
 
-        assert_eq!(skills.len(), 4);
+        assert_eq!(skills.len(), 5);
+        assert_eq!(skills[4].descriptor.name, "flash-sandboxes");
+        assert_eq!(skills[4].descriptor.exposure, SkillExposure::Global);
         assert_eq!(skills[0].descriptor.name, "vcs-snapshot");
         assert_eq!(skills[0].descriptor.source, SkillSource::BuiltIn);
         assert_eq!(skills[0].descriptor.exposure, SkillExposure::DirectOnly);

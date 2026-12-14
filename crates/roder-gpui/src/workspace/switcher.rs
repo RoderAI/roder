@@ -3,6 +3,7 @@ use std::ops::Range;
 
 mod boat;
 mod checkout;
+mod compute;
 mod folders;
 mod input;
 mod remote;
@@ -18,6 +19,7 @@ enum Page {
     All,
     Bookmarks,
     Boat(boat::Screen),
+    Compute(compute::Screen),
     Sandboxes,
     SetupSsh,
     SshProgress(std::sync::Arc<()>, String),
@@ -64,6 +66,7 @@ enum Choice {
     Status,
     Connect,
     Boat(boat::Action),
+    Compute(compute::Command),
     Ssh(String),
 }
 
@@ -163,6 +166,9 @@ impl Workspace {
         }
         if matches!(s.page, Page::Sandboxes) {
             return s.provider_rows(&q);
+        }
+        if let Page::Compute(screen) = &s.page {
+            return screen.choices(&q);
         }
         if let Page::Boat(screen) = &s.page {
             return screen.choices(&q);
@@ -273,6 +279,14 @@ impl Workspace {
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let update = None;
         s.add_actions(&q, &mut rows, update);
+        if matches!(s.page, Page::All)
+            && q.contains("api")
+            && ["api key", "computesdk api key"]
+                .iter()
+                .any(|label| label.starts_with(&q))
+        {
+            rows.insert(0, compute::key_menu());
+        }
         rows
     }
     fn choose(&mut self, choice: Choice, w: &mut Window, cx: &mut Context<Self>) {
@@ -287,6 +301,7 @@ impl Workspace {
             Choice::Status => unreachable!("Disabled status row"),
             Choice::CloneSsh(host) => self.setup_ssh(picker, host, w, cx),
             Choice::Boat(action) => self.boat(picker, action, w, cx),
+            Choice::Compute(command) => self.compute(picker, command, w, cx),
             Choice::Sandboxes | Choice::Connect | Choice::SetupSsh | Choice::Themes => {
                 picker.open(match choice {
                     Choice::Sandboxes => Page::Sandboxes,

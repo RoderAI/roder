@@ -36,6 +36,9 @@ pub struct McpServerConfig {
     /// config files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_token_env: Option<String>,
+    /// Host-provided credential file. Never accept paths from workspace MCP JSON.
+    #[serde(skip)]
+    pub auth_token_file: Option<std::path::PathBuf>,
     /// Credential policy for `tools/call`. Discovery always uses the
     /// configured credential.
     #[serde(default, skip_serializing_if = "McpToolCallAuthMode::is_default")]
@@ -60,6 +63,7 @@ impl McpServerConfig {
             url: url.into(),
             auth_token: None,
             auth_token_env: None,
+            auth_token_file: None,
             tool_call_auth_mode: McpToolCallAuthMode::default(),
             headers: BTreeMap::new(),
             enabled_tools: Vec::new(),
@@ -89,6 +93,10 @@ impl McpServerConfig {
 
     /// Resolves the bearer token from the literal value or the environment.
     pub fn resolve_auth_token(&self) -> Option<String> {
+        if let Some(path) = &self.auth_token_file {
+            let token = std::fs::read_to_string(path).ok()?;
+            return (!token.trim().is_empty()).then(|| token.trim().to_owned());
+        }
         if let Some(token) = &self.auth_token {
             let token = token.trim();
             if !token.is_empty() {

@@ -17,6 +17,10 @@ impl Workspace {
             Page::Thread(dialog) => return self.thread_dialog_view(s, dialog, c, cx),
             Page::Sandboxes => "Sandboxes · Search providers",
             Page::Boat(_) => "Sandboxes › Boat · Search machines and actions",
+            Page::Compute(compute::Screen::Keys(..)) => {
+                "ComputeSDK › API key · Copy your key, then choose an action"
+            }
+            Page::Compute(_) => "Sandboxes › ComputeSDK · Search sandboxes and actions",
             Page::SshProgress(..) => "Sandboxes › SSH · Project setup",
             Page::SetupSsh => "Clone current GitHub project · SSH alias or user@host",
             Page::Ssh => "SSH alias or ssh://user@host/path",
@@ -70,7 +74,9 @@ impl Workspace {
                 Choice::Commands => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
                 Choice::Split(panes::Split::Down) => Icon::SplitDown,
-                Choice::Sandboxes | Choice::Boat(boat::Action::List) => Icon::Sandbox,
+                Choice::Sandboxes | Choice::Compute(_) | Choice::Boat(boat::Action::List) => {
+                    Icon::Sandbox
+                }
                 Choice::Status
                 | Choice::CloneSsh(_)
                 | Choice::Boat(_)

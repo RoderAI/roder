@@ -145,6 +145,12 @@ fn execution_client(client: &McpHttpClient, thread_id: &str) -> anyhow::Result<M
                 client.config().name
             )
         }
+        None if client.config().auth_token_file.is_some() => {
+            let token = client.config().resolve_auth_token().ok_or_else(|| {
+                anyhow::anyhow!("MCP credential unavailable for {}", client.config().name)
+            })?;
+            Ok(client.with_auth_token_override(token))
+        }
         None => Ok(client.clone()),
     }
 }

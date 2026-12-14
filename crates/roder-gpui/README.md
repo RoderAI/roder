@@ -366,3 +366,27 @@ To include additional hosts in a local macOS app bundle, pass one
 `scripts/package-gpui.py`. The platform keys are `macos-aarch64`,
 `macos-x86_64`, `linux-aarch64` and `linux-x86_64`. The script includes
 the build machine's native CLI from beside the GPUI binary by default.
+
+## ComputeSDK cloud sandboxes
+
+Press **Ctrl+K** or **⌘K**, search for **API key**, and choose **ComputeSDK API key**.
+Copy a ComputeSDK organization key and choose the clipboard action. Flash checks
+sandbox access before replacing the local file. Clear the clipboard afterward.
+Removing the file leaves the key valid at ComputeSDK and keeps sandboxes running.
+
+You can also set `COMPUTE_API_KEY` for Flash and its local daemon, or save the key alone in
+`~/.roder/compute-api-key` with file mode 0600. A custom Roder config directory
+moves this file with it. The environment value takes precedence. Restart Flash and its daemon after first-time setup or environment changes.
+Already registered sandbox tools read the saved file on each call. Configuring a key enables Roder's
+`computesdk` MCP server for local Roder sessions, including the CLI.
+
+Open **Sandboxes → ComputeSDK** in the project switcher. Refresh to see changes made
+in chat. **Create small** uses your organization's default router and may incur
+charges. **Use in chat** prefixes the current draft with the ID. Finish the
+request and send it to run commands or read and write remote files. Local
+project files stay local unless you transfer them. Closing Flash leaves
+sandboxes running. Save your results before choosing **Delete** and confirming.
+
+The built-in `flash-sandboxes` skill uses the same hosted MCP endpoint.
+Ask for a quote or a specific provider in chat. SSH sessions require tools
+configured on the remote host. Flash’s switcher always uses the local account.

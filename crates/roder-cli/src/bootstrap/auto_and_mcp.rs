@@ -96,6 +96,10 @@ pub(crate) async fn discover_http_mcp_extension(
             }
         }
     }
+    if let Some(router) = crate::compute::config() {
+        configs.retain(|server| server.name != router.name);
+        configs.push(router);
+    }
     if configs.is_empty() {
         return None;
     }
