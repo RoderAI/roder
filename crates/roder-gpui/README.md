@@ -214,6 +214,56 @@ Use **Browse threads** to search the project history.
 **⌘K** also finds recent and bookmarked threads in open projects. Search
 for **Reopen draft** to recover a closed thread with unsent text or files.
 
+### Project manager
+
+Click **.roder/project** above the thread list in a local project using the
+Roder backend. First open creates a persistent coordinator conversation and
+the folder's data files. Subsequent opens resume the conversation. Try
+“Review the release threads, summarize blockers, and create issues for the
+remaining checks.” Click a note or issue title to edit it, press Return to
+save, or Esc to cancel. Status buttons update the issue directly. A linked
+thread opens in the same project.
+
+- `.roder/project/canvas.json` stores a versioned ordered list of typed
+  components, not Markdown. Each has an `id`, `title`, and `content` tagged
+  by `type`: `heading`, `note`, `decision`, `metric`, `issue`, or `thread`.
+  An issue component references the SQLite row by integer ID. The canvas
+  uses an optimistic revision check and atomic file replacement.
+- `.roder/project/project.sqlite3` stores issue details, status, assignment,
+  revisions, manager metadata, tool request IDs and worker activity. Thread
+  transcripts remain in the normal Roder store. Keep these two project files
+  together and out of source control if they contain private project data.
+- The manager has seven host tools: `project_read`, `project_block`,
+  `project_issue`, `project_threads`, `project_inspect`, `project_create`
+  and `project_send`. It coordinates rather than editing code directly.
+  Workers share the project folder. Sending starts an idle thread or steers
+  a running one. Review assignments to avoid overlapping changes.
+- Select the status line or sliders beside **Project** to open settings.
+  **Model** and **Reasoning** open the coordinator thread's native pickers.
+  Automatic reviews use its selection, not a separate hard-coded model.
+- **Persistent** is the default review mode. Mark an authorized commitment
+  **Doing** to keep it active across sessions. Flash checks unfinished issues
+  even when no worker sends a completion notification. It skips linked workers
+  that are still running. Unchanged issues back off from 2 minutes to 10
+  minutes, 1 hour, 4 hours and then 12 hours. Changing an issue resets its
+  checkpoint. Todo, Blocked and Done have no issue timer. **Workers only**
+  disables issue timers but still reviews worker events.
+- Each active issue has a rolling 24-hour planning horizon, renewed at
+  12-hour boundaries. This is not a continuously running model call, and
+  renewal never adds credits or raises the daily limit.
+- **Auto reviews** are on by default, with a shared per-project limit of
+  **24 manager reviews per UTC day**. Choose 6, 24, 96, or Pause. These
+  settings persist across restarts. Reviews and worker turns use model
+  credits; the count limits review turns, not worker turns or total cost.
+  Flash checks after status notifications and once a minute while idle.
+  Contacted workers can trigger one escalation and a later completion
+  review. Multiple updates can share one review. Pause stops future reviews,
+  not work already in progress. Pending work resumes when the manager is
+  attached and budget is available. This is not an unattended daemon.
+  SSH projects and third-party backends do not run the local manager.
+
+### Thread actions
+
 Hover over a sidebar thread and click **…**, or right-click a sidebar or
 recent thread. With the menu open, press **R** to rename, **P** to pin or
 unpin, or **A** to archive. Pinning uses the same **Bookmarked** section.

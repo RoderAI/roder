@@ -45,6 +45,7 @@ impl Bookmark {
     pub(in crate::workspace) fn thread(&self) -> NativeThread {
         NativeThread {
             checkout: None,
+            coordinator: false,
             id: self.key.thread.clone(),
             backend: self.key.backend.clone(),
             title: self.title.clone(),

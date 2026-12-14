@@ -8,6 +8,7 @@ mod git_status;
 mod keyboard;
 mod labels;
 mod panes;
+mod project_home;
 mod projects;
 mod render;
 mod sidebar;

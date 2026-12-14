@@ -6,6 +6,7 @@ pub mod frame_snapshot;
 pub mod keymap;
 pub mod mouse;
 pub mod palette;
+pub mod project_canvas;
 pub mod replay;
 pub mod roadmap;
 pub mod runtime_io;

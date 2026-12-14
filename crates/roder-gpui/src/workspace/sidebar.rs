@@ -151,6 +151,9 @@ impl Workspace {
                 let result = results.borrow_and_update().clone();
                 if this
                     .update(cx, |app, cx| {
+                        if let Some(Ok(threads)) = &result {
+                            app.sync_home(id, threads, cx);
+                        }
                         let Some(index) = app.projects.iter().position(|p| p.history_owner == id)
                         else {
                             return;
@@ -306,7 +309,8 @@ impl Workspace {
         } else {
             "Collapse threads"
         };
-        let extra = if p.error.is_some() { 34. } else { 0. };
+        let local = matches!(p.target, Target::Local(_));
+        let extra = if p.error.is_some() { 34. } else { 0. } + if local { ROW } else { 0. };
         div()
             .flex()
             .flex_col()
@@ -382,6 +386,7 @@ impl Workspace {
                         .on_click(cx.listener(|app, _, w, cx| app.toggle_sidebar(w, cx))),
                     ),
             )
+            .when(local, |d| d.child(self.project_entry(p, c, cx)))
             .child(list)
             .when_some(p.error.clone(), |d, error| {
                 d.child(

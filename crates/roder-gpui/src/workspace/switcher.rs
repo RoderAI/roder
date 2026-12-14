@@ -28,6 +28,7 @@ enum Page {
     Ssh,
     Themes(themes::Themes),
     Thread(thread::Dialog),
+    Canvas(usize, project_home::Edit),
 }
 
 #[derive(Default)]
@@ -161,7 +162,7 @@ impl Workspace {
         let Some(s) = &self.switcher else {
             return Vec::new();
         };
-        if matches!(s.page, Page::Thread(_)) {
+        if matches!(s.page, Page::Thread(_) | Page::Canvas(..)) {
             return Vec::new();
         }
         let q = s.query.trim().to_lowercase();
@@ -413,6 +414,23 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let s = self.switcher.as_mut().unwrap();
+        if let Page::Canvas(id, edit) = &mut s.page {
+            match k.key.as_str() {
+                "escape" => self.dismiss_switcher(w, cx),
+                "enter" => {
+                    if !s.query.trim().is_empty() {
+                        let id = *id;
+                        edit.set(s.query.trim().into());
+                        let edit = edit.clone();
+                        self.dismiss_switcher(w, cx);
+                        self.save_edit(id, edit, w, cx);
+                    }
+                }
+                _ => return s.edit_key(k, cx),
+            }
+            return true;
+        }
         if matches!(self.switcher.as_ref().unwrap().page, Page::Thread(_)) {
             return self.thread_dialog_key(k, w, cx);
         }

@@ -42,6 +42,7 @@ pub(crate) enum Icon {
     Sidebar,
     SidebarPeek,
     Refresh,
+    Sliders,
     Bookmark,
     Bookmarked,
     Bookmarks,
@@ -197,6 +198,9 @@ impl Icon {
             }
             Self::Bolt => line!("M14 2L3 14H11L10 22L21 9H13Z"),
             Self::ChevronRight => line!("M9 5L16 12L9 19"),
+            Self::Sliders => line!(
+                "M3 7H12M18 7H21M3 17H6M12 17H21M18 7A3 3 0 1 1 12 7A3 3 0 1 1 18 7M12 17A3 3 0 1 1 6 17A3 3 0 1 1 12 17"
+            ),
             Self::Chevron => line!("M5 9L12 16L19 9"),
             Self::Wave => line!("M3 10V14M7.5 6V18M12 2V22M16.5 7V17M21 10V14"),
             Self::Search => line!("M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21"),

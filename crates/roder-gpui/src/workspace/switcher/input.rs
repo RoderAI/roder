@@ -125,7 +125,7 @@ impl Workspace {
             .aria_value(text)
             .flex()
             .items_center()
-            .when(!matches!(s.page, Page::Thread(_)), |d| {
+            .when(!matches!(s.page, Page::Thread(_) | Page::Canvas(..)), |d| {
                 d.child(crate::icons::Icon::Search.draw(c.muted))
             })
             .child(field)
