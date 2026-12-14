@@ -1,4 +1,5 @@
 //! CommonMark is laid out as native GPUI text, lists, code and tables.
+mod citations;
 mod code;
 mod links;
 mod parse;
@@ -263,7 +264,8 @@ pub fn render(
     let mut body = div()
         .id(("markdown", message))
         .when(surfaces.is_empty(), |d| {
-            d.role(Role::Label).aria_label(row.text.clone())
+            d.role(Role::Label)
+                .aria_label(citations::clean(&row.text).into_owned())
         })
         .w_full()
         .min_w_0()
