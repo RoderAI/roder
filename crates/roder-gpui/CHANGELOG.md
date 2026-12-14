@@ -1,3 +1,13 @@
+## 0.1.36 (2026-12-14)
+
+### Fixes
+
+- Give Flash plans a collapsible checklist and completion meter. Pin the current thread goal to the composer with status, full text and usage on hover.
+
+#### Load Flash chart and card instructions on demand
+
+Flash now points to the built-in `flash-a2ui` skill in the Roder system prompt. The agent can read A2UI 1.0 examples when a chart or card is needed. Ordinary turns no longer carry a copy of the format guide.
+
 ## 0.1.35 (2026-12-14)
 
 ### Fixes
