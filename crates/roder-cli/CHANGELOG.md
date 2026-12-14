@@ -1,3 +1,10 @@
+## 0.7.37 (2026-12-14)
+
+### Fixes
+
+- Use Chrome captions, staged uploads, site downloads, and optional history and bookmark access from Flash.
+- Show Chrome actions and the latest visible tab preview in Flash. Start Chrome in Control mode and respect the extension's site permissions.
+
 ## 0.7.36 (2026-12-14)
 
 ### Fixes

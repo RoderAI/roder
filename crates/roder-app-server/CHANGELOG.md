@@ -1,3 +1,9 @@
+## 0.9.3 (2026-12-14)
+
+### Fixes
+
+- Show Chrome actions and the latest visible tab preview in Flash. Start Chrome in Control mode and respect the extension's site permissions.
+
 ## 0.9.2 (2026-12-14)
 
 ### Fixes
