@@ -1,8 +1,13 @@
 use super::*;
+use roder::compute::{self as router, KeySource};
 use roder::compute::{Action, Page as Sandboxes, Sandbox};
 
 #[derive(Clone)]
 pub(super) enum Command {
+    Keys,
+    PasteKey,
+    ConfirmRemove,
+    Remove,
     Request(Action),
     Manage(Sandbox),
     ConfirmCreate,
@@ -11,6 +16,8 @@ pub(super) enum Command {
 }
 
 pub(super) enum Screen {
+    Keys(KeySource, String),
+    Remove,
     Loading(Arc<()>),
     List(Sandboxes),
     Manage(Sandbox),
@@ -21,6 +28,10 @@ pub(super) enum Screen {
 
 fn row(command: Command, title: impl Into<String>, detail: impl Into<String>) -> Row {
     (Choice::Compute(command), title.into(), detail.into())
+}
+
+pub(super) fn key_menu() -> Row {
+    row(Command::Keys, "ComputeSDK API key", "Manage ›")
 }
 
 pub(super) fn provider() -> Row {
@@ -44,7 +55,43 @@ impl Screen {
                     String::new(),
                 )];
             }
-            Self::Error(message) => return vec![row(list, message, "Refresh")],
+            Self::Error(message) => return vec![key_menu(), row(list, message, "Refresh")],
+            Self::Keys(source, message) => {
+                if !message.is_empty() {
+                    rows.push((Choice::Status, message.clone(), String::new()));
+                }
+                match source {
+                    KeySource::Environment => rows.push((
+                        Choice::Status,
+                        "COMPUTE_API_KEY".into(),
+                        "Managed by environment".into(),
+                    )),
+                    KeySource::Missing => rows.push(row(
+                        PasteKey,
+                        "Validate and save key from clipboard",
+                        "Local only",
+                    )),
+                    KeySource::Saved => {
+                        rows.push(row(
+                            PasteKey,
+                            "Replace key from clipboard",
+                            "Validate first",
+                        ));
+                        rows.push(row(ConfirmRemove, "Remove saved key…", "This device"));
+                    }
+                }
+                if *source != KeySource::Missing {
+                    rows.push(row(list, "Check connection", "List sandboxes"));
+                }
+            }
+            Self::Remove => {
+                rows.push(row(Keys, "Cancel", ""));
+                rows.push(row(
+                    Remove,
+                    "Remove key from this device",
+                    "Does not revoke key",
+                ));
+            }
             Self::List(page) => {
                 for item in &page.sandboxes {
                     rows.push(row(
@@ -66,6 +113,7 @@ impl Screen {
                     "Small · billable",
                 ));
                 rows.push(row(list, "Refresh sandboxes", "First page"));
+                rows.push(key_menu());
             }
             Self::Manage(item) => {
                 if item.status != "destroyed" {
@@ -111,6 +159,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let screen = match command {
+            Command::Keys => Screen::Keys(router::key_source(), String::new()),
+            Command::ConfirmRemove => Screen::Remove,
+            Command::Remove => {
+                let message = match router::remove_key() {
+                    Ok(()) => "Local key removed. Cloud resources are unchanged.".into(),
+                    Err(error) => error.to_string(),
+                };
+                Screen::Keys(router::key_source(), message)
+            }
             Command::Manage(item) => Screen::Manage(item),
             Command::ConfirmCreate => Screen::Create,
             Command::ConfirmDelete(item) => Screen::Delete(item),
@@ -129,10 +186,29 @@ impl Workspace {
                 }
                 Screen::Error("Open a chat first.".into())
             }
-            Command::Request(action) => {
+            request_command @ (Command::Request(_) | Command::PasteKey) => {
+                let task = match request_command {
+                    Command::PasteKey => {
+                        let key = cx
+                            .read_from_clipboard()
+                            .and_then(|item| item.text())
+                            .unwrap_or_default();
+                        self.runtime.spawn(async move {
+                            let message = match router::save_key(key).await {
+                                Ok(()) => "Key verified and saved.".into(),
+                                Err(error) => error.to_string(),
+                            };
+                            Ok(Screen::Keys(router::key_source(), message))
+                        })
+                    }
+                    Command::Request(action) => self
+                        .runtime
+                        .spawn(async move { action.run().await.map(Screen::List) }),
+                    _ => unreachable!(),
+                };
                 let request = Arc::new(());
                 let token = request.clone();
-                let task = self.runtime.spawn(action.run());
+
                 cx.spawn(async move |this, cx| {
                     let result = task.await.map_err(anyhow::Error::from).and_then(|r| r);
                     let _ = this.update(cx, |app, cx| {
@@ -141,7 +217,7 @@ impl Workspace {
                             && Arc::ptr_eq(current, &token)
                         {
                             picker.open(Page::Compute(match result {
-                                Ok(page) => Screen::List(page),
+                                Ok(screen) => screen,
                                 Err(err) => Screen::Error(err.to_string()),
                             }));
                             cx.notify();
@@ -161,6 +237,12 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Action, Choice, Command, Sandbox, Screen};
+    #[test]
+    fn remove_is_explicit_and_never_the_default() {
+        let rows = Screen::Remove.choices("");
+        assert_eq!(rows[0].1, "Cancel");
+        assert!(matches!(rows[1].0, Choice::Compute(Command::Remove)));
+    }
     #[test]
     fn confirmations_default_to_cancel_and_delete_only_the_selected_id() {
         let item = Sandbox {

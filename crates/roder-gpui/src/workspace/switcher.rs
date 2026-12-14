@@ -279,6 +279,14 @@ impl Workspace {
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let update = None;
         s.add_actions(&q, &mut rows, update);
+        if matches!(s.page, Page::All)
+            && q.contains("api")
+            && ["api key", "computesdk api key"]
+                .iter()
+                .any(|label| label.starts_with(&q))
+        {
+            rows.insert(0, compute::key_menu());
+        }
         rows
     }
     fn choose(&mut self, choice: Choice, w: &mut Window, cx: &mut Context<Self>) {

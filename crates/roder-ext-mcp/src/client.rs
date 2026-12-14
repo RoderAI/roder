@@ -51,7 +51,7 @@ pub struct McpToolOutcome {
 /// `application/json` and single-message `text/event-stream` responses.
 #[derive(Debug, Clone)]
 pub struct McpHttpClient {
-    config: McpServerConfig,
+    config: Arc<McpServerConfig>,
     http: reqwest::Client,
     next_id: Arc<AtomicI64>,
     session: Arc<Mutex<Option<Arc<InitializedSession>>>>,
@@ -69,7 +69,7 @@ impl McpHttpClient {
             .build()
             .context("build MCP HTTP client")?;
         Ok(Self {
-            config,
+            config: Arc::new(config),
             http,
             next_id: Arc::new(AtomicI64::new(1)),
             session: Arc::new(Mutex::new(None)),
@@ -85,10 +85,11 @@ impl McpHttpClient {
     /// handshake runs under the override identity (the Vex MCP endpoint is
     /// stateless, so re-initializing per scoped call is cheap and correct).
     pub fn with_auth_token_override(&self, token: String) -> Self {
-        let mut config = self.config.clone();
+        let mut config = (*self.config).clone();
         config.auth_token = Some(token);
+        config.auth_token_file = None;
         Self {
-            config,
+            config: Arc::new(config),
             http: self.http.clone(),
             next_id: Arc::new(AtomicI64::new(1)),
             session: Arc::new(Mutex::new(None)),

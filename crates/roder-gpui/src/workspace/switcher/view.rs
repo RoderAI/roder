@@ -17,6 +17,9 @@ impl Workspace {
             Page::Thread(dialog) => return self.thread_dialog_view(s, dialog, c, cx),
             Page::Sandboxes => "Sandboxes · Search providers",
             Page::Boat(_) => "Sandboxes › Boat · Search machines and actions",
+            Page::Compute(compute::Screen::Keys(..)) => {
+                "ComputeSDK › API key · Copy your key, then choose an action"
+            }
             Page::Compute(_) => "Sandboxes › ComputeSDK · Search sandboxes and actions",
             Page::SshProgress(..) => "Sandboxes › SSH · Project setup",
             Page::SetupSsh => "Clone current GitHub project · SSH alias or user@host",

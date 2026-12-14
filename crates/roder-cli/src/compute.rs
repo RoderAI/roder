@@ -4,20 +4,12 @@ use roder_ext_mcp::{McpHttpClient, McpServerConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub(crate) fn config() -> Option<McpServerConfig> {
-    let key = std::env::var("COMPUTE_API_KEY").ok().or_else(|| {
-        std::fs::read_to_string(roder_config::config_dir().join("compute-api-key")).ok()
-    })?;
-    let key = key.trim();
-    if key.is_empty() {
-        return None;
-    }
-    Some(router(key))
-}
+mod keys;
+pub(crate) use keys::config;
+pub use keys::{KeySource, key_source, remove_key, save_key};
 
-fn router(key: &str) -> McpServerConfig {
-    let mut server = McpServerConfig::new("computesdk", "https://platform.computesdk.com/mcp")
-        .with_auth_token(key);
+fn router() -> McpServerConfig {
+    let mut server = McpServerConfig::new("computesdk", "https://platform.computesdk.com/mcp");
     server.enabled_tools = [
         "list_sandboxes",
         "get_sandbox",
@@ -80,7 +72,8 @@ impl Action {
     }
 
     pub async fn run(self) -> Result<Page> {
-        let config = config().ok_or_else(|| anyhow::anyhow!("Set COMPUTE_API_KEY or save your key in ~/.roder/compute-api-key, then restart Flash."))?;
+        let config =
+            config().ok_or_else(|| anyhow::anyhow!("Add a ComputeSDK API key to connect."))?;
         let client = McpHttpClient::new(config)?;
         let result = self.execute(&client).await;
         let _ = client.shutdown().await;
@@ -117,7 +110,7 @@ mod tests {
     use super::*;
     #[test]
     fn only_sandbox_tools_are_enabled() {
-        let cfg = router("test");
+        let cfg = router();
         assert!(cfg.tool_enabled("run_command"));
         assert!(!cfg.tool_enabled("providers_remove_key"));
         assert!(!cfg.tool_enabled("sandboxes_update_settings"));
@@ -136,3 +129,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod live;
