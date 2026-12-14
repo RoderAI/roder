@@ -1,3 +1,11 @@
+## 0.7.25 (2026-12-14)
+
+### Fixes
+
+#### Build Roder with Rust 1.100.1
+
+Use the latest stable Rust patch release for CLI builds.
+
 ## 0.7.24 (2026-12-14)
 
 ### Fixes
