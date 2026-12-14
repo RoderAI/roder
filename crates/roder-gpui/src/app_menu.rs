@@ -36,7 +36,7 @@ pub(crate) fn install(cx: &mut App) {
 
 // Bindings must exist first: the menu reads its key equivalents from them.
 pub(crate) fn refresh(cx: &App) {
-    let mut items = Vec::new();
+    let mut items = Vec::with_capacity(3);
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     crate::updates::menu(&mut items, cx);
     items.push(MenuItem::action("Quit Roder Flash", Quit));

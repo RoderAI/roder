@@ -13,6 +13,7 @@ impl Switcher {
         if [
             "devices",
             "remote machines",
+            "computesdk",
             "connect via ssh",
             "ssh",
             "set up project via ssh",
@@ -38,6 +39,9 @@ impl Switcher {
                 "Sign in or connect ›".into(),
             ));
         }
+        if "computesdk".starts_with(query) {
+            rows.push(super::compute::provider());
+        }
         if "connect via ssh".contains(query) || "set up project via ssh".contains(query) {
             rows.push((Choice::Connect, "SSH".into(), "Connect or set up ›".into()));
         }
@@ -51,7 +55,7 @@ impl Switcher {
         let parent = match self.page {
             Page::SshProgress(..) => Page::SetupSsh,
             Page::SetupSsh => Page::Ssh,
-            Page::Boat(_) | Page::Ssh => Page::Sandboxes,
+            Page::Compute(_) | Page::Boat(_) | Page::Ssh => Page::Sandboxes,
             Page::Sandboxes | Page::Themes(_) => Page::All,
             _ => return false,
         };
@@ -144,7 +148,7 @@ mod tests {
         let providers = s.provider_rows("");
         assert_eq!(
             providers.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(),
-            ["Boat", "SSH"]
+            ["Boat", "ComputeSDK", "SSH"]
         );
         assert!(matches!(s.provider_rows("ssh")[0].0, Choice::Connect));
         s.open(Page::Ssh);

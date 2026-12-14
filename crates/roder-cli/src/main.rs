@@ -12,6 +12,7 @@ mod chrome;
 #[cfg(test)]
 mod cli_tests;
 mod commands;
+pub mod compute;
 #[cfg(test)]
 #[path = "custom_provider_tests.rs"]
 mod custom_provider_tests;
