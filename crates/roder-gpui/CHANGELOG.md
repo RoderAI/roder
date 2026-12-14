@@ -1,3 +1,9 @@
+## 0.1.50 (2026-12-14)
+
+### Fixes
+
+- Fit the entire image inside inline previews without cropping or stretching tall screenshots.
+
 ## 0.1.49 (2026-12-14)
 
 ### Fixes
