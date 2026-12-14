@@ -2,6 +2,26 @@ use super::{Alignment, HeadingLevel, Kind, heading_metrics, parse};
 use gpui::{FontWeight, rgb};
 
 #[test]
+fn provider_citations_do_not_flash_during_streaming_or_break_links() {
+    let marker = "\u{e200}cite\u{e202}turn749134search0\u{e202}turn749134search11\u{e201}";
+    for (end, _) in marker.char_indices() {
+        let source = format!("Answer.{}", &marker[..end]);
+        assert_eq!(parse(&source, rgb(0))[0].text, "Answer.");
+    }
+    let source =
+        format!("Answer. {marker} [Source](https://example.org)\n\n{marker}\n\n`{marker}`");
+    let blocks = parse(&source, rgb(0));
+    assert_eq!(blocks.len(), 2);
+    assert!(blocks[0].text.starts_with("Answer. Source"));
+    assert_eq!(blocks[0].links.len(), 1);
+    assert_eq!(blocks[1].text, marker);
+    assert_eq!(
+        parse("a \u{e200}cite\u{e202}turn1search0 more", rgb(0))[0].text,
+        "a more"
+    );
+}
+
+#[test]
 fn benchmark_table_keeps_header_alignment_formatting_and_empty_cells() {
     let blocks = parse(
         "## Initial measurements\n\n| Metric | Result |\n| :--- | ---: |\n| Elapsed time | **222.15 ms** |\n| Simulated inference waits | `200 ms` |\n| [Metered kernel CPU](https://example.org) | |\n\nText after the table.",

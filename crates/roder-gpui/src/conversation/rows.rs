@@ -168,30 +168,36 @@ pub(super) fn transcript(
                         ),
                 );
             }
-            // A new disclosure grows into the space the work is vacating.
-            // An existing one stays fixed under the pointer on manual close.
-            let header = if f.manual {
-                header
-            } else {
-                let reveal = 1. - f.remaining;
-                div()
-                    .h(px(progress::HEADER_HEIGHT * reveal))
-                    .overflow_hidden()
-                    .opacity(reveal.sqrt())
+            // Crossfade at full text height instead of clipping through the
+            // label. The work stays bottom-aligned when following the tail.
+            let label = px(progress::HEADER_HEIGHT);
+            let retiring = div()
+                .relative()
+                .overflow_hidden()
+                .h(f.height * f.remaining)
+                .child(work.opacity(f.remaining.powi(3)))
+                .child(div().absolute().inset_0().occlude());
+            if f.manual {
+                return div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
                     .child(header)
-            };
+                    .child(retiring)
+                    .into_any_element();
+            }
             div()
-                .flex()
-                .flex_col()
+                .relative()
                 .w_full()
-                .child(header)
+                .h(label + (f.height - label) * f.remaining)
+                .child(div().absolute().bottom_0().w_full().child(retiring))
                 .child(
                     div()
-                        .relative()
-                        .overflow_hidden()
-                        .h(f.height * f.remaining)
-                        .child(work.opacity(f.remaining.sqrt()))
-                        .child(div().absolute().inset_0().occlude()),
+                        .absolute()
+                        .top_0()
+                        .w_full()
+                        .opacity((1. - 2. * f.remaining).clamp(0., 1.))
+                        .child(header),
                 )
                 .into_any_element()
         }),
