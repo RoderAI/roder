@@ -337,6 +337,12 @@ impl NativeToolCall {
 fn integration_headline(name: &str) -> Option<(String, String)> {
     if let Some(action) = name.strip_prefix("chrome_") {
         let label = match action {
+            "captions" => "Reading video captions",
+            "upload" => "Attaching a file",
+            "download" => "Starting a download",
+            "bookmark" => "Bookmarking the page",
+            "bookmarks_search" => "Searching bookmarks",
+            "history_search" => "Searching browser history",
             "tabs_list" => "Checking open tabs",
             "tab_open" => "Opening a tab",
             "tab_close" => "Closing a tab",
