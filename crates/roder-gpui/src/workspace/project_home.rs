@@ -148,6 +148,16 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.update_board(id, move |root| edit.save(root), w, cx);
+    }
+
+    fn update_board(
+        &mut self,
+        id: usize,
+        update: impl FnOnce(&std::path::Path) -> anyhow::Result<()> + Send + 'static,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(Target::Local(root)) = self
             .projects
             .iter()
@@ -156,7 +166,7 @@ impl Workspace {
         else {
             return;
         };
-        let job = self.runtime.spawn_blocking(move || edit.save(&root));
+        let job = self.runtime.spawn_blocking(move || update(&root));
         cx.spawn_in(w, async move |this, cx| {
             let result = job.await;
             let _ = this.update_in(cx, |app, w, cx| {

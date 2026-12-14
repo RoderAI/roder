@@ -30,23 +30,11 @@ pub type NativeThreadHistory = Option<Result<Arc<[NativeThread]>, String>>;
 
 #[derive(Clone, Default)]
 pub struct NativeThreadRefresh {
-    reviews: Arc<std::sync::atomic::AtomicUsize>,
     pending: Arc<Notify>,
     actions: actions::Port,
 }
 
 impl NativeThreadRefresh {
-    pub fn set_project_reviews(&self, enabled: bool) {
-        self.reviews.store(
-            if enabled { 6 } else { 0 },
-            std::sync::atomic::Ordering::Relaxed,
-        );
-    }
-
-    pub fn project_reviews(&self) -> usize {
-        self.reviews.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
     /// Coalesce repeated refresh clicks, including requests before attachment.
     pub fn request(&self) {
         self.pending.notify_one();

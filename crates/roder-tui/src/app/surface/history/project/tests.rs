@@ -5,6 +5,33 @@ use roder_core::{Runtime, fake_provider::FakeInferenceEngine};
 use roder_ext_jsonl_thread_store::store::JsonlThreadStoreFactory;
 use std::sync::Arc;
 
+#[test]
+fn flash_project_review_eval() -> Result<()> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../evals/fixtures/flash_project_reviews.json");
+    let cases: Vec<Value> = serde_json::from_slice(&std::fs::read(path)?)?;
+    assert!(!cases.is_empty());
+    for case in cases {
+        let mut t = crate::app::tests::test_thread_with_items("worker", vec![]);
+        t.status.active_turn_id = case["active"].as_bool().unwrap().then(|| "turn".into());
+        t.status.active_flags = case
+            .get("flags")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default();
+        if case["manager"] == true || case["external"] == true {
+            t.external_tools = tools();
+        }
+        if case["manager"] == true {
+            t.tool_allowlist = vec!["project_read".into()];
+        }
+        let actual = host::review_phase(&t, case["notified"] == true);
+        assert_eq!(json!(actual), case["expected"], "{}", case["case"]);
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct CoordinatorEngine(std::sync::atomic::AtomicBool);
 
@@ -73,8 +100,8 @@ async fn native_host_resolves_a_model_issued_project_tool() -> Result<()> {
     let (mut surface, _port) = crate::NativeSurface::new();
     surface.set_local_project(root.clone());
     surface.publish(app.native_view_state());
-    let (refresh, mut history) = surface.thread_history();
-    assert_eq!(refresh.project_reviews(), 0);
+    let (_, mut history) = surface.thread_history();
+    assert_eq!(Store::board(&root)?.review_limit, 24);
     let task = surface.serve_thread_history(&app).unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         history.changed().await?;
@@ -116,7 +143,7 @@ async fn project_manager_is_reused_and_cannot_target_itself_or_another_folder() 
 }
 
 #[tokio::test]
-async fn reviews_require_opt_in_and_consume_one_budget_slot_per_batch() -> Result<()> {
+async fn reviews_respect_pause_and_consume_one_budget_slot_per_batch() -> Result<()> {
     use crate::NativeThreadRefresh;
     let data = tempfile::tempdir()?;
     let app = test_app(data.path())?;
@@ -136,16 +163,15 @@ async fn reviews_require_opt_in_and_consume_one_budget_slot_per_batch() -> Resul
     let mut host = Host::new(&app.client, Some(root), port.frames);
     let refresh = NativeThreadRefresh::default();
     let review = || host::Event::Review(manager.id.clone());
-    refresh.set_project_reviews(true);
-    refresh.set_project_reviews(false);
+    store.set_review_limit(0)?;
     host.handle(review(), &app.client, &refresh).await?;
-    assert!(store.pending()?.contains(&worker.id));
-    refresh.set_project_reviews(true);
+    assert!(store.pending()?.contains_key(&worker.id));
+    store.set_review_limit(6)?;
     host.handle(review(), &app.client, &refresh).await?;
     assert!(store.pending()?.is_empty());
-    assert_eq!(refresh.project_reviews(), 5);
+    assert_eq!(store.reviews_used()?, 1);
     host.handle(review(), &app.client, &refresh).await?;
-    assert_eq!(refresh.project_reviews(), 5);
+    assert_eq!(store.reviews_used()?, 1);
     Ok(())
 }
 
@@ -163,7 +189,7 @@ async fn worker_receipt_links_to_an_issue_and_canvas() -> Result<()> {
     )
     .await?;
     let id = receipt["thread"].as_str().unwrap();
-    assert!(Store::open(&root)?.pending()?.contains(id));
+    assert!(Store::open(&root)?.pending()?.contains_key(id));
     let issue = execute(
         &app.client,
         &root,

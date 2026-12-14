@@ -28,8 +28,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let id = p.id;
-        let controller = tab.history_refresh.clone();
-        let reviews = controller.project_reviews();
+        let tab_id = tab.id;
         let mut panel = div()
             .id(("project-board", id))
             .overflow_y_scroll()
@@ -60,30 +59,66 @@ impl Workspace {
                         )),
                     ),
             )
-            .child(
-                action(
-                    "project-reviews",
-                    if reviews == 0 {
-                        "Enable 6 automatic reviews".to_owned()
-                    } else {
-                        format!("Pause reviews · {reviews} left")
-                    },
-                    c,
+            .when_some(tab.frame.as_ref(), |d, f| {
+                d.child(
+                    action("project-model", format!("Model · {}", f.model_label), c)
+                        .truncate()
+                        .on_click(cx.listener(move |app, _, _, _| {
+                            app.send_to(tab_id, NativeInput::Models)
+                        })),
                 )
-                .on_click(move |_, w, _| {
-                    controller.set_project_reviews(reviews == 0);
-                    w.refresh();
-                }),
-            )
-            .child(div().text_color(c.muted).px_1().pb_2().child(
-                "Review contacted threads when they finish or need attention. Uses model credits.",
-            ));
+                .child(
+                    action(
+                        "project-effort",
+                        format!(
+                            "Reasoning · {}",
+                            if f.reasoning.is_empty() {
+                                "Auto"
+                            } else {
+                                &f.reasoning
+                            }
+                        ),
+                        c,
+                    )
+                    .on_click(
+                        cx.listener(move |app, _, _, _| app.send_to(tab_id, NativeInput::Effort)),
+                    ),
+                )
+            });
         let board = match &p.home.board {
             Some(Ok(board)) => board,
             Some(Err(e)) => return panel.child(e.clone()),
             None => return panel.child("Loading canvas…"),
         };
         let revision = board.canvas.revision;
+        let mut levels = div().flex().gap_1().flex_wrap();
+        for (label, limit) in [("Pause", 0), ("6/day", 6), ("24/day", 24), ("96/day", 96)] {
+            levels = levels.child(
+                action(label, label, c)
+                    .when(board.review_limit == limit, |d| {
+                        d.bg(c.selected).text_color(c.selected_ink)
+                    })
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.update_board(
+                            id,
+                            move |root| Store::open(root)?.set_review_limit(limit),
+                            w,
+                            cx,
+                        );
+                    })),
+            );
+        }
+        let state = if board.review_limit == 0 {
+            "Paused".into()
+        } else {
+            format!(
+                "{} left today",
+                board.review_limit.saturating_sub(board.reviews_used)
+            )
+        };
+        panel = panel.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(format!("Auto reviews · {state}")))
+            .child(levels)
+            .child(div().text_color(c.muted).px_1().pb_2().child("Checks contacted workers for completion or blockers. Uses model credits. Resets at 00:00 UTC."));
         let mut linked = std::collections::HashSet::new();
         for (index, b) in board.canvas.blocks.iter().enumerate() {
             let edit = Edit::Block(revision, b.clone());

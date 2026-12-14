@@ -12,6 +12,7 @@ pub(in crate::app::surface::history) struct Host<R> {
     receiver: R,
     managers: HashSet<String>,
     tick: tokio::time::Interval,
+    expedited: bool,
 }
 
 pub(in crate::app::surface::history) enum Event {
@@ -25,7 +26,7 @@ impl<R: AppNotificationReceiver> Host<R> {
         root: Option<PathBuf>,
         frames: watch::Receiver<Option<Arc<NativeViewState>>>,
     ) -> Self {
-        let mut tick = tokio::time::interval(Duration::from_secs(30));
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         Self {
             root,
@@ -33,6 +34,7 @@ impl<R: AppNotificationReceiver> Host<R> {
             receiver: client.subscribe_notifications(),
             managers: HashSet::new(),
             tick,
+            expedited: false,
         }
     }
 
@@ -51,6 +53,15 @@ impl<R: AppNotificationReceiver> Host<R> {
         loop {
             tokio::select! {
                 notification = self.receiver.recv() => match notification {
+                    // Let a burst of completions settle before reading live status.
+                    Ok(n) if matches!(n.method.as_str(),"turn/completed" | "thread/status/changed") => {
+                        if !self.expedited && let Some(f) = self.frames.borrow().as_ref()
+                            && self.managers.contains(&f.session_thread_id)
+                        {
+                            self.expedited = true;
+                            self.tick.reset_after(Duration::from_secs(2));
+                        }
+                    }
                     Ok(n) if n.method == "thread/toolExecutionRequested" => {
                         if let Ok(req) = serde_json::from_value::<ToolExecutionRequestedNotification>(n.params)
                             && self.managers.contains(&req.thread_id)
@@ -61,9 +72,11 @@ impl<R: AppNotificationReceiver> Host<R> {
                     _ => {}
                 },
                 _ = self.tick.tick() => {
+                    self.expedited = false;
                     if let Some(f) = self.frames.borrow().as_ref()
                         && self.managers.contains(&f.session_thread_id)
-                        && !f.working && f.attention.is_none() && f.queued.is_empty() && f.composer.is_empty() {
+                        && !f.working && !f.model_switch_pending && f.palette.is_none()
+                        && f.attention.is_none() && f.queued.is_empty() && f.composer.is_empty() && f.attachments.is_empty() {
                         return Event::Review(f.session_thread_id.clone());
                     }
                 }
@@ -102,10 +115,11 @@ impl<R: AppNotificationReceiver> Host<R> {
                 refresh.request();
             }
             Event::Review(id) => {
-                if refresh.project_reviews() == 0 {
+                let mut store = Store::open(root)?;
+                if store.review_limit()? <= store.reviews_used()? {
                     return Ok(());
                 }
-                let watched = Store::open(root)?.pending()?;
+                let watched = store.pending()?;
                 if watched.is_empty() {
                     return Ok(());
                 }
@@ -119,46 +133,46 @@ impl<R: AppNotificationReceiver> Host<R> {
                 }) {
                     return Ok(());
                 }
-                let ready: Vec<_> = list
+                let (events, ready): (Vec<_>, Vec<_>) = list
                     .iter()
-                    .filter(|t| {
-                        watched.contains(&t.id)
-                            && !is_manager(t)
-                            && t.runner.is_none()
-                            && t.external_tools.is_empty()
-                            && (t.status.active_turn_id.is_none()
-                                || t.status.active_flags.iter().any(|flag| {
-                                    matches!(
-                                        flag.as_str(),
-                                        "approvalRequired"
-                                            | "userInputRequired"
-                                            | "planExitRequired"
-                                    )
-                                }))
+                    .filter_map(|t| {
+                        let &(activity, notified) = watched.get(&t.id)?;
+                        let phase = review_phase(t, notified)?;
+                        Some(((activity, phase), json!({"thread":t.id,"state":phase})))
                     })
-                    .map(|t| t.id.clone())
-                    .collect();
-                if ready.is_empty() {
+                    .take(12)
+                    .unzip();
+                let Some(review) = store.reserve(&events)? else {
                     return Ok(());
-                }
-                use std::sync::atomic::Ordering::Relaxed;
-                if refresh
-                    .reviews
-                    .try_update(Relaxed, Relaxed, |n| n.checked_sub(1))
-                    .is_err()
-                {
-                    return Ok(());
-                }
+                };
                 let prompt = format!(
-                    "Automatic review, not new authorization. Inspect these workers, reconcile issues and report verified changes or blockers: {}",
-                    ready.join(", ")
+                    "Automatic review (no new authorization). Worker updates: {}. Inspect evidence, reconcile the board, unblock authorized work, and report material changes.",
+                    Value::Array(ready)
                 );
-                start(client, &id, &prompt).await?;
-                for thread in ready {
-                    Store::open(root)?.track(&thread, "reviewed")?;
+                if let Err(error) = start(client, &id, &prompt).await {
+                    store.retry_review(review)?;
+                    return Err(error);
                 }
+                refresh.request();
             }
         }
         Ok(())
     }
+}
+
+pub(super) fn review_phase(t: &Thread, notified: bool) -> Option<&'static str> {
+    if is_manager(t) || t.runner.is_some() || !t.external_tools.is_empty() {
+        return None;
+    }
+    if t.status.active_turn_id.is_none() {
+        return Some("finished");
+    }
+    (!notified
+        && t.status.active_flags.iter().any(|flag| {
+            matches!(
+                flag.as_str(),
+                "approvalRequired" | "userInputRequired" | "planExitRequired"
+            )
+        }))
+    .then_some("attention")
 }

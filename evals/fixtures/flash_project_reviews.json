@@ -1,0 +1,12 @@
+[
+  {"case":"worker completed", "active":false, "expected":"finished"},
+  {"case":"completed after approval", "active":false, "notified":true, "expected":"finished"},
+  {"case":"making progress", "active":true, "expected":null},
+  {"case":"tool still running", "active":true, "flags":["externalToolPending"], "expected":null},
+  {"case":"waiting on permission", "active":true, "flags":["approvalRequired"], "expected":"attention"},
+  {"case":"waiting on user", "active":true, "flags":["userInputRequired"], "expected":"attention"},
+  {"case":"waiting on plan", "active":true, "flags":["planExitRequired"], "expected":"attention"},
+  {"case":"already escalated", "active":true, "flags":["userInputRequired"], "notified":true, "expected":null},
+  {"case":"another coordinator", "active":false, "manager":true, "expected":null},
+  {"case":"host-owned worker", "active":false, "external":true, "expected":null}
+]

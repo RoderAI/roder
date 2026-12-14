@@ -215,11 +215,17 @@ thread opens in the same project.
   and `project_send`. It coordinates rather than editing code directly.
   Workers share the project folder. Sending starts an idle thread or steers
   a running one. Review assignments to avoid overlapping changes.
-- **Enable 6 automatic reviews** opts into up to six additional manager
-  turns while attached. Flash checks every 30 seconds for contacted workers
-  that have stopped or need attention. Reviews can use model credits.
-  Pause to stop future checks. Pending work persists, but the review budget
-  does not survive closing the controller. This is not an unattended daemon.
+- **Model** and **Reasoning** open the coordinator thread's native pickers.
+  Automatic reviews use its selection, not a separate hard-coded model.
+- **Auto reviews** are on by default, with a shared per-project limit of
+  **24 manager reviews per UTC day**. Choose 6, 24, 96, or Pause. These
+  settings persist across restarts. Reviews and worker turns use model
+  credits; the count limits review turns, not worker turns or total cost.
+  Flash checks after status notifications and once a minute while idle.
+  Contacted workers can trigger one escalation and a later completion
+  review. Multiple updates can share one review. Pause stops future reviews,
+  not work already in progress. Pending work resumes when the manager is
+  attached and budget is available. This is not an unattended daemon.
   SSH projects and third-party backends do not run the local manager.
 
 ### Thread actions

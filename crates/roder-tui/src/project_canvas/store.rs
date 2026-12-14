@@ -14,6 +14,8 @@ pub struct Issue {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Board {
+    pub review_limit: u32,
+    pub reviews_used: u32,
     pub canvas: Canvas,
     pub issues: Vec<Issue>,
     pub tracked: Vec<String>,
@@ -40,6 +42,13 @@ impl Store {
               created INTEGER NOT NULL DEFAULT (unixepoch())
             );
             CREATE INDEX IF NOT EXISTS activity_by_thread ON activity(thread,id);
+            CREATE TABLE IF NOT EXISTS reviews (
+              id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT (unixepoch())
+            );
+            CREATE TABLE IF NOT EXISTS reviewed_events (
+              activity INTEGER NOT NULL, phase TEXT NOT NULL, review INTEGER NOT NULL,
+              PRIMARY KEY(activity, phase)
+            );
             CREATE TABLE IF NOT EXISTS requests (request TEXT PRIMARY KEY, created INTEGER NOT NULL DEFAULT (unixepoch()));
             CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
@@ -71,6 +80,8 @@ impl Store {
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(Board {
+            review_limit: store.review_limit()?,
+            reviews_used: store.reviews_used()?,
             canvas,
             issues,
             tracked,
@@ -97,10 +108,76 @@ impl Store {
         Ok(issue.id)
     }
 
-    pub(crate) fn pending(&self) -> Result<HashSet<String>> {
-        Ok(self.0.prepare("SELECT thread FROM activity WHERE id IN
-            (SELECT max(id) FROM activity GROUP BY thread) AND event IN ('project_create','project_send')")?
-            .query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    pub fn set_review_limit(&self, limit: u32) -> Result<()> {
+        ensure!(matches!(limit, 0 | 6 | 24 | 96), "Invalid review limit");
+        self.0.execute(
+            "INSERT OR REPLACE INTO metadata(key,value) VALUES('review_limit',?)",
+            [limit.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn review_limit(&self) -> Result<u32> {
+        let limit = self.0.query_row(
+            "SELECT coalesce((SELECT value FROM metadata WHERE key='review_limit'),'24')",
+            [],
+            |r| r.get::<_, String>(0),
+        )?;
+        Ok(match limit.as_str() {
+            "6" => 6,
+            "24" => 24,
+            "96" => 96,
+            _ => 0,
+        })
+    }
+
+    pub(crate) fn reviews_used(&self) -> Result<u32> {
+        Ok(self.0.query_row(
+            "SELECT count(*) FROM reviews WHERE created>=unixepoch('now','start of day')",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn pending(&self) -> Result<std::collections::HashMap<String, (i64, bool)>> {
+        Ok(self.0.prepare("SELECT thread,id,EXISTS(SELECT 1 FROM reviewed_events e WHERE e.activity=a.id AND phase='attention') FROM activity a WHERE id IN
+            (SELECT max(id) FROM activity GROUP BY thread) AND event IN ('project_create','project_send')
+            AND NOT EXISTS (SELECT 1 FROM reviewed_events e WHERE e.activity=a.id AND phase='finished')")?
+            .query_map([], |r| Ok((r.get(0)?,(r.get(1)?,r.get(2)?))))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // Reserve before the RPC. A second window must not dispatch the same wake.
+    pub(crate) fn reserve(&mut self, events: &[(i64, &str)]) -> Result<Option<i64>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.0,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        if events.is_empty() || self.reviews_used()? >= self.review_limit()? {
+            return Ok(None);
+        }
+        tx.execute("INSERT INTO reviews DEFAULT VALUES", [])?;
+        let review = tx.last_insert_rowid();
+        for &(activity, phase) in events {
+            let inserted = tx.execute(
+                "INSERT OR IGNORE INTO reviewed_events(activity,phase,review)
+                SELECT id,?,? FROM activity a WHERE a.id=? AND NOT EXISTS
+                (SELECT 1 FROM activity newer WHERE newer.thread=a.thread AND newer.id>a.id)",
+                params![phase, review, activity],
+            )?;
+            if inserted == 0 {
+                return Ok(None);
+            }
+        }
+        tx.commit()?;
+        Ok(Some(review))
+    }
+
+    pub(crate) fn retry_review(&mut self, review: i64) -> Result<()> {
+        let tx = self.0.transaction()?;
+        tx.execute("DELETE FROM reviewed_events WHERE review=?", [review])?;
+        tx.execute("DELETE FROM reviews WHERE id=?", [review])?;
+        tx.commit()?;
+        Ok(())
     }
 
     // Daemon notifications can reach several windows attached to one thread.
@@ -132,6 +209,43 @@ impl Store {
 mod tests {
     use super::*;
     #[test]
+    fn reviews_share_daily_quota_and_deduplicate_across_windows() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut first = Store::open(dir.path())?;
+        let mut second = Store::open(dir.path())?;
+        assert_eq!(first.review_limit()?, 24);
+        first.set_review_limit(6)?;
+        assert_eq!(second.review_limit()?, 6);
+        assert!(first.set_review_limit(500).is_err());
+        first.track("a", "project_send")?;
+        first.track("b", "project_create")?;
+        let pending = second.pending()?;
+        let a = pending["a"].0;
+        let b = pending["b"].0;
+        let batch = [(a, "attention"), (b, "finished")];
+        let attempt = first.reserve(&batch)?.unwrap();
+        assert!(second.reserve(&batch)?.is_none());
+        first.retry_review(attempt)?;
+        assert_eq!(second.reviews_used()?, 0);
+        assert!(second.reserve(&batch)?.is_some());
+        assert_eq!(first.pending()?["a"], (a, true));
+        assert!(first.reserve(&[(a, "finished")])?.is_some());
+        assert!(second.pending()?.is_empty());
+        for i in 2..=6 {
+            first.track("a", "project_send")?;
+            let event = first.pending()?["a"].0;
+            assert_eq!(second.reserve(&[(event, "finished")])?.is_some(), i < 6);
+        }
+        first.set_review_limit(0)?;
+        first.set_review_limit(6)?;
+        assert_eq!(second.reviews_used()?, 6);
+        first
+            .0
+            .execute("UPDATE reviews SET created=unixepoch('now','-1 day')", [])?;
+        assert_eq!(second.reviews_used()?, 0);
+        Ok(())
+    }
+    #[test]
     fn issues_are_versioned_and_scoped() -> Result<()> {
         let a = tempfile::tempdir()?;
         let b = tempfile::tempdir()?;
@@ -155,8 +269,9 @@ mod tests {
         issue.status = Status::Done;
         let store = Store::open(a.path())?;
         assert!(!store.claim("request")?);
-        assert!(store.pending()?.contains("worker"));
-        store.track("worker", "reviewed")?;
+        let event = store.pending()?["worker"].0;
+        let mut store = store;
+        assert!(store.reserve(&[(event, "finished")])?.is_some());
         assert!(store.pending()?.is_empty());
         store.issue(&issue)?;
         assert!(store.issue(&issue).is_err());
