@@ -97,7 +97,13 @@ fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(super) fn apply(app: &Path, archive: &Path, current: &Version, next: &Version) -> Result<()> {
+pub(super) fn apply(
+    app: &Path,
+    archive: &Path,
+    current: &Version,
+    next: &Version,
+    installing: impl FnOnce(),
+) -> Result<()> {
     ensure!(next > current, "Refusing to downgrade or reinstall Flash");
     let staging = tempfile::Builder::new()
         .prefix(".flash-update-")
@@ -123,6 +129,7 @@ pub(super) fn apply(app: &Path, archive: &Path, current: &Version, next: &Versio
         version(app)? == *current,
         "Flash changed during the update. Please check again."
     );
+    installing();
     exchange(&candidate, app).context("Could not replace Flash in Applications")?;
     // The old bundle now lives in staging. Roll back before dropping it if
     // verification at the final path fails.

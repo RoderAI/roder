@@ -6,9 +6,20 @@ fn update_command_tracks_the_current_check_and_restart_state() {
     assert_eq!(idle.title, "Check for Updates…");
     assert!(idle.enabled);
 
-    let checking = Phase::Checking.command();
+    let checking = Phase::Working(Progress::Checking).command();
     assert_eq!(checking.title, "Checking for Updates…");
     assert!(!checking.enabled);
+
+    for stage in [
+        Progress::Downloading(42),
+        Progress::Verifying,
+        Progress::Installing,
+    ] {
+        let command = Phase::Working(stage).command();
+        assert!(!command.enabled);
+        assert_ne!(command.title, checking.title);
+    }
+    assert_eq!(Progress::Downloading(42).label(), "Downloading Flash · 42%");
 
     let ready = Phase::Ready(Version::new(1, 2, 3)).command();
     assert_eq!(ready.title, "Restart to Use Flash 1.2.3…");
@@ -66,19 +77,30 @@ async fn automatic_checks_respect_shared_preferences_cooldown_and_lock() {
     app.toggle().unwrap();
     assert!(!app.automatic());
     assert!(matches!(
-        app.clone().check(false).await.unwrap(),
+        app.clone()
+            .check(false, watch::channel(Progress::Checking).0)
+            .await
+            .unwrap(),
         Status::Skipped
     ));
     app.toggle().unwrap();
     assert!(app.automatic());
     fs::write(app.state.join("last-check"), "").unwrap();
     assert!(matches!(
-        app.clone().check(false).await.unwrap(),
+        app.clone()
+            .check(false, watch::channel(Progress::Checking).0)
+            .await
+            .unwrap(),
         Status::Skipped
     ));
     let lock = fs::File::open(app.state.join("update.lock")).unwrap();
     lock.try_lock().unwrap();
-    assert!(matches!(app.check(true).await.unwrap(), Status::Busy));
+    assert!(matches!(
+        app.check(true, watch::channel(Progress::Checking).0)
+            .await
+            .unwrap(),
+        Status::Busy
+    ));
 }
 
 #[test]
@@ -89,7 +111,7 @@ fn failed_install_leaves_existing_bundle_intact() {
     let current = install::version(&app).unwrap();
     let next = Version::new(0, 1, 11);
     fs::write(&zip, "not an archive").unwrap();
-    assert!(install::apply(&app, &zip, &current, &next).is_err());
+    assert!(install::apply(&app, &zip, &current, &next, || {}).is_err());
     fs::remove_file(&zip).unwrap();
     assert!(
         std::process::Command::new("/usr/bin/ditto")
@@ -100,9 +122,9 @@ fn failed_install_leaves_existing_bundle_intact() {
             .unwrap()
             .success()
     );
-    assert!(install::apply(&app, &zip, &current, &current).is_err());
-    assert!(install::apply(&app, &zip, &next, &current).is_err());
-    let err = install::apply(&app, &zip, &current, &next).unwrap_err();
+    assert!(install::apply(&app, &zip, &current, &current, || {}).is_err());
+    assert!(install::apply(&app, &zip, &next, &current, || {}).is_err());
+    let err = install::apply(&app, &zip, &current, &next, || {}).unwrap_err();
     assert!(err.to_string().contains("signature"), "{err}");
     assert_eq!(
         fs::read(app.join(install::EXECUTABLE)).unwrap(),

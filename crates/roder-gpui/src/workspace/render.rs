@@ -117,6 +117,8 @@ impl Render for Workspace {
                     crate::motion::fade_in(self.switcher_view(colors, cx), "switcher-enter");
                 body.child(deferred(overlay).with_priority(1))
             });
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let body = body.children(crate::updates::panel(colors, cx));
         let input = self
             .text_input_handler(cx)
             .absolute()

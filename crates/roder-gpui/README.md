@@ -55,7 +55,9 @@ silicon, **Roder Flash > Automatic Updates** is on by default. Flash checks
 GitHub after launch and about every six hours while open. Multiple workspaces
 share the preference and download one copy. Press **⌘K**, type `update` and
 choose **Check for Updates…** to check immediately, even when automatic
-updates are off. When a new version is ready the same search offers to restart.
+updates are off. A progress bar shows the check, download percentage,
+verification and installation. If a newer release has no Mac archive yet,
+Flash says so and you can check again later. When a new version is ready the same search offers to restart.
 
 Flash checks the archive size and SHA-256, then verifies the app's version,
 Developer ID, bundle identity and notarization before swapping it into place.
