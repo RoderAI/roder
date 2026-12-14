@@ -519,8 +519,10 @@ an agent action inserts its message and selected context into the composer
 for review. Only sending the draft starts a turn. Unsupported blocks stay
 visible as copyable code.
 
-Web links have a dotted underline and ↗. Click a Markdown file link to
-copy its path or **⌘-click** to reveal an existing local project file.
+Web links have a dotted underline and ↗. Click a local Markdown file link to
+save a copy, **Shift-click** to copy its path, or **⌘-click** (Ctrl-click on
+Windows and Linux) to reveal it. Absolute paths can point outside the project.
+Remote sessions only copy paths.
 Hover to see the destination or drag to select text. Tool activity stays
 on one line until you expand it. Hover for the full summary or click to
 inspect individual calls, diffs and raw input or output. For long edits
