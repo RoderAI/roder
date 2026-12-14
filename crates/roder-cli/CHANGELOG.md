@@ -1,3 +1,9 @@
+## 0.7.23 (2026-12-14)
+
+### Fixes
+
+- Flash detects signed-in local Codex installations and adds browser sign-in, provider logos and compact model search to the command palette.
+
 ## 0.7.22 (2026-12-14)
 
 ### Fixes
