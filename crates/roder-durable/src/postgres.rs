@@ -104,6 +104,9 @@ impl PostgresStore {
         .execute(&mut *tx)
         .await?;
         raw_sql(crate::billing::SCHEMA).execute(&mut *tx).await?;
+        raw_sql(include_str!("postgres/maintenance.sql"))
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -117,7 +120,11 @@ impl PostgresStore {
             BudgetExceeded
         );
         self.payloads
-            .write(checkpoint::encode(&initial_state(request)?)?, raw)
+            .write(
+                &self.pool,
+                checkpoint::encode(&initial_state(request)?)?,
+                raw,
+            )
             .await
     }
 
@@ -398,8 +405,10 @@ impl PostgresStore {
             .await?
         };
         let mut delta = meter(state, event)?;
-        (delta.checkpoint, delta.items) =
-            self.payloads.write(delta.checkpoint, delta.items).await?;
+        (delta.checkpoint, delta.items) = self
+            .payloads
+            .write(&self.pool, delta.checkpoint, delta.items)
+            .await?;
         Ok(delta)
     }
 
@@ -434,6 +443,7 @@ impl PostgresStore {
         const ADVANCE: &str = "WITH advanced AS (
                 UPDATE roder_durable_runs r
                 SET state=b.state, revision=r.revision+1, token=NULL,
+                    closed_at=CASE WHEN b.finished THEN clock_timestamp() END,
                     ready_at=CASE WHEN b.finished THEN NULL ELSE clock_timestamp() END
                 FROM unnest($1::text[], $2::bigint[], $3::text[], $4::bytea[],
                             $5::boolean[], $6::text[], $7::bigint[], $8::text[])
@@ -473,6 +483,7 @@ impl PostgresStore {
         const ADVANCE: &str = "WITH advanced AS (
                 UPDATE roder_durable_runs
                 SET state=$4, revision=revision+1, token=NULL,
+                    closed_at=CASE WHEN $5 THEN clock_timestamp() END,
                     ready_at=CASE WHEN $5 THEN NULL ELSE clock_timestamp() END
                 WHERE id=$1 AND revision=$2 AND token=$3 AND ready_at>clock_timestamp()
                 RETURNING id

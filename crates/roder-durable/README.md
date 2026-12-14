@@ -8,6 +8,8 @@ terminal outcome. No worker needs to stay alive between transitions. This is
 an opt-in library and SQLite worker CLI, not the default Roder CLI/TUI turn driver.
 For runtime-backed dispatch, see [roder-durable-worker](../roder-durable-worker/README.md).
 See [load results](BENCHMARK.md) for measured CPU and throughput.
+See [background maintenance](MAINTENANCE.md) for size-based retention,
+automatic archival and orphan cleanup.
 
 ## Checkpoint storage
 

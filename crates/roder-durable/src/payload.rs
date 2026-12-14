@@ -20,6 +20,7 @@ pub enum PayloadStorage {
 // Inline text always starts with a JSON object/array. An external checkpoint
 // retains the routing bit so a tool claim never loads the transcript.
 const REF: &str = "@blob/v1/";
+const MANAGED: &str = "@blob/v2/";
 const STATE: u8 = 0x20;
 pub(crate) const TOOL: u8 = STATE | 1;
 
@@ -46,27 +47,71 @@ impl PayloadStorage {
     }
 
     #[cfg(feature = "s3")]
-    pub(crate) async fn put(store: &dyn ObjectStore, bytes: Vec<u8>) -> Result<String> {
-        let key = digest(&bytes);
-        let path = object_store::path::Path::from(format!("roder/v1/{key}"));
-        store.put(&path, bytes.into()).await?;
-        Ok(format!("{REF}{key}"))
+    pub(crate) async fn put(
+        pool: &sqlx_core::pool::Pool<sqlx_postgres::Postgres>,
+        store: &dyn ObjectStore,
+        bytes: Vec<u8>,
+    ) -> Result<String> {
+        // Never reuse physical keys: a delayed DELETE cannot affect a new upload.
+        let reference = format!(
+            "{MANAGED}{}-{}",
+            digest(&bytes),
+            uuid::Uuid::new_v4().simple()
+        );
+        let path = Self::managed_path(&reference)?;
+        sqlx_core::query::query("INSERT INTO roder_durable_objects(ref) VALUES ($1)")
+            .bind(&reference)
+            .execute(pool)
+            .await?;
+        tokio::time::timeout(
+            std::time::Duration::from_secs(300),
+            store.put(&path, bytes.into()),
+        )
+        .await??;
+        Ok(reference)
+    }
+
+    #[cfg(feature = "s3")]
+    pub(crate) fn managed_path(reference: &str) -> Result<object_store::path::Path> {
+        let key = reference
+            .strip_prefix(MANAGED)
+            .ok_or_else(|| anyhow::anyhow!("unmanaged object"))?;
+        ensure!(
+            key.len() == 97
+                && key.as_bytes()[64] == b'-'
+                && key
+                    .bytes()
+                    .enumerate()
+                    .all(|(i, b)| i == 64 || b.is_ascii_hexdigit()),
+            "invalid managed key"
+        );
+        Ok(object_store::path::Path::from(format!("roder/v2/{key}")))
     }
 
     pub(crate) async fn get(&self, reference: &str) -> Result<Vec<u8>> {
-        let key = reference
-            .strip_prefix(REF)
-            .ok_or_else(|| anyhow::anyhow!("invalid blob reference"))?;
-        ensure!(
-            key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
-            "invalid blob key"
-        );
         match self {
-            Self::Postgres => Err(Unavailable.into()),
+            Self::Postgres => {
+                let _ = reference;
+                Err(Unavailable.into())
+            }
             #[cfg(feature = "s3")]
             Self::Objects(store) => {
                 use anyhow::Context;
-                let path = object_store::path::Path::from(format!("roder/v1/{key}"));
+                let (path, key) = if let Some(key) = reference.strip_prefix(REF) {
+                    ensure!(
+                        key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+                        "invalid blob key"
+                    );
+                    (
+                        object_store::path::Path::from(format!("roder/v1/{key}")),
+                        key,
+                    )
+                } else {
+                    (
+                        Self::managed_path(reference)?,
+                        &reference[MANAGED.len()..MANAGED.len() + 64],
+                    )
+                };
                 let data = store
                     .get(&path)
                     .await
@@ -80,7 +125,12 @@ impl PayloadStorage {
         }
     }
 
-    pub(crate) async fn write(&self, state: Vec<u8>, text: String) -> Result<(Vec<u8>, String)> {
+    pub(crate) async fn write(
+        &self,
+        _pool: &sqlx_core::pool::Pool<sqlx_postgres::Postgres>,
+        state: Vec<u8>,
+        text: String,
+    ) -> Result<(Vec<u8>, String)> {
         match self {
             Self::Postgres => Ok((state, text)),
             #[cfg(feature = "s3")]
@@ -91,8 +141,8 @@ impl PayloadStorage {
                     STATE
                 };
                 let (key, text) = tokio::try_join!(
-                    Self::put(store.as_ref(), state),
-                    Self::put(store.as_ref(), text.into_bytes())
+                    Self::put(_pool, store.as_ref(), state),
+                    Self::put(_pool, store.as_ref(), text.into_bytes())
                 )?;
                 let mut reference = vec![tag];
                 reference.extend_from_slice(key.as_bytes());
@@ -102,7 +152,7 @@ impl PayloadStorage {
     }
 
     pub(crate) async fn text<'a>(&self, raw: &'a str) -> Result<Cow<'a, str>> {
-        if raw.starts_with(REF) {
+        if raw.starts_with(REF) || raw.starts_with(MANAGED) {
             Ok(Cow::Owned(String::from_utf8(self.get(raw).await?)?))
         } else {
             Ok(Cow::Borrowed(raw))

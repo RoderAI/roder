@@ -1,5 +1,6 @@
 [package]
 name = "roder-durable"
+default-run = "roder-durable"
 version = "0.1.0"
 edition.workspace = true
 description = "Native checkpointed Roder turns and metered execution"
@@ -38,4 +39,9 @@ tempfile.workspace = true
 
 [[example]]
 name = "storage"
+required-features = ["s3"]
+
+[[bin]]
+name = "roder-durable-maintenance"
+path = "src/bin/maintenance.rs"
 required-features = ["s3"]

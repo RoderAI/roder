@@ -48,19 +48,20 @@ let queue = PostgresStore::connect(url).await?.with_payloads(storage);
 ```
 
 Supply region and credentials to the host, not the job. Use a dedicated
-bucket per trust domain. `PayloadStorage::Objects(Arc<dyn ObjectStore>)`
+bucket per database and trust domain. `PayloadStorage::Objects(Arc<dyn ObjectStore>)`
 also accepts a host-configured object client. Workers need get and put
-access under `roder/v1/`. Object keys are SHA-256 digests, not run IDs.
-The reader checks each digest. The database stores `@blob/v1/<digest>`
-references; external state prefixes this with `0x20` or `0x21` (tool).
+access under `roder/v2/`. Keys contain the SHA-256 digest and a unique
+upload ID, never the run ID. The reader checks each digest. The database
+stores `@blob/v2/<digest>-<upload>` references; external state prefixes
+this with `0x20` or `0x21` (tool). Older `roder/v1/` objects remain readable
+with get access but are outside managed garbage collection.
 External readers also understand inline rows. Keep the bucket available
 for the lifetime of all references, including backups.
 
 Objects are uploaded before publishing pointers. A failed upload cannot
 advance the revision. A rollback, stale writer or replaced checkpoint can
-leave unreferenced objects. There is no automatic garbage collection: do
-not expire the prefix by age. Account for shared keys, in-flight writes
-and retained database snapshots before deleting objects.
+leave unreferenced objects. Use [maintenance](MAINTENANCE.md) to reclaim
+managed orphans. Never expire the entire prefix by age.
 
 ## Single-object cold archives
 
@@ -93,8 +94,9 @@ request and transcript payloads. Status, checkpoint, usage and settlement
 remain local. A retry after publication returns `false`. Concurrent uploads
 or a database failure may leave unused objects; the lifetime rules above
 apply. Back up the bucket with the database: after publication it is the
-only copy of the replay history. There is no automatic archival, deletion
-or history fetch in worker dispatch. Archive CPU is outside the customer
+only copy of the replay history. The optional [background scheduler](MAINTENANCE.md)
+runs separately. There is no archival, deletion or history fetch in worker
+dispatch. Archive CPU is outside the customer
 meter. See [measurements](STORAGE_BENCHMARK.md#single-object-archive).
 
 ## Failure handling and context

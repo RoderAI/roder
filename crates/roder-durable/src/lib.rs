@@ -6,6 +6,8 @@ mod checkpoint;
 #[cfg(test)]
 mod codec_bench;
 mod kernel;
+#[cfg(feature = "s3")]
+pub mod maintenance;
 pub mod payload;
 pub mod postgres;
 mod store;

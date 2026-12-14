@@ -1,5 +1,9 @@
 #![cfg(unix)]
 
+#[cfg(feature = "s3")]
+#[path = "postgres/maintenance.rs"]
+mod maintenance;
+
 use std::time::Duration;
 
 use anyhow::Result;
@@ -337,7 +341,7 @@ async fn s3_replay_after_restart() -> Result<()> {
     .await?;
     assert_eq!(row.try_get::<i32, _>("tag")?, 0x21);
     for field in ["request", "items"] {
-        assert!(row.try_get::<&str, _>(field)?.starts_with("@blob/v1/"));
+        assert!(row.try_get::<&str, _>(field)?.starts_with("@blob/v2/"));
     }
     drop(a);
     // An unconfigured reader must not quarantine an otherwise healthy run.

@@ -27,6 +27,11 @@ the default byte limit. No live inference or tool execution.
 
 ## Local release measurements
 
+These measurements predate the v2 upload journal. New object writes
+also register their unique keys in PostgreSQL. The measured HTTP request
+pattern is unchanged, but remeasure SQL counts, pointer sizes and timings
+before using these historical figures for capacity planning.
+
 macOS arm64, PostgreSQL 17.12 and MinIO in local Docker over loopback,
 one turn at a time, warm clients. 100 measured pairs per size, 1,200 timed
 turns. PostgreSQL independently recorded 1,212 finished runs and 6,060

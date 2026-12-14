@@ -91,6 +91,18 @@ impl PostgresStore {
         storage: &PayloadStorage,
         codec: ArchiveCodec,
     ) -> Result<bool> {
+        self.publish_archive(tenant, run, storage, codec, None)
+            .await
+    }
+
+    pub(crate) async fn publish_archive(
+        &self,
+        tenant: &str,
+        run: &str,
+        storage: &PayloadStorage,
+        codec: ArchiveCodec,
+        ticket: Option<&str>,
+    ) -> Result<bool> {
         let PayloadStorage::Objects(objects) = storage else {
             bail!("object storage required")
         };
@@ -124,17 +136,19 @@ impl PostgresStore {
             window.encode(codec)
         })
         .await??;
-        let key = PayloadStorage::put(objects.as_ref(), bytes).await?;
+        let key = PayloadStorage::put(&self.pool, objects.as_ref(), bytes).await?;
         let mut tx = self.pool.begin().await?;
         let update = query(
-            "UPDATE roder_durable_runs SET archive_ref=$4,request=''
+            "UPDATE roder_durable_runs SET archive_ref=$4,request='',archive_after=NULL,archive_ticket=NULL
             WHERE tenant=$1 AND id=$2 AND revision=$3 AND archive_ref IS NULL
+              AND ($5::text IS NULL OR (archive_ticket=$5 AND archive_after>clock_timestamp()))
               AND ready_at IS NULL AND quarantine IS NULL AND token IS NULL",
         )
         .bind(tenant)
         .bind(run)
         .bind(revision)
         .bind(key)
+        .bind(ticket)
         .execute(&mut *tx)
         .await?;
         if update.rows_affected() == 0 {
