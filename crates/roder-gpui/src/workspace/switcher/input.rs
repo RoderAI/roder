@@ -62,7 +62,7 @@ impl Switcher {
         self.folder_error = None;
         let cursor = range.start + text.len();
         self.selection = cursor..cursor;
-        self.selected = 0;
+        self.highlight(0);
         self.scroll.scroll_to_item(0);
     }
 }

@@ -2,6 +2,56 @@ use super::*;
 use crate::app::state::ProjectRoot;
 
 #[tokio::test]
+async fn flash_preview_restores_the_original_palette_until_committed() {
+    let (mut surface, _port) = NativeSurface::new();
+    let mut app = test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let themes = dir.path().join(".roder/themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    app.project = ProjectRoot::Local(dir.path().display().to_string());
+    for (name, color) in [("first", "#112233"), ("second", "#ffeedd")] {
+        std::fs::write(
+            themes.join(format!("{name}.css")),
+            format!(":root {{ background: {color}; }}"),
+        )
+        .unwrap();
+    }
+    let before = app.native_view_state();
+    for id in ["first", "second"] {
+        app.handle_native_command(NativeInput::PreviewTheme(Some(id.into())), &mut surface)
+            .await;
+        assert_eq!(app.native_view_state().theme_id.as_deref(), Some(id));
+    }
+    assert_eq!(
+        app.native_view_state().background,
+        Some(Color::Rgb(255, 238, 221))
+    );
+    app.handle_native_command(NativeInput::PreviewTheme(None), &mut surface)
+        .await;
+    let restored = app.native_view_state();
+    assert_eq!(restored.theme_id, before.theme_id);
+    assert_eq!(restored.background, before.background);
+    app.handle_native_command(
+        NativeInput::PreviewTheme(Some("first".into())),
+        &mut surface,
+    )
+    .await;
+    app.handle_native_command(NativeInput::SetTheme("second".into()), &mut surface)
+        .await;
+    app.handle_native_command(
+        NativeInput::PreviewTheme(Some("first".into())),
+        &mut surface,
+    )
+    .await;
+    std::fs::remove_file(themes.join("second.css")).unwrap();
+    app.handle_native_command(NativeInput::PreviewTheme(None), &mut surface)
+        .await;
+    let restored = app.native_view_state();
+    assert_eq!(restored.theme_id.as_deref(), Some("second"));
+    assert_eq!(restored.background, Some(Color::Rgb(255, 238, 221)));
+}
+
+#[tokio::test]
 async fn flash_theme_change_preserves_the_draft_and_uses_each_projects_stylesheet() {
     let (mut surface, _port) = NativeSurface::new();
     for (value, expected) in [

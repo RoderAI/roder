@@ -374,6 +374,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
 }
 
 pub struct NativeSurface {
+    pub(super) theme_before_preview: Option<(super::Theme, Option<String>)>,
     pub branch: Option<String>,
     local_project: Option<PathBuf>,
     history: history::ThreadHistory,
@@ -405,6 +406,7 @@ impl NativeSurface {
         let (input, events) = mpsc::unbounded_channel();
         (
             Self {
+                theme_before_preview: None,
                 branch: None,
                 local_project: None,
                 history: history::ThreadHistory::default(),
