@@ -1,3 +1,11 @@
+## 0.1.23 (2026-12-14)
+
+### Features
+
+#### Preview Flash themes live before saving
+
+Move through Change theme with the arrow keys, search or hover to preview colors. Press Enter or click a theme to keep it. Escape or clicking outside restores the previous colors.
+
 ## 0.1.22 (2026-12-14)
 
 ### Fixes
