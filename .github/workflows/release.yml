@@ -293,7 +293,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PYTHONPATH=scripts python3 - <<'PYTHON'
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
+          PYTHONPATH=scripts "$python_cmd" - <<'PYTHON'
           from pathlib import Path
           import subprocess
           from release_cli_npm import TARGETS, cli_version, extract_binary
@@ -449,8 +451,6 @@ jobs:
       - *flash-extract
       - name: Package and verify extracted Windows application
         shell: bash
-        env:
-          FLASH_VERSION: ${{ needs.release.outputs.flash_version }}
         run: |
           set -euo pipefail
           archive=Roder-Flash-x86_64-pc-windows-msvc.zip
@@ -459,12 +459,7 @@ jobs:
             --server macos-x86_64=components/roder \
             --server linux-aarch64=components/aarch64-unknown-linux-gnu \
             --server linux-x86_64=components/x86_64-unknown-linux-gnu
-          python -m zipfile -e "$archive" extracted
-          cd extracted/Roder-Flash
-          test -s Resources/flash-servers/manifest.json
-          diff -qr ../../themes Resources/themes
-          bin/roder-flash.exe --version | tr -d '\r' | grep -Fx "roder-flash $FLASH_VERSION"
-          bin/roder-flash.exe --help | grep -F 'Usage: roder-flash'
+          python scripts/test_flash_windows.py "$archive"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-flash-x86_64

@@ -27,6 +27,35 @@ def workspace_window(pid):
     return next(iter(found), None)
 
 
+def exercise_composer(window, session, config):
+    def active():
+        state = json.loads(session.read_bytes())
+        return state["tabs"][state["active"]]
+
+    def post(message, key, flags):
+        if not ctypes.windll.user32.PostMessageW(window, message, key, flags):
+            raise ctypes.WinError()
+
+    # Target only this test window, even if another app has focus.
+    prompt = "Windows desktop test"
+    for char in prompt:
+        post(0x0102, ord(char), 1)  # WM_CHAR
+    for _ in range(100):
+        if active().get("draft") == prompt:
+            break
+        time.sleep(0.1)
+    else:
+        raise TimeoutError("Flash did not persist typed text")
+    events = config / "threads" / active()["thread"] / "events.jsonl"
+    post(0x0100, 13, 0x001C0001)  # Enter down
+    post(0x0101, 13, 0xC01C0001)  # Enter up
+    for _ in range(150):
+        if events.exists() and b'"turn.completed"' in events.read_bytes():
+            return
+        time.sleep(0.2)
+    raise TimeoutError("Mock turn did not complete")
+
+
 def check(root):
     exe = root / "Roder-Flash/bin/roder-flash.exe"
     version = tomllib.loads(Path("crates/roder-gpui/Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
@@ -44,8 +73,9 @@ def check(root):
             if app.poll() is not None:
                 raise RuntimeError(f"Flash exited early ({app.returncode})")
             window = workspace_window(app.pid)
-            if window and list(config.rglob("endpoint.json")):
-                time.sleep(2)
+            session = next(config.glob("desktop/*/tabs.json"), None)
+            if window and session and json.loads(session.read_bytes())["tabs"]:
+                exercise_composer(window, session, config)
                 if not ctypes.windll.user32.PostMessageW(window, 0x0010, 0, 0):  # WM_CLOSE
                     raise RuntimeError("Cannot close Flash window")
                 assert app.wait(timeout=15) == 0
@@ -56,7 +86,7 @@ def check(root):
         if app.poll() is None:
             app.kill()
             app.wait()
-        for endpoint in config.rglob("endpoint.json"):
+        for endpoint in config.glob("desktop/*/*/endpoint.json"):
             pid = json.loads(endpoint.read_bytes())["pid"]
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=False)
 
