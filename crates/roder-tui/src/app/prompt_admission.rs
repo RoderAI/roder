@@ -35,6 +35,10 @@ pub(super) struct PendingTurnRequest {
 }
 
 impl PromptAdmission {
+    pub(super) fn awaiting_receipt(&self) -> bool {
+        self.probe.is_some() || !self.accepted.is_empty()
+    }
+
     pub(super) fn reset_rendered_thread(&mut self, thread_id: &str) {
         self.rendered.retain(|(thread, _)| thread != thread_id);
     }

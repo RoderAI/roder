@@ -23,8 +23,9 @@ pub(crate) use panes::layout::Layout as PaneLayout;
 use projects::Project;
 use roder_tui::{NativeInput, NativeSurface, NativeViewState};
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use tokio::runtime::Handle;
+use tokio::sync::mpsc;
 pub(crate) use transcript::{History, Jump, RowContext};
 
 struct Tab {
@@ -33,7 +34,7 @@ struct Tab {
     project_id: usize,
     history_refresh: roder_tui::NativeThreadRefresh,
     host: Option<String>,
-    input: mpsc::Sender<NativeInput>,
+    input: mpsc::UnboundedSender<NativeInput>,
     frame: Option<Arc<NativeViewState>>,
     error: Option<String>,
     history: History,

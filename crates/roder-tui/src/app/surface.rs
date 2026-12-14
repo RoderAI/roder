@@ -9,12 +9,12 @@ pub use input::{NativeInput, NativeQueueAction};
 pub(super) use status::WorkingStatus;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crossterm::event::Event;
 
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use super::{CrosstermInputSource, TerminalSession, TuiInputSource, WaitKind};
 
@@ -379,12 +379,12 @@ pub struct NativeSurface {
     history: history::ThreadHistory,
     cols: u16,
     frames: watch::Sender<Option<Arc<NativeViewState>>>,
-    input: mpsc::Receiver<NativeInput>,
+    input: mpsc::UnboundedReceiver<NativeInput>,
 }
 
 pub struct NativeWindowPort {
     pub frames: watch::Receiver<Option<Arc<NativeViewState>>>,
-    pub input: mpsc::Sender<NativeInput>,
+    pub input: mpsc::UnboundedSender<NativeInput>,
 }
 
 impl NativeSurface {
@@ -402,7 +402,7 @@ impl NativeSurface {
     }
     pub fn new() -> (Self, NativeWindowPort) {
         let (frames, view) = watch::channel(None);
-        let (input, events) = mpsc::channel();
+        let (input, events) = mpsc::unbounded_channel();
         (
             Self {
                 branch: None,
@@ -440,23 +440,25 @@ impl Surface<'_> {
         })
     }
 
-    pub fn input(&mut self, timeout: Duration) -> anyhow::Result<Input> {
+    pub async fn input(&mut self, timeout: Duration) -> anyhow::Result<Input> {
         Ok(match self {
             Self::Terminal(_) if CrosstermInputSource.poll(timeout)? => {
                 Input::Event(CrosstermInputSource.read()?)
             }
             Self::Terminal(_) => Input::Idle,
-            Self::Native(surface) => match surface.input.recv_timeout(timeout) {
-                Ok(NativeInput::Event(event)) => {
-                    if let Event::Resize(w, _) = event {
-                        surface.cols = w.max(1);
+            Self::Native(surface) => {
+                match tokio::time::timeout(timeout, surface.input.recv()).await {
+                    Ok(Some(NativeInput::Event(event))) => {
+                        if let Event::Resize(w, _) = event {
+                            surface.cols = w.max(1);
+                        }
+                        Input::Event(event)
                     }
-                    Input::Event(event)
+                    Ok(Some(command)) => Input::Native(command),
+                    Err(_) => Input::Idle,
+                    Ok(None) => Input::Closed,
                 }
-                Ok(command) => Input::Native(command),
-                Err(mpsc::RecvTimeoutError::Timeout) => Input::Idle,
-                Err(mpsc::RecvTimeoutError::Disconnected) => Input::Closed,
-            },
+            }
         })
     }
 }

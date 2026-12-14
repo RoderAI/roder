@@ -2,6 +2,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
 };
 
@@ -136,7 +137,13 @@ impl SavedSession {
 pub(crate) fn save_json(dir: &Path, name: &str, value: &impl Serialize) -> Result<()> {
     fs::create_dir_all(dir)?;
     let file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file(), value)?;
+    // Draft saves run on the UI thread. Batch serde's small writes before
+    // atomically replacing the previous session.
+    {
+        let mut writer = BufWriter::new(file.as_file());
+        serde_json::to_writer(&mut writer, value)?;
+        writer.flush()?;
+    }
     file.persist(dir.join(name))?;
     Ok(())
 }

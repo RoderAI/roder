@@ -11,10 +11,13 @@ where
         &mut self,
         rx: &mut C::EventReceiver,
         clock: &impl TuiClock,
+        mut first: Option<
+            Result<roder_api::events::EventEnvelope, tokio::sync::broadcast::error::TryRecvError>,
+        >,
     ) -> bool {
         let mut needs_redraw = false;
         loop {
-            let envelope = match rx.try_recv() {
+            let envelope = match first.take().unwrap_or_else(|| rx.try_recv()) {
                 Ok(envelope) => envelope,
                 Err(tokio::sync::broadcast::error::TryRecvError::Lagged(skipped)) => {
                     // The broadcast ring buffer overflowed and silently

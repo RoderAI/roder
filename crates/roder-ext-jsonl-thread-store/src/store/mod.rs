@@ -4,8 +4,9 @@ use std::sync::Arc;
 use roder_api::events::{EventEnvelope, RoderEvent, ThreadId};
 use roder_api::extension_state::ExtensionStateRecord;
 use roder_api::thread::{
-    ThreadItemEvent, ThreadListOptions, ThreadListPage, ThreadMetadata, ThreadSnapshot,
-    ThreadStore, ThreadStoreFactory, project_turns_from_events, validate_thread_workspace,
+    ThreadItemEvent, ThreadItemEventKind, ThreadListOptions, ThreadListPage, ThreadMetadata,
+    ThreadSnapshot, ThreadStore, ThreadStoreFactory, project_turns_from_events,
+    validate_thread_workspace,
 };
 
 mod checkpoints;
@@ -22,6 +23,8 @@ mod writer;
 use index::THREAD_INDEX_FILE;
 use index::ThreadIndexChange;
 use writer::{append_jsonl_line, write_metadata_file};
+
+pub(crate) const HISTORY_DELTA_INTERVAL: u64 = 64;
 
 pub struct JsonlThreadStore {
     pub base_path: PathBuf,
@@ -199,6 +202,14 @@ impl ThreadStore for JsonlThreadStore {
         item_event: &ThreadItemEvent,
     ) -> anyhow::Result<()> {
         self.write_item_event(thread_id, item_event).await?;
+        // JSONL is flushed for every event. Avoid reopening SQLite and committing
+        // a transaction per token. History reads always catch up from JSONL, and
+        // the thread-local sequence bounds the backlog even on long streams.
+        if matches!(item_event.event, ThreadItemEventKind::ItemDelta { .. })
+            && !item_event.seq.is_multiple_of(HISTORY_DELTA_INTERVAL)
+        {
+            return Ok(());
+        }
         crate::history::sync(self.thread_dir(thread_id)).await
     }
 

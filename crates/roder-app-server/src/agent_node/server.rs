@@ -23,10 +23,10 @@ use std::sync::Arc;
 use anyhow::Context;
 use futures::StreamExt;
 use roder_api::events::{
-    RemoteAuthFailed, RemoteClientConnected, RemoteClientDisconnected, RemoteServerStarted,
-    RemoteServerStopped, RoderEvent,
+    EventEnvelope, RemoteAuthFailed, RemoteClientConnected, RemoteClientDisconnected,
+    RemoteServerStarted, RemoteServerStopped, RoderEvent,
 };
-use roder_protocol::{JsonRpcNotification, JsonRpcRequest};
+use roder_protocol::JsonRpcRequest;
 use time::OffsetDateTime;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -368,22 +368,27 @@ async fn serve_connection(
             }
         }
     });
+    // This hot path runs once per event per controller. Serialize the envelope
+    // directly as JSON-RPC params without allocating an intermediate JSON tree.
+    #[derive(serde::Serialize)]
+    struct EventNotification<'a> {
+        jsonrpc: &'static str,
+        method: &'static str,
+        params: &'a EventEnvelope,
+    }
     let mut events = app_server.subscribe_events();
     let event_tx = outbound_tx.clone();
     subtasks.spawn(async move {
         loop {
-            let envelope = match events.recv().await {
+            let envelope = match events.recv_shared().await {
                 Ok(value) => value,
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             };
-            let Ok(params) = serde_json::to_value(&envelope) else {
-                continue;
-            };
-            let frame = JsonRpcNotification {
-                jsonrpc: "2.0".to_string(),
-                method: NODE_EVENT_METHOD.to_string(),
-                params,
+            let frame = EventNotification {
+                jsonrpc: "2.0",
+                method: NODE_EVENT_METHOD,
+                params: &envelope,
             };
             let Ok(text) = serde_json::to_string(&frame) else {
                 continue;

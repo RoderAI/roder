@@ -190,7 +190,7 @@ impl ToolExecutor for FakeBrowserTool {
 
 struct Harness {
     runtime: Arc<Runtime>,
-    events: tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
+    events: roder_api::events::EventReceiver,
     thread: String,
     _directory: tempfile::TempDir,
 }

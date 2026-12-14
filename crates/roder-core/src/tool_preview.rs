@@ -165,7 +165,7 @@ mod tests {
 mod runtime_tests {
     use std::sync::Arc;
 
-    use roder_api::events::{EventEnvelope, RoderEvent};
+    use roder_api::events::{EventReceiver, RoderEvent};
     use roder_api::extension::{ExtensionRegistryBuilder, ToolProviderId};
     use roder_api::inference::ToolCallCompleted as InferenceToolCallCompleted;
     use roder_api::policy_mode::PolicyMode;
@@ -226,10 +226,7 @@ mod runtime_tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    async fn next_event_seq(
-        rx: &mut tokio::sync::broadcast::Receiver<EventEnvelope>,
-        kind: &str,
-    ) -> u64 {
+    async fn next_event_seq(rx: &mut EventReceiver, kind: &str) -> u64 {
         loop {
             let envelope = rx.recv().await.unwrap();
             if envelope.kind == kind {

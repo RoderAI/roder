@@ -343,9 +343,7 @@ pub(super) fn test_workspace() -> String {
     std::env::current_dir().unwrap().display().to_string()
 }
 
-pub(super) fn drain_events(
-    rx: &mut tokio::sync::broadcast::Receiver<roder_api::events::EventEnvelope>,
-) -> Vec<RoderEvent> {
+pub(super) fn drain_events(rx: &mut roder_api::events::EventReceiver) -> Vec<RoderEvent> {
     let mut events = Vec::new();
     loop {
         match rx.try_recv() {

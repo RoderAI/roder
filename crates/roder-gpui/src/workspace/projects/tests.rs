@@ -1,6 +1,7 @@
 use super::{Project, SavedSession, SavedTab, Tab, Target, reorder, session};
 use gpui::{ListAlignment, ListState, px};
-use std::{path::PathBuf, sync::mpsc};
+use std::path::PathBuf;
+use tokio::sync::mpsc;
 
 fn attached(id: usize, project: &Project) -> Tab {
     let host = match &project.target {
@@ -19,7 +20,7 @@ fn attached(id: usize, project: &Project) -> Tab {
         chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
         disclosures: Default::default(),
         surfaces: Default::default(),
-        input: mpsc::channel().0,
+        input: mpsc::unbounded_channel().0,
         effort: Default::default(),
         restoring_draft: false,
         saved: Some(SavedTab {
