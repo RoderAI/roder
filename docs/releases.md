@@ -283,6 +283,25 @@ CLI signing uses Anchore Quill with a Developer ID Application certificate
 and App Store Connect API key. Intel Mac users can build the CLI with
 `--with-source`.
 
+### Arch Linux packages
+
+The CLI and Flash publish separate `.pkg.tar.zst` files with SHA-256 sidecars
+on their respective GitHub releases. On Arch Linux or Arch Linux ARM run
+`python3 scripts/install-arch.py roder roder-flash` from a checkout. This finds
+the latest stable build for each package independently. Use `--download-only`
+to inspect packages with `pacman -Qip` before installing with `sudo pacman -U`.
+These files use GitHub release digests, without a separate pacman signature.
+Remove either package with `sudo pacman -R roder` or `sudo pacman -R roder-flash`.
+
+After each Linux archive upload, the Arch workflow verifies the upstream digest
+and runs makepkg in a network-isolated Arch container. It repackages the
+existing x86_64 and aarch64 binaries without recompiling or stripping them,
+checks the ELF architecture, then publishes both packages. To backfill an
+existing release, run **Arch packages** in GitHub Actions with `roder` or
+`roder-flash` and the corresponding numeric version. The workflow leaves
+existing package downloads intact. A release containing only macOS assets
+cannot be used for a backfill.
+
 ### Roder Flash updates
 
 Include a `roder-gpui` changeset for each Flash update. The release workflow

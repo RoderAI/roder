@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Roder Flash
+Type=Application
+Exec=roder-flash
+Icon=roder-flash
+Terminal=false
+Categories=Development;

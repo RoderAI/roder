@@ -14,7 +14,21 @@ Roder is in alpha. The protocol and extension APIs can change between releases.
 brew install RoderAI/tap/roder
 ```
 
-**Linux** · The installer verifies the release archive and puts the binary in `~/.local/bin`. Make sure that directory is on your `PATH`.
+**Arch Linux and Omarchy** · Install the terminal app and Flash on x86_64 or
+aarch64 with Python 3.11+ and pacman. Omit either package to install just one.
+
+```sh
+curl -fLO https://raw.githubusercontent.com/RoderAI/roder/master/scripts/install-arch.py
+python3 install-arch.py roder roder-flash
+```
+
+Run `roder` in a project for the TUI or open **Roder Flash** from your
+launcher. The installer verifies each download against its GitHub release
+SHA-256 before asking pacman to install it. Rerun it for updates. These are
+[standalone packages](docs/releases.md#arch-linux-packages), so `pacman -Syu`
+doesn't update them.
+
+**Other Linux distributions** · The installer verifies the release archive and puts the binary in `~/.local/bin`. Make sure that directory is on your `PATH`.
 
 ```sh
 curl -fsSL https://github.com/RoderAI/roder/releases/download/latest/install.sh | bash
