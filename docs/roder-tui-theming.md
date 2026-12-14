@@ -59,7 +59,10 @@ Discovery dedups by basename — a `.roder/themes/midnight.css` shadows a `~/.ro
 ## Bundled themes
 
 In Flash, open **Change theme** and search by family or type **light** or **dark**.
-The swatches show the background, accent and text colors.
+The swatches show the background, accent and text colors. Move with the arrow
+keys or Tab, type to filter, or hover over a row to preview it in visible panes.
+The checkmark stays on your saved theme. Press Enter or click a row to save it
+across tabs. Press Escape or click outside to restore the previous colors.
 
 The following families have both light and dark palettes. These are independent
 Roder adaptations inspired by VS Code themes. Companion palettes and contrast

@@ -314,7 +314,7 @@ impl Workspace {
                 cx.notify();
             }
             Choice::Theme(theme) => {
-                let Page::Themes(themes) = &picker.page else {
+                let Page::Themes(themes) = &mut picker.page else {
                     return;
                 };
                 let saved = roder_tui::theme::state::state_file_path()
@@ -411,7 +411,7 @@ impl Workspace {
                 } else {
                     1
                 };
-                s.selected = (s.selected as isize + step).rem_euclid(rows.len() as isize) as usize;
+                s.highlight((s.selected as isize + step).rem_euclid(rows.len() as isize) as usize);
                 s.scroll.scroll_to_item(s.selected);
             }
             "enter" => {
@@ -427,6 +427,7 @@ impl Workspace {
 }
 impl Switcher {
     fn open(&mut self, page: Page) {
+        self.page = Page::All;
         self.replace(Some(0..self.query.len()), "");
         if let Page::Themes(themes) = &page {
             self.selected = themes.selected();

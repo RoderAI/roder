@@ -109,6 +109,17 @@ impl Workspace {
                     .when(i == s.selected, |d| {
                         d.border_color(c.muted).bg(c.ink.opacity(0.06))
                     })
+                    .when(matches!(choice, Choice::Theme(_)), |row| {
+                        row.on_mouse_move(cx.listener(move |app, _, _, cx| {
+                            if let Some(s) = &mut app.switcher
+                                && matches!(s.page, Page::Themes(_))
+                                && s.selected != i
+                            {
+                                s.highlight(i);
+                                cx.notify();
+                            }
+                        }))
+                    })
                     .when(current, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .when(enabled, |d| {
                         d.cursor_pointer().hover(|d| d.bg(c.ink.opacity(0.09)))

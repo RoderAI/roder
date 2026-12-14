@@ -1,8 +1,9 @@
-use super::{Choice, Target, Workspace};
+use super::{Choice, NativeInput, Page, Switcher, Target, Workspace};
 use crate::theme::{GROUND, color};
 use gpui::{Rgba, div, prelude::*, px, rgb};
 use roder_tui::theme::{self, discovery};
 use std::path::{Path, PathBuf};
+use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Clone)]
 pub(super) struct Theme {
@@ -15,6 +16,8 @@ pub(super) struct Theme {
 pub(super) struct Themes {
     directories: Vec<PathBuf>,
     items: Vec<Theme>,
+    panes: Vec<UnboundedSender<NativeInput>>,
+    preview: Option<String>,
 }
 
 impl Workspace {
@@ -32,10 +35,42 @@ impl Workspace {
             .iter()
             .find(|t| t.id == self.active)
             .and_then(|t| t.frame.as_ref()?.theme_id.as_deref());
-        Themes::new(
+        let mut themes = Themes::new(
             discovery::flash_directories(root),
             active.unwrap_or("default"),
-        )
+        );
+        themes.panes = self
+            .tabs
+            .iter()
+            .filter(|t| self.pane_visible(t.id))
+            .map(|t| t.input.clone())
+            .collect();
+        themes
+    }
+}
+
+// Page replacement covers Escape, click-away, toggling the switcher and closing
+// a workspace. A confirmed choice disarms rollback before SetTheme is sent.
+impl Drop for Themes {
+    fn drop(&mut self) {
+        self.preview(None);
+    }
+}
+
+impl Switcher {
+    pub(super) fn highlight(&mut self, index: usize) {
+        self.selected = index;
+        if let Page::Themes(themes) = &mut self.page {
+            let query = self.query.trim().to_lowercase();
+            let id = themes
+                .items
+                .iter()
+                .filter(|item| item.matches(&query))
+                .nth(index)
+                .filter(|item| !item.current)
+                .map(|item| item.id.clone());
+            themes.preview(id);
+        }
     }
 }
 
@@ -85,7 +120,22 @@ impl Themes {
                 })
             })
             .collect();
-        Self { directories, items }
+        Self {
+            directories,
+            items,
+            panes: Vec::new(),
+            preview: None,
+        }
+    }
+
+    fn preview(&mut self, id: Option<String>) {
+        if self.preview == id {
+            return;
+        }
+        for input in &self.panes {
+            let _ = input.send(NativeInput::PreviewTheme(id.clone()));
+        }
+        self.preview = id;
     }
 
     pub fn selected(&self) -> usize {
@@ -95,9 +145,7 @@ impl Themes {
     pub fn choices(&self, query: &str) -> Vec<(Choice, String, String)> {
         self.items
             .iter()
-            .filter(|item| {
-                item.name.to_lowercase().contains(query) || item.id.to_lowercase().contains(query)
-            })
+            .filter(|item| item.matches(query))
             .map(|item| {
                 (
                     Choice::Theme(item.clone()),
@@ -108,12 +156,18 @@ impl Themes {
             .collect()
     }
 
-    pub fn save(&self, id: &str, path: &Path) -> Result<(), theme::ApplyThemeError> {
-        theme::apply_theme(&self.directories, path, id).map(|_| ())
+    pub fn save(&mut self, id: &str, path: &Path) -> Result<(), theme::ApplyThemeError> {
+        theme::apply_theme(&self.directories, path, id)?;
+        self.preview = None;
+        Ok(())
     }
 }
 
 impl Theme {
+    fn matches(&self, query: &str) -> bool {
+        self.name.to_lowercase().contains(query) || self.id.to_lowercase().contains(query)
+    }
+
     pub fn swatches(&self, border: Rgba) -> impl IntoElement {
         div()
             .flex()
@@ -134,6 +188,60 @@ impl Theme {
 mod tests {
     use super::super::{Page, Switcher};
     use super::*;
+
+    #[test]
+    fn preview_follows_highlight_and_rolls_back_unless_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state.toml");
+        for id in ["day", "night"] {
+            std::fs::write(
+                dir.path().join(format!("{id}.css")),
+                ":root { --accent: #123456; }",
+            )
+            .unwrap();
+        }
+        for exit in ["back", "dismiss", "save"] {
+            let (input, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let mut themes = Themes::new(vec![dir.path().to_owned()], "night");
+            themes.panes.push(input);
+            let mut picker = Switcher::default();
+            picker.open(Page::Themes(themes));
+            assert!(events.try_recv().is_err());
+            picker.highlight(0);
+            picker.highlight(0);
+            assert!(
+                matches!(events.try_recv(), Ok(NativeInput::PreviewTheme(Some(id))) if id == "day")
+            );
+            picker.replace(None, "missing");
+            assert!(matches!(
+                events.try_recv(),
+                Ok(NativeInput::PreviewTheme(None))
+            ));
+            picker.replace(Some(0..7), "Day");
+            assert!(
+                matches!(events.try_recv(), Ok(NativeInput::PreviewTheme(Some(id))) if id == "day")
+            );
+            assert!(!state.exists());
+            match exit {
+                "back" => assert!(picker.back()),
+                "save" => {
+                    let Page::Themes(themes) = &mut picker.page else {
+                        panic!()
+                    };
+                    themes.save("day", &state).unwrap();
+                }
+                _ => {}
+            }
+            drop(picker);
+            if exit != "save" {
+                assert!(matches!(
+                    events.try_recv(),
+                    Ok(NativeInput::PreviewTheme(None))
+                ));
+            }
+            assert!(events.try_recv().is_err());
+        }
+    }
 
     #[test]
     fn bundled_light_themes_have_searchable_dark_counterparts() {
@@ -196,7 +304,7 @@ mod tests {
         assert_eq!(switcher.selected, 1);
         switcher.replace(None, "evening light");
         assert_eq!(switcher.selected, 0);
-        let Page::Themes(picker) = &switcher.page else {
+        let Page::Themes(picker) = &mut switcher.page else {
             panic!()
         };
         let choices = picker.choices(&switcher.query);

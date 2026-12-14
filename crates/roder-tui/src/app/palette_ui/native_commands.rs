@@ -18,9 +18,24 @@ impl<C: AppClient> TuiApp<C> {
             return;
         }
         // A theme change is independent of the focused dialog or running turn.
-        if let NativeInput::SetTheme(id) = command {
-            if !self.load_session_theme(&id) {
-                self.push_event(format!("theme: cannot load {id} (not found or bad CSS)"));
+        if let NativeInput::PreviewTheme(_) | NativeInput::SetTheme(_) = &command {
+            // Restore the exact original first, including when a project lacks
+            // the next stylesheet or the original file has changed on disk.
+            if let Some((theme, original)) = host.theme_before_preview.take() {
+                self.theme = theme;
+                self.active_theme_id = original;
+            }
+            match command {
+                NativeInput::PreviewTheme(Some(id)) => {
+                    let original = (self.theme, self.active_theme_id.clone());
+                    if self.load_session_theme(&id) {
+                        host.theme_before_preview = Some(original);
+                    }
+                }
+                NativeInput::SetTheme(id) if !self.load_session_theme(&id) => {
+                    self.push_event(format!("theme: cannot load {id} (not found or bad CSS)"));
+                }
+                _ => {}
             }
             return;
         }
