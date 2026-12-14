@@ -102,7 +102,9 @@ in the same project. Both actions are also in **⌘K**. Pick a thread from the s
 focused pane. If it is already visible, Flash focuses its pane.
 
 Click a pane or use **⌃⌘** and an arrow key to focus it. Drag the divider
-to resize adjacent panes. Split again to combine rows and columns, or
+to resize adjacent panes. Drag the grip beside a pane title onto another
+pane to swap their positions without moving the dividers. Only the focused
+pane shows its composer. Split again to combine rows and columns, or
 press **⇧⌘Return** to expand one pane and press it again to restore the layout.
 Each pane has its own draft and scroll position. Flash saves the layout
 for each project across restarts.

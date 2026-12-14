@@ -40,7 +40,7 @@ impl Workspace {
             .min_h_0()
             .h_full()
             .overflow_hidden();
-        for (id, rect) in panes {
+        for &(id, rect) in &panes {
             let Some(tab) = self.tabs.iter().find(|t| t.id == id) else {
                 continue;
             };
@@ -68,6 +68,7 @@ impl Workspace {
                     }),
                     width: px((rect.width - 2. * border).max(0.)),
                     height: px((rect.height - header - 2. * border).max(0.)),
+                    split,
                     active,
                     tab: id,
                 };
@@ -127,7 +128,12 @@ impl Workspace {
                 .find(|t| t.id == self.active)
                 .and_then(|t| t.frame.as_deref()),
         );
-        self.with_dividers(grid, dividers, area, colors, cx)
+        let grid = self.with_dividers(grid, dividers, area, colors, cx);
+        if self.moving_pane.is_some() && split && !project.zoomed {
+            grid.child(self.swap_overlay(panes, area, colors, cx))
+        } else {
+            grid
+        }
     }
 
     fn pane_content(

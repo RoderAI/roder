@@ -139,3 +139,20 @@ fn shrinking_below_minima_keeps_panes_in_bounds_without_losing_the_old_ratio() {
     }
     assert_eq!(layout.geometry(1007., 607.), normal);
 }
+
+#[test]
+fn swapping_across_nested_splits_preserves_slots_and_dividers() {
+    let mut layout = nested();
+    layout.resize(&[], 720., 0., 1100., 900.);
+    let original = layout.clone();
+    let (mut slots, dividers) = layout.geometry(1100., 900.);
+    assert!(!layout.swap(11, 11));
+    assert!(!layout.swap(11, 99));
+    assert_eq!(layout, original);
+    assert!(layout.swap(13, 12));
+    slots[1].0 = 12;
+    slots[2].0 = 13;
+    assert_eq!(layout.geometry(1100., 900.), (slots, dividers));
+    assert!(layout.swap(12, 13));
+    assert_eq!(layout, original);
+}

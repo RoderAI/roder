@@ -21,6 +21,11 @@ impl Workspace {
             }
         }
         // Cancelling a drag must not also interrupt the running turn.
+        if key == "escape" && self.moving_pane.is_some() {
+            self.moving_pane = None;
+            cx.notify();
+            return true;
+        }
         if key == "escape" && cx.stop_active_drag(w) {
             return true;
         }
