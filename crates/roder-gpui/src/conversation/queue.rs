@@ -1,4 +1,5 @@
 //! Follow-ups stay attached to their thread while the daemon owns dispatch order.
+mod lift;
 mod menu;
 
 use super::{NativeInput, NativeViewState, Workspace};
@@ -34,6 +35,14 @@ pub(super) fn stack(
 ) -> Div {
     let count = frame.queued.len();
     let height = pane.queue_height(count);
+    // Observe empty frames too, without keeping the drag scope alive.
+    let motion = window.use_keyed_state(("queue-lift", pane.tab), cx, |_, _| {
+        std::cell::RefCell::new(lift::Motion::default())
+    });
+    if count == 0 {
+        motion.read(cx).borrow_mut().clear(&frame.thread_id);
+        return composer;
+    }
     let narrow = pane.width < px(430.);
     // A different thread, or a queue emptied during a drag, gets a new scope.
     let key = SharedString::from(format!("follow-ups-{}", frame.thread_id));
@@ -45,16 +54,35 @@ pub(super) fn stack(
     let menu = menu::current(&state, &frame, cx);
     let rows = state.clone();
     let viewport = scroll.0.borrow().base_handle.clone();
+    let animate =
+        pane.active && !cx.reduce_motion() && frame.queue_edit.is_none() && menu.is_none();
+    let lift = motion.read(cx).borrow_mut().update(
+        &frame.thread_id,
+        &frame.queued,
+        height,
+        &viewport,
+        animate,
+        std::time::Instant::now(),
+    );
+    if lift.progress < 1. {
+        window.request_animation_frame();
+    }
     let list = uniform_list(
         "follow-ups",
         count,
         cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
             range
-                .map(|i| row(&frame, i, &rows, colors, &viewport, narrow, cx))
+                .map(|i| {
+                    row(&frame, i, &rows, colors, &viewport, narrow, cx)
+                        .when(i >= lift.first && lift.progress < 1., |d| {
+                            d.opacity(0.25 + 0.75 * lift.progress)
+                        })
+                })
                 .collect()
         }),
     )
     .track_scroll(&scroll)
+    .flex_none()
     .h(height)
     .w_full();
 
@@ -79,6 +107,8 @@ pub(super) fn stack(
         .child(
             div()
                 .relative()
+                .h(lift.height)
+                .overflow_hidden()
                 .child(list)
                 .child(super::scrollbar(scroll, height, colors.muted)),
         );
