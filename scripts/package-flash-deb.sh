@@ -5,7 +5,7 @@ app=${1:?expected staged Roder-Flash directory}
 version=${2:?expected Flash version}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version" >&2; exit 1; }
-binary="$app/bin/roder-gpui"
+binary="$app/bin/roder-flash"
 test -x "$binary"
 test -s "$app/Resources/flash-servers/manifest.json"
 # Read ELF e_machine so cross-packaging cannot mislabel a build.
@@ -20,7 +20,7 @@ trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 mkdir -p "$root"/{DEBIAN,usr/{bin,lib,share/applications}}
 cp -R "$app" "$root/usr/lib/roder-flash"
-ln -s ../lib/roder-flash/bin/roder-gpui "$root/usr/bin/roder-gpui"
+ln -s ../lib/roder-flash/bin/roder-flash "$root/usr/bin/roder-flash"
 install -Dm644 "$repo/LICENCE" "$root/usr/share/doc/roder-flash/copyright"
 install -Dm644 "$repo/docs/images/roder-flash-icon.png" \
     "$root/usr/share/icons/hicolor/1024x1024/apps/roder-flash.png"
@@ -28,7 +28,7 @@ cat > "$root/usr/share/applications/sh.roder.workspace.desktop" <<'DESKTOP'
 [Desktop Entry]
 Name=Roder Flash
 Type=Application
-Exec=roder-gpui
+Exec=roder-flash
 Icon=roder-flash
 Terminal=false
 Categories=Development;

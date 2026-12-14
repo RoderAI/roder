@@ -20,13 +20,14 @@ from Finder, the packaged app uses the last launch directory.
 Use an X11 or Wayland desktop with Vulkan drivers. For a release archive,
 extract the matching `Roder-Flash-<target>.tar.gz` and keep `bin` and
 `Resources` together. Add the extracted `Roder-Flash/bin` to PATH and run
-`roder-gpui` from a project. With the CLI installed, `roder flash` also works.
+`roder-flash` from a project or `roder-flash ~/code/project` from anywhere.
+Run `roder-flash --help` to see options. With the CLI installed, `roder flash` also works.
 
 For a source build on Ubuntu 24.04, install the repository Rust toolchain,
 `clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev`.
 Run `make flash` from the repository root to build both executables. From
 your project, run `/path/to/roder/target/debug/roder flash`. Keep
-`roder-gpui` next to `roder` or put both on PATH.
+`roder-flash` next to `roder` or put both on PATH.
 
 Flash uses the desktop’s window frame when available. On desktops that
 leave the frame to the app, the tab bar shows the configured window buttons.
@@ -45,7 +46,7 @@ It uses a temporary workspace and mock model, and saves PNGs in the output direc
 ```sh
 xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- sh -c '
   openbox &
-  python3 e2e/gpui_linux.py target/debug/roder-gpui /tmp/flash-screenshots --wayland --cli target/debug/roder'
+  python3 e2e/gpui_linux.py target/debug/roder-flash /tmp/flash-screenshots --wayland --cli target/debug/roder'
 ```
 
 ## Updates on macOS
@@ -261,7 +262,7 @@ alongside the transcript in `FILE.frames/`.
 
 The native end-to-end test uses a temporary workspace and the mock model.
 With a macOS desktop and `cua-driver` available, run
-`python3 e2e/gpui_resume.py /path/to/roder-gpui`.
+`python3 e2e/gpui_resume.py /path/to/roder-flash`.
 The same test accepts `--pi` to exercise the Pi process adapter with the
 repository's external backend fixture, including selection, confirmation,
 cancellation, multiline editing and restoring a pending request.
@@ -345,7 +346,7 @@ copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.
 
 To stress paginated history and image restoration on macOS, run
-`python3 e2e/gpui_long_history.py /path/to/roder-gpui /path/to/roder --turns 8192 --hd --tool-gallery --finder`.
+`python3 e2e/gpui_long_history.py /path/to/roder-flash /path/to/roder --turns 8192 --hd --tool-gallery --finder`.
 The test seeds a temporary thread, checks prefetch, scrubbing and turn jumps,
 drags high-resolution PNGs to and from Finder, kills and reopens Flash, and
 compares the submitted images with the originals. The Finder checks move the
@@ -353,13 +354,13 @@ pointer and activate temporary windows. Pass `--evidence DIR` to save gallery
 and preview screenshots.
 
 To exercise project selection after replacing a running build, run
-`python3 e2e/gpui_open_folder.py /path/to/roder-gpui --replace-copy`.
+`python3 e2e/gpui_open_folder.py /path/to/roder-flash --replace-copy`.
 The test replaces only a temporary copy, cancels and reopens the Flash
 picker, opens a second project, and switches folders by path with **⌘K**.
 Omit `--replace-copy` to exercise the system picker.
 
 Validate the SSH flow on macOS with
-`python3 e2e/gpui_ssh.py /path/to/roder-gpui /path/to/roder`. This test starts
+`python3 e2e/gpui_ssh.py /path/to/roder-flash /path/to/roder`. This test starts
 a private loopback sshd with temporary keys and exercises the installed UI,
 including first-use installation, a dropped connection, deferred update and
 reopening the remote thread. The test expects a packaged app.

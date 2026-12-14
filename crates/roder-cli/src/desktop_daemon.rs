@@ -389,9 +389,15 @@ pub(crate) fn require_display() -> Result<()> {
 
 /// Open the native client in the caller's working directory.
 pub(crate) fn open_window(args: &[String]) -> Result<()> {
-    require_display()?;
+    let probe = matches!(
+        args.first().map(String::as_str),
+        Some("--help" | "-h" | "--version" | "-V")
+    );
+    if !probe {
+        require_display()?;
+    }
     let sibling = std::env::current_exe()?
-        .with_file_name(format!("roder-gpui{}", std::env::consts::EXE_SUFFIX));
+        .with_file_name(format!("roder-flash{}", std::env::consts::EXE_SUFFIX));
     let mut paths = vec![sibling];
     #[cfg(target_os = "macos")]
     if let Some(home) = std::env::home_dir() {
@@ -401,15 +407,20 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
     paths.push(PathBuf::from(
         "/Applications/Roder Flash.app/Contents/MacOS/roder-gpui",
     ));
-    paths.push(PathBuf::from("roder-gpui"));
+    paths.push(PathBuf::from("roder-flash"));
     for path in paths {
         match Command::new(path).args(args).spawn() {
-            Ok(_) => return Ok(()),
+            Ok(mut child) => {
+                if probe {
+                    anyhow::ensure!(child.wait()?.success(), "Roder Flash command failed");
+                }
+                return Ok(());
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e.into()),
         }
     }
-    anyhow::bail!("Install Roder Flash or place roder-gpui on PATH to open the native workspace")
+    anyhow::bail!("Install Roder Flash or place roder-flash on PATH to open the native workspace")
 }
 
 #[cfg(test)]

@@ -27,10 +27,38 @@ use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 use workspace::Workspace;
 
 fn main() -> anyhow::Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("app-server") {
-        return roder::run();
+    let mut raw = std::env::args().skip(1).collect::<Vec<_>>();
+    match raw.first().map(String::as_str) {
+        Some("app-server") => return roder::run(),
+        Some("--version" | "-V") => {
+            println!("roder-flash {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("--help" | "-h") => {
+            println!(
+                "Roder Flash — open a project in the native workspace
+
+Usage: roder-flash [PROJECT] [OPTIONS]
+       roder flash [PROJECT] [OPTIONS]
+
+PROJECT defaults to the current directory.
+
+  --model <backend/provider/model>  Select a model
+  --backend <id>                   Select an agent backend
+  --config-dir <path>              Set the configuration directory
+  -h, --help                       Show help
+  -V, --version                    Print the Flash version"
+            );
+            return Ok(());
+        }
+        Some(project) if !project.starts_with('-') => {
+            std::env::set_current_dir(project)
+                .map_err(|err| anyhow::anyhow!("Cannot open project {project}: {err}"))?;
+            raw.remove(0);
+        }
+        _ => {}
     }
-    let args = roder::prepare_native_args(&std::env::args().skip(1).collect::<Vec<_>>())?;
+    let args = roder::prepare_native_args(&raw)?;
     // Launch Services starts an application bundle at /. Restore the workspace
     // before starting a runtime, or let a first-time user choose a directory.
     let recent = roder_config::config_dir().join("desktop/last-workspace.json");
