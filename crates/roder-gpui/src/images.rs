@@ -23,6 +23,7 @@ pub fn thumbnail(id: impl Into<ElementId>, path: PathBuf, height: f32) -> Statef
         .id(id)
         .role(Role::Image)
         .aria_label(name)
+        .relative()
         .h(px(height))
         .min_w(px(height))
         .flex_none()
@@ -38,9 +39,12 @@ pub fn thumbnail(id: impl Into<ElementId>, path: PathBuf, height: f32) -> Statef
         })
         .on_click(move |_, window, cx| open(&preview, window, cx))
         .child(
+            // Fit against the tile, not a layout box expanded by the image's intrinsic ratio.
             img(crate::thumbnails::source(path))
+                .absolute()
+                .inset_0()
                 .size_full()
-                .object_fit(ObjectFit::ScaleDown),
+                .object_fit(ObjectFit::Contain),
         )
 }
 
