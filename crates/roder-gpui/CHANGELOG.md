@@ -1,3 +1,11 @@
+## 0.1.22 (2026-12-14)
+
+### Fixes
+
+#### Show progress while Flash checks for updates, downloads, verifies and installs the Mac app
+
+Manual checks now explain when a newer release has no Mac download yet.
+
 ## 0.1.21 (2026-12-14)
 
 ### Features
