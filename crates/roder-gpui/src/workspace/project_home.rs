@@ -180,8 +180,9 @@ impl Workspace {
                         .tabs
                         .iter()
                         .find(|t| t.project_id == id && p.home.owns(t))
+                        && let super::Content::Chat { refresh, .. } = &t.content
                     {
-                        t.history_refresh.project_changed();
+                        refresh.project_changed();
                     }
                     app.load_board(id, cx);
                 }
@@ -215,7 +216,10 @@ impl Workspace {
                 cx,
             );
         };
-        let worker = tab.history_refresh.clone();
+        let super::Content::Chat { refresh, .. } = &tab.content else {
+            return;
+        };
+        let worker = refresh.clone();
         self.project_mut(id).home.opening = true;
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
