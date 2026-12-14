@@ -100,16 +100,16 @@ wasm-bindgen = "0.2.129"
 which = "8.0.6"
 zstd = "0.13"
 
-roder-api = { path = "crates/roder-api", version = "0.5.8" }
+roder-api = { path = "crates/roder-api", version = "0.5.9" }
 roder-api-transcript = { path = "crates/roder-api-transcript", version = "0.1.0" }
 roder-automations = { path = "crates/roder-automations", version = "0.3.0" }
 roder-app-client = { path = "crates/roder-app-client", version = "0.2.1" }
-roder-app-server = { path = "crates/roder-app-server", version = "0.9.1" }
+roder-app-server = { path = "crates/roder-app-server", version = "0.9.2" }
 roder-codex-auth = { path = "crates/roder-codex-auth", version = "0.2.3" }
 roder-commands = { path = "crates/roder-commands", version = "0.3.1" }
 roder-config = { path = "crates/roder-config", version = "0.7.1" }
 roder-context = { path = "crates/roder-context", version = "0.3.2" }
-roder-core = { path = "crates/roder-core", version = "0.7.1" }
+roder-core = { path = "crates/roder-core", version = "0.7.2" }
 roder-code-index = { path = "crates/roder-code-index", version = "0.3.2" }
 roder-dynamic-workflows = { path = "crates/roder-dynamic-workflows", version = "0.3.0" }
 roder-edit-core = { path = "crates/roder-edit-core", version = "0.2.4" }
@@ -135,7 +135,7 @@ roder-ext-google-embeddings = { path = "crates/roder-ext-google-embeddings", ver
 roder-ext-google-images = { path = "crates/roder-ext-google-images", version = "0.3.1" }
 roder-ext-honcho = { path = "crates/roder-ext-honcho", version = "0.3.1" }
 roder-ext-inference-router = { path = "crates/roder-ext-inference-router", version = "0.3.3" }
-roder-ext-jsonl-thread-store = { path = "crates/roder-ext-jsonl-thread-store", version = "0.3.4" }
+roder-ext-jsonl-thread-store = { path = "crates/roder-ext-jsonl-thread-store", version = "0.3.5" }
 roder-ext-knowledge-md = { path = "crates/roder-ext-knowledge-md", version = "0.3.2" }
 roder-ext-kimi-code = { path = "crates/roder-ext-kimi-code", version = "0.3.3" }
 roder-ext-browser-use = { path = "crates/roder-ext-browser-use", version = "0.2.0" }
@@ -194,7 +194,7 @@ roder-skills = { path = "crates/roder-skills", version = "0.3.5" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
 roder-tools = { path = "crates/roder-tools", version = "0.4.0" }
-roder-tui = { path = "crates/roder-tui", version = "0.5.11" }
+roder-tui = { path = "crates/roder-tui", version = "0.5.12" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 
 [profile.dev]
