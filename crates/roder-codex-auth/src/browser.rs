@@ -1,4 +1,4 @@
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 struct BrowserCommand {
     label: String,
@@ -8,13 +8,20 @@ struct BrowserCommand {
 pub(crate) fn open_browser(url: &str) -> anyhow::Result<()> {
     let mut errors = Vec::new();
     for mut candidate in browser_commands(url) {
-        match candidate.command.status() {
+        match isolate_browser(&mut candidate.command).status() {
             Ok(status) if status.success() => return Ok(()),
             Ok(status) => errors.push(format!("{} exited with {status}", candidate.label)),
             Err(err) => errors.push(format!("{} failed: {err}", candidate.label)),
         }
     }
     anyhow::bail!("failed to open browser: {}", errors.join("; "))
+}
+
+fn isolate_browser(command: &mut Command) -> &mut Command {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
 }
 
 fn browser_commands(url: &str) -> Vec<BrowserCommand> {
@@ -112,6 +119,17 @@ fn running_under_wsl() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn browser_diagnostics_do_not_reach_the_terminal() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo output; echo warning >&2; exit 7"]);
+        let output = isolate_browser(&mut command).output().unwrap();
+        assert!(output.stdout.is_empty());
+        assert!(output.stderr.is_empty());
+        assert_eq!(output.status.code(), Some(7));
+    }
 
     #[allow(dead_code)]
     fn command_parts(command: &Command) -> (String, Vec<String>) {

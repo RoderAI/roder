@@ -22,7 +22,7 @@ pub(crate) async fn run_auth(args: &[String]) -> anyhow::Result<()> {
                 AuthProviderKind::Codex => {
                     ensure_no_auth_provider_args(provider_args)?;
                     eprintln!("Opening browser for Codex sign-in...");
-                    let tokens = roder_codex_auth::login().await?;
+                    let tokens = roder_codex_auth::login_in_terminal().await?;
                     if tokens.account_id.is_empty() {
                         eprintln!("Signed in with Codex");
                     } else {
