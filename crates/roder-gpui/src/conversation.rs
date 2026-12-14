@@ -1,5 +1,6 @@
 mod activity;
 pub(crate) mod attachments;
+mod claude_login;
 pub(crate) mod compaction;
 mod composer_motion;
 mod history;
@@ -203,7 +204,8 @@ pub(crate) fn conversation(
     for event in s.events.iter().rev().take(5) {
         footer = footer.child(event.clone());
     }
-    if show_status || history_notice.is_some() {
+    let login = viewport.active && claude_login::needed(s);
+    if show_status || history_notice.is_some() || login {
         footer = footer.child(
             div()
                 .flex()
@@ -214,7 +216,8 @@ pub(crate) fn conversation(
                 .children(history_notice)
                 .when(show_status, |d| {
                     d.child(activity::line(s, colors, bg, window, cx))
-                }),
+                })
+                .when(login, |d| d.child(claude_login::button(tab, colors, cx))),
         );
     }
     let reveal = composer_motion::Reveal::for_pane(&viewport, window, cx);
