@@ -19,10 +19,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - run: cargo build --locked -p roder-gpui --bin roder-flash
-      - run: python scripts/package-gpui.py target/debug/roder-flash.exe Roder-Flash-preview.zip --windows
+      - run: cargo build --locked --release -p roder-gpui --bin roder-flash
+      - run: python scripts/package-gpui.py target/release/roder-flash.exe Roder-Flash-preview.zip --windows
+      - run: python scripts/test_flash_windows.py Roder-Flash-preview.zip
+      - uses: ./.github/actions/flash-installer
+        with:
+          archive: Roder-Flash-preview.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Windows-Flash-preview
-          path: Roder-Flash-preview.zip
-      - run: python scripts/test_flash_windows.py Roder-Flash-preview.zip
+          path: |
+            Roder-Flash-preview.zip
+            Roder-Flash-Setup-x64.exe
+            Roder-Flash-Setup-x64.exe.sha256

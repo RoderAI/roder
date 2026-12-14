@@ -4,10 +4,11 @@ import script from "./install.sh?raw";
 import cli from "../../../scripts/install-roder.sh?raw";
 import arch from "../../../scripts/install-arch.py?raw";
 
-const filename = "Roder-Flash-aarch64-apple-darwin.zip";
-async function macDownload() {
+const mac = "Roder-Flash-aarch64-apple-darwin.zip";
+const windows = "Roder-Flash-Setup-x64.exe";
+async function flashDownload(filename: string) {
 	const releases = "https://api.github.com/repos/RoderAI/roder/releases?per_page=100";
-	let tag = "roder-gpui/v0.1.26";
+	let tag = filename === mac ? "roder-gpui/v0.1.26" : null;
 	try {
 		const response = await fetch(releases, {
 			headers: { "User-Agent": "Roder-downloads" },
@@ -33,8 +34,13 @@ async function macDownload() {
 			if (release) tag = release.tag_name;
 		}
 	} catch {
-		/* The last verified Mac release remains available offline. */
+		/* Only the Mac archive has a known fallback. */
 	}
+	if (!tag)
+		return new Response("Windows setup is temporarily unavailable. Please try again later.", {
+			status: 503,
+			headers: { "Retry-After": "300", "Cache-Control": "no-store" },
+		});
 	return Response.redirect(
 		"https://github.com/RoderAI/roder/releases/download/" + tag + "/" + filename,
 		302,
@@ -49,7 +55,8 @@ export default {
 		const path = new URL(request.url).pathname;
 		if (!["GET", "HEAD"].includes(request.method))
 			return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-		if (path === "/install/mac.zip") return macDownload();
+		if (path === "/install/mac.zip") return flashDownload(mac);
+		if (path === "/install/windows.exe") return flashDownload(windows);
 		const browser =
 			path === "/" && !/^(curl|Wget)\//i.test(request.headers.get("user-agent") ?? "");
 		const match = /^\/install\/(flash|both|cli)$/.exec(path);

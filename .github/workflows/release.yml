@@ -233,7 +233,7 @@ jobs:
   # Flash consumes the shared release archives as SSH servers. Its extra
   # macOS builds must never block CLI, npm or Homebrew publication.
   build-flash:
-    name: Build Flash components
+    name: Build Flash for Mac
     runs-on: macos-26
     needs: release
     if: needs.release.outputs.flash_changed == 'true'
@@ -246,11 +246,8 @@ jobs:
           - target: aarch64-apple-darwin
             package: roder-gpui
             binary: roder-flash
-          - target: x86_64-apple-darwin
-            package: roder
-            binary: roder
-            sign_mac_cli: true
-    steps:
+            sign_mac_cli: false
+    steps: &build-flash-component
       - *checkout-release
       - *install-rust
       - name: Build Flash app or Intel SSH server
@@ -264,10 +261,26 @@ jobs:
           path: target/${{ matrix.target }}/release/${{ matrix.binary }}
           if-no-files-found: error
 
+  flash-intel-server:
+    name: Build Intel Mac SSH server
+    runs-on: macos-26
+    needs: release
+    if: needs.release.outputs.flash_changed == 'true'
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            package: roder
+            binary: roder
+            sign_mac_cli: true
+    steps: *build-flash-component
+
   package-flash:
     name: Package and notarize Roder Flash
     runs-on: macos-26
-    needs: [release, release-binaries, build-flash]
+    needs: [release, release-binaries, build-flash, flash-intel-server]
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
       contents: read
@@ -304,10 +317,9 @@ jobs:
           for target in TARGETS:
               extract_binary(src, target, src / target, cli_version(), commit)
           PYTHON
-          # upload-artifact does not preserve executable permissions.
-          chmod 755 components/roder-flash
       - name: Bundle all four SSH servers
         run: |
+          chmod 755 components/roder-flash
           python3 scripts/package-gpui.py components/roder-flash "$RUNNER_TEMP/Roder Flash.app" \
             --server macos-aarch64=components/aarch64-apple-darwin \
             --server macos-x86_64=components/roder \
@@ -371,7 +383,7 @@ jobs:
 
   linux-flash:
     name: Build and test Flash on Linux
-    needs: [release, release-binaries, build-flash]
+    needs: [release, release-binaries, flash-intel-server]
     if: needs.release.outputs.flash_changed == 'true'
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -432,9 +444,9 @@ jobs:
           if-no-files-found: error
 
   windows-flash:
-    name: Build portable Windows Flash
+    name: Build and test Windows Flash setup and ZIP
     runs-on: windows-2025
-    needs: [release, release-binaries, build-flash]
+    needs: [release, release-binaries, flash-intel-server]
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
       contents: read
@@ -460,10 +472,16 @@ jobs:
             --server linux-aarch64=components/aarch64-unknown-linux-gnu \
             --server linux-x86_64=components/x86_64-unknown-linux-gnu
           python scripts/test_flash_windows.py "$archive"
+      - uses: ./.github/actions/flash-installer
+        with:
+          archive: Roder-Flash-x86_64-pc-windows-msvc.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows-flash-x86_64
-          path: Roder-Flash-*.zip
+          path: |
+            Roder-Flash-*.zip
+            Roder-Flash-Setup-x64.exe
+            Roder-Flash-Setup-x64.exe.sha256
           if-no-files-found: error
 
   upload-linux-flash:
@@ -488,14 +506,14 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
           assets="$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
           shopt -s nullglob
-          for archive in Roder-Flash-*.tar.gz roder-flash_*.deb Roder-Flash-*.zip; do
+          for archive in Roder-Flash-*.tar.gz roder-flash_*.deb Roder-Flash-*.zip Roder-Flash-*.exe.sha256 Roder-Flash-*.exe; do
             if ! grep -Fxq "$archive" <<< "$assets"; then
               gh release upload "$tag" "$archive"
             fi
           done
 
   upload-windows-flash:
-    name: Publish Windows Flash archive
+    name: Publish Windows Flash installer, checksum and ZIP
     needs: [release, windows-flash]
     runs-on: boxduty-8x
     permissions:
@@ -505,6 +523,14 @@ jobs:
         with:
           name: windows-flash-x86_64
       - *publish-flash-archives
+
+  downloads-site:
+    needs: upload-windows-flash
+    permissions:
+      contents: read
+    uses: ./.github/workflows/downloads-site.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   upload-flash:
     name: Publish Flash update

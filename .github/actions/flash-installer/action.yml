@@ -1,0 +1,24 @@
+name: Build and verify Flash setup
+description: Compile an Inno Setup installer from the tested portable archive.
+inputs:
+  archive:
+    description: Windows Flash ZIP
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install Inno Setup 6.7.3
+      shell: pwsh
+      run: |
+        $installer = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+        Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe -OutFile $installer
+        if ((Get-FileHash $installer).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') { throw 'Unexpected Inno Setup checksum' }
+        $result = Start-Process $installer -ArgumentList '/CURRENTUSER /VERYSILENT /NORESTART /SUPPRESSMSGBOXES' -Wait -PassThru -WindowStyle Hidden
+        if ($result.ExitCode) { throw "Inno Setup install failed ($($result.ExitCode))" }
+    - name: Verify setup, repair, launch and uninstall
+      shell: pwsh
+      env:
+        FLASH_ARCHIVE: ${{ inputs.archive }}
+      run: |
+        ./scripts/windows/build-installer.ps1 -Archive $env:FLASH_ARCHIVE
+        python scripts/test_flash_installer.py Roder-Flash-Setup-x64.exe $env:FLASH_ARCHIVE

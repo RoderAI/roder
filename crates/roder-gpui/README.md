@@ -51,6 +51,14 @@ Flash's embedded tools find, inspect and edit a disposable AppKit window.
 
 ## Windows x64
 
+Download [Roder Flash Setup](https://dl.roder.sh/install/windows.exe), run it
+and open **Roder Flash** from Start. Setup installs for your Windows account
+without administrator access. Run a newer installer to upgrade. Remove it
+from **Settings → Apps → Installed apps**. Project files and preferences stay
+in place. Setup is currently unsigned.
+
+For a portable installation:
+
 Extract `Roder-Flash-x86_64-pc-windows-msvc.zip` to a writable folder.
 Keep `bin` and `Resources` together. Open `bin\roder-flash.exe` in Explorer
 to choose a project or reopen the previous workspace. To open a specific
@@ -75,6 +83,10 @@ waits for its local server, and closes the window.
 To verify reuse on a machine already signed in to Codex Desktop, append
 `--codex-desktop` to the test command. This opens a new Codex thread with
 only System32 on PATH and sends no prompt.
+
+To build Setup locally, install Inno Setup 6.7.3 and use PowerShell 7.3+
+to run `./scripts/windows/build-installer.ps1 -Archive Roder-Flash-local.zip`.
+The installer and SHA-256 file are written beside the archive.
 
 ## Linux
 

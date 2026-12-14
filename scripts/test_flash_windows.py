@@ -70,13 +70,13 @@ assert not kernel.GetConsoleWindow(), "Flash allocated a console window"
 """, str(pid)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
-def check(root, codex_desktop):
-    exe = root / "Roder-Flash/bin/roder-flash.exe"
+def check(root, codex_desktop, bundle):
+    exe = bundle / "bin/roder-flash.exe"
     version = tomllib.loads(Path("crates/roder-gpui/Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
     assert subprocess.check_output([exe, "--version"], cwd=root).strip() == f"roder-flash {version}".encode()
     assert b"Usage: roder-flash" in subprocess.check_output([exe, "--help"], cwd=root)
     for theme in Path("themes").glob("*.css"):
-        packaged = root / "Roder-Flash/Resources/themes" / theme.name
+        packaged = bundle / "Resources/themes" / theme.name
         assert theme.read_text(encoding="utf8") == packaged.read_text(encoding="utf8"), theme.name
     project = root / "Windows project"
     project.mkdir()
@@ -138,4 +138,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(options.archive) as archive:
             archive.extractall(tmp)
-        check(Path(tmp), options.codex_desktop)
+        check(Path(tmp), options.codex_desktop, Path(tmp) / "Roder-Flash")
