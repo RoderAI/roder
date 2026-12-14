@@ -74,6 +74,7 @@ impl Switcher {
             .iter()
             .filter(|h| {
                 !h.starts_with("boat://")
+                    && !h.starts_with("computesdk://")
                     && (!matches!(self.page, Page::SetupSsh) || !h.contains('/'))
             })
             .filter(|h| h.to_lowercase().contains(query))

@@ -17,18 +17,6 @@ fn router() -> McpServerConfig {
         "destroy_sandbox",
         "get_quote",
         "sandboxes_get_options",
-        "run_command",
-        "read_file",
-        "write_file",
-        "make_directory",
-        "remove_path",
-        "sandbox_url",
-        "list_processes",
-        "start_process",
-        "process_status",
-        "wait_process",
-        "write_process_stdin",
-        "kill_process",
     ]
     .into_iter()
     .map(String::from)
@@ -111,7 +99,8 @@ mod tests {
     #[test]
     fn only_sandbox_tools_are_enabled() {
         let cfg = router();
-        assert!(cfg.tool_enabled("run_command"));
+        assert!(cfg.tool_enabled("create_sandbox"));
+        assert!(!cfg.tool_enabled("run_command"));
         assert!(!cfg.tool_enabled("providers_remove_key"));
         assert!(!cfg.tool_enabled("sandboxes_update_settings"));
     }
@@ -129,6 +118,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-mod live;

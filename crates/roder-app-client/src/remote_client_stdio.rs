@@ -1,6 +1,8 @@
 //! A framed RPC stream inside an authenticated SSH process. Only the remote
 //! bridge owns the controller credentials for its workspace daemon.
 mod bootstrap;
+mod compute;
+pub use compute::Compute;
 
 use crate::{
     AppClient, RemoteAppClient,
@@ -25,6 +27,7 @@ const GREETING: &str = "roder-flash-ssh/1";
 pub enum RemoteShell {
     OpenSsh(Vec<String>),
     Boat(String),
+    Compute(Compute),
 }
 
 /// Finder-launched apps do not inherit the user's interactive shell PATH.
@@ -41,8 +44,22 @@ pub fn boat_cli() -> tokio::process::Command {
 }
 
 impl RemoteShell {
-    pub fn command(&self, script: &str) -> tokio::process::Command {
+    pub async fn run(&self, script: &str) -> Result<String> {
+        if let Self::Compute(sandbox) = self {
+            return sandbox.run(script).await;
+        }
+        let out = self.command(script)?.output().await?;
+        anyhow::ensure!(
+            out.status.success(),
+            "Remote command failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        Ok(String::from_utf8(out.stdout)?)
+    }
+
+    fn command(&self, script: &str) -> Result<tokio::process::Command> {
         let mut command = match self {
+            Self::Compute(_) => anyhow::bail!("ComputeSDK uses a private process stream"),
             Self::OpenSsh(args) => {
                 let mut command = tokio::process::Command::new("ssh");
                 command.args(args);
@@ -58,7 +75,7 @@ impl RemoteShell {
             .arg(bootstrap::shell(script))
             .stdin(Stdio::null())
             .kill_on_drop(true);
-        command
+        Ok(command)
     }
 }
 
@@ -76,9 +93,12 @@ impl SshCommand {
         if let Some(path) = &self.workspace {
             launch = format!("cd '{}' && {launch}", path.replace('\'', "'\\''"));
         }
+        if let RemoteShell::Compute(sandbox) = &self.transport {
+            return sandbox.open(&launch).await;
+        }
         let mut child = self
             .transport
-            .command(&launch)
+            .command(&launch)?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

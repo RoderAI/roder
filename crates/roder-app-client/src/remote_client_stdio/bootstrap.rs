@@ -102,15 +102,9 @@ pub(super) fn shell(script: &str) -> String {
 }
 
 async fn probe(transport: &RemoteShell, command: &str) -> Result<String> {
-    let out = tokio::time::timeout(Duration::from_secs(40), transport.command(command).output())
+    tokio::time::timeout(Duration::from_secs(40), transport.run(command))
         .await
-        .context("SSH host inspection timed out")??;
-    ensure!(
-        out.status.success(),
-        "SSH host inspection failed: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
-    );
-    String::from_utf8(out.stdout).context("Invalid response from SSH host")
+        .context("Remote inspection timed out")?
 }
 pub(super) async fn prepare(transport: &RemoteShell) -> Result<Payload> {
     let platform = probe(
@@ -161,11 +155,15 @@ chmod 700 "$tmp"
 "$tmp" --version >/dev/null
 mv -f "$tmp" "$store/roder-{digest}""#
     );
+    if let RemoteShell::Compute(sandbox) = transport {
+        sandbox.install(&image.path, &install).await?;
+        return Ok(image);
+    }
     let input = std::fs::File::open(&image.path)
         .with_context(|| format!("Read Flash server {}", image.path.display()))?;
     let output = tokio::time::timeout(
         Duration::from_secs(600),
-        transport.command(&install).stdin(input).output(),
+        transport.command(&install)?.stdin(input).output(),
     )
     .await
     .context("SSH app-server upload timed out")??;

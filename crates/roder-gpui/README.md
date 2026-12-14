@@ -382,11 +382,15 @@ Already registered sandbox tools read the saved file on each call. Configuring a
 
 Open **Sandboxes → ComputeSDK** in the project switcher. Refresh to see changes made
 in chat. **Create small** uses your organization's default router and may incur
-charges. **Use in chat** prefixes the current draft with the ID. Finish the
-request and send it to run commands or read and write remote files. Local
-project files stay local unless you transfer them. Closing Flash leaves
-sandboxes running. Save your results before choosing **Delete** and confirming.
+charges. Select a running sandbox and choose **Connect to sandbox**. Flash
+installs the matching Roder server, checks its SHA-256 digest and attaches to
+the remote workspace over private ComputeSDK process streams. Reconnecting
+reuses the cached binary and workspace daemon. No public port is required.
+The sandbox needs Python 3.8+, standard shell utilities, and a compatible
+Linux runtime. Model access must be configured inside the sandbox.
 
-The built-in `flash-sandboxes` skill uses the same hosted MCP endpoint.
-Ask for a quote or a specific provider in chat. SSH sessions require tools
-configured on the remote host. Flash’s switcher always uses the local account.
+**Set up current GitHub project and connect** clones the current GitHub origin
+using the remote machine’s Git access. Local credentials and uncommitted changes
+stay on your machine. The built-in `flash-sandboxes` skill and MCP tools handle
+placement and lifecycle. Closing Flash leaves the sandbox running until its
+timeout. Save results before confirming **Delete**.

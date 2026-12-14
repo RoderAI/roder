@@ -30,7 +30,14 @@ fn project_header(p: &Project, frame: &NativeViewState, c: ChromeColors) -> Div 
         Target::Ssh(_) => Icon::Terminal.draw(readable_ink(c.panel, rgb(0x99e5a2), rgb(0x166c37))),
     };
     let detail = match &frame.remote_workspace {
-        Some(path) => format!("SSH · {path}"),
+        Some(path) => {
+            let provider = match &p.target {
+                Target::Ssh(host) if host.starts_with("computesdk://") => "ComputeSDK",
+                Target::Ssh(host) if host.starts_with("boat://") => "Boat",
+                _ => "SSH",
+            };
+            format!("{provider} · {path}")
+        }
         None => p.detail(),
     };
     let tip = detail.clone();

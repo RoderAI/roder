@@ -12,7 +12,6 @@ pub(super) enum Command {
     Manage(Sandbox),
     ConfirmCreate,
     ConfirmDelete(Sandbox),
-    Use(String),
 }
 
 pub(super) enum Screen {
@@ -117,7 +116,19 @@ impl Screen {
             }
             Self::Manage(item) => {
                 if item.status != "destroyed" {
-                    rows.push(row(Use(item.id.clone()), "Use in chat", &item.id));
+                    if item.status == "running" {
+                        let dest = format!("computesdk://{}", item.id);
+                        rows.push((
+                            Choice::Ssh(dest.clone()),
+                            "Connect to sandbox".into(),
+                            "Run Roder inside".into(),
+                        ));
+                        rows.push((
+                            Choice::CloneSsh(dest),
+                            "Set up current GitHub project and connect".into(),
+                            "Git clone".into(),
+                        ));
+                    }
                     rows.push(row(
                         ConfirmDelete(item.clone()),
                         "Delete sandbox…",
@@ -155,7 +166,6 @@ impl Workspace {
         &mut self,
         mut picker: Switcher,
         command: Command,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let screen = match command {
@@ -171,21 +181,6 @@ impl Workspace {
             Command::Manage(item) => Screen::Manage(item),
             Command::ConfirmCreate => Screen::Create,
             Command::ConfirmDelete(item) => Screen::Delete(item),
-            Command::Use(id) => {
-                if let Some(editor) = self.editor() {
-                    self.send(NativeInput::PositionComposer {
-                        thread: editor.thread_id.clone(),
-                        line: 0,
-                        column: 0,
-                        extend: false,
-                    });
-                    self.event(Event::Paste(format!("Use ComputeSDK sandbox {id} to ")));
-                    w.focus(&self.focus, cx);
-                    cx.notify();
-                    return;
-                }
-                Screen::Error("Open a chat first.".into())
-            }
             request_command @ (Command::Request(_) | Command::PasteKey) => {
                 let task = match request_command {
                     Command::PasteKey => {
