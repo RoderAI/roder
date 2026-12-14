@@ -1,3 +1,9 @@
+## 0.1.49 (2026-12-14)
+
+### Fixes
+
+- Open image thumbnails and tool results in the system's default image viewer instead of a separate Flash window.
+
 ## 0.1.48 (2026-12-14)
 
 ### Fixes
