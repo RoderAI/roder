@@ -41,9 +41,9 @@ impl<C: AppClient> TuiApp<C> {
                     "backend:codex",
                     "Use local Codex".into(),
                     if self.agent_backend == AgentBackendChoice::Codex {
-                        "Connected · Using your Codex CLI account"
+                        "Connected · Using your existing Codex sign-in"
                     } else {
-                        "Signed in · Open a thread using your Codex CLI account"
+                        "Signed in · Open a thread with your existing Codex account"
                     },
                     PaletteAction::UseBackend("codex".into()),
                 );

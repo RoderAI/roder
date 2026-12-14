@@ -2,6 +2,26 @@ use super::{Alignment, HeadingLevel, Kind, heading_metrics, parse};
 use gpui::{FontWeight, rgb};
 
 #[test]
+fn provider_citations_do_not_flash_during_streaming_or_break_links() {
+    let marker = "\u{e200}cite\u{e202}turn749134search0\u{e202}turn749134search11\u{e201}";
+    for (end, _) in marker.char_indices() {
+        let source = format!("Answer.{}", &marker[..end]);
+        assert_eq!(parse(&source, rgb(0))[0].text, "Answer.");
+    }
+    let source =
+        format!("Answer. {marker} [Source](https://example.org)\n\n{marker}\n\n`{marker}`");
+    let blocks = parse(&source, rgb(0));
+    assert_eq!(blocks.len(), 2);
+    assert!(blocks[0].text.starts_with("Answer. Source"));
+    assert_eq!(blocks[0].links.len(), 1);
+    assert_eq!(blocks[1].text, marker);
+    assert_eq!(
+        parse("a \u{e200}cite\u{e202}turn1search0 more", rgb(0))[0].text,
+        "a more"
+    );
+}
+
+#[test]
 fn benchmark_table_keeps_header_alignment_formatting_and_empty_cells() {
     let blocks = parse(
         "## Initial measurements\n\n| Metric | Result |\n| :--- | ---: |\n| Elapsed time | **222.15 ms** |\n| Simulated inference waits | `200 ms` |\n| [Metered kernel CPU](https://example.org) | |\n\nText after the table.",
@@ -38,7 +58,7 @@ fn tables_have_a_single_larger_gap_on_either_side() {
     assert_eq!(table.gap_before(before), 12.);
     assert_eq!(after.gap_before(table), 12.);
     assert_eq!(table.gap_before(table), 12.);
-    assert_eq!(more.gap_before(after), 6.);
+    assert_eq!(more.gap_before(after), 9.);
 }
 
 #[test]
@@ -66,7 +86,8 @@ fn nested_lists_preserve_numbering_indent_and_only_one_task_marker() {
     assert_eq!(blocks[1].indent, blocks[0].gutter);
     assert_eq!(blocks[0].gutter, blocks[3].gutter);
     assert_eq!(blocks[3].indent, 0.);
-    assert!(blocks[3].gap_before(&blocks[2]) < blocks[4].gap_before(&blocks[3]));
+    assert_eq!(blocks[3].gap_before(&blocks[2]), 4.);
+    assert_eq!(blocks[4].gap_before(&blocks[3]), 9.);
 }
 
 #[test]
@@ -94,13 +115,19 @@ fn headings_are_scaled_and_quotes_rules_and_fences_are_distinct() {
 }
 
 #[test]
-fn flash_prompt_example_decodes_as_a_native_bar_chart() {
-    let blocks = parse(include_str!("../a2ui.md"), rgb(0));
-    let chart = blocks
+fn flash_skill_examples_decode_as_native_surfaces() {
+    let blocks = parse(
+        include_str!("../../../roder-skills/builtin/flash-a2ui/SKILL.md"),
+        rgb(0),
+    );
+    let docs = blocks
         .iter()
-        .find(|block| matches!(&block.kind, Kind::Code(language) if language == "a2ui"))
-        .unwrap();
-    let doc = roder_a2ui::Document::from_json(&chart.text).unwrap();
+        .filter(|block| matches!(&block.kind, Kind::Code(language) if language == "a2ui"))
+        .map(|block| roder_a2ui::Document::from_json(&block.text).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(docs.len(), 2);
+    assert!(docs[1].surface("plan").is_some());
+    let doc = &docs[0];
     let props = doc.surface("latency").unwrap().props("root", "").unwrap();
     assert_eq!(props["chartType"], "bar");
     assert_eq!(props["data"][0]["ms"], 42);

@@ -95,7 +95,7 @@ pub(super) fn render(
                 .child(
                     control(("open-result", i), "Open ↗")
                         .aria_label(format!("Open {name}"))
-                        .on_click(move |_, _, cx| crate::images::open(path.clone(), cx)),
+                        .on_click(move |_, window, cx| crate::images::open(&path, window, cx)),
                 ),
         );
     }

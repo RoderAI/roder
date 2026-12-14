@@ -1,6 +1,6 @@
 [package]
 name = "roder-edit-core"
-version = "0.2.3"
+version = "0.2.4"
 edition.workspace = true
 description.workspace = true
 license = "MIT AND Apache-2.0"
@@ -12,6 +12,8 @@ readme = "README.md"
 anyhow.workspace = true
 memchr.workspace = true
 serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true
 similar.workspace = true
 thiserror = "2"
+
+[dev-dependencies]
+serde_json.workspace = true

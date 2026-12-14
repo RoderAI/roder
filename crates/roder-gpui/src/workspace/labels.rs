@@ -73,11 +73,62 @@ impl Label {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum WorkLabel {
+    Worktree,
+    Unmerged,
+    Unstaged,
+}
+
+impl WorkLabel {
+    pub(super) const ALL: [Self; 3] = [Self::Worktree, Self::Unmerged, Self::Unstaged];
+
+    pub(super) fn icon(self) -> crate::icons::Icon {
+        use crate::icons::Icon;
+        match self {
+            Self::Worktree => Icon::Branch,
+            Self::Unmerged => Icon::Unmerged,
+            Self::Unstaged => Icon::ModifiedFile,
+        }
+    }
+
+    pub(super) fn badge(self, background: Rgba) -> Div {
+        let color = match self {
+            Self::Worktree => Label::Blue,
+            Self::Unmerged => Label::Purple,
+            Self::Unstaged => Label::Orange,
+        }
+        .ink(background);
+        let fill = background.blend(color.opacity(0.15));
+        let ink = crate::theme::readable_ink(fill, color, color);
+        div()
+            .flex_none()
+            .size(px(17.))
+            .rounded(px(5.))
+            .bg(fill)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(self.icon().draw(ink).size(px(13.)))
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Worktree => "Worktree",
+            Self::Unmerged => "Unmerged",
+            Self::Unstaged => "Unstaged",
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Assignment {
     project: Target,
     thread: Option<ThreadKey>,
-    color: Label,
+    color: Option<Label>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    work: Vec<WorkLabel>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -103,7 +154,14 @@ impl Labels {
         self.0
             .iter()
             .find(|a| &a.project == project && a.thread.as_ref() == thread)
-            .map(|a| a.color)
+            .and_then(|a| a.color)
+    }
+
+    pub(super) fn work(&self, project: &Target, thread: &ThreadKey) -> &[WorkLabel] {
+        self.0
+            .iter()
+            .find(|a| &a.project == project && a.thread.as_ref() == Some(thread))
+            .map_or(&[], |a| &a.work)
     }
 
     pub(super) fn retire(
@@ -114,17 +172,19 @@ impl Labels {
         destination: Option<&Target>,
     ) -> anyhow::Result<()> {
         let mut saved = Self::read(dir)?;
-        if let Some(color) = saved.color(from, Some(key)) {
+        if let Some(index) = saved
+            .0
+            .iter()
+            .position(|a| &a.project == from && a.thread.as_ref() == Some(key))
+        {
+            let mut assignment = saved.0.remove(index);
             saved.0.retain(|a| {
                 a.thread.as_ref() != Some(key)
                     || (&a.project != from && Some(&a.project) != destination)
             });
             if let Some(to) = destination {
-                saved.0.push(Assignment {
-                    project: to.clone(),
-                    thread: Some(key.clone()),
-                    color,
-                });
+                assignment.project = to.clone();
+                saved.0.push(assignment);
             }
             session::save_json(dir, FILE, &saved)?;
         }
@@ -139,17 +199,49 @@ impl Labels {
         thread: Option<&ThreadKey>,
         color: Option<Label>,
     ) -> anyhow::Result<()> {
+        self.edit(dir, project, thread, |a| a.color = color)
+    }
+
+    pub(super) fn toggle_work(
+        &mut self,
+        dir: &Path,
+        project: &Target,
+        thread: &ThreadKey,
+        label: Option<WorkLabel>,
+    ) -> anyhow::Result<()> {
+        self.edit(dir, project, Some(thread), |a| match label {
+            None => a.work.clear(),
+            Some(tag) if a.work.contains(&tag) => a.work.retain(|&v| v != tag),
+            Some(tag) => {
+                a.work.push(tag);
+                a.work.sort();
+            }
+        })
+    }
+
+    fn edit(
+        &mut self,
+        dir: &Path,
+        project: &Target,
+        thread: Option<&ThreadKey>,
+        change: impl FnOnce(&mut Assignment),
+    ) -> anyhow::Result<()> {
         // Other Flash windows can change their labels between edits.
         let mut saved = Self::read(dir)?;
-        saved
+        let mut assignment = saved
             .0
-            .retain(|a| &a.project != project || a.thread.as_ref() != thread);
-        if let Some(color) = color {
-            saved.0.push(Assignment {
+            .iter()
+            .position(|a| &a.project == project && a.thread.as_ref() == thread)
+            .map(|index| saved.0.remove(index))
+            .unwrap_or_else(|| Assignment {
                 project: project.clone(),
                 thread: thread.cloned(),
-                color,
+                color: None,
+                work: Vec::new(),
             });
+        change(&mut assignment);
+        if assignment.color.is_some() || !assignment.work.is_empty() {
+            saved.0.push(assignment);
         }
         session::save_json(dir, FILE, &saved)?;
         *self = saved;
@@ -188,6 +280,31 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{FILE, Label, Labels, Target, ThreadKey, fs};
+
+    #[test]
+    fn work_labels_stack_move_and_clear_independently_of_color() {
+        use super::WorkLabel::*;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let project = Target::Local("/project".into());
+        let other = Target::Local("/other".into());
+        let key = ThreadKey::new("roder", "one");
+        let mut labels = Labels::default();
+        for tag in [Unstaged, Worktree, Unmerged, Unstaged] {
+            labels.toggle_work(dir, &project, &key, Some(tag)).unwrap();
+        }
+        labels
+            .set(dir, &project, Some(&key), Some(Label::Blue))
+            .unwrap();
+        labels.retire(dir, &project, &key, Some(&other)).unwrap();
+        let mut saved = Labels::read(dir).unwrap();
+        assert!(saved.work(&project, &key).is_empty());
+        assert!(saved.work(&other, &ThreadKey::new("pi", "one")).is_empty());
+        assert_eq!(saved.work(&other, &key), &[Worktree, Unmerged]);
+        saved.toggle_work(dir, &other, &key, None).unwrap();
+        assert!(saved.work(&other, &key).is_empty());
+        assert_eq!(saved.color(&other, Some(&key)), Some(Label::Blue));
+    }
 
     #[test]
     fn labels_survive_reopening_and_are_independent_across_windows_targets_and_backends() {

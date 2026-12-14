@@ -41,6 +41,11 @@ where
             Ok(read) => match read.thread {
                 Some(thread) => {
                     self.apply_resumed_thread(thread, read.lifecycle, read.before);
+                    if let Ok(result) =
+                        super::goals::thread_goal_get(&self.client, &self.thread_id).await
+                    {
+                        self.current_goal = result.goal;
+                    }
                     self.refresh_thread_state().await;
                 }
                 None => self.record_error(format!("thread not found: {}", short_id(&thread_id))),
@@ -74,12 +79,15 @@ where
             self.confirm_dialog = None;
             self.user_input_dialog = None;
             self.pending_plan_exit = None;
+            self.current_goal = None;
+            self.plan_panel = Default::default();
             self.desktop_queue = Default::default();
             self.agent_activity = super::agent_activity::AgentActivityState::default();
             self.backend_ui.reset();
             self.welcome = super::welcome::Welcome::default();
         }
         self.thread_id = thread_id.clone();
+        self.thread_checkout = super::surface::checkout(&thread);
         self.active_turn_id = active_turn_id;
         self.last_completed_turn = last_completed_turn(&thread, &lifecycle);
         self.active_turn_timer = TurnTimer::default();

@@ -32,6 +32,7 @@ impl Runtime {
                 template.instructions,
                 template.tools.iter().map(|tool| tool.name.as_str()),
             );
+            crate::instructions::desktop::apply(&mut template.instructions, &template.tools);
             return Ok(template);
         }
         let overrides = self.thread_turn_overrides(thread_id).await?;
@@ -56,6 +57,7 @@ impl Runtime {
                 .push_str(&format!("\n{developer}"));
         }
         instructions.developer_context = context.and_then(|context| context.developer_context);
+        crate::instructions::desktop::apply(&mut instructions, &tools);
         instructions = self
             .goals
             .apply_goal_instructions(thread_id, instructions, mode)

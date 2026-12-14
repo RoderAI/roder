@@ -419,7 +419,7 @@ async fn native_rendering_context_is_separate_from_user_input_and_scoped_to_rode
         let server = Arc::new(AppServer::new(Arc::new(Runtime::fake().unwrap())));
         let mut app = test_app_with_client(client.clone(), server).with_agent_backend(backend);
         let (mut surface, port) = NativeSurface::new();
-        surface.developer_context = Some("Flash renders A2UI 1.0");
+        surface.supports_a2ui = true;
         let prompt = "Chart latency before and after";
         for event in [
             Event::Paste(prompt.into()),
@@ -434,9 +434,10 @@ async fn native_rendering_context_is_separate_from_user_input_and_scoped_to_rode
         assert_eq!(request.method, "turn/start");
         let params = request.params.unwrap();
         assert_eq!(params["input"][0]["text"], prompt);
+        assert!(params.get("developerContext").is_none());
         assert_eq!(
-            params["developerContext"].as_str(),
-            (backend == AgentBackendChoice::Roder).then_some("Flash renders A2UI 1.0")
+            params.get("supportsA2ui").and_then(|v| v.as_bool()),
+            (backend == AgentBackendChoice::Roder).then_some(true)
         );
     }
 }

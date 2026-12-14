@@ -228,6 +228,7 @@ pub(crate) async fn start_turn(
             input: text_input(text),
             prompt: None,
             service_tier: None,
+            supports_a2ui: false,
             developer_context: None,
             mcp_auth_token: None,
             model_provider: None,

@@ -187,18 +187,11 @@ impl AppServer {
         let workspace = self.runtime.workspace();
         let workflow =
             roder_config::scan_workflow_imports(roder_config::WorkflowScanOptions::new(&workspace));
-        let skills = self
-            .runtime
-            .skills_snapshot()
-            .await
-            .skills()
-            .iter()
-            .map(|skill| skill.descriptor.clone())
-            .collect::<Vec<_>>();
+        let skills = self.runtime.skills_snapshot().await;
         build_file_backed_catalog_with_skills(
             self.runtime.registry(),
             &workflow.items,
-            &skills,
+            skills.skills(),
             &DiscoveryCatalogBuildOptions::new(
                 self.discovery_catalog_root(),
                 self.discovery_promotion_state_dir(),

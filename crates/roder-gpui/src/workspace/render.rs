@@ -9,7 +9,7 @@ impl Render for Workspace {
                 p.panes.ids()
             };
             for id in ids {
-                self.prepare_transcript(id);
+                self.prepare_transcript(id, window, cx.reduce_motion());
             }
         }
         let sidebar = self.sidebar_layout(window, cx);
@@ -22,9 +22,28 @@ impl Render for Workspace {
             self.mark_visible_reply_read(window);
         }
         let project_id = self.active_project_id();
+        let show_git = window.is_window_active()
+            && (self.sidebar_visible
+                || self.sidebar_peek.is_open()
+                || self.tabs.iter().any(|t| {
+                    t.id == self.active && t.frame.as_deref().is_some_and(Self::shows_welcome)
+                }));
+        self.watch_git(show_git.then_some(project_id), cx);
         let current = self.projects.iter().find(|p| p.id == project_id);
         let tab = self.tabs.iter().find(|t| t.id == self.active);
-        let colors = crate::theme::ChromeColors::new(tab.and_then(|t| t.frame.as_deref()));
+        // A new controller has no frame yet. Borrow only the appearance of a
+        // sibling, never its composer, focus or transcript.
+        let appearance = tab.and_then(|t| t.frame.as_deref()).or_else(|| {
+            self.tabs
+                .iter()
+                .filter(|t| t.project_id == project_id && self.pane_visible(t.id))
+                .find_map(|t| t.frame.as_deref())
+        });
+        let colors = crate::theme::ChromeColors::new(appearance);
+        let split = current.is_some_and(|p| p.is_split() && !p.zoomed);
+        let ground = rgb(appearance
+            .and_then(|f| f.background)
+            .map_or(GROUND, |color| crate::theme::color(color, GROUND)));
         let field_focused = tab.and_then(|t| t.frame.as_ref()).is_some_and(|f| {
             f.composer_picker() != Some("effort")
                 && f.panel.as_ref().is_none_or(|p| p.field.is_some())
@@ -48,7 +67,7 @@ impl Render for Workspace {
             )
         });
         let conversation = if let Some(p) = current {
-            self.pane_grid(p, &sidebar, peek.is_some(), &view_focus, window, cx)
+            self.pane_grid(p, &sidebar, &view_focus, (colors, ground), window, cx)
         } else {
             window.remove_window();
             div()
@@ -58,9 +77,8 @@ impl Render for Workspace {
             .map(|p| self.thread_pane(p, &sidebar, colors, cx));
         let mut body = div()
             .relative()
-            .bg(rgb(tab
-                .and_then(|t| t.frame.as_ref()?.background)
-                .map_or(GROUND, |color| crate::theme::color(color, GROUND))))
+            .occlude()
+            .bg(self.titlebar.workspace_fill(ground, split))
             .flex()
             .flex_1()
             .min_w_0()
@@ -129,6 +147,21 @@ impl Render for Workspace {
         let command_held = window.modifiers().secondary(cx);
         div()
             .id("workspace")
+            // Capture before a terminal, sidebar, or text field handles the key.
+            .capture_key_down(cx.listener(|app, e: &KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                let m = k.modifiers;
+                let rename = if cfg!(target_os = "macos") {
+                    m.platform && !m.control && !m.shift
+                } else {
+                    m.control && m.shift && !m.platform
+                };
+                if rename && !m.alt && k.key == "r" {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    app.rename_active(window, cx);
+                }
+            }))
             .on_modifiers_changed(cx.listener(move |_, event: &ModifiersChangedEvent, _, cx| {
                 if event.modifiers.secondary(cx) != command_held {
                     cx.notify();
@@ -140,7 +173,10 @@ impl Render for Workspace {
             .flex_col()
             .text_color(colors.ink)
             .when(
-                !field_focused && self.switcher.is_none() && !modal_threads,
+                !field_focused
+                    && self.switcher.is_none()
+                    && !modal_threads
+                    && !tab.is_some_and(Tab::is_terminal),
                 |d| d.track_focus(&self.focus),
             )
             .on_action(
@@ -157,11 +193,13 @@ impl Render for Workspace {
                     app.event(event);
                 }
             }))
+            .children(self.titlebar.glass_layer(split))
             .child(self.tab_bar(colors, window, cx))
             .child(body)
             .when(
                 self.switcher.is_none()
                     && !modal_threads
+                    && !tab.is_some_and(Tab::is_terminal)
                     && tab.and_then(|t| t.frame.as_ref()?.composer_picker()) != Some("effort"),
                 |d| d.child(input),
             )

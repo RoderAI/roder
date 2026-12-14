@@ -1,3 +1,19 @@
+## 0.3.5 (2026-12-14)
+
+### Fixes
+
+#### Trim production dependencies
+
+Move dependencies used by tests to dev-dependencies and drop the unused `async-stream` dependency from `roder-http-kit`.
+
+## 0.3.4 (2026-12-14)
+
+### Fixes
+
+#### Load Flash chart and card instructions on demand
+
+Flash now points to the built-in `flash-a2ui` skill in the Roder system prompt. The agent can read A2UI 1.0 examples when a chart or card is needed. Ordinary turns no longer carry a copy of the format guide.
+
 ## 0.3.3 (2026-12-14)
 
 ### Features

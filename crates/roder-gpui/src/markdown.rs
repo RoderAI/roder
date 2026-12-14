@@ -1,4 +1,5 @@
 //! CommonMark is laid out as native GPUI text, lists, code and tables.
+mod citations;
 mod code;
 mod links;
 mod parse;
@@ -83,18 +84,18 @@ impl Block {
     }
 
     fn gap_before(&self, previous: &Block) -> f32 {
-        if matches!(self.kind, Kind::Table(_)) || matches!(previous.kind, Kind::Table(_)) {
+        if matches!(self.kind, Kind::Table(_) | Kind::Heading(_))
+            || matches!(previous.kind, Kind::Table(_))
+        {
             12.
-        } else if matches!(self.kind, Kind::Heading(_)) {
-            9.
         } else if matches!(previous.kind, Kind::Heading(_)) {
-            3.
+            5.
         } else if self.gutter > 0. && previous.gutter > 0. {
-            2.
+            4.
         } else if self.quote_depth > 0 && previous.quote_depth > 0 {
             0.
         } else {
-            6.
+            9.
         }
     }
 }
@@ -263,7 +264,8 @@ pub fn render(
     let mut body = div()
         .id(("markdown", message))
         .when(surfaces.is_empty(), |d| {
-            d.role(Role::Label).aria_label(row.text.clone())
+            d.role(Role::Label)
+                .aria_label(citations::clean(&row.text).into_owned())
         })
         .w_full()
         .min_w_0()

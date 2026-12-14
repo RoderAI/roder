@@ -43,7 +43,7 @@ impl Workspace {
             .tabs
             .iter()
             .filter(|t| self.pane_visible(t.id))
-            .map(|t| t.input.clone())
+            .filter_map(|t| t.input().cloned())
             .collect();
         themes
     }

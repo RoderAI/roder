@@ -33,6 +33,34 @@ impl Workspace {
             self.slide_peek_out(cx);
             return true;
         }
+        if key == "p" && m.control && !m.platform && !m.alt && !m.shift && !prefix {
+            self.open_active_threads(w, cx);
+            return true;
+        }
+        if key == "m"
+            && m.control
+            && !m.platform
+            && !m.alt
+            && !m.shift
+            && !prefix
+            && self.switcher.is_none()
+            && let Some(frame) = self
+                .tabs
+                .iter()
+                .find(|t| t.id == self.active)
+                .and_then(|t| t.frame.as_deref())
+                .filter(|f| f.panel.is_none())
+        {
+            let input = if frame.composer_picker() == Some("models") {
+                NativeInput::ClosePicker
+            } else {
+                NativeInput::Models
+            };
+            self.hide_compact_sidebar(w, cx);
+            w.focus(&self.focus, cx);
+            self.send(input);
+            return true;
+        }
         if m.control && m.shift && key == "k" && self.switcher.is_none() {
             self.send(NativeInput::Commands);
             return true;
@@ -47,6 +75,20 @@ impl Workspace {
         }
         if self.switcher.is_some() {
             return false;
+        }
+        if m.secondary(cx) && !pane_modifier && !prefix {
+            let jump = match key {
+                "up" if m.shift && !m.alt => Some(sidebar::BookmarkJump::Previous),
+                "down" if m.shift && !m.alt => Some(sidebar::BookmarkJump::Next),
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if m.alt && !m.shift => Some(
+                    sidebar::BookmarkJump::Index((key.as_bytes()[0] - b'1') as usize),
+                ),
+                _ => None,
+            };
+            if let Some(jump) = jump {
+                self.jump_bookmark(jump, w, cx);
+                return true;
+            }
         }
         if self.compact_threads() && key == "f6" {
             self.toggle_sidebar(w, cx);
@@ -117,6 +159,15 @@ impl Workspace {
                     };
                     self.split_pane(direction, w, cx);
                 }
+                "enter" if m.platform && !m.shift && !m.alt && !m.control => {
+                    if self.compact_threads() || self.composition.is_some() {
+                        return false;
+                    }
+                    let Some(turn) = self.editor().and_then(|f| f.active_turn.clone()) else {
+                        return false;
+                    };
+                    self.send(NativeInput::SteerComposer(turn));
+                }
                 "enter" if m.shift && !m.alt && !pane_modifier => {
                     self.hide_compact_sidebar(w, cx);
                     self.zoom_pane(w, cx);
@@ -165,6 +216,31 @@ impl Workspace {
     }
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if self.switcher.is_none()
+            && !self.compact_threads()
+            && k.modifiers.control
+            && !k.modifiers.platform
+            && !k.modifiers.alt
+            && matches!(k.key.as_str(), "`" | "grave" | "~")
+        {
+            self.new_terminal(k.modifiers.shift.then_some(panes::Split::Right), w, cx);
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
+        if self
+            .tabs
+            .iter()
+            .any(|t| t.id == self.active && matches!(&t.content, Content::Terminal { view, .. } if view.read(cx).focus.is_focused(w)))
+            && !k.modifiers.platform
+        {
+            if k.modifiers.control && k.modifiers.shift && k.key == "p" {
+                self.open_active_threads(w, cx);
+                cx.stop_propagation();
+                w.prevent_default();
+            }
+            return;
+        }
         // Workspace shortcuts work in the drawer. Other keys cannot reach the
         // covered composer, even when no drawer action is bound to the key.
         if self.navigation(k, w, cx) || self.compact_threads() {

@@ -1,6 +1,6 @@
 [package]
 name = "roder-skills"
-version = "0.3.3"
+version = "0.3.5"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
@@ -15,4 +15,6 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 serde_yaml.workspace = true
 time.workspace = true
+
+[dev-dependencies]
 toml.workspace = true

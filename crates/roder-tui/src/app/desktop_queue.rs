@@ -65,13 +65,14 @@ impl<C: AppClient> TuiApp<C> {
         )
     }
     pub(super) async fn show_dispatched_prompt(&mut self, thread: &str, turn: &str) {
-        if let Ok(Some(display)) = self
-            .desktop_queue_call::<Option<String>>(
+        if let Ok(Some((display, images))) = self
+            .desktop_queue_call::<Option<(String, Vec<String>)>>(
                 serde_json::json!({"action":"delivered","threadId":thread,"turnId":turn}),
             )
             .await
         {
             self.timeline.push_user(display);
+            self.timeline.attach_embedded_images(images.into_iter());
             self.thread_message_count = self.thread_message_count.saturating_add(1);
         }
     }
@@ -277,7 +278,19 @@ impl<C: AppClient> TuiApp<C> {
         };
         let params = serde_json::json!({"action":method,"threadId":self.focused_thread_id(),"id":id,"turnId":self.active_turn_id});
         match self.desktop_queue_call::<Vec<TurnInputItem>>(params).await {
-            Ok(_) => {
+            Ok(input) => {
+                // The daemon has already sent the steer. Unlike a queued start,
+                // it won't produce a new turn-start notification for display.
+                if method == "steer"
+                    && let Some((_, display)) = self.desktop_queue.rows.iter().find(|r| r.0 == id)
+                {
+                    self.timeline
+                        .push_prompt(format!("steer: {display}"), NativePrompt::Steer);
+                    self.timeline.attach_embedded_images(
+                        input.into_iter().filter_map(|part| part.image_url),
+                    );
+                    self.thread_message_count = self.thread_message_count.saturating_add(1);
+                }
                 self.desktop_queue.rows.retain(|r| r.0 != id);
                 self.desktop_queue.previews.remove(&id);
             }

@@ -271,8 +271,8 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
         print(f"{count} turns restored to latest in {time.monotonic()-started:.2f}s", flush=True)
         until(lambda: tree(win).count("AXImage") == batch, f"{batch} inline thumbnails")
         if evidence:
-            from gpui_image_drag import capture_preview
-            capture_preview(win, evidence)
+            from gpui_image_drag import capture_gallery
+            capture_gallery(win, evidence)
         if finder:
             from gpui_image_drag import check_drag
             paths = check_drag(root, win, thread, pictures)
@@ -341,7 +341,7 @@ if __name__ == "__main__":
     parser.add_argument("--finder", action="store_true", help="exercise foreground Finder drag gestures")
     parser.add_argument("--hd", action="store_true", help="use distinct 1920×1080 PNG files for the gallery")
     parser.add_argument("--tool-gallery", action="store_true", help="restore an image generation tool result instead of an attachment gallery")
-    parser.add_argument("--evidence", type=Path, help="directory for native gallery and preview screenshots")
+    parser.add_argument("--evidence", type=Path, help="directory for the native gallery screenshot")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="roder-flash-stress-") as tmp:
         run(args.binary.resolve(), args.cli.resolve(), Path(tmp), args.turns, args.batch, args.finder, args.hd, args.tool_gallery, args.evidence)

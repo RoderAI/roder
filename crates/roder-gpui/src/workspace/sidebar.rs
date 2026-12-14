@@ -1,4 +1,6 @@
 mod actions;
+mod bookmarks;
+pub(super) use bookmarks::BookmarkJump;
 mod compact;
 mod drag;
 mod layout;
@@ -135,19 +137,7 @@ impl Workspace {
     }
 
     pub(super) fn refresh_history(&mut self) {
-        let Some(tab) = self
-            .tabs
-            .iter()
-            .find(|t| t.id == self.active && t.error.is_none())
-        else {
-            return;
-        };
-        let id = tab.id;
-        tab.history_refresh.request();
-        let project = self.project_mut(tab.project_id);
-        project.history_owner = id;
-        project.loading = true;
-        project.error = None;
+        self.refresh_project_history(self.active_project_id());
     }
 
     pub(super) fn watch_history(
@@ -161,6 +151,9 @@ impl Workspace {
                 let result = results.borrow_and_update().clone();
                 if this
                     .update(cx, |app, cx| {
+                        if let Some(Ok(threads)) = &result {
+                            app.sync_home(id, threads, cx);
+                        }
                         let Some(index) = app.projects.iter().position(|p| p.history_owner == id)
                         else {
                             return;
@@ -173,6 +166,9 @@ impl Workspace {
                             let row = *app.thread_rows(p).get(i)?;
                             app.row_key(p, row)
                         });
+                        if let Some(Ok(threads)) = &result {
+                            app.sync_bookmark_titles(&p.target.clone(), threads);
+                        }
                         let p = &mut app.projects[index];
                         p.loading = result.is_none();
                         match result {
@@ -316,7 +312,8 @@ impl Workspace {
         } else {
             "Collapse threads"
         };
-        let extra = if p.error.is_some() { 34. } else { 0. };
+        let local = matches!(p.target, Target::Local(_));
+        let extra = if p.error.is_some() { 34. } else { 0. } + if local { ROW } else { 0. };
         div()
             .flex()
             .flex_col()
@@ -392,6 +389,7 @@ impl Workspace {
                         .on_click(cx.listener(|app, _, w, cx| app.toggle_sidebar(w, cx))),
                     ),
             )
+            .when(local, |d| d.child(self.project_entry(p, c, cx)))
             .child(list)
             .when_some(p.error.clone(), |d, error| {
                 d.child(

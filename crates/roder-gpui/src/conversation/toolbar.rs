@@ -159,7 +159,7 @@ pub(super) fn actions(
                 "steer",
                 Icon::Steer,
                 "Steer now",
-                "Steer the running turn",
+                crate::input::shortcut("Steer the running turn (⌘Enter)", "Steer the running turn"),
                 on_surface,
             )
             .on_click(

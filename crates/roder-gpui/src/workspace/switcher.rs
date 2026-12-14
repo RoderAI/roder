@@ -1,6 +1,7 @@
 use super::*;
 use std::ops::Range;
 
+mod active;
 mod boat;
 mod checkout;
 mod compute;
@@ -17,6 +18,7 @@ mod view;
 enum Page {
     #[default]
     All,
+    Active(Vec<active::Entry>),
     Bookmarks,
     Boat(boat::Screen),
     Compute(compute::Screen),
@@ -26,6 +28,7 @@ enum Page {
     Ssh,
     Themes(themes::Themes),
     Thread(thread::Dialog),
+    Canvas(usize, project_home::Edit),
 }
 
 #[derive(Default)]
@@ -51,6 +54,7 @@ enum Choice {
     Accounts,
     Commands,
     Split(panes::Split),
+    Terminal,
     Browse,
     Project(Target),
     Folder,
@@ -117,7 +121,7 @@ impl Workspace {
         if self
             .switcher
             .as_ref()
-            .is_some_and(|s| !matches!(s.page, Page::Bookmarks))
+            .is_some_and(|s| !matches!(s.page, Page::Bookmarks | Page::Active(_)))
         {
             self.switcher = None;
         } else {
@@ -158,10 +162,13 @@ impl Workspace {
         let Some(s) = &self.switcher else {
             return Vec::new();
         };
-        if matches!(s.page, Page::Thread(_)) {
+        if matches!(s.page, Page::Thread(_) | Page::Canvas(..)) {
             return Vec::new();
         }
         let q = s.query.trim().to_lowercase();
+        if let Page::Active(entries) = &s.page {
+            return active::results(entries, &q);
+        }
         if let Page::SshProgress(_, label) = &s.page {
             return vec![(Choice::Status, label.clone(), "Git clone".into())];
         }
@@ -331,7 +338,7 @@ impl Workspace {
                 match saved {
                     Ok(()) => {
                         for tab in &self.tabs {
-                            let _ = tab.input.send(NativeInput::SetTheme(theme.id.clone()));
+                            tab.send(NativeInput::SetTheme(theme.id.clone()));
                         }
                     }
                     Err(error) => {
@@ -363,6 +370,7 @@ impl Workspace {
                 cx.notify();
             }
             Choice::Split(direction) => self.split_pane(direction, w, cx),
+            Choice::Terminal => self.new_terminal(None, w, cx),
             Choice::Accounts => {
                 self.send(NativeInput::Accounts);
                 w.focus(&self.focus, cx);
@@ -406,6 +414,23 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let s = self.switcher.as_mut().unwrap();
+        if let Page::Canvas(id, edit) = &mut s.page {
+            match k.key.as_str() {
+                "escape" => self.dismiss_switcher(w, cx),
+                "enter" => {
+                    if !s.query.trim().is_empty() {
+                        let id = *id;
+                        edit.set(s.query.trim().into());
+                        let edit = edit.clone();
+                        self.dismiss_switcher(w, cx);
+                        self.save_edit(id, edit, w, cx);
+                    }
+                }
+                _ => return s.edit_key(k, cx),
+            }
+            return true;
+        }
         if matches!(self.switcher.as_ref().unwrap().page, Page::Thread(_)) {
             return self.thread_dialog_key(k, w, cx);
         }
@@ -465,6 +490,10 @@ impl Switcher {
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
+            }
+            if "new terminal".contains(q) || q == "shell" {
+                rows.push((Choice::Terminal, "New Terminal".into(), "Ctrl+`".into()));
+                suggest_host = false;
             }
             for (direction, name, keys) in [
                 (

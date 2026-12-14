@@ -142,7 +142,15 @@ impl Workspace {
             .h(px(40.))
             .gap(px(11.))
             .child(Icon::Conversation.draw(c.muted))
-            .map(|d| sidebar::thread_details(d, &title, alert, color, c.panel, c))
+            .map(|d| {
+                let work = self
+                    .projects
+                    .iter()
+                    .find(|p| p.id == project)
+                    .map_or(&[][..], |p| self.labels.work(&p.target, &bookmark.key));
+                let git = self.git.get(project, thread.checkout.as_deref());
+                sidebar::thread_details(d, &title, alert, color, (work, git), c.panel, c)
+            })
             .map(|d| sidebar::with_thread_menu(d, project, bookmark.clone(), cx))
             .on_key_down(cx.listener(move |app, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key == "f10" && e.keystroke.modifiers.shift {
@@ -272,6 +280,8 @@ mod tests {
     fn recent_keeps_server_order_and_filters_before_limiting_rows() {
         let history =
             ["current", "different", "z", "a", "d", "b", "c", "old"].map(|id| NativeThread {
+                checkout: None,
+                coordinator: false,
                 id: id.into(),
                 title: "Shared title".into(),
                 backend: if id == "different" { "pi" } else { "roder" }.into(),

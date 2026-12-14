@@ -1,5 +1,6 @@
 //! Keep the source transcript immutable. Only rows in this projection take
 //! up space in the virtual list, even for a turn with thousands of updates.
+pub(crate) mod fold;
 use crate::{
     icons::{Icon, Tip},
     theme::ChromeColors,
@@ -143,6 +144,8 @@ fn worked_for(duration: Duration) -> String {
     }
 }
 
+pub(super) const HEADER_HEIGHT: f32 = 32.;
+
 pub(super) fn button(
     reply: usize,
     elapsed: Option<Duration>,
@@ -172,7 +175,7 @@ pub(super) fn button(
             .tooltip(move |_, cx| cx.new(|_| Tip(action.into(), colors)).into())
             .ml(px(6.))
             .px(px(5.))
-            .h(px(26.))
+            .h(px(HEADER_HEIGHT - 6.))
             .gap(px(4.))
             .text_size(px(typography::PRIMARY))
             .text_color(colors.muted)

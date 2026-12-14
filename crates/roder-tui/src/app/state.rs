@@ -51,6 +51,7 @@ where
     pub(in crate::app) startup_events: Option<C::EventReceiver>,
     pub(in crate::app) thread_id: String,
     pub(in crate::app) project: ProjectRoot,
+    pub(in crate::app) thread_checkout: Option<PathBuf>,
     /// Workspace/root the TUI created at startup. Sent with `skills/list` so the
     /// server resolves the full workspace skill registry (not just the global
     /// snapshot, which only holds built-ins until a turn runs).
@@ -112,7 +113,7 @@ where
     pub(in crate::app) welcome: welcome::Welcome,
     pub(in crate::app) show_event_log: bool,
     pub(in crate::app) show_palette: bool,
-    pub(in crate::app) surface_context: Option<&'static str>,
+    pub(in crate::app) supports_a2ui: bool,
     pub(in crate::app) native_models: palette_ui::NativeModelPicker,
     pub(in crate::app) palette_entries: Vec<PaletteEntry>,
     pub(in crate::app) palette_query: String,

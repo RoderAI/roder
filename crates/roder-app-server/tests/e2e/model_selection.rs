@@ -156,6 +156,7 @@ async fn model_select_auto_stores_auto_mode_and_routes_next_turn() {
             input: text_input("find refactor opportunities"),
             prompt: None,
             service_tier: None,
+            supports_a2ui: false,
             developer_context: None,
             mcp_auth_token: None,
             model_provider: None,

@@ -7,6 +7,25 @@ const INSET: f32 = 8.;
 const GAP: f32 = 5.;
 
 impl Workspace {
+    pub(in crate::workspace) fn canvas_edit(
+        &mut self,
+        id: usize,
+        edit: project_home::Edit,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = edit.text().to_owned();
+        self.composition = None;
+        self.switcher = Some(Switcher {
+            selection: 0..query.len(),
+            query,
+            page: Page::Canvas(id, edit),
+            ..Default::default()
+        });
+        w.focus(&self.focus, cx);
+        cx.notify();
+    }
+
     pub(in crate::workspace) fn switcher_view(
         &self,
         c: crate::theme::ChromeColors,
@@ -14,6 +33,40 @@ impl Workspace {
     ) -> Div {
         let s = self.switcher.as_ref().unwrap();
         let placeholder = match &s.page {
+            Page::Canvas(_, edit) => {
+                let title = if matches!(edit, project_home::Edit::Issue(_)) {
+                    "Issue title"
+                } else {
+                    "Canvas block"
+                };
+                return div()
+                    .w(px(470.))
+                    .max_w_full()
+                    .bg(c.panel)
+                    .rounded_xl()
+                    .shadow_lg()
+                    .p_3()
+                    .text_color(c.ink)
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .occlude()
+                    .child(title)
+                    .child(
+                        self.switcher_field(s, title, true, c, cx)
+                            .h(px(36.))
+                            .border_1()
+                            .border_color(c.border)
+                            .rounded_md()
+                            .px_2(),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(typography::UI))
+                            .text_color(c.muted)
+                            .child("Enter to save · Esc to cancel"),
+                    );
+            }
             Page::Thread(dialog) => return self.thread_dialog_view(s, dialog, c, cx),
             Page::Sandboxes => "Sandboxes · Search providers",
             Page::Boat(_) => "Sandboxes › Boat · Search machines and actions",
@@ -25,6 +78,7 @@ impl Workspace {
             Page::SetupSsh => "Clone current GitHub project · SSH alias or user@host",
             Page::Ssh => "SSH alias or ssh://user@host/path",
             Page::Bookmarks => "Search bookmarked projects",
+            Page::Active(_) => "Switch open threads · Search by thread, project or status",
             Page::Themes(_) => "Search themes",
             Page::All => "Search projects, threads, commands, SSH hosts or paste a folder path",
         };
@@ -63,6 +117,10 @@ impl Workspace {
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                 Choice::Update { .. } => Icon::Refresh,
                 Choice::Theme(_) if current => Icon::Check,
+                Choice::Tab(_) if current && matches!(s.page, Page::Active(_)) => Icon::Check,
+                Choice::Tab(id) if self.tabs.iter().any(|t| t.id == *id && t.is_terminal()) => {
+                    Icon::Terminal
+                }
                 Choice::Themes | Choice::Theme(_) => Icon::Theme,
                 Choice::Project(t) if self.bookmarks.contains(t) => Icon::Bookmark,
                 Choice::Restore(..)
@@ -74,6 +132,7 @@ impl Workspace {
                 Choice::Accounts => Icon::Account,
                 Choice::Commands => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
+                Choice::Terminal => Icon::Terminal,
                 Choice::Split(panes::Split::Down) => Icon::SplitDown,
                 Choice::Sandboxes | Choice::Compute(_) | Choice::Boat(boat::Action::List) => {
                     Icon::Sandbox

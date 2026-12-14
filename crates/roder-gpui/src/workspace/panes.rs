@@ -74,17 +74,43 @@ impl Workspace {
     }
 
     pub(super) fn split_pane(&mut self, direction: Split, w: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .tabs
+            .iter()
+            .any(|t| t.id == self.active && t.is_terminal())
+        {
+            self.new_terminal(Some(direction), w, cx);
+        } else {
+            self.split_thread(None, direction, w, cx);
+        }
+    }
+
+    pub(super) fn split_thread(
+        &mut self,
+        thread: Option<&roder_tui::NativeThread>,
+        direction: Split,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let project = self.active_project_id();
         if project == 0 {
             return;
         }
-        self.hide_compact_sidebar(w, cx);
+        let attached = thread
+            .and_then(|t| self.attached_thread(project, t))
+            .map(|t| t.id);
         let active = self.active;
         let next = self.next_id;
         let p = self.project_mut(project);
         p.zoomed = false;
-        p.panes.split(active, next, direction);
-        self.add(project, None, w, cx);
+        let requested = attached.unwrap_or(next);
+        let focus = p.panes.split_thread(active, requested, next, direction);
+        if let Some(thread) = thread.filter(|_| focus == requested) {
+            self.open_history_thread(project, thread, w, cx);
+        } else {
+            self.hide_compact_sidebar(w, cx);
+            self.add(project, None, w, cx);
+        }
     }
 
     pub(super) fn zoom_pane(&mut self, w: &mut Window, cx: &mut Context<Self>) {

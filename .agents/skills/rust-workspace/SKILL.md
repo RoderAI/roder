@@ -7,7 +7,7 @@ description: Runs and extends the Roder Rust workspace using mise, lld, sccache,
 
 ## Environment
 
-Work from the repo root with **mise** active (`rust 1.100.0`, `uv`, `python`).
+Work from the repo root with **mise** active (`rust 1.100.1`, `uv`, `python`).
 
 ```sh
 cd /path/to/roder   # mise enter hook warns if Linux lld is missing
@@ -57,7 +57,9 @@ Prefer **Makefile / mise** over ad-hoc full-workspace `cargo test`.
 | One crate | `cargo test -p roder-core` |
 | One crate, lib only | `cargo test -p roder-core --lib` |
 | App-server JSON-RPC e2e | `cargo test -p roder-app-server --features e2e-tests` (included in `make test`) |
-| Format / clippy | `mise run rust:fmt`, `mise run rust:clippy` |
+| Format / lint libraries and binaries | `mise run rust:fmt`, `mise run rust:clippy` |
+| Lint all targets, including tests | `make clippy-all` or `mise run rust:clippy:all` |
+| Clippy for selected packages | `make clippy CLIPPY_PACKAGES="roder-core roder-tools"` |
 
 `make test` uses **cargo-nextest** when installed; otherwise `cargo test`. Config: `.config/nextest.toml`.
 

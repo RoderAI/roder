@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use roder_api::extension::ExtensionRegistry;
-use roder_api::skills::SkillDescriptor;
+use roder_api::skills::Skill;
 use roder_core::Runtime;
 use roder_extension_host::discovery_catalog::{
     DiscoveryCatalogBuildOptions, build_file_backed_catalog_with_skills,
@@ -17,20 +17,19 @@ pub(crate) async fn initialize(runtime: &Runtime) -> anyhow::Result<()> {
             .map(PathBuf::from)
             .unwrap_or_else(|| root.join("threads").join("discovery-state")),
     );
-    let skills = runtime
-        .skills_snapshot()
-        .await
-        .skills()
-        .iter()
-        .map(|skill| skill.descriptor.clone())
-        .collect::<Vec<_>>();
-    initialize_catalog(runtime.registry(), &runtime.workspace(), &skills, &options)
+    let skills = runtime.skills_snapshot().await;
+    initialize_catalog(
+        runtime.registry(),
+        &runtime.workspace(),
+        skills.skills(),
+        &options,
+    )
 }
 
 fn initialize_catalog(
     registry: &ExtensionRegistry,
     workspace: &Path,
-    skills: &[SkillDescriptor],
+    skills: &[Skill],
     options: &DiscoveryCatalogBuildOptions,
 ) -> anyhow::Result<()> {
     let workflow =
@@ -46,7 +45,7 @@ mod tests {
 
     use roder_api::discovery::DiscoveryCatalog;
     use roder_api::extension::ExtensionRegistryBuilder;
-    use roder_api::skills::{SkillActivationState, SkillExposure, SkillSource};
+    use roder_api::skills::{SkillActivationState, SkillDescriptor, SkillExposure, SkillSource};
 
     use super::*;
 
@@ -65,11 +64,7 @@ mod tests {
             },
         )
         .unwrap();
-        let skills = roder_config::build_skills_registry(workspace, None)
-            .skills()
-            .iter()
-            .map(|skill| skill.descriptor.clone())
-            .collect::<Vec<_>>();
+        let skills = roder_config::build_skills_registry(workspace, None);
         let root = std::env::temp_dir().join(format!(
             "roder-discovery-benchmark-{}",
             SystemTime::now()
@@ -82,7 +77,7 @@ mod tests {
         let mut samples = Vec::new();
         for _ in 0..21 {
             let start = std::time::Instant::now();
-            initialize_catalog(&registry, workspace, &skills, &options).unwrap();
+            initialize_catalog(&registry, workspace, skills.skills(), &options).unwrap();
             samples.push(start.elapsed().as_secs_f64() * 1_000.0);
         }
         println!(
@@ -108,18 +103,21 @@ mod tests {
         fs::create_dir_all(&workspace).unwrap();
         let skill_path = workspace.join("SKILL.md");
         fs::write(&skill_path, "# Release fixture\nRelease instructions.\n").unwrap();
-        let skill = SkillDescriptor {
-            id: "release-fixture".to_string(),
-            name: "release-fixture".to_string(),
-            canonical_path: skill_path.display().to_string(),
-            source: SkillSource::Workspace,
-            exposure: SkillExposure::Global,
-            activation: SkillActivationState::Enabled,
-            description: "Release fixture instructions".to_string(),
-            short_description: None,
-            experimental: false,
-            diagnostics: Vec::new(),
-            agent_metadata: None,
+        let skill = Skill {
+            body: "Release instructions.".into(),
+            descriptor: SkillDescriptor {
+                id: "release-fixture".to_string(),
+                name: "release-fixture".to_string(),
+                canonical_path: skill_path.display().to_string(),
+                source: SkillSource::Workspace,
+                exposure: SkillExposure::Global,
+                activation: SkillActivationState::Enabled,
+                description: "Release fixture instructions".to_string(),
+                short_description: None,
+                experimental: false,
+                diagnostics: Vec::new(),
+                agent_metadata: None,
+            },
         };
         let mut builder = ExtensionRegistryBuilder::new();
         builder
@@ -130,14 +128,16 @@ mod tests {
         let index = options.catalog_root.join("index.json");
         assert!(!index.exists());
 
+        let mut skills = roder_skills::builtin_skills();
+        skills.push(skill);
+        assert!(
+            !roder_skills::render_global_skill_index(&skills)
+                .unwrap()
+                .text
+                .contains("flash-a2ui")
+        );
         for _ in 0..2 {
-            initialize_catalog(
-                &registry,
-                &workspace,
-                std::slice::from_ref(&skill),
-                &options,
-            )
-            .unwrap();
+            initialize_catalog(&registry, &workspace, &skills, &options).unwrap();
             let catalog: DiscoveryCatalog =
                 serde_json::from_str(&fs::read_to_string(&index).unwrap()).unwrap();
             let items = catalog
@@ -147,6 +147,22 @@ mod tests {
                 .collect::<Vec<_>>();
             assert!(items.iter().any(|item| item.name == "grep"));
             assert!(items.iter().any(|item| item.name == "release-fixture"));
+            let flash = items
+                .iter()
+                .find(|item| item.id == "skill:roder-builtin://flash-a2ui/SKILL.md")
+                .unwrap();
+            let body = fs::read_to_string(
+                options
+                    .catalog_root
+                    .join(&flash.schema.as_ref().unwrap().uri),
+            )
+            .unwrap();
+            assert!(body.contains("createSurface"));
+            assert!(
+                !fs::read_to_string(&index)
+                    .unwrap()
+                    .contains("createSurface")
+            );
             fs::write(&index, "stale catalog").unwrap();
         }
 

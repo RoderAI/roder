@@ -46,9 +46,11 @@ impl CuaTransport for Driver {
                 is_error: false,
             })
         } else if tool == "list_windows" {
-            let mut windows = vec![json!({"pid":10,"window_id":20})];
+            let mut windows =
+                vec![json!({"pid":10,"window_id":20,"app_name":"Simulator","title":"Phone"})];
             if self.multiple_windows.load(Ordering::SeqCst) {
-                windows.push(json!({"pid":10,"window_id":21}));
+                windows
+                    .push(json!({"pid":10,"window_id":21,"app_name":"Simulator","title":"Tablet"}));
             }
             Ok(DriverReply {
                 observation: json!({"windows":windows}),

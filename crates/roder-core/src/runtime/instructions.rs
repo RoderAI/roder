@@ -315,6 +315,7 @@ impl Runtime {
             instructions,
             request_tools.iter().map(|spec| spec.name.as_str()),
         );
+        crate::instructions::desktop::apply(&mut instructions, &request_tools);
 
         if state.deadline_finalization_requested {
             request_metadata["deadlineFinalization"] = serde_json::json!({

@@ -34,6 +34,8 @@ pub(super) fn single(call: &NativeToolCall, nested: bool) -> String {
         return format!("{verb} {name} integration");
     }
     let title = match (call.title.as_str(), call.status) {
+        ("Update plan", Running) => "Updating plan",
+        ("Update plan", Completed) => "Updated plan",
         ("Read", Running) => "Reading",
         ("Read skill", Running) => "Reading skill",
         ("Search", Running) => "Searching",
@@ -116,6 +118,7 @@ mod tests {
     use super::*;
     fn call(title: &str, subject: &str) -> NativeToolCall {
         NativeToolCall {
+            live_patch: None,
             id: "call".into(),
             title: title.into(),
             subject: subject.into(),

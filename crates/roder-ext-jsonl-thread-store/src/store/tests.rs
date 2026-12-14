@@ -42,6 +42,42 @@ fn test_workspace(name: &str) -> String {
     std::env::temp_dir().join(name).display().to_string()
 }
 
+#[tokio::test]
+async fn generated_thread_title_only_replaces_the_original_fallback() {
+    let fixture = TestStore::new("title");
+    let store = &fixture.store;
+    let meta = test_metadata("first", Some("the prompt"), OffsetDateTime::now_utc());
+    let id = meta.thread_id.clone();
+    store.create_thread(meta.clone()).await.unwrap();
+    assert!(
+        store
+            .replace_prompt_title(&id, "the\nprompt", "Fix UI flash")
+            .await
+            .unwrap()
+    );
+    let mut saved = store.list_threads().await.unwrap().pop().unwrap();
+    assert_eq!(saved.title.as_deref(), Some("Fix UI flash"));
+    assert_eq!(saved.updated_at, meta.updated_at);
+    saved.title = Some("Manual name".into());
+    store.update_thread_metadata(saved).await.unwrap();
+    assert!(
+        !store
+            .replace_prompt_title(&id, "the prompt", "Late title")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        store
+            .load_thread_metadata(&id)
+            .await
+            .unwrap()
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Manual name")
+    );
+}
+
 pub(super) fn test_metadata(
     thread_id: &str,
     title: Option<&str>,

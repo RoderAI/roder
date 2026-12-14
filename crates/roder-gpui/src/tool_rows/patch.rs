@@ -5,6 +5,71 @@ use crate::workspace::control;
 use serde_json::Value;
 use std::{fmt::Write, sync::Arc};
 
+fn change_ink(added: bool, colors: ChromeColors) -> Rgba {
+    if added {
+        theme::readable_ink(colors.panel, rgb(0x86dba3), rgb(0x156839))
+    } else {
+        theme::readable_ink(colors.panel, rgb(0xff9696), rgb(0xad303b))
+    }
+}
+
+pub(super) fn counts(added: usize, removed: usize, colors: ChromeColors) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .gap_2()
+        .font_family(crate::markdown::MONO)
+        .text_size(px(typography::CODE))
+        .child(
+            div()
+                .text_color(change_ink(true, colors))
+                .child(format!("+{added}")),
+        )
+        .child(
+            div()
+                .text_color(change_ink(false, colors))
+                .child(format!("-{removed}")),
+        )
+}
+
+pub(super) fn ticker(patch: &roder_tui::NativeLivePatch, colors: ChromeColors) -> Div {
+    div()
+        .ml_4()
+        .min_w_0()
+        .rounded_md()
+        .overflow_hidden()
+        .font_family(crate::markdown::MONO)
+        .text_size(px(typography::CODE))
+        .line_height(px(typography::CODE_LINE))
+        .children(patch.lines.iter().map(|line| {
+            let (sign, code) = line.split_at(1);
+            let ink = change_ink(sign == "+", colors);
+            div()
+                .flex()
+                .w_full()
+                .min_w_0()
+                .h(px(typography::CODE_LINE))
+                .bg(ink.opacity(0.09))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(26.))
+                        .text_center()
+                        .text_color(ink)
+                        .bg(ink.opacity(0.10))
+                        .child(sign.to_owned()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .px_2()
+                        .truncate()
+                        .text_color(colors.ink)
+                        .child(code.to_owned()),
+                )
+        }))
+}
+
 fn full_patch(input: &str) -> String {
     let Ok(value) = serde_json::from_str::<Value>(input) else {
         return input.to_owned();

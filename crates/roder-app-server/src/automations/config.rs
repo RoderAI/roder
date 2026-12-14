@@ -134,6 +134,7 @@ impl AppServer {
             workflows,
             tasks,
             persist_user_config: false,
+            automatic_thread_titles: false,
             features: feature_config,
             automation_supervisor,
             protocol_threads: RwLock::new(std::collections::HashMap::new()),

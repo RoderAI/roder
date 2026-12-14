@@ -100,6 +100,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     let (runtime, model) = crate::build_runtime_with_config(options.clone(), cfg).await?;
     let mut server =
         AppServer::with_feature_config(runtime, resolve_local_app_server_feature_config()?)
+            .with_automatic_thread_titles()
             .with_user_config_persistence();
     if let Some(backend) = backend {
         server = server.with_agent_backend(backend);
@@ -173,6 +174,7 @@ async fn ensure_server(
     args: &[String],
     dir: &Path,
     project: &Path,
+    codex_dir: Option<&Path>,
 ) -> Result<(RemoteAppClient, Endpoint)> {
     if let Some(build) = upgrade::managed_build() {
         upgrade::request(dir, &build).await?;
@@ -184,7 +186,7 @@ async fn ensure_server(
     }
     let mut command = Command::new(std::env::current_exe()?);
     if dir.ends_with("codex")
-        && let Some(path) = codex::search_path()
+        && let Some(path) = codex::search_path(codex_dir)
     {
         command.env("PATH", path);
     }
@@ -251,20 +253,26 @@ pub async fn attach_desktop_tab(
             .with_context(|| format!("Opening {}", root.display()))?,
         None => std::env::current_dir()?,
     };
-    if ssh_target.is_none() {
-        surface.local_codex = codex::signed_in().await;
-        if saved.is_none() && surface.local_codex {
-            let (options, cfg, _) = config(&args, &project)?;
-            if codex::unconfigured(&options, &cfg)
-                && !roder_codex_auth::Store::new().has_tokens()
-                && crate::bootstrap::providers::select_initial_auto_baseline(
+    let local_codex = if ssh_target.is_none() {
+        codex::detect().await
+    } else {
+        None
+    };
+    surface.local_codex = local_codex.is_some();
+    if saved.is_none()
+        && let Some(login) = &local_codex
+    {
+        let (options, cfg, _) = config(&args, &project)?;
+        if codex::unconfigured(&options, &cfg)
+            && !roder_codex_auth::Store::new().has_tokens()
+            && (login.desktop
+                || crate::bootstrap::providers::select_initial_auto_baseline(
                     &crate::bootstrap::provider_keys::provider_keys(&cfg),
                     &[],
                 )
-                .0 == "codex"
-            {
-                args.extend(["--backend".into(), "codex".into()]);
-            }
+                .0 == "codex")
+        {
+            args.extend(["--backend".into(), "codex".into()]);
         }
     }
     let mut resume = None;
@@ -296,7 +304,8 @@ pub async fn attach_desktop_tab(
             surface.branch = branch;
             (client, info, Some(cwd))
         } else {
-            let (client, info) = ensure_server(&args, &dir, &project).await?;
+            let codex_dir = local_codex.as_ref().map(|login| login.directory.as_path());
+            let (client, info) = ensure_server(&args, &dir, &project, codex_dir).await?;
             surface.branch = ssh::current_branch(&project).await;
             (client, info, None)
         };

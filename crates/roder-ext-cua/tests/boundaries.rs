@@ -9,6 +9,41 @@ use std::sync::{Arc, atomic::Ordering};
 use support::*;
 
 #[tokio::test]
+async fn window_filter_matches_app_or_title_before_recording_results() {
+    let driver = Arc::new(Driver::default());
+    driver.multiple_windows.store(true, Ordering::SeqCst);
+    let registry = registry(driver.clone());
+    for (query, count) in [("simul", 2), ("PHone", 1), ("unknown", 0)] {
+        let result = call(
+            &registry,
+            context("a", "one"),
+            "cua_list_windows",
+            json!({"query":query}),
+        )
+        .await;
+        assert!(!result.is_error);
+        assert_eq!(
+            result.data["observation"]["windows"]
+                .as_array()
+                .unwrap()
+                .len(),
+            count
+        );
+        if count == 1 {
+            assert!(!result.text.contains("Tablet"));
+        }
+    }
+    assert!(
+        driver
+            .calls
+            .lock()
+            .await
+            .iter()
+            .all(|(_, args)| args.get("query").is_none())
+    );
+}
+
+#[tokio::test]
 async fn fails_closed_without_runner_or_with_model_owned_routing() {
     let driver = Arc::new(Driver::default());
     let registry = registry(driver.clone());

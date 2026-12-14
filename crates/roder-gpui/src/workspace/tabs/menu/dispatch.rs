@@ -58,6 +58,21 @@ impl Workspace {
         {
             return;
         }
+        if let Command::Tag(label) = command
+            && let Some(thread) = &open.thread
+        {
+            if let Err(err) = self.labels.toggle_work(
+                self.dir.parent().unwrap(),
+                &project.target,
+                &thread.key,
+                label,
+            ) {
+                Self::action_error(&format!("Could not save work labels: {err}"), w, cx);
+            } else if label.is_some() {
+                self.project_menu = Some(open);
+            }
+            return;
+        }
         if command.submenu() || command == Command::Back {
             if command == Command::Move {
                 open.destinations.clear();
@@ -92,6 +107,9 @@ impl Workspace {
         let target = project.target.clone();
         match command {
             Command::Bookmark => self.toggle_thread_bookmark(id, thread, cx),
+            Command::SplitPane(direction) if id == self.active_project_id() => {
+                self.split_thread(Some(&thread.thread()), direction, w, cx);
+            }
             Command::Rename | Command::Delete => {
                 self.thread_dialog(id, thread, command == Command::Delete, w, cx)
             }

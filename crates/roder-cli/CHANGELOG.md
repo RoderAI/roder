@@ -1,3 +1,65 @@
+## 0.7.32 (2026-12-14)
+
+### Fixes
+
+- Name new Flash conversations with concise task titles instead of clipped opening prompts. Update the sidebar and bookmarks in the background while preserving manual names.
+
+## 0.7.31 (2026-12-14)
+
+### Fixes
+
+- Guide agents to inspect live app and Simulator windows with built-in computer use when enabled. Filter windows by app or title, keep window IDs inline on busy desktops, and report missing macOS permissions.
+
+## 0.7.30 (2026-12-14)
+
+### Fixes
+
+#### Coordinate a local Flash project from its sidebar
+
+Open `.roder/project` to share a component canvas and SQLite issue board with a persistent Roder coordinator. Choose its model and reasoning effort. Persistent mode follows up on Doing issues and contacted workers across sessions. Automatic reviews use model credits and default to 24 per UTC day per project while attached. Choose Workers only to disable issue checks or Pause to disable all automatic reviews.
+
+## 0.7.29 (2026-12-14)
+
+### Fixes
+
+- Flash detects an existing Codex Desktop sign-in for local projects, even when the Windows app is absent from PATH.
+
+## 0.7.28 (2026-12-14)
+
+### Fixes
+
+- Switch between bookmarked Flash threads by keyboard and see automatic local Git badges for linked worktrees, unmerged commits and unstaged files.
+
+## 0.7.27 (2026-12-14)
+
+### Fixes
+
+- Give Flash plans a collapsible checklist and completion meter. Pin the current thread goal to the composer with status, full text and usage on hover.
+
+#### Load Flash chart and card instructions on demand
+
+Flash now points to the built-in `flash-a2ui` skill in the Roder system prompt. The agent can read A2UI 1.0 examples when a chart or card is needed. Ordinary turns no longer carry a copy of the format guide.
+
+## 0.7.26 (2026-12-14)
+
+### Fixes
+
+- Show queued image attachments inline in Flash conversations after dispatch, with clickable previews and a filename fallback.
+
+## 0.7.25 (2026-12-14)
+
+### Fixes
+
+#### Build Roder with Rust 1.100.1
+
+Use the latest stable Rust patch release for CLI builds.
+
+## 0.7.24 (2026-12-14)
+
+### Fixes
+
+- Smooth split-pane focus and composer transitions in Roder Flash, add Cmd+Enter to steer a running turn, and show accepted queued steers in the thread.
+
 ## 0.7.23 (2026-12-14)
 
 ### Fixes

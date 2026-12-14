@@ -226,6 +226,10 @@ impl super::ToolTimelineTool {
             .next()
             .unwrap_or(&self.entry.name);
         let title = match name {
+            "update_plan" | "task_ledger_update" => {
+                subject.clear();
+                "Update plan".into()
+            }
             "media_generate_image" | "media_attach" | "view_image" => {
                 subject.clear();
                 media_title(name, self.status, image_count)
@@ -242,10 +246,28 @@ impl super::ToolTimelineTool {
         use super::ToolTimelineStatus::*;
         let shell = super::is_shell_like_tool(&self.entry.name);
         let command = shell.then(|| self.shell_command()).flatten();
-        let diff = super::patch_preview::tool_diff_preview(&self.entry);
+        let mut diff = super::patch_preview::tool_diff_preview(&self.entry);
+        let mut live_patch = None;
         // Remote operations can have the same basename as built-in tools.
         let (title, subject) = if let Some(integration) = integration_headline(&self.entry.name) {
             integration
+        } else if self.status == Running
+            && matches!(
+                self.entry.name.as_str(),
+                "apply_patch" | "functions.apply_patch"
+            )
+        {
+            let (title, patch) = diff.take().map_or_else(
+                || {
+                    (
+                        "Applying patch".into(),
+                        crate::app::NativeLivePatch::default(),
+                    )
+                },
+                |preview| preview.live_patch(),
+            );
+            live_patch = Some(patch);
+            (title, String::new())
         } else if let Some(diff) = &diff {
             (diff.title(), String::new())
         } else {
@@ -273,6 +295,7 @@ impl super::ToolTimelineTool {
             }
         });
         NativeToolCall {
+            live_patch,
             id: self.tool_id.clone(),
             title,
             subject,

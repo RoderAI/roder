@@ -1,6 +1,8 @@
 mod activity;
+mod composer_motion;
 mod history;
 mod mentions;
+mod objectives;
 pub(crate) mod progress;
 mod queue;
 mod rows;
@@ -54,7 +56,7 @@ fn transcript_row(child: impl IntoElement, user: bool) -> Div {
 }
 
 fn needs_inset(s: &NativeViewState) -> bool {
-    s.messages.is_empty() || s.goal.is_some() || !s.team.is_empty()
+    s.messages.is_empty() || !s.team.is_empty()
 }
 
 impl Viewport<'_> {
@@ -123,9 +125,6 @@ pub(crate) fn conversation(
             12.
         }))
         .gap_2();
-    if let Some(goal) = &s.goal {
-        timeline = timeline.child(centered().child(label("goal", goal.clone()).text_color(accent)));
-    }
     if !s.team.is_empty() {
         let mut team = div().flex().flex_wrap().gap_2();
         for (i, (id, title, selected)) in s.team.iter().enumerate() {
@@ -192,21 +191,13 @@ pub(crate) fn conversation(
                     })),
             );
     }
-    if s.plan_count > 0 {
-        footer = footer.child(
-            control("toggle-plan", format!("Plan · {} steps", s.plan_count)).on_click(cx.listener(
-                |app, _, _, _| app.event(key(KeyCode::Char('t'), KeyModifiers::CONTROL)),
-            )),
-        );
-        if !s.plan_steps.is_empty() {
-            footer = footer.child(
-                div()
-                    .id("plan")
-                    .max_h(px(140.).min(viewport.height * 0.2))
-                    .overflow_y_scroll()
-                    .children(s.plan_steps.iter().cloned()),
-            );
-        }
+    if !s.plan_steps.is_empty() {
+        footer = footer.child(objectives::plan(s, &viewport, colors, accent, cx));
+    }
+    if !viewport.active
+        && let Some(goal) = &s.goal
+    {
+        footer = footer.child(objectives::goal(goal, colors, false));
     }
     for widget in &s.widgets {
         footer = footer.child(widget.clone());
@@ -228,15 +219,33 @@ pub(crate) fn conversation(
                 }),
         );
     }
-    if viewport.active {
+    let reveal = composer_motion::Reveal::for_pane(&viewport, window, cx);
+    if viewport.active || reveal.amount > 0. {
+        let drop_ink = if s.custom_theme() {
+            theme::readable_ink(colors.selected, accent, accent)
+        } else {
+            rgb(0x87bfff)
+        };
+        // Paint only the existing outline and surface so hovering never moves the draft.
+        let highlight = move |d: StyleRefinement| {
+            d.border_color(drop_ink)
+                .bg(colors.selected.blend(drop_ink.opacity(0.12)))
+                .shadow(vec![
+                    BoxShadow::new(px(0.), px(0.), drop_ink.opacity(0.35).into())
+                        .spread_radius(px(2.)),
+                ])
+        };
         let mut input = div()
             .id("composer")
+            .drag_over::<ExternalPaths>(move |d, _, _, _| highlight(d))
+            .drag_over::<std::path::PathBuf>(move |d, _, _, _| highlight(d))
             .on_drop(cx.listener(move |app, path: &std::path::PathBuf, _, _| {
                 app.send_to(tab, NativeInput::AttachFiles(vec![path.clone()]));
             }))
-            .when(s.palette.is_none() && s.panel.is_none(), |d| {
-                d.track_focus(focus)
-            })
+            .when(
+                viewport.active && s.palette.is_none() && s.panel.is_none(),
+                |d| d.track_focus(focus),
+            )
             .role(Role::TextInput)
             .aria_label("Message")
             .on_click(cx.listener(move |app, _, w, cx| app.focus_composer(tab, w, cx)))
@@ -254,6 +263,11 @@ pub(crate) fn conversation(
             .gap_2()
             .when(short, |d| d.py(px(6.)).gap_1().rounded(px(16.)));
 
+        if viewport.active
+            && let Some(goal) = &s.goal
+        {
+            input = input.child(objectives::goal(goal, colors, true));
+        }
         let tools = toolbar::actions(s, editor, colors, &viewport, cx);
         let mut strip = div()
             .id("attachments")
@@ -304,7 +318,10 @@ pub(crate) fn conversation(
                 ])
             }))
             .when(
-                !s.mentions.is_empty() && editor.composition.is_none() && editor.switcher.is_none(),
+                viewport.active
+                    && !s.mentions.is_empty()
+                    && editor.composition.is_none()
+                    && editor.switcher.is_none(),
                 |d| {
                     d.child(mentions::popup(
                         frame.clone(),
@@ -315,25 +332,9 @@ pub(crate) fn conversation(
                     ))
                 },
             );
-        let composer = if s.queued.is_empty() {
-            composer
-        } else {
-            queue::stack(frame.clone(), composer, colors, &viewport, window, cx)
-        };
+        let composer = queue::stack(frame.clone(), composer, colors, &viewport, window, cx);
 
-        footer = if viewport.split {
-            let reveal = Animation::new(std::time::Duration::from_millis(220))
-                .with_easing(|t| 1. - (1. - t).powi(3));
-            footer.child(
-                composer
-                    .relative()
-                    .with_animation("pane-composer", reveal, |d, t| {
-                        d.opacity(t).top(px(16. * (1. - t)))
-                    }),
-            )
-        } else {
-            footer.child(composer)
-        };
+        footer = footer.child(reveal.wrap(composer, viewport.active));
     }
 
     div()

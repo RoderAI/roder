@@ -1,3 +1,15 @@
+## 0.7.2 (2026-12-14)
+
+### Fixes
+
+- Name new Flash conversations with concise task titles instead of clipped opening prompts. Update the sidebar and bookmarks in the background while preserving manual names.
+
+## 0.7.1 (2026-12-14)
+
+### Fixes
+
+- Guide agents to inspect live app and Simulator windows with built-in computer use when enabled. Filter windows by app or title, keep window IDs inline on busy desktops, and report missing macOS permissions.
+
 ## 0.7.0 (2026-12-14)
 
 ### Breaking Changes

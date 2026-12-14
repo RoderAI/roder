@@ -5,9 +5,13 @@ run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
 Hover over a toolbar icon to see its action.
 
 Open **Accounts & providers** with ⌘K or Ctrl+K and search for “Codex”.
-Flash checks `codex login status` locally. New local threads with no configured
-model, backend or provider can use a signed-in Codex CLI automatically.
-**Use local Codex** starts a thread with the CLI, which manages its own login.
+Flash checks `codex login status` using Codex Desktop's bundled executable
+on Windows and macOS, then tries the local CLI. On Windows the Store app
+works even when `codex` isn't on PATH. New local threads with no configured
+model, backend, provider or separate Roder Codex login prefer a signed-in
+Desktop installation. **Use local Codex** opens a thread with that sign-in.
+Codex manages the account. Flash doesn't copy credentials or take over an
+actively running conversation.
 For Roder's own tools, choose **Use Roder** if needed, then **Sign in to Codex**
 in Accounts to connect separately through your browser. SSH projects use
 the remote machine's configuration.
@@ -22,6 +26,67 @@ Each conversation attaches over an authenticated loopback connection. Closing
 the window detaches the client. Reopen from the same directory to restore the
 project order, selected threads, drafts and sidebar visibility. When opened
 from Finder, the packaged app uses the last launch directory.
+
+## Built-in computer use on macOS
+
+Choose **Use Roder** for a local workspace. To opt into native desktop
+inspection and input, add this to your shared `~/.roder/config.toml`:
+
+```toml
+[cua]
+enabled = true
+backend = "local-macos"
+```
+
+Use a fresh project daemon after configuration changes. Reopening a window
+can reconnect to the old daemon. Grant Accessibility and Screen Recording
+to the host identified by macOS, not a standalone driver. Ask the agent to
+list windows with `cua_list_windows` and inspect just the intended window
+with `cua_get_window_state`. Plan mode is observation-only. See the
+[macOS qualification guide](../../examples/cua-macos/README.md).
+
+Run `python3 e2e/gpui_cua.py /path/to/roder-flash` to test a fresh daemon
+with a scripted loopback model. The external `cua-driver` submits the prompt;
+Flash's embedded tools find, inspect and edit a disposable AppKit window.
+
+## Windows x64
+
+Download [Roder Flash Setup](https://dl.roder.sh/install/windows.exe), run it
+and open **Roder Flash** from Start. Setup installs for your Windows account
+without administrator access. Run a newer installer to upgrade. Remove it
+from **Settings → Apps → Installed apps**. Project files and preferences stay
+in place. Setup is currently unsigned.
+
+For a portable installation:
+
+Extract `Roder-Flash-x86_64-pc-windows-msvc.zip` to a writable folder.
+Keep `bin` and `Resources` together. Open `bin\roder-flash.exe` in Explorer
+to choose a project or reopen the previous workspace. To open a specific
+project from PowerShell, run `.\bin\roder-flash.exe "C:\My Projects\demo"`.
+The local server runs from the same executable. The release ZIP also
+includes the Linux and macOS servers for SSH projects.
+
+For a source build, use x64 Rust via rustup, Visual Studio 2022 Build Tools
+with Desktop development with C++, the Windows SDK including `fxc.exe`,
+CMake, and Python 3.11 or later. From the repository root in PowerShell:
+
+```powershell
+cargo build --locked --release -p roder-gpui --bin roder-flash
+python scripts/package-gpui.py target/release/roder-flash.exe Roder-Flash-local.zip --windows
+python scripts/test_flash_windows.py Roder-Flash-local.zip
+```
+
+This local ZIP supports local projects. The release workflow passes the
+four matching server binaries via `--server`. The smoke test needs a
+Windows desktop with Direct3D 11. It opens an isolated mock workspace,
+waits for its local server, and closes the window.
+To verify reuse on a machine already signed in to Codex Desktop, append
+`--codex-desktop` to the test command. This opens a new Codex thread with
+only System32 on PATH and sends no prompt.
+
+To build Setup locally, install Inno Setup 6.7.3 and use PowerShell 7.3+
+to run `./scripts/windows/build-installer.ps1 -Archive Roder-Flash-local.zip`.
+The installer and SHA-256 file are written beside the archive.
 
 ## Linux
 
@@ -82,7 +147,35 @@ app servers do not run the updater. To verify update checks with a temporary
 copy of a current build, run `python3 e2e/gpui_updates.py "bin/Roder Flash.app"`.
 This test needs cua-driver and access to the public GitHub API.
 
+## Integrated terminal
+
+Click **>_** in the title bar, press **Ctrl+`**, or choose **New Terminal**
+from **⌘K**. Use **Ctrl+Shift+`** to open a terminal to the right of a chat.
+Terminals are ordinary workspace tabs. Select one in the sidebar, split it
+with **⌘D** or **⇧⌘D**, drag its pane grip, or zoom it with **⇧⌘Return**.
+Switching away keeps the shell running. Closing the tab, project or window
+ends the session. Flash does not restart processes on relaunch.
+
+Local sessions start in the project folder. OpenSSH projects use a separate
+interactive SSH session with the project's host and path. Boat and ComputeSDK
+projects do not support the integrated terminal.
+
+The terminal uses Alacritty's Rust engine and a PTY. Scroll through up to
+20,000 history lines with the wheel or **Shift+Page Up/Down**. Drag to select,
+double-click a word or triple-click a line. Hold **Shift** to select when a
+terminal program captures the mouse. Use **⌘C/V** to copy/paste, **⌘F** to
+find text and **⌘+/−/0** to adjust or reset text size. On Linux and Windows,
+use **Ctrl+Shift** instead of **⌘** for those terminal actions.
+
+**Ctrl+C**, **Ctrl+D** and **Ctrl+P** go to the foreground program. Use
+**Ctrl+Shift+P** to switch between open tabs while the terminal has focus.
+
 ## Projects and threads
+
+Press **⌘R** (**Ctrl+Shift+R** on Linux and Windows) to rename the focused
+thread or terminal. Type over the selected name and press **Return** to save
+or **Esc** to cancel. Terminal names last for the session and take precedence
+over titles sent by the shell.
 
 **⌘K** opens a search palette over the current workspace. Your conversation,
 sidebar and draft stay in place. Click outside to dismiss the palette or use
@@ -100,20 +193,28 @@ and attachments. Click a folder to browse it, press **⌘↑** to go up, or use
 **⌘V** to paste a path. **⌘-click** selects multiple items. **Esc** cancels.
 
 Each folder gets a project tab in the same window.
+Hover over a project tab to see its open threads and click a thread to jump
+directly to it. Requests and running threads appear first.
 Local projects have a folder icon and SSH projects have a terminal
 icon. Hold **⌘** to see the number shortcuts. Drag tabs to reorder them or
 right-click any tab to bookmark, move or close it without switching to it.
 
 To work on two threads side by side, choose **Split Right** (**⌘D**).
-Choose **Split Down** (**⇧⌘D**) to stack them. Each split opens a new thread
+Choose **Split Down** (**⇧⌘D**) to stack them. Splitting a chat opens a new thread
 in the same project. Both actions are also in **⌘K**. Pick a thread from the sidebar to show it in the
 focused pane. If it is already visible, Flash focuses its pane.
+
+Right-click a sidebar thread or click **…** and choose **Split Right** or
+**Split Down** to open it beside the focused thread. If the chosen thread
+already has a pane, Flash opens a new thread next to that pane instead.
 
 Click a pane or use **⌃⌘** and an arrow key to focus it. Drag the divider
 to resize adjacent panes. Drag the grip beside a pane title onto another
 pane to swap their positions without moving the dividers. Only the focused
 pane shows its composer. Split again to combine rows and columns, or
 press **⇧⌘Return** to expand one pane and press it again to restore the layout.
+The sidebar groups split threads under **Open panes** in layout order, including
+bookmarked threads. Select a row to focus that pane.
 Each pane has its own draft and scroll position. Flash saves the layout
 for each project across restarts.
 
@@ -123,6 +224,15 @@ threads have independent colored dots. Pick the checked color again or
 click **×** to clear it. Labels stay on this Mac across restarts and reordering.
 With a tab or thread focused, press **Shift+F10** to open its menu, use
 **←** and **→** to choose a color, then press **Return** to apply or **Esc** to cancel.
+
+Flash checks local Git checkouts while the sidebar or recent list is visible.
+The blue branch means **linked worktree**. The purple merge arrow means
+**commits not in the default branch** (using the local default branch or
+its cached origin ref, without fetching). The orange file means **unstaged
+or untracked files**. Hover for the branch and path. Threads sharing a
+checkout share its status; these badges don't attribute edits to an agent.
+Use **… → Work labels** for extra manual reminders, including SSH threads.
+Clearing manual labels does not hide detected changes.
 
 New projects start with the thread list closed. Use **⌘B** or the sidebar
 button to toggle it. Flash remembers the choice for each project tab when
@@ -135,6 +245,12 @@ In narrow windows the thread list opens over the conversation. Use the
 arrow keys and **Return** to select a thread. Dismissing the list leaves
 your wide-window docking preference intact.
 
+New Roder threads show the opening message until a short task title is
+ready. Flash makes one background request with a bounded excerpt of that
+message, without tools, attachments or conversation history. It uses the
+selected model (or GPT-5.6 Luna when available through Codex). If naming
+fails, the opening text remains. Manual names take precedence.
+
 Hover over any open or recent thread and click its bookmark to keep it at
 the top. Drag a row to reorder it. Dragging onto a bookmarked thread adds it
 to **Bookmarked** and dragging back out removes the bookmark. Flash saves
@@ -142,6 +258,56 @@ the order and bookmarks separately for each project in this workspace.
 Use **Browse threads** to search the project history.
 **⌘K** also finds recent and bookmarked threads in open projects. Search
 for **Reopen draft** to recover a closed thread with unsent text or files.
+
+### Project manager
+
+Click **.roder/project** above the thread list in a local project using the
+Roder backend. First open creates a persistent coordinator conversation and
+the folder's data files. Subsequent opens resume the conversation. Try
+“Review the release threads, summarize blockers, and create issues for the
+remaining checks.” Click a note or issue title to edit it, press Return to
+save, or Esc to cancel. Status buttons update the issue directly. A linked
+thread opens in the same project.
+
+- `.roder/project/canvas.json` stores a versioned ordered list of typed
+  components, not Markdown. Each has an `id`, `title`, and `content` tagged
+  by `type`: `heading`, `note`, `decision`, `metric`, `issue`, or `thread`.
+  An issue component references the SQLite row by integer ID. The canvas
+  uses an optimistic revision check and atomic file replacement.
+- `.roder/project/project.sqlite3` stores issue details, status, assignment,
+  revisions, manager metadata, tool request IDs and worker activity. Thread
+  transcripts remain in the normal Roder store. Keep these two project files
+  together and out of source control if they contain private project data.
+- The manager has seven host tools: `project_read`, `project_block`,
+  `project_issue`, `project_threads`, `project_inspect`, `project_create`
+  and `project_send`. It coordinates rather than editing code directly.
+  Workers share the project folder. Sending starts an idle thread or steers
+  a running one. Review assignments to avoid overlapping changes.
+- Select the status line or sliders beside **Project** to open settings.
+  **Model** and **Reasoning** open the coordinator thread's native pickers.
+  Automatic reviews use its selection, not a separate hard-coded model.
+- **Persistent** is the default review mode. Mark an authorized commitment
+  **Doing** to keep it active across sessions. Flash checks unfinished issues
+  even when no worker sends a completion notification. It skips linked workers
+  that are still running. Unchanged issues back off from 2 minutes to 10
+  minutes, 1 hour, 4 hours and then 12 hours. Changing an issue resets its
+  checkpoint. Todo, Blocked and Done have no issue timer. **Workers only**
+  disables issue timers but still reviews worker events.
+- Each active issue has a rolling 24-hour planning horizon, renewed at
+  12-hour boundaries. This is not a continuously running model call, and
+  renewal never adds credits or raises the daily limit.
+- **Auto reviews** are on by default, with a shared per-project limit of
+  **24 manager reviews per UTC day**. Choose 6, 24, 96, or Pause. These
+  settings persist across restarts. Reviews and worker turns use model
+  credits; the count limits review turns, not worker turns or total cost.
+  Flash checks after status notifications and once a minute while idle.
+  Contacted workers can trigger one escalation and a later completion
+  review. Multiple updates can share one review. Pause stops future reviews,
+  not work already in progress. Pending work resumes when the manager is
+  attached and budget is available. This is not an unattended daemon.
+  SSH projects and third-party backends do not run the local manager.
+
+### Thread actions
 
 Hover over a sidebar thread and click **…**, or right-click a sidebar or
 recent thread. With the menu open, press **R** to rename, **P** to pin or
@@ -174,10 +340,13 @@ the selected thread are saved in the window that opened the project.
 | Split the focused pane right or down | **⌘D** or **⇧⌘D** |
 | Focus the pane in a direction | **⌃⌘** + **←**, **→**, **↑** or **↓** |
 | Expand the focused pane or restore the split layout | **⇧⌘Return** |
+| Steer the running turn with the current draft | **⌘Return** |
 | Bookmark or unbookmark the current project | **⇧⌘B** |
 | Bookmark or unbookmark the current thread | **⌥⌘B** |
 | Move the current thread up or down among open threads | **⌘⌥⇧[** or **⌘⌥⇧]** |
 | Cycle open threads in this project | **⌘⇧[** or **⌘⇧]** |
+| Previous / next bookmarked thread in this project | **⌘⇧↑** / **⌘⇧↓** |
+| Jump to a bookmarked thread in saved order | **⌥⌘1–9** |
 | Jump to a pending request or unread reply across open projects | **⌘⇧U** |
 | Previous or next turn | **⌘⌥↑** or **⌘⌥↓** |
 | Scroll one screen | **Page Up** or **Page Down** |
@@ -207,7 +376,17 @@ no effect. For questions, **Previous** or **Esc** revisits the prior answer.
 
 Closing the last thread also closes its project. Closing the last project
 keeps its threads for the next launch. Use **Queue** to run a follow-up after
-the current turn or **Steer now** to send it into the current turn.
+the current turn or **Steer now** (**⌘Return** on Mac) to send it into the current turn.
+
+The **Plan** header shows how many steps are complete. Click it or press
+**Ctrl+T** to collapse the checklist and keep the current step in view.
+Set a thread objective with `/goal`. It stays pinned above the draft; hover
+over it for the full text, usage and available commands. `/goal clear` removes it.
+
+**Ctrl+P** switches between open threads and terminals across projects in this window,
+including SSH projects. Type part of a thread title, project, path or status.
+Requests and running threads come first, and the current thread appears last.
+Use **↑/↓** or **Tab** to highlight, **Return** to switch, and **Esc** to cancel.
 
 **⌘K** or **Ctrl+K** searches open projects, bookmarks, threads, commands and remote hosts.
 **Ctrl+Shift+K** opens the thread commands.
@@ -280,6 +459,10 @@ The same test accepts `--pi` to exercise the Pi process adapter with the
 repository's external backend fixture, including selection, confirmation,
 cancellation, multiline editing and restoring a pending request.
 
+Press **Ctrl+M** in a chat to search models directly. Type to filter, use
+the arrow keys to highlight a model, and press **Return** to select it.
+Press **Esc** or **Ctrl+M** again to dismiss the picker.
+
 Click the model in the composer to adjust reasoning effort. Drag the slider
 and release to apply, or preview with the arrow keys and press **Return**.
 **Esc** cancels a preview. Click the model name inside the popup or press
@@ -320,7 +503,8 @@ only. Flash draws up to 48 unstacked bar values and displays other chart
 types or larger series as tables.
 
 Replies can include interactive [A2UI 1.0 cards](../roder-a2ui/README.md)
-in `a2ui` fences. Adjust fields directly in a card. A button that requests
+in `a2ui` fences. Flash’s system prompt points the Roder agent to the built-in
+`$flash-a2ui` skill for chart and card examples on demand. Adjust fields directly in a card. A button that requests
 an agent action inserts its message and selected context into the composer
 for review. Only sending the draft starts a turn. Unsupported blocks stay
 visible as copyable code.
@@ -359,8 +543,8 @@ also cancels unsaved edits. A disconnected window releases its hold after
 immediately. If Flash loses the save acknowledgement, check the queue and
 conversation before sending again.
 
-Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. Click a thumbnail for a
-full-size window, drag it to the composer to reuse it, or drag it to Finder to
+Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. Click a thumbnail to open the original in your
+system’s default image viewer, drag it to the composer to reuse it, or drag it to Finder to
 copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.
 
@@ -369,8 +553,7 @@ To stress paginated history and image restoration on macOS, run
 The test seeds a temporary thread, checks prefetch, scrubbing and turn jumps,
 drags high-resolution PNGs to and from Finder, kills and reopens Flash, and
 compares the submitted images with the originals. The Finder checks move the
-pointer and activate temporary windows. Pass `--evidence DIR` to save gallery
-and preview screenshots.
+pointer and activate temporary windows. Pass `--evidence DIR` to save a gallery screenshot.
 
 To exercise project selection after replacing a running build, run
 `python3 e2e/gpui_open_folder.py /path/to/roder-flash --replace-copy`.

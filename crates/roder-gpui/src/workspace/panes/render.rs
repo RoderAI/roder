@@ -9,12 +9,13 @@ impl Workspace {
         &self,
         project: &Project,
         sidebar: &sidebar::Sidebar,
-        peek: bool,
         focus: &FocusHandle,
+        (chrome, ground): (ChromeColors, Rgba),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let size = window.viewport_size();
+        let peek = self.can_peek();
         let left = if sidebar.overlay {
             px(0.)
         } else {
@@ -46,9 +47,20 @@ impl Workspace {
             };
             let active = self.active == id;
             let handle = peek && rect.x == 0. && rect.y == 0.;
-            let colors = ChromeColors::new(tab.frame.as_deref());
+            let colors = tab
+                .frame
+                .as_deref()
+                .map_or(chrome, |f| ChromeColors::new(Some(f)));
             let border = if split { 1. } else { 0. };
             let header = if split { HEADER } else { 0. };
+            let home = project.home.owns(tab);
+            let wide = rect.width >= 820.;
+            let rail = if home && wide { 320. } else { 0. };
+            let stack = if home && !wide {
+                (rect.height * 0.36).min(310.)
+            } else {
+                0.
+            };
             let view = window.with_id(("pane-view", id), |window| {
                 let field = if active {
                     focus.clone()
@@ -66,8 +78,8 @@ impl Workspace {
                     } else {
                         0.
                     }),
-                    width: px((rect.width - 2. * border).max(0.)),
-                    height: px((rect.height - header - 2. * border).max(0.)),
+                    width: px((rect.width - rail - 2. * border).max(0.)),
+                    height: px((rect.height - stack - header - 2. * border).max(0.)),
                     split,
                     active,
                     tab: id,
@@ -87,6 +99,7 @@ impl Workspace {
                 .text_color(colors.ink)
                 .when(split, |d| {
                     d.role(Role::Group)
+                        .bg(ground)
                         .aria_label(format!("Pane · {}", tab.title()))
                         .rounded(px(9.))
                         .border_1()
@@ -106,7 +119,31 @@ impl Workspace {
                         .min_h_0()
                         .w_full()
                         .overflow_hidden()
-                        .child(view),
+                        .when(home && wide, |d| d.flex_row())
+                        .when(home && !wide, |d| {
+                            d.child(
+                                self.project_panel(project, tab, colors, cx)
+                                    .h(px(stack))
+                                    .w_full(),
+                            )
+                        })
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .child(view),
+                        )
+                        .when(home && wide, |d| {
+                            d.child(
+                                self.project_panel(project, tab, colors, cx)
+                                    .w(px(rail))
+                                    .h_full(),
+                            )
+                        }),
                 )
                 .when(!active, |d| {
                     // Tab navigation can reach controls in a different pane
@@ -122,15 +159,9 @@ impl Workspace {
                 });
             grid = grid.child(pane);
         }
-        let colors = ChromeColors::new(
-            self.tabs
-                .iter()
-                .find(|t| t.id == self.active)
-                .and_then(|t| t.frame.as_deref()),
-        );
-        let grid = self.with_dividers(grid, dividers, area, colors, cx);
+        let grid = self.with_dividers(grid, dividers, area, chrome, cx);
         if self.moving_pane.is_some() && split && !project.zoomed {
-            grid.child(self.swap_overlay(panes, area, colors, cx))
+            grid.child(self.swap_overlay(panes, area, chrome, cx))
         } else {
             grid
         }
@@ -145,6 +176,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = tab.id;
+        if let Content::Terminal { view, .. } = &tab.content {
+            if self.active == id
+                && self.focus.is_focused(window)
+                && self.switcher.is_none()
+                && !self.compact_threads()
+            {
+                window.focus(&view.read(cx).focus.clone(), cx);
+            }
+            return view.clone().into_any_element();
+        }
         if let Some(error) = &tab.error {
             return div()
                 .p_4()
@@ -161,6 +202,10 @@ impl Workspace {
                 .into_any_element();
         }
         let Some(f) = &tab.frame else {
+            // The split header already shows the loading state.
+            if viewport.split {
+                return div().into_any_element();
+            }
             return div().p_4().child("Opening thread…").into_any_element();
         };
         if f.panel.as_ref().is_some_and(|p| !p.confirmation) {

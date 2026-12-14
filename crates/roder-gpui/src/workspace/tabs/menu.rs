@@ -157,6 +157,8 @@ impl Workspace {
             }));
         for (i, &command) in items.iter().enumerate() {
             let (label, icon, shortcut) = command.details(open, project, bookmarked);
+            let checked = matches!(command, Command::Tag(Some(tag)) if open.thread.as_ref()
+                .is_some_and(|t| self.labels.work(&project.target, &t.key).contains(&tag)));
             let choice = Selection::Action(command);
             let ink = if command == Command::Delete {
                 readable_ink(colors.panel, rgb(0xff7873), rgb(0xbe2926))
@@ -166,7 +168,11 @@ impl Workspace {
             let row = div()
                 .id(("project-action", i))
                 .role(Role::MenuItem)
-                .aria_label(label.clone())
+                .aria_label(if checked {
+                    format!("{label}, selected")
+                } else {
+                    label.clone()
+                })
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -187,6 +193,7 @@ impl Workspace {
                 }))
                 .when_some(icon, |d, icon| d.child(icon.draw(ink).size(px(15.))))
                 .child(div().min_w_0().flex_1().truncate().child(label))
+                .when(checked, |d| d.child(Icon::Check.draw(ink).size(px(15.))))
                 .when(command.submenu(), |d| {
                     d.child(Icon::ChevronRight.draw(colors.muted).size(px(14.)))
                 })
@@ -339,9 +346,27 @@ mod tests {
     }
 
     #[test]
+    fn split_actions_are_adjacent_and_only_available_on_threads() {
+        use crate::workspace::panes::Split;
+        let actions = Command::available(1, true);
+        let right = SplitPane(Split::Right);
+        let down = SplitPane(Split::Down);
+        assert!(actions.contains(&right));
+        assert_eq!(Action(right).next(actions, None, false), Action(down));
+        assert!(
+            !Command::available(2, false)
+                .iter()
+                .any(|c| matches!(c, SplitPane(_)))
+        );
+    }
+
+    #[test]
     fn thread_menu_keeps_tab_actions_out_and_labels_reachable() {
         let actions = Command::available(3, true);
         assert!(!actions.contains(&Close));
+        assert!(actions.contains(&Work));
+        assert!(Work.submenu());
+        assert!(!Command::available(3, false).contains(&Work));
         assert_eq!(Action(Rename).next(actions, None, false), Action(Bookmark));
         let red = Action(OpenIn).next(actions, None, false);
         assert_eq!(red.horizontal(false), Color(Some(Label::Orange)));

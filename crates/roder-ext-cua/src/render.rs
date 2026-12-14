@@ -37,7 +37,7 @@ pub(crate) fn result_text(data: &Value) -> String {
     while text.to_string().chars().count() > 18_000 {
         let mut largest = None;
         for rows in ["observation", "after_action"] {
-            for field in ["elements", "refs", "content_refs", "tabs"] {
+            for field in ["elements", "refs", "content_refs", "tabs", "windows"] {
                 if let Some(values) = text[rows][field]
                     .as_array()
                     .filter(|values| !values.is_empty())
@@ -79,6 +79,27 @@ fn cap_strings(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn busy_desktop_keeps_window_identifiers_inline() {
+        let windows = (0..500)
+            .map(|id| json!({"pid":12,"window_id":id,"title":"x".repeat(100)}))
+            .collect::<Vec<_>>();
+        let data = json!({"observation":{"windows":windows}});
+        let text = result_text(&data);
+        assert!(text.chars().count() <= 18_000);
+        let value: Value = serde_json::from_str(&text).unwrap();
+        let observation = &value["observation"];
+        assert_eq!(observation["windows"][0]["window_id"], 0);
+        assert_eq!(
+            observation["windows"].as_array().unwrap().len() as u64
+                + observation["windows_omitted_from_text"].as_u64().unwrap(),
+            500
+        );
+        assert_eq!(
+            data["observation"]["windows"].as_array().unwrap().len(),
+            500
+        );
+    }
     #[test]
     fn large_tree_keeps_capture_and_action_handles_in_valid_inline_json() {
         let mut data = json!({"untrusted":true,"__view_image":{"image_url":"secret-pixels"},"after_action":{

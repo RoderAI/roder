@@ -91,8 +91,11 @@ impl Selection {
             };
             if matches!(message.role, "Roder" | "Plan") {
                 crate::markdown::copy_blocks(&message.text, append);
-            } else if message.tools.is_empty() && !message.text.is_empty() {
-                append(&message.text, "\n", &[]);
+            } else if message.tools.is_empty() {
+                let (body, _) = crate::images::message_parts(message);
+                if !body.is_empty() {
+                    append(body, "\n", &[]);
+                }
             }
         }
         (!result.is_empty()).then_some(result)

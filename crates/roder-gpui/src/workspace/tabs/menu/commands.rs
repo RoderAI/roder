@@ -1,4 +1,6 @@
 use super::{Open, Selection};
+use crate::workspace::labels::WorkLabel;
+use crate::workspace::panes::Split;
 use crate::{icons::Icon, session::Target, workspace::Project};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,7 +10,10 @@ pub(super) enum Command {
     Right,
     Close,
     Rename,
+    Work,
+    Tag(Option<WorkLabel>),
     Fork,
+    SplitPane(Split),
     Copy,
     Archive,
     Delete,
@@ -32,7 +37,18 @@ impl Command {
     pub(super) fn available(count: usize, thread: bool) -> &'static [Self] {
         if thread {
             &[
-                Rename, Bookmark, Fork, Copy, Archive, Delete, Move, Remove, OpenIn,
+                Rename,
+                Bookmark,
+                Work,
+                SplitPane(Split::Right),
+                SplitPane(Split::Down),
+                Fork,
+                Copy,
+                Archive,
+                Delete,
+                Move,
+                Remove,
+                OpenIn,
             ]
         } else if count > 1 {
             &[Bookmark, Left, Right, Close]
@@ -42,7 +58,7 @@ impl Command {
     }
 
     pub(super) fn submenu(self) -> bool {
-        matches!(self, Copy | Move | OpenIn)
+        matches!(self, Work | Copy | Move | OpenIn)
     }
 
     pub(super) fn divider(self) -> bool {
@@ -87,7 +103,12 @@ impl Command {
                 crate::input::shortcut("⇧⌘W", "Ctrl+Shift+W"),
             ),
             Rename => ("Rename", Some(Icon::Pencil), "R"),
+            Work => ("Work labels", Some(Icon::Branch), ""),
+            Tag(Some(label)) => (label.name(), Some(label.icon()), ""),
+            Tag(None) => ("Clear work labels", None, ""),
             Fork => ("Fork", Some(Icon::Fork), ""),
+            SplitPane(Split::Right) => ("Split Right", Some(Icon::SplitRight), ""),
+            SplitPane(Split::Down) => ("Split Down", Some(Icon::SplitDown), ""),
             Copy => ("Copy", Some(Icon::Copy), ""),
             Archive => ("Archive", Some(Icon::Archive), "A"),
             Delete => ("Delete", Some(Icon::Trash), ""),
@@ -134,6 +155,10 @@ impl Open {
         let (backend, _) = thread.key.pair();
         let local = matches!(project.target, Target::Local(_));
         match self.page {
+            Some(Work) => std::iter::once(Back)
+                .chain(WorkLabel::ALL.map(|label| Tag(Some(label))))
+                .chain([Tag(None)])
+                .collect(),
             Some(Copy) => vec![Back, CopyTitle, CopyId, CopyResume],
             Some(Move) => std::iter::once(Back)
                 .chain((0..self.destinations.len()).map(Destination))

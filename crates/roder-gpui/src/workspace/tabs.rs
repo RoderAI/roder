@@ -1,4 +1,6 @@
 mod appearance;
+mod jump;
+pub(super) use jump::{priority as thread_priority, status as thread_status};
 pub(super) mod menu;
 mod strip;
 
@@ -9,7 +11,52 @@ use crate::theme::ChromeColors;
 use crate::typography;
 
 impl Tab {
+    pub(super) fn new(
+        id: usize,
+        project_id: usize,
+        host: Option<String>,
+        saved: Option<SavedTab>,
+        content: Content,
+    ) -> Self {
+        Self {
+            id,
+            project_id,
+            host,
+            content,
+            effort: Default::default(),
+            frame: None,
+            error: None,
+            disclosures: Default::default(),
+            surfaces: Default::default(),
+            history: Default::default(),
+            palette_scroll: Default::default(),
+            chat_scroll: ListState::new(0, ListAlignment::Top, px(250.)),
+            restoring_draft: saved
+                .as_ref()
+                .is_some_and(|s| !s.draft.is_empty() || !s.images.is_empty()),
+            saved,
+        }
+    }
+
+    pub(super) fn is_terminal(&self) -> bool {
+        matches!(self.content, Content::Terminal { .. })
+    }
+
+    pub(super) fn input(&self) -> Option<&mpsc::UnboundedSender<NativeInput>> {
+        match &self.content {
+            Content::Chat { input, .. } => Some(input),
+            Content::Terminal { .. } => None,
+        }
+    }
+
+    pub(super) fn send(&self, event: NativeInput) -> bool {
+        self.input().is_some_and(|input| input.send(event).is_ok())
+    }
+
     pub(super) fn title(&self) -> String {
+        if let Content::Terminal { title, .. } = &self.content {
+            return title.label(self.id);
+        }
         if self.error.is_some() {
             return "Connection failed".into();
         }
@@ -85,9 +132,9 @@ impl Render for DragPreview {
 }
 
 impl Workspace {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn disconnect_tabs_on_close(window: &Window, cx: &Context<Self>) {
-        // Linux can retain the workspace after a window manager close. Drop the
+        // GPUI can retain the workspace after a native window close. Drop the
         // controller senders without removing tabs from the saved session.
         let workspace = cx.weak_entity();
         let id = window.window_handle().window_id();
@@ -124,6 +171,7 @@ impl Workspace {
             - px(crate::titlebar::leading_inset(window.is_fullscreen()))
             - px(if fps { 76. } else { 0. })
             - self.titlebar.group_padding() * 4.;
+        let available = available - px(28.);
         let splits = available >= px(385.)
             && !self
                 .projects
@@ -165,6 +213,16 @@ impl Workspace {
             .titlebar
             .group(c)
             .when(splits, |bar| bar.child(self.split_buttons(c, cx)))
+            .child(
+                button(
+                    "terminal",
+                    Icon::Terminal,
+                    "New terminal",
+                    "New terminal (Ctrl+`)",
+                    c,
+                )
+                .on_click(cx.listener(|app, _, w, cx| app.new_terminal(None, w, cx))),
+            )
             .when(new_tab, |bar| {
                 bar.child(
                     button(
@@ -230,7 +288,7 @@ impl Workspace {
             .child(navigation)
             .child(strip)
             .when(fps, |bar| bar.child(super::fps::badge(c, window, cx)))
-            .when(splits || new_tab || !compact, |bar| bar.child(actions))
+            .child(actions)
             .children(controls.right);
         self.titlebar.wrap(controls, c)
     }
@@ -274,7 +332,7 @@ impl Workspace {
         let controls = ChromeColors { ink, ..c };
         let scroll = self.tab_scroll.clone();
         let preview = label.clone();
-        let mut description = detail;
+        let mut description = detail.clone();
         if let Some(color) = color {
             description.push_str(&format!(" · {} label", color.name()));
         }
@@ -297,12 +355,13 @@ impl Workspace {
         if let Some(n) = number {
             description.push_str(&format!(" · {}{n}", crate::input::shortcut("⌘", "Ctrl+")));
         }
+        let workspace = cx.weak_entity();
         div()
             .id(("tab", id))
             .role(Role::Tab)
             .aria_selected(active)
             .aria_label(label.clone())
-            .aria_description(description.clone())
+            .aria_description(description)
             .when(active && style.focused, |d| d.aria_active_descendant())
             .when_some(number, |d, n| {
                 d.aria_keyshortcuts(format!(
@@ -310,7 +369,10 @@ impl Workspace {
                     crate::input::shortcut("Meta+", "Control+")
                 ))
             })
-            .tooltip(move |_, cx| cx.new(|_| Tip(description.clone(), c)).into())
+            .hoverable_tooltip(move |window, cx| {
+                jump::picker(workspace.clone(), id, detail.clone(), c, window, cx)
+            })
+            .tooltip_show_delay(std::time::Duration::from_millis(280))
             .group("project-tab")
             .relative()
             .h(px(crate::titlebar::GROUP_HEIGHT))

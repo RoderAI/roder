@@ -31,6 +31,7 @@ mod thread_actions;
 mod thread_admission;
 mod thread_history;
 mod thread_policy;
+mod thread_title;
 mod thread_unload;
 mod threads;
 mod todo_continuation;

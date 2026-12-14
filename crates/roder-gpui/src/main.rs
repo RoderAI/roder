@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app_menu;
 mod clipboard;
 mod composer;
@@ -21,6 +23,8 @@ mod tool_rows;
 mod typography;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod updates;
+#[cfg(windows)]
+mod windows_console;
 mod workspace;
 
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
@@ -28,6 +32,14 @@ use workspace::Workspace;
 
 fn main() -> anyhow::Result<()> {
     let mut raw = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(windows)]
+    if !matches!(
+        raw.first().map(String::as_str),
+        Some("--version" | "-V" | "--help" | "-h")
+    ) {
+        windows_console::prepare();
+    }
+    let explicit_project = raw.first().is_some_and(|arg| !arg.starts_with('-'));
     match raw.first().map(String::as_str) {
         Some("app-server") => return roder::run(),
         Some("--version" | "-V") => {
@@ -59,13 +71,15 @@ PROJECT defaults to the current directory.
         _ => {}
     }
     let args = roder::prepare_native_args(&raw)?;
-    // Launch Services starts an application bundle at /. Restore the workspace
-    // before starting a runtime, or let a first-time user choose a directory.
+    // Explorer starts the portable app in bin, Launch Services at /.
+    // Restore a workspace only when no explicit project was supplied.
     let recent = roder_config::config_dir().join("desktop/last-workspace.json");
-    let bundled = std::env::current_exe()?
-        .parent()
-        .is_some_and(|p| p.ends_with("Contents/MacOS"));
-    if bundled && std::env::current_dir()? == std::path::Path::new("/") {
+    let cwd = std::env::current_dir()?;
+    let desktop_launch = std::env::current_exe()?.parent().is_some_and(|p| {
+        (p.ends_with("Contents/MacOS") && cwd == std::path::Path::new("/"))
+            || (cfg!(windows) && p.ends_with("bin") && p == cwd)
+    });
+    if !explicit_project && desktop_launch {
         let last = std::fs::read(&recent)
             .ok()
             .and_then(|data| serde_json::from_slice::<std::path::PathBuf>(&data).ok());
@@ -90,8 +104,8 @@ PROJECT defaults to the current directory.
                         {
                             let child = std::env::current_exe().and_then(|exe| {
                                 std::process::Command::new(exe)
+                                    .arg(path)
                                     .args(std::env::args_os().skip(1))
-                                    .current_dir(path)
                                     .spawn()
                             });
                             if let Err(err) = child {

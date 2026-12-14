@@ -190,13 +190,15 @@ pub(super) fn parse(source: &str, ink: Rgba) -> Vec<Block> {
                     }),
                     ..Default::default()
                 };
-                if matches!(doc.current.kind, Kind::Code(_))
-                    || link.is_some()
-                    || !matches!(event, Event::Text(_))
-                {
+                if matches!(doc.current.kind, Kind::Code(_)) || !matches!(event, Event::Text(_)) {
                     doc.current.append(text, style, false);
                 } else {
-                    doc.current.prose(text, style);
+                    let text = super::citations::clean(text);
+                    if link.is_some() {
+                        doc.current.append(&text, style, false);
+                    } else {
+                        doc.current.prose(&text, style);
+                    }
                 }
             }
             _ => {}

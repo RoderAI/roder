@@ -68,6 +68,9 @@ pub struct TurnStartParams {
      */
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub developer_context: Option<String>,
+    /// The client can render A2UI 1.0 replies. Only selects host-defined guidance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supports_a2ui: bool,
     /**
      * Per-turn MCP bearer token forwarded to MCP servers for this thread's
      * subsequent tool calls. Refreshes the volatile thread credential without

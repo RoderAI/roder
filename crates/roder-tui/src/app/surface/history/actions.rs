@@ -21,6 +21,7 @@ use crate::app::{
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeThreadAction {
+    OpenProject,
     Rename(String),
     /// Copy the conversation in this project without creating a worktree.
     Fork,
@@ -32,6 +33,7 @@ pub enum NativeThreadAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeThreadOutcome {
+    ProjectOpened(NativeThread),
     Renamed(String),
     Forked(NativeThread),
     Archived,
@@ -86,11 +88,19 @@ impl NativeThreadRefresh {
 }
 
 impl Request {
-    pub(super) async fn run(self, client: &impl AppClient, backend: &str) {
+    pub(super) async fn run(self, client: &impl AppClient, backend: &str, root: Option<&Path>) {
         if self.reply.is_closed() {
             return;
         }
-        let result = if self.backend == backend {
+        let result = if self.action == NativeThreadAction::OpenProject {
+            match root {
+                Some(root) => super::project::open(client, root)
+                    .await
+                    .map(NativeThreadOutcome::ProjectOpened)
+                    .map_err(|e| e.to_string()),
+                None => Err("Open a local Roder session to manage this project".into()),
+            }
+        } else if self.backend == backend {
             execute(client, backend, self.thread_id, self.action)
                 .await
                 .map_err(|err| err.to_string())
@@ -109,6 +119,7 @@ async fn execute(
 ) -> anyhow::Result<NativeThreadOutcome> {
     ensure!(!thread_id.is_empty(), "Missing thread ID");
     match action {
+        NativeThreadAction::OpenProject => anyhow::bail!("Project requires a local folder"),
         NativeThreadAction::Rename(name) => {
             let name = name.trim();
             ensure!(!name.is_empty(), "Enter a thread name");

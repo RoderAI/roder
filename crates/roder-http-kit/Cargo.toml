@@ -1,6 +1,6 @@
 [package]
 name = "roder-http-kit"
-version = "0.1.2"
+version = "0.1.3"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
@@ -10,7 +10,6 @@ readme = "README.md"
 
 [dependencies]
 anyhow.workspace = true
-async-stream.workspace = true
 bytes.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["json", "query", "stream"] }

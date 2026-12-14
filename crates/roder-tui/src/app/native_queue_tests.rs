@@ -292,6 +292,71 @@ async fn desktop_move_uses_authoritative_rows_and_refreshes_a_stale_drop() {
 }
 
 #[tokio::test]
+async fn dispatched_images_survive_queue_reset_and_missing_images_keep_the_label() {
+    let (client, replies) = ControlledClient::new(2);
+    let mut app = app(client);
+    for (sender, result) in replies.into_iter().zip([
+        json!([
+            "compare\nattached images: a.png, b.png",
+            ["data:image/png;base64,AA==", "data:image/png;base64,AQ=="]
+        ]),
+        json!(["attached image: unavailable.png", []]),
+    ]) {
+        sender.send(rows(result)).unwrap();
+    }
+    app.show_dispatched_prompt("thread", "first").await;
+    app.desktop_queue = Default::default();
+    app.show_dispatched_prompt("thread", "second").await;
+    let frame = app.native_view_state();
+    let messages = &frame.messages[frame.messages.len() - 2..];
+    assert_eq!(messages[0].images.len(), 2);
+    assert_eq!(std::fs::read(&messages[0].images[0]).unwrap(), [0]);
+    assert_eq!(std::fs::read(&messages[0].images[1]).unwrap(), [1]);
+    assert!(messages[1].images.is_empty());
+    assert_eq!(messages[1].text, "attached image: unavailable.png");
+}
+
+#[tokio::test]
+async fn desktop_steer_renders_only_after_acceptance() {
+    let (client, replies) = ControlledClient::new(2);
+    let mut app = app(client.clone());
+    app.active_turn_id = Some("live".into());
+    app.desktop_queue.rows.push((9, "follow up".into()));
+    let input = pending_turn_input(
+        "follow up".into(),
+        vec![InputImage {
+            image_url: "data:image/png;base64,SGVsbG8=".into(),
+        }],
+    );
+    for (sender, response) in replies
+        .into_iter()
+        .zip([rejected("turn changed"), rows(json!(input))])
+    {
+        sender.send(response).unwrap();
+    }
+    app.change_desktop_queue(9, NativeQueueAction::Steer).await;
+    assert_eq!(app.desktop_queue.rows.len(), 1);
+    assert!(
+        !app.native_view_state()
+            .messages
+            .iter()
+            .any(|m| m.prompt == Some(NativePrompt::Steer))
+    );
+    app.change_desktop_queue(9, NativeQueueAction::Steer).await;
+    assert!(app.desktop_queue.rows.is_empty());
+    let state = app.native_view_state();
+    let mut steers = state
+        .messages
+        .iter()
+        .filter(|m| m.prompt == Some(NativePrompt::Steer));
+    let message = steers.next().unwrap();
+    assert_eq!(message.text, "steer: follow up");
+    assert_eq!(message.images.len(), 1);
+    assert!(steers.next().is_none());
+    assert_eq!(client.requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn desktop_add_reuses_the_local_preview_until_removal() {
     let (client, replies) = ControlledClient::new(2);
     let mut app = app(client.clone());

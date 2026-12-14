@@ -106,7 +106,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn can_peek(&self) -> bool {
+    pub(in crate::workspace) fn can_peek(&self) -> bool {
         !self.sidebar_visible
             && self.sidebar_slide.is_none()
             && (self.project_menu.is_none() || self.peeking_thread_menu())

@@ -94,7 +94,7 @@ impl AppServer {
                 model_override: expanded.model.clone(),
                 reasoning_override: None,
                 workspace,
-                instructions: self.turn_instructions(),
+                instructions: self.turn_instructions(false),
                 developer_context: None,
                 task_ledger_required: false,
                 service_tier_override: None,

@@ -1,3 +1,178 @@
+## 0.1.53 (2026-12-14)
+
+### Fixes
+
+- Name new Flash conversations with concise task titles instead of clipped opening prompts. Update the sidebar and bookmarks in the background while preserving manual names.
+
+## 0.1.52 (2026-12-14)
+
+### Fixes
+
+- Install Roder Flash on Windows x64 with a per-user setup wizard, Start menu shortcut and uninstaller.
+
+## 0.1.51 (2026-12-14)
+
+### Fixes
+
+- Guide agents to inspect live app and Simulator windows with built-in computer use when enabled. Filter windows by app or title, keep window IDs inline on busy desktops, and report missing macOS permissions.
+
+## 0.1.50 (2026-12-14)
+
+### Fixes
+
+- Fit the entire image inside inline previews without cropping or stretching tall screenshots.
+
+## 0.1.49 (2026-12-14)
+
+### Fixes
+
+- Open image thumbnails and tool results in the system's default image viewer instead of a separate Flash window.
+
+## 0.1.48 (2026-12-14)
+
+### Fixes
+
+- Give Flash conversations more space between lines, paragraphs and tool summaries. Highlight the composer when dragging files or chat images over it.
+
+## 0.1.47 (2026-12-14)
+
+### Fixes
+
+- Press Ctrl+M in Flash to open model search directly for the active chat.
+
+#### Connect the project inspector to Flash chat tabs
+
+Use the chat controller for opening the project manager and resuming automatic reviews when projects also contain terminal tabs.
+
+## 0.1.46 (2026-12-14)
+
+### Fixes
+
+- Press Cmd+R to rename the focused thread or terminal in Flash.
+
+## 0.1.45 (2026-12-14)
+
+### Features
+
+#### Coordinate a local Flash project from its sidebar
+
+Open `.roder/project` to share a component canvas and SQLite issue board with a persistent Roder coordinator. Choose its model and reasoning effort. Persistent mode follows up on Doing issues and contacted workers across sessions. Automatic reviews use model credits and default to 24 per UTC day per project while attached. Choose Workers only to disable issue checks or Pause to disable all automatic reviews.
+
+## 0.1.44 (2026-12-14)
+
+### Features
+
+- Open interactive terminals as regular Flash tabs and split them alongside conversations.
+
+## 0.1.43 (2026-12-14)
+
+### Fixes
+
+- Split right or down from a sidebar thread's context menu in Flash.
+
+## 0.1.42 (2026-12-14)
+
+### Fixes
+
+- Show live addition and removal counts and a rolling diff in Flash while patches stream. Recognize raw patch input as well as JSON.
+
+## 0.1.41 (2026-12-14)
+
+### Fixes
+
+- Press Ctrl+P to search and switch open threads across projects in a Flash window.
+
+## 0.1.40 (2026-12-14)
+
+### Fixes
+
+- Flash detects an existing Codex Desktop sign-in for local projects, even when the Windows app is absent from PATH.
+
+## 0.1.39 (2026-12-14)
+
+### Fixes
+
+- Switch between bookmarked Flash threads by keyboard and see automatic local Git badges for linked worktrees, unmerged commits and unstaged files.
+
+## 0.1.38 (2026-12-14)
+
+### Fixes
+
+- Prevent background commands from flashing console windows in Flash on Windows 11 24H2 and newer.
+
+## 0.1.37 (2026-12-14)
+
+### Fixes
+
+- Mark individual Flash threads with persistent Worktree, Unmerged and Unstaged badges from the Work labels menu.
+
+## 0.1.36 (2026-12-14)
+
+### Fixes
+
+- Give Flash plans a collapsible checklist and completion meter. Pin the current thread goal to the composer with status, full text and usage on hover.
+
+#### Load Flash chart and card instructions on demand
+
+Flash now points to the built-in `flash-a2ui` skill in the Roder system prompt. The agent can read A2UI 1.0 examples when a chart or card is needed. Ordinary turns no longer carry a copy of the format guide.
+
+## 0.1.35 (2026-12-14)
+
+### Fixes
+
+- Show queued image attachments inline in Flash conversations after dispatch, with clickable previews and a filename fallback.
+
+## 0.1.34 (2026-12-14)
+
+### Fixes
+
+- Hide raw search citation markers in Flash replies and fade in the work summary without clipping its text.
+
+## 0.1.33 (2026-12-14)
+
+### Features
+
+- Run Roder Flash on Windows x64 from a portable ZIP with bundled themes.
+
+## 0.1.32 (2026-12-14)
+
+### Fixes
+
+- Animate visible work folding into the "Worked for" disclosure when a turn finishes or progress is manually collapsed. Respect Reduce Motion.
+
+## 0.1.31 (2026-12-14)
+
+### Fixes
+
+- Hover over a Flash project tab to see open threads and jump directly to a running conversation or pending request.
+
+## 0.1.30 (2026-12-14)
+
+### Fixes
+
+- Animate new follow-ups rising from the Flash composer into the queue, respecting reduced motion and manual scrolling.
+
+## 0.1.29 (2026-12-14)
+
+### Fixes
+
+- Group split threads together in pane order at the top of the Flash sidebar, including bookmarked threads.
+
+## 0.1.28 (2026-12-14)
+
+### Fixes
+
+- Show the native macOS glass background between split panes while keeping conversations opaque.
+
+## 0.1.27 (2026-12-14)
+
+### Fixes
+
+- Hide the Flash conversation scrollbar when idle and reveal it while scrolling, hovering over the edge or dragging.
+- Follow the system light or dark appearance in Roder Flash and separate sidebar sections with spacing instead of short divider lines.
+- Show a spinner beside running threads and their project tabs in Roder Flash, with a static indicator when Reduce Motion is enabled.
+- Smooth split-pane focus and composer transitions in Roder Flash, add Cmd+Enter to steer a running turn, and show accepted queued steers in the thread.
+
 ## 0.1.26 (2026-12-14)
 
 ### Fixes
