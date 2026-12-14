@@ -100,6 +100,24 @@ impl Layout {
         }
     }
 
+    /// Return the thread to focus. A thread already in the layout gets a
+    /// fresh neighbor instead of a second pane for the same controller.
+    pub(super) fn split_thread(
+        &mut self,
+        active: usize,
+        requested: usize,
+        next: usize,
+        direction: Split,
+    ) -> usize {
+        if self.contains(requested) {
+            self.split(requested, next, direction);
+            next
+        } else {
+            self.split(active, requested, direction);
+            requested
+        }
+    }
+
     pub(crate) fn split(&mut self, id: usize, new: usize, direction: Split) {
         if !self.contains(new)
             && let Some(leaf) = self.leaf_mut(id)

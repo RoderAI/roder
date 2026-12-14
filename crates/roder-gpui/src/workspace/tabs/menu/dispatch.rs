@@ -107,6 +107,9 @@ impl Workspace {
         let target = project.target.clone();
         match command {
             Command::Bookmark => self.toggle_thread_bookmark(id, thread, cx),
+            Command::SplitPane(direction) if id == self.active_project_id() => {
+                self.split_thread(Some(&thread.thread()), direction, w, cx);
+            }
             Command::Rename | Command::Delete => {
                 self.thread_dialog(id, thread, command == Command::Delete, w, cx)
             }
