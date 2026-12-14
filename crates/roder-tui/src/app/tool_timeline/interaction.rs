@@ -355,7 +355,7 @@ impl TimelineState {
             } => Some(review.review_id().to_string()),
             TimelineItem {
                 kind:
-                    TimelineItemKind::User(_, _)
+                    TimelineItemKind::User(..)
                     | TimelineItemKind::Assistant(_)
                     | TimelineItemKind::TerminalNotice(_)
                     | TimelineItemKind::System(_)

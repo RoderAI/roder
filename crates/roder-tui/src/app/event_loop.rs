@@ -1,5 +1,7 @@
 use super::*;
 
+mod native_wait;
+
 pub(in crate::app) fn spinner_frame(spinner: WorkingSpinner, frame: u64) -> &'static str {
     let frames = spinner.frames();
     frames[(frame as usize) % frames.len()]
@@ -114,6 +116,7 @@ where
         let mut next_animation_tick = clock.now() + top_status_animation_interval();
 
         let terminal = matches!(surface, surface::Surface::Terminal(_));
+        let mut events_open = true;
         let mut needs_redraw = true;
         loop {
             if self.requested_agent_backend.is_some() {
@@ -191,23 +194,11 @@ where
                 needs_redraw = false;
             }
 
-            // While anything is animating, poll at the animation cadence; when
-            // idle, block on input for longer instead of spinning. Backend
-            // events are still drained within this interval, and any keystroke
-            // wakes the poll immediately.
-            let poll_timeout = if !terminal && self.resume_history.pending.is_some() {
-                // Deliver prefetched pages promptly even when a thread is otherwise idle.
-                Duration::from_millis(8)
-            } else if self.claude_menu.is_some() {
-                IDLE_POLL_TIMEOUT.min(Duration::from_millis(100))
-            } else if !terminal && (self.is_ui_live() || self.native_models.loading) {
-                Duration::from_millis(30)
-            } else if self.is_ui_live() {
-                self.animation_poll_timeout(next_animation_tick, clock.now())
-            } else {
-                IDLE_POLL_TIMEOUT
-            };
-            match surface.input(poll_timeout)? {
+            let (input, first_event) = self
+                .input_wait(terminal, next_animation_tick, clock.now())
+                .next(&mut surface, &mut rx, &mut events_open)
+                .await?;
+            match input {
                 surface::Input::Native(NativeInput::PanelAction {
                     request_id,
                     title,
@@ -247,7 +238,7 @@ where
                     }
                 }
             }
-            if self.drain_server_events(&mut rx, &clock).await {
+            if self.drain_server_events(&mut rx, &clock, first_event).await {
                 needs_redraw = true;
             }
         }

@@ -5,7 +5,7 @@ impl Runtime {
         self.accepting_turns.load(Ordering::Acquire)
     }
 
-    pub fn subscribe_events(&self) -> tokio::sync::broadcast::Receiver<EventEnvelope> {
+    pub fn subscribe_events(&self) -> roder_api::events::EventReceiver {
         self.bus.subscribe()
     }
 

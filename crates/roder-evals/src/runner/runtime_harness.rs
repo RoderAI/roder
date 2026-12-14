@@ -62,7 +62,7 @@ pub(super) fn deadline_seconds_from_timeout_ms(timeout_ms: u64) -> u64 {
 }
 
 pub(super) async fn collect_turn_events(
-    rx: &mut broadcast::Receiver<roder_api::events::EventEnvelope>,
+    rx: &mut roder_api::events::EventReceiver,
     thread_id: &ThreadId,
     turn_id: &TurnId,
     wait_for: Duration,

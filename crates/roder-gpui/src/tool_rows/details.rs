@@ -63,7 +63,7 @@ pub(super) fn render(
     images: &[PathBuf],
     row: usize,
     colors: ChromeColors,
-    app: &Workspace,
+    app: &crate::workspace::RowContext<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {

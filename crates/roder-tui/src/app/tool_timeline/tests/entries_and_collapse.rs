@@ -21,12 +21,15 @@ fn native_transcript_skips_terminal_notices_but_keeps_warnings_and_errors() {
 #[test]
 fn native_transcript_skips_thinking_between_tools_and_preserves_assistant_text() {
     let mut timeline = TimelineState::default();
-    timeline.prepend_history(vec![roder_protocol::Item::Reasoning {
-        id: "earlier".into(),
-        content: vec!["Earlier heading".into()],
-        summary: Vec::new(),
-        status: None,
-    }]);
+    timeline.prepend_history(vec![
+        roder_protocol::Item::Reasoning {
+            id: "earlier".into(),
+            content: vec!["Earlier heading".into()],
+            summary: Vec::new(),
+            status: None,
+        }
+        .into(),
+    ]);
     record_tool(&mut timeline, "one", "read_file", "{}");
     timeline.push_reasoning_delta("**Checking paths**\n\nComparing folders.");
     record_tool(&mut timeline, "two", "read_file", "{}");

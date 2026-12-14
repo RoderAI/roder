@@ -9,7 +9,7 @@ use gpui::{prelude::*, *};
 use roder_tui::NativeQueueAction as Action;
 use std::sync::Arc;
 
-const ROW: f32 = 35.;
+pub(super) const ROW: f32 = 35.;
 const THUMB: f32 = 24.;
 
 #[derive(Default)]
@@ -28,15 +28,20 @@ pub(super) fn stack(
     frame: Arc<NativeViewState>,
     composer: Div,
     colors: ChromeColors,
+    pane: &super::Viewport<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
     let count = frame.queued.len();
-    let height = px(count.min(3) as f32 * ROW);
+    let height = pane.queue_height(count);
+    let narrow = pane.width < px(430.);
     // A different thread, or a queue emptied during a drag, gets a new scope.
     let key = SharedString::from(format!("follow-ups-{}", frame.thread_id));
     let state = window.use_keyed_state(key, cx, |_, _| QueueState::default());
     let scroll = state.read(cx).scroll.clone();
+    if !pane.active && state.read(cx).menu.is_some() {
+        state.update(cx, |state, _| state.menu = None);
+    }
     let menu = menu::current(&state, &frame, cx);
     let rows = state.clone();
     let viewport = scroll.0.borrow().base_handle.clone();
@@ -45,7 +50,7 @@ pub(super) fn stack(
         count,
         cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
             range
-                .map(|i| row(&frame, i, &rows, colors, &viewport, cx))
+                .map(|i| row(&frame, i, &rows, colors, &viewport, narrow, cx))
                 .collect()
         }),
     )
@@ -61,6 +66,7 @@ pub(super) fn stack(
         .aria_label("Queued messages")
         .relative()
         .mx(px(14.))
+        .when(narrow, |d| d.mx(px(6.)))
         .flex_none()
         .overflow_hidden()
         .rounded_t(px(16.))
@@ -95,6 +101,7 @@ fn row(
     state: &Entity<QueueState>,
     colors: ChromeColors,
     viewport: &ScrollHandle,
+    narrow: bool,
     cx: &Context<Workspace>,
 ) -> Stateful<Div> {
     let id = frame.queued[index].0;
@@ -207,10 +214,16 @@ fn row(
             d.child(
                 action(("steer-queued", id), "Steer", Icon::TurnRight, colors)
                     .aria_description("Send this message into the current turn")
-                    .gap(px(6.))
-                    .px(px(11.))
-                    .text_size(px(typography::UI))
-                    .child("Steer")
+                    .when(narrow, |d| {
+                        d.w(px(28.))
+                            .tooltip(move |_, cx| cx.new(|_| Tip("Steer".into(), colors)).into())
+                    })
+                    .when(!narrow, |d| {
+                        d.gap(px(6.))
+                            .px(px(11.))
+                            .text_size(px(typography::UI))
+                            .child("Steer")
+                    })
                     .on_click(cx.listener(move |app, _, _, _| {
                         app.send(NativeInput::Queue(id, Action::Steer))
                     })),

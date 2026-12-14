@@ -2047,6 +2047,15 @@ export const appServerManifest = {
       ]
     },
     {
+      "method": "thread/delete",
+      "paramsType": "ThreadDeleteParams",
+      "resultType": "ThreadDeleteResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "thread/events/cancel",
       "paramsType": "ThreadEventsCancelParams",
       "resultType": "ThreadEventsCancelResult",
@@ -2168,6 +2177,15 @@ export const appServerManifest = {
       "featureGroup": "thread",
       "idempotency": "idempotent",
       "sideEffect": "readOnly"
+    },
+    {
+      "method": "thread/move",
+      "paramsType": "ThreadMoveParams",
+      "resultType": "ThreadMoveResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "idempotent",
+      "sideEffect": "localState"
     },
     {
       "method": "thread/queue_modes",
@@ -3180,6 +3198,7 @@ export const appServerMethods = [
   "thread/branch",
   "thread/branch_points",
   "thread/compact",
+  "thread/delete",
   "thread/events/cancel",
   "thread/events/list",
   "thread/events/publish",
@@ -3193,6 +3212,7 @@ export const appServerMethods = [
   "thread/goal/set",
   "thread/history/read",
   "thread/list",
+  "thread/move",
   "thread/queue_modes",
   "thread/read",
   "thread/remove_fork",

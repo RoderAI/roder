@@ -285,6 +285,37 @@ pub struct ThreadArchiveResult {
     pub archived: bool,
 }
 
+/// Delete saved conversation data, leaving project files and worktrees intact.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadDeleteParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadDeleteResult {
+    pub thread_id: ThreadId,
+    pub deleted: bool,
+}
+
+/// Reassociate a saved conversation with a registered workspace root.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadMoveParams {
+    pub thread_id: ThreadId,
+    pub workspace_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadMoveResult {
+    pub thread_id: ThreadId,
+    pub cwd: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadForkParams {

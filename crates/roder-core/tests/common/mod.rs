@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures::stream;
 use roder_api::catalog::PROVIDER_MOCK;
-use roder_api::events::EventEnvelope;
+use roder_api::events::EventReceiver;
 use roder_api::extension::{ExtensionRegistryBuilder, InferenceEngineId, ToolProviderId};
 use roder_api::inference::*;
 use roder_api::tools::{
@@ -233,18 +233,11 @@ impl ToolExecutor for NamedNoopTool {
     }
 }
 
-pub async fn wait_for_completed(
-    events: &mut tokio::sync::broadcast::Receiver<EventEnvelope>,
-    thread_id: &str,
-) {
+pub async fn wait_for_completed(events: &mut EventReceiver, thread_id: &str) {
     wait_for_kind(events, thread_id, "turn.completed").await;
 }
 
-pub async fn wait_for_kind(
-    events: &mut tokio::sync::broadcast::Receiver<EventEnvelope>,
-    thread_id: &str,
-    kind: &str,
-) {
+pub async fn wait_for_kind(events: &mut EventReceiver, thread_id: &str, kind: &str) {
     loop {
         let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
             .await

@@ -83,7 +83,9 @@ impl Block {
     }
 
     fn gap_before(&self, previous: &Block) -> f32 {
-        if matches!(self.kind, Kind::Heading(_)) {
+        if matches!(self.kind, Kind::Table(_)) || matches!(previous.kind, Kind::Table(_)) {
+            12.
+        } else if matches!(self.kind, Kind::Heading(_)) {
             9.
         } else if matches!(previous.kind, Kind::Heading(_)) {
             3.
@@ -225,7 +227,7 @@ pub fn render(
     row: &std::sync::Arc<roder_tui::NativeMessage>,
     accent: Rgba,
     colors: ChromeColors,
-    app: &mut Workspace,
+    app: &mut crate::workspace::RowContext<'_>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
@@ -255,7 +257,7 @@ pub fn render(
         next: 0,
         accent,
         colors,
-        selection: &app.selection,
+        selection: app.selection,
         cx,
     };
     let mut body = div()

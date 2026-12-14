@@ -20,6 +20,9 @@ use roder_protocol::{
     WorkspaceRootInput,
 };
 
+#[path = "forks/saved_actions.rs"]
+mod saved_actions;
+
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
         .arg("-C")
@@ -58,17 +61,20 @@ fn temp_repo(label: &str) -> PathBuf {
 }
 
 fn client(label: &str) -> LocalAppClient {
+    client_with_home(&temp_dir(label))
+}
+
+fn client_with_home(home: &Path) -> LocalAppClient {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.inference_engine(Arc::new(FakeInferenceEngine));
     builder.fork_provider(Arc::new(roder_ext_git::GitWorktreeForkProvider));
     builder.thread_store_factory(Arc::new(JsonlThreadStoreFactory {
-        base_path: temp_dir(&format!("{label}-threads")),
+        base_path: home.join("threads"),
     }));
     let runtime =
         Arc::new(Runtime::new(builder.build().unwrap(), RuntimeConfig::default()).unwrap());
-    let feature_config = AppServerFeatureConfig::default().with_workspace_registry_path(
-        temp_dir(&format!("{label}-registry")).join("workspaces.json"),
-    );
+    let feature_config = AppServerFeatureConfig::default()
+        .with_workspace_registry_path(home.join("workspaces.json"));
     LocalAppClient::new(Arc::new(AppServer::with_feature_config(
         runtime,
         feature_config,

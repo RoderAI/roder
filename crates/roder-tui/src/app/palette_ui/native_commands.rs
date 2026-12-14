@@ -6,6 +6,17 @@ impl<C: AppClient> TuiApp<C> {
         command: NativeInput,
         host: &mut NativeSurface,
     ) {
+        if let NativeInput::ThreadRenamed {
+            backend,
+            thread,
+            title,
+        } = command
+        {
+            if backend == self.agent_backend.id() && thread == self.thread_id {
+                self.thread_title = Some(title);
+            }
+            return;
+        }
         // A theme change is independent of the focused dialog or running turn.
         if let NativeInput::SetTheme(id) = command {
             if !self.load_session_theme(&id) {

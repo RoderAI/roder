@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use roder_api::events::EventEnvelope;
+use roder_api::events::EventReceiver;
 use roder_protocol::{JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use tokio::sync::broadcast;
 
@@ -26,7 +26,7 @@ impl LocalAppClient {
         self.server.clone()
     }
 
-    pub fn subscribe_events(&self) -> broadcast::Receiver<EventEnvelope> {
+    pub fn subscribe_events(&self) -> EventReceiver {
         self.server.subscribe_events()
     }
 
@@ -43,7 +43,7 @@ impl LocalClient for LocalAppClient {
 
 #[async_trait]
 impl AppClient for LocalAppClient {
-    type EventReceiver = broadcast::Receiver<EventEnvelope>;
+    type EventReceiver = EventReceiver;
     type NotificationReceiver = broadcast::Receiver<JsonRpcNotification>;
 
     async fn send_request(&self, request: JsonRpcRequest) -> JsonRpcResponse {

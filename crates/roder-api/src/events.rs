@@ -53,6 +53,7 @@ pub use crate::tasks::{TaskCancelled, TaskCompleted, TaskFailed, TaskOutput, Tas
 mod core_events;
 mod domain_events;
 mod kind_source;
+mod receiver;
 mod scope;
 #[cfg(test)]
 mod tests;
@@ -60,6 +61,7 @@ mod workspace_events;
 
 pub use core_events::*;
 pub use domain_events::*;
+pub use receiver::EventReceiver;
 pub use workspace_events::*;
 
 pub type ThreadId = String;
