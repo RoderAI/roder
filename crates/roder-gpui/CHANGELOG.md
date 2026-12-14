@@ -1,3 +1,9 @@
+## 0.1.40 (2026-12-14)
+
+### Fixes
+
+- Flash detects an existing Codex Desktop sign-in for local projects, even when the Windows app is absent from PATH.
+
 ## 0.1.39 (2026-12-14)
 
 ### Fixes
