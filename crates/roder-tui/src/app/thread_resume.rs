@@ -87,6 +87,7 @@ where
             self.welcome = super::welcome::Welcome::default();
         }
         self.thread_id = thread_id.clone();
+        self.thread_checkout = super::surface::checkout(&thread);
         self.active_turn_id = active_turn_id;
         self.last_completed_turn = last_completed_turn(&thread, &lifecycle);
         self.active_turn_timer = TurnTimer::default();

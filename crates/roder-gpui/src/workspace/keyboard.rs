@@ -48,6 +48,20 @@ impl Workspace {
         if self.switcher.is_some() {
             return false;
         }
+        if m.secondary(cx) && !pane_modifier && !prefix {
+            let jump = match key {
+                "up" if m.shift && !m.alt => Some(sidebar::BookmarkJump::Previous),
+                "down" if m.shift && !m.alt => Some(sidebar::BookmarkJump::Next),
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if m.alt && !m.shift => Some(
+                    sidebar::BookmarkJump::Index((key.as_bytes()[0] - b'1') as usize),
+                ),
+                _ => None,
+            };
+            if let Some(jump) = jump {
+                self.jump_bookmark(jump, w, cx);
+                return true;
+            }
+        }
         if self.compact_threads() && key == "f6" {
             self.toggle_sidebar(w, cx);
             w.focus_next(cx);

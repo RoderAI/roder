@@ -44,6 +44,7 @@ impl Bookmark {
     // Also available before history refreshes, or for a different backend.
     pub(in crate::workspace) fn thread(&self) -> NativeThread {
         NativeThread {
+            checkout: None,
             id: self.key.thread.clone(),
             backend: self.key.backend.clone(),
             title: self.title.clone(),

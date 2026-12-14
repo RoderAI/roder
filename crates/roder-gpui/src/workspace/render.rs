@@ -22,6 +22,13 @@ impl Render for Workspace {
             self.mark_visible_reply_read(window);
         }
         let project_id = self.active_project_id();
+        let show_git = window.is_window_active()
+            && (self.sidebar_visible
+                || self.sidebar_peek.is_open()
+                || self.tabs.iter().any(|t| {
+                    t.id == self.active && t.frame.as_deref().is_some_and(Self::shows_welcome)
+                }));
+        self.watch_git(show_git.then_some(project_id), cx);
         let current = self.projects.iter().find(|p| p.id == project_id);
         let tab = self.tabs.iter().find(|t| t.id == self.active);
         // A new controller has no frame yet. Borrow only the appearance of a

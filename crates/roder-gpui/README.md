@@ -152,11 +152,14 @@ click **×** to clear it. Labels stay on this Mac across restarts and reordering
 With a tab or thread focused, press **Shift+F10** to open its menu, use
 **←** and **→** to choose a color, then press **Return** to apply or **Esc** to cancel.
 
-Right-click a thread or open **… → Work labels** to mark it **Worktree**,
-**Unmerged**, or **Unstaged**. Combine labels as needed. Hover over the row
-to read the badges. Select a checked label again to remove it, or choose
-**Clear work labels**. These are manual reminders, not live Git status:
-multiple threads can share a checkout. Color labels are independent.
+Flash checks local Git checkouts while the sidebar or recent list is visible.
+The blue branch means **linked worktree**. The purple merge arrow means
+**commits not in the default branch** (using the local default branch or
+its cached origin ref, without fetching). The orange file means **unstaged
+or untracked files**. Hover for the branch and path. Threads sharing a
+checkout share its status; these badges don't attribute edits to an agent.
+Use **… → Work labels** for extra manual reminders, including SSH threads.
+Clearing manual labels does not hide detected changes.
 
 New projects start with the thread list closed. Use **⌘B** or the sidebar
 button to toggle it. Flash remembers the choice for each project tab when
@@ -213,6 +216,8 @@ the selected thread are saved in the window that opened the project.
 | Bookmark or unbookmark the current thread | **⌥⌘B** |
 | Move the current thread up or down among open threads | **⌘⌥⇧[** or **⌘⌥⇧]** |
 | Cycle open threads in this project | **⌘⇧[** or **⌘⇧]** |
+| Previous / next bookmarked thread in this project | **⌘⇧↑** / **⌘⇧↓** |
+| Jump to a bookmarked thread in saved order | **⌥⌘1–9** |
 | Jump to a pending request or unread reply across open projects | **⌘⇧U** |
 | Previous or next turn | **⌘⌥↑** or **⌘⌥↓** |
 | Scroll one screen | **Page Up** or **Page Down** |

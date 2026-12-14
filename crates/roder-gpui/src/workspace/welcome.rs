@@ -148,7 +148,8 @@ impl Workspace {
                     .iter()
                     .find(|p| p.id == project)
                     .map_or(&[][..], |p| self.labels.work(&p.target, &bookmark.key));
-                sidebar::thread_details(d, &title, alert, color, work, c.panel, c)
+                let git = self.git.get(project, thread.checkout.as_deref());
+                sidebar::thread_details(d, &title, alert, color, (work, git), c.panel, c)
             })
             .map(|d| sidebar::with_thread_menu(d, project, bookmark.clone(), cx))
             .on_key_down(cx.listener(move |app, e: &KeyDownEvent, w, cx| {
@@ -279,6 +280,7 @@ mod tests {
     fn recent_keeps_server_order_and_filters_before_limiting_rows() {
         let history =
             ["current", "different", "z", "a", "d", "b", "c", "old"].map(|id| NativeThread {
+                checkout: None,
                 id: id.into(),
                 title: "Shared title".into(),
                 backend: if id == "different" { "pi" } else { "roder" }.into(),

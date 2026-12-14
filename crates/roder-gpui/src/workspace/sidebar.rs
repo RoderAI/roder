@@ -1,4 +1,6 @@
 mod actions;
+mod bookmarks;
+pub(super) use bookmarks::BookmarkJump;
 mod compact;
 mod drag;
 mod layout;

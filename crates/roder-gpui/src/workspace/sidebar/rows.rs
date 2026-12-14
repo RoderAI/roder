@@ -16,23 +16,43 @@ pub(in crate::workspace) fn thread_details(
     title: &str,
     alert: Option<Alert>,
     color: Option<Label>,
-    work: &[WorkLabel],
+    (manual, git): (&[WorkLabel], Option<&git_status::Status>),
     background: Rgba,
     c: ChromeColors,
 ) -> Stateful<Div> {
-    let description = work.iter().fold(description(alert, color), |detail, tag| {
+    let work = WorkLabel::ALL.into_iter().filter(|tag| {
+        manual.contains(tag) || git.is_some_and(|status| status.labels.contains(tag))
+    });
+    let mut description = work.clone().fold(description(alert, color), |detail, tag| {
         Some(match detail {
             Some(text) => format!("{text} · {}", tag.name()),
             None => tag.name().to_owned(),
         })
     });
+    if let Some(status) = git {
+        let detail = description.get_or_insert_default();
+        if !detail.is_empty() {
+            detail.push('\n');
+        }
+        detail.push_str(&status.detail);
+    }
+    if !manual.is_empty() {
+        let names = manual
+            .iter()
+            .map(|tag| tag.name())
+            .collect::<Vec<_>>()
+            .join(", ");
+        description
+            .get_or_insert_default()
+            .push_str(&format!("\nManual: {names}"));
+    }
     let tip = match &description {
         Some(detail) => format!("{title} · {detail}"),
         None => title.to_owned(),
     };
     row.when_some(description, |d, detail| d.aria_description(detail))
         .when_some(color, |d, label| d.child(label.marker(background)))
-        .children(work.iter().map(|tag| tag.badge(background)))
+        .children(work.map(|tag| tag.badge(background)))
         .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into())
 }
 
@@ -155,6 +175,14 @@ impl Workspace {
         let ink = if active { c.selected_ink } else { c.ink };
         let background = if active { c.selected } else { c.panel };
         let color = key.as_ref().and_then(|key| self.thread_color(project, key));
+        let checkout = open
+            .and_then(|t| t.frame.as_ref()?.checkout.as_deref())
+            .or_else(|| recent.as_ref()?.checkout.as_deref());
+        let git = self.git.get(project, checkout);
+        let shortcut = key
+            .as_ref()
+            .and_then(|key| layout.bookmarks.iter().take(9).position(|b| b.key == *key))
+            .map(|i| i + 1);
         let work = key
             .as_ref()
             .map_or(&[][..], |key| self.labels.work(&p.target, key));
@@ -218,7 +246,19 @@ impl Workspace {
                 focused && self.sidebar_cursor.map_or(active, |i| i == index),
                 |d| d.aria_active_descendant().border_1().border_color(ink),
             )
-            .map(|d| thread_details(d, &title, alert, color, work, background, c))
+            .map(|d| {
+                let tip = shortcut
+                    .map(|n| format!("{title} · {}{n}", crate::input::shortcut("⌥⌘", "Ctrl+Alt+")));
+                thread_details(
+                    d,
+                    tip.as_deref().unwrap_or(&title),
+                    alert,
+                    color,
+                    (work, git),
+                    background,
+                    c,
+                )
+            })
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .when(working && !matches!(alert, Some(Alert::Request(_))), |d| {
                 d.child(crate::workspace::activity::Activity(ink))
@@ -239,6 +279,12 @@ impl Workspace {
             let bookmark = Bookmark { key, title };
             let menu_item = bookmark.clone();
             item = with_thread_menu(item, project, bookmark.clone(), cx)
+                .when_some(shortcut, |d, n| {
+                    d.aria_keyshortcuts(format!(
+                        "Shift+F10 {}{n}",
+                        crate::input::shortcut("Meta+Alt+", "Control+Alt+")
+                    ))
+                })
                 .child(
                     button(
                         ("thread-actions", index),

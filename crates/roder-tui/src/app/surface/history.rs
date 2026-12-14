@@ -13,6 +13,7 @@ use crate::app::{AppClient, TuiApp, thread_resume::threads_list};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeThread {
+    pub checkout: Option<std::path::PathBuf>,
     pub id: String,
     pub title: String,
     pub backend: String,
@@ -118,6 +119,7 @@ async fn load(
 }
 
 fn summary(thread: roder_protocol::Thread, backend: &str) -> NativeThread {
+    let checkout = super::checkout(&thread);
     let title = thread
         .name
         .filter(|name| !name.trim().is_empty())
@@ -134,6 +136,7 @@ fn summary(thread: roder_protocol::Thread, backend: &str) -> NativeThread {
         None
     };
     NativeThread {
+        checkout,
         id: thread.id,
         title: title.split_whitespace().collect::<Vec<_>>().join(" "),
         backend: backend.to_owned(),
@@ -158,12 +161,14 @@ mod tests {
         thread.turns = None;
         thread.name = Some("  ".into());
         thread.preview = "First\n  message".into();
+        thread.cwd = std::env::temp_dir().display().to_string();
         thread.updated_at = 123;
         thread.status.active_turn_id = Some("active".into());
         thread.status.active_flags = vec!["approvalRequired".into()];
         assert_eq!(
             summary(thread, "pi"),
             NativeThread {
+                checkout: Some(std::env::temp_dir()),
                 id: "thread-7".into(),
                 title: "First message".into(),
                 backend: "pi".into(),
