@@ -93,16 +93,13 @@ def check_drag(root, win, thread, originals):
     finally:
         close(finder)
 
-def capture_painted(window, output, region=None):
+def capture_painted(window, output, frame):
     """Confirm saturated fixture pixels inside the image, excluding the UI chrome."""
     def painted():
         snap = call("get_window_state", **window, include_accessibility_tree=False,
                     screenshot_out_file=str(output))
         bounds = snap["window_bounds"]
         scale = snap["screenshot_width"] / bounds["width"]
-        frame = region or {"x": bounds["x"]+bounds["width"]*.15,
-                           "y": bounds["y"]+bounds["height"]*.2,
-                           "w": bounds["width"]*.7, "h": bounds["height"]*.6}
         crop = [str(round(n*scale)) for n in (frame["h"], frame["w"],
                 frame["y"]-bounds["y"], frame["x"]-bounds["x"])]
         bmp = output.with_suffix(".bmp")
@@ -118,21 +115,7 @@ def capture_painted(window, output, region=None):
     until(painted, "decoded image pixels in " + output.name)
 
 
-def capture_preview(win, evidence):
+def capture_gallery(win, evidence):
     evidence.mkdir(parents=True, exist_ok=True)
     image = until(lambda: gallery_image(win), "visible inline image")
     capture_painted(win, evidence/"gallery.png", image["frame"])
-    scoped = dict(win, session="flash-stress-preview")
-    state = call("get_window_state", **scoped, tree_format="elements", max_elements=700,
-                 include_screenshot=False)
-    thumb = next(e for e in state["elements"] if e.get("label") == image["label"])
-    call("click", **scoped, element_token=thumb["element_token"])
-    def preview_window():
-        return next((w for w in call("list_windows", pid=win["pid"])["windows"]
-                     if w["title"] == image["label"]), None)
-    preview = until(preview_window, "full-size image viewer")
-    target = {k: preview[k] for k in ("pid", "window_id")}
-    try:
-        capture_painted(target, evidence/"preview.png")
-    finally:
-        close(target)

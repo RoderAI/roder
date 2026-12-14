@@ -503,8 +503,8 @@ also cancels unsaved edits. A disconnected window releases its hold after
 immediately. If Flash loses the save acknowledgement, check the queue and
 conversation before sending again.
 
-Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. Click a thumbnail for a
-full-size window, drag it to the composer to reuse it, or drag it to Finder to
+Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. Click a thumbnail to open the original in your
+system’s default image viewer, drag it to the composer to reuse it, or drag it to Finder to
 copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.
 
@@ -513,8 +513,7 @@ To stress paginated history and image restoration on macOS, run
 The test seeds a temporary thread, checks prefetch, scrubbing and turn jumps,
 drags high-resolution PNGs to and from Finder, kills and reopens Flash, and
 compares the submitted images with the originals. The Finder checks move the
-pointer and activate temporary windows. Pass `--evidence DIR` to save gallery
-and preview screenshots.
+pointer and activate temporary windows. Pass `--evidence DIR` to save a gallery screenshot.
 
 To exercise project selection after replacing a running build, run
 `python3 e2e/gpui_open_folder.py /path/to/roder-flash --replace-copy`.
