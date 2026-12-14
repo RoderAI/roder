@@ -1,3 +1,11 @@
+## 0.9.1 (2026-12-14)
+
+### Fixes
+
+#### Load Flash chart and card instructions on demand
+
+Flash now points to the built-in `flash-a2ui` skill in the Roder system prompt. The agent can read A2UI 1.0 examples when a chart or card is needed. Ordinary turns no longer carry a copy of the format guide.
+
 ## 0.9.0 (2026-12-14)
 
 ### Breaking Changes
