@@ -1,16 +1,13 @@
 use gpui::{prelude::*, *};
 use std::path::{Path, PathBuf};
 
-struct Picture {
-    path: PathBuf,
-    dragging: bool,
-}
+struct DragImage(PathBuf);
 
-impl Render for Picture {
+impl Render for DragImage {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        img(self.path.clone())
-            .size_full()
-            .when(self.dragging, |image| image.w(px(96.)).h(px(72.)))
+        img(self.0.clone())
+            .w(px(96.))
+            .h(px(72.))
             .object_fit(ObjectFit::Contain)
     }
 }
@@ -31,10 +28,7 @@ pub fn thumbnail(id: impl Into<ElementId>, path: PathBuf, height: f32) -> Statef
         .flex_none()
         .cursor_pointer()
         .on_drag(path.clone(), |path, _, _, cx| {
-            cx.new(|_| Picture {
-                path: path.clone(),
-                dragging: true,
-            })
+            cx.new(|_| DragImage(path.clone()))
         })
         .external_drag_payload(|path: &PathBuf, _, _| {
             Some(ExternalDragPayload::Files(FileDragPaths::new([(
@@ -42,7 +36,7 @@ pub fn thumbnail(id: impl Into<ElementId>, path: PathBuf, height: f32) -> Statef
                 false,
             )])))
         })
-        .on_click(move |_, _, cx| open(preview.clone(), cx))
+        .on_click(move |_, window, cx| open(&preview, window, cx))
         .child(
             img(crate::thumbnails::source(path))
                 .size_full()
@@ -50,30 +44,45 @@ pub fn thumbnail(id: impl Into<ElementId>, path: PathBuf, height: f32) -> Statef
         )
 }
 
-pub(crate) fn open(path: PathBuf, cx: &mut App) {
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let bounds = Bounds::centered(None, size(px(800.), px(600.)), cx);
-    cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some(name.into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-        |_, cx| {
-            cx.new(|_| Picture {
-                path,
-                dragging: false,
-            })
-        },
-    )
-    .detach_and_log_err(cx);
+fn image_url(path: &Path) -> Option<url::Url> {
+    // The OS chooses a handler by file type. Check the resolved file, not
+    // the thumbnail's caption or a symlink's extension.
+    let file = path.canonicalize().ok()?;
+    let extension = file.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(
+        extension.as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "bmp"
+            | "tif"
+            | "tiff"
+            | "avif"
+            | "heic"
+            | "heif"
+            | "svg"
+            | "ico"
+    ) || !file.is_file()
+    {
+        return None;
+    }
+    url::Url::from_file_path(file).ok()
+}
+
+pub(crate) fn open(path: &Path, window: &mut Window, cx: &mut App) {
+    if let Some(url) = image_url(path) {
+        cx.open_url(url.as_str());
+    } else {
+        drop(window.prompt(
+            PromptLevel::Warning,
+            "Could not open image",
+            Some("The original image is missing or its file type is unsupported."),
+            &[PromptButton::ok("OK")],
+            cx,
+        ));
+    }
 }
 
 fn gallery_columns(count: usize, width: Pixels) -> usize {
@@ -272,8 +281,25 @@ pub(crate) fn gallery(
 
 #[cfg(test)]
 mod tests {
-    use super::{caption, gallery_columns, gallery_size, split_labels};
+    use super::{caption, gallery_columns, gallery_size, image_url, split_labels};
     use gpui::px;
+
+    #[test]
+    fn native_viewer_receives_the_original_local_path() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("chat #1 100%.PNG");
+        assert!(image_url(&file).is_none());
+        std::fs::write(&file, []).unwrap();
+        let url = image_url(&file).unwrap();
+        assert_eq!(url.scheme(), "file");
+        assert_eq!(
+            url.to_file_path().unwrap().canonicalize().unwrap(),
+            file.canonicalize().unwrap()
+        );
+        let other = root.path().join("chat.png.command");
+        std::fs::write(&other, []).unwrap();
+        assert!(image_url(&other).is_none());
+    }
 
     #[test]
     fn gallery_labels_replace_only_complete_image_suffixes() {
