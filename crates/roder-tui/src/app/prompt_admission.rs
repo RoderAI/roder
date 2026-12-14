@@ -233,7 +233,7 @@ impl<C: AppClient> TuiApp<C> {
             model: None,
             reasoning: None,
             service_tier: None,
-            developer_context: None,
+            developer_context: self.surface_context.map(str::to_owned),
             mcp_auth_token: None,
             policy_mode: Some(self.policy_mode),
             task_ledger_required: false,

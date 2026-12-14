@@ -92,3 +92,16 @@ fn headings_are_scaled_and_quotes_rules_and_fences_are_distinct() {
     assert_eq!(blocks[3].quote_depth, 0);
     assert!(matches!(blocks[4].kind, Kind::Heading(HeadingLevel::H3)));
 }
+
+#[test]
+fn flash_prompt_example_decodes_as_a_native_bar_chart() {
+    let blocks = parse(include_str!("../a2ui.md"), rgb(0));
+    let chart = blocks
+        .iter()
+        .find(|block| matches!(&block.kind, Kind::Code(language) if language == "a2ui"))
+        .unwrap();
+    let doc = roder_a2ui::Document::from_json(&chart.text).unwrap();
+    let props = doc.surface("latency").unwrap().props("root", "").unwrap();
+    assert_eq!(props["chartType"], "bar");
+    assert_eq!(props["data"][0]["ms"], 42);
+}

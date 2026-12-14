@@ -230,6 +230,7 @@ impl Workspace {
         let id = self.next_id;
         self.next_id += 1;
         let (mut surface, port) = NativeSurface::new();
+        surface.developer_context = Some(include_str!("a2ui.md"));
         let project = self.project_mut(project_id);
         let host = match &project.target {
             Target::Local(folder) => {
