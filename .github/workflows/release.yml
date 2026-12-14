@@ -386,12 +386,14 @@ jobs:
       - name: Install Linux build and desktop test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip x11-utils weston openbox imagemagick dbus-x11
+          sudo apt-get install -y clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip x11-utils desktop-file-utils weston openbox imagemagick dbus-x11
       - run: cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
       - *flash-cli-archives
       - *flash-mac-components
       - *flash-extract
       - name: Package Flash and test the extracted application
+        env:
+          FLASH_VERSION: ${{ needs.release.outputs.flash_version }}
         run: |
           python3 scripts/package-gpui.py "target/${{ matrix.target }}/release/roder-gpui" Roder-Flash --linux \
             --server macos-aarch64=components/aarch64-apple-darwin \
@@ -401,9 +403,15 @@ jobs:
           archive="Roder-Flash-${{ matrix.target }}.tar.gz"
           tar -czf "$archive" Roder-Flash
           tar -xzf "$archive" -C "$RUNNER_TEMP"
-          xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- bash -c '
+          scripts/package-flash-deb.sh Roder-Flash "$FLASH_VERSION"
+          sudo apt-get install -y "./roder-flash_${FLASH_VERSION}_$(dpkg --print-architecture).deb"
+          desktop-file-validate /usr/share/applications/sh.roder.workspace.desktop
+          cmp "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" /usr/bin/roder-gpui
+          diff -qr "$RUNNER_TEMP/Roder-Flash/Resources" /usr/lib/roder-flash/Resources
+          xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- bash <<'TEST'
             openbox &
-            python3 e2e/gpui_linux.py "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" screenshots --wayland --cli "components/${{ matrix.target }}"'
+            python3 e2e/gpui_linux.py "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" screenshots --wayland --cli "components/${{ matrix.target }}"
+          TEST
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -412,7 +420,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux-flash-${{ matrix.target }}
-          path: Roder-Flash-*.tar.gz
+          path: |
+            Roder-Flash-*.tar.gz
+            roder-flash_*.deb
           if-no-files-found: error
 
   upload-linux-flash:
@@ -435,7 +445,7 @@ jobs:
           tag="roder-gpui/v$FLASH_VERSION"
           test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
           assets="$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
-          for archive in Roder-Flash-*.tar.gz; do
+          for archive in Roder-Flash-*.tar.gz roder-flash_*.deb; do
             if ! grep -Fxq "$archive" <<< "$assets"; then
               gh release upload "$tag" "$archive"
             fi

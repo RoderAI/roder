@@ -65,6 +65,8 @@ For repeated local installs, use `make install-fast`. It installs to the same
 location but uses a separate incremental build with less optimization. The
 first build populates its own cache. Use `make install` for a release build.
 
+On Ubuntu 24.04+ or Debian 13+, [download the Flash .deb](https://roder.sh/flash/#linux) for your CPU. In the download folder, run `sudo apt install ./roder-flash_*_$(dpkg --print-architecture).deb` and open **Roder Flash** from the app menu.
+
 On Linux, run `make flash` to build the native workspace and CLI. Launch
 `target/debug/roder flash` in an X11 or Wayland session. See the [Linux setup](crates/roder-gpui/README.md#linux).
 
