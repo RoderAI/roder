@@ -1,3 +1,9 @@
+## 0.7.21 (2026-12-14)
+
+### Features
+
+- Run Roder inside ComputeSDK sandboxes and attach Flash over the private RPC stream. Manage sandbox lifecycles through MCP and use the remote workspace for agent work.
+
 ## 0.7.20 (2026-12-14)
 
 ### Features

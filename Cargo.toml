@@ -101,7 +101,7 @@ zstd = "0.13"
 roder-api = { path = "crates/roder-api", version = "0.5.8" }
 roder-api-transcript = { path = "crates/roder-api-transcript", version = "0.1.0" }
 roder-automations = { path = "crates/roder-automations", version = "0.3.0" }
-roder-app-client = { path = "crates/roder-app-client", version = "0.2.0" }
+roder-app-client = { path = "crates/roder-app-client", version = "0.2.1" }
 roder-app-server = { path = "crates/roder-app-server", version = "0.9.0" }
 roder-codex-auth = { path = "crates/roder-codex-auth", version = "0.2.2" }
 roder-commands = { path = "crates/roder-commands", version = "0.3.1" }
@@ -188,7 +188,7 @@ roder-evals = { path = "crates/roder-evals", version = "0.5.1" }
 roder-protocol = { path = "crates/roder-protocol", version = "0.6.2" }
 roder-sandbox = { path = "crates/roder-sandbox", version = "0.3.0" }
 roder-search = { path = "crates/roder-search", version = "0.1.2" }
-roder-skills = { path = "crates/roder-skills", version = "0.3.2" }
+roder-skills = { path = "crates/roder-skills", version = "0.3.3" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
 roder-tools = { path = "crates/roder-tools", version = "0.4.0" }
