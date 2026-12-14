@@ -40,6 +40,7 @@ pub(super) fn transcript(
                     return div().into_any_element();
                 };
                 let m = &frame.messages[i];
+                let (body, names) = crate::images::message_parts(m);
                 let s = frame.as_ref();
                 let user = m.role == "You";
                 let inset_x = px(if user { 16. } else { 12. });
@@ -85,22 +86,22 @@ pub(super) fn transcript(
                                 cx,
                             )
                             .into_any_element()
+                        } else if body.is_empty() {
+                            div().hidden().h_0().into_any_element()
                         } else {
-                            let text = StyledText::new(m.text.clone()).with_highlights(
-                                row_state
-                                    .selection
-                                    .highlights((i, 0), &m.text, vec![], accent),
+                            let text = StyledText::new(body.to_owned()).with_highlights(
+                                row_state.selection.highlights((i, 0), body, vec![], accent),
                             );
                             crate::selection::selectable(
                                 div(),
                                 (i, 0),
-                                m.text.len(),
+                                body.len(),
                                 text.layout().clone(),
                                 cx,
                             )
                             .id(("message", i))
                             .role(Role::Label)
-                            .aria_label(m.text.clone())
+                            .aria_label(body.to_owned())
                             .child(text)
                             .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
                             .into_any_element()
@@ -116,7 +117,7 @@ pub(super) fn transcript(
                 };
                 let bubble = row.when(!m.images.is_empty(), |row| {
                     row.child(crate::images::gallery(
-                        &m.images,
+                        (&m.images, &names),
                         i,
                         row_width - inset_x * 2.,
                         colors,

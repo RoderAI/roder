@@ -23,8 +23,25 @@ const INTERRUPTED: &str = "Delivery interrupted — check the thread before rese
 
 struct State {
     store: Store,
-    delivered: VecDeque<(String, String, String)>,
+    delivered: VecDeque<Delivery>,
     edits: HashMap<String, Edit>,
+}
+
+struct Delivery {
+    thread: String,
+    turn: String,
+    display: String,
+    images: Vec<String>,
+}
+
+fn embedded_images(input: &Value) -> impl Iterator<Item = &str> {
+    input
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|part| part["type"] == "image")
+        .filter_map(|part| part["imageUrl"].as_str())
+        .filter(|url| url.starts_with("data:image/"))
 }
 
 // Only the original prompt is durable until Save succeeds. A window renews
@@ -38,6 +55,29 @@ struct Edit {
 }
 
 impl State {
+    fn record_delivery(&mut self, thread: &str, turn: &str, entry: store::Entry) {
+        self.delivered.push_back(Delivery {
+            thread: thread.into(),
+            turn: turn.into(),
+            display: entry.display,
+            images: embedded_images(&entry.input).map(str::to_owned).collect(),
+        });
+        if self.delivered.len() > 256 {
+            self.delivered.pop_front();
+        }
+        // Multiple windows can read a receipt. Bound retained image data
+        // independently of the small text receipts, newest deliveries first.
+        let mut remaining = 32 * 1024 * 1024;
+        for delivery in self.delivered.iter_mut().rev() {
+            let bytes = delivery.images.iter().map(String::len).sum::<usize>();
+            if bytes > remaining {
+                delivery.images.clear();
+            } else {
+                remaining -= bytes;
+            }
+        }
+    }
+
     fn editing(&mut self, thread: &str) -> Option<&mut Edit> {
         if self
             .edits
@@ -166,12 +206,7 @@ impl Queue {
             Ok(receipt) => {
                 state.store.remove(thread, entry.id)?;
                 if let Some(turn) = receipt["turnId"].as_str() {
-                    state
-                        .delivered
-                        .push_back((thread.into(), turn.into(), entry.display));
-                    if state.delivered.len() > 256 {
-                        state.delivered.pop_front();
-                    }
+                    state.record_delivery(thread, turn, entry);
                 }
             }
             Err(err) => {
@@ -240,8 +275,8 @@ impl Queue {
                         .delivered
                         .iter()
                         .rev()
-                        .find(|(t, id, _)| t == thread && id == turn)
-                        .map(|(_, _, display)| display)
+                        .find(|d| d.thread == thread && d.turn == turn)
+                        .map(|d| (&d.display, &d.images))
                 ));
             }
             Some("add") => {
@@ -261,14 +296,7 @@ impl Queue {
                 for (id, _) in state.store.rows(thread)? {
                     if ids.contains(&id) {
                         let input = state.store.prompt(thread, id)?.input;
-                        if let Some(url) = input
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter(|part| part["type"] == "image")
-                            .filter_map(|part| part["imageUrl"].as_str())
-                            .find(|url| url.starts_with("data:image/"))
-                        {
+                        if let Some(url) = embedded_images(&input).next() {
                             previews.push((id, url.to_owned()));
                         }
                     }

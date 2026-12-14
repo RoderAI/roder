@@ -185,8 +185,14 @@ impl<C: AppClient> TuiApp<C> {
             } else {
                 self.timeline.push_user(prompt.display.clone());
             }
-            self.timeline
-                .attach_images_to_last_item(prompt.preview_paths.iter().cloned());
+            if prompt.preview_paths.len() < prompt.images.len() {
+                self.timeline.attach_embedded_images(
+                    prompt.images.iter().map(|image| image.image_url.clone()),
+                );
+            } else {
+                self.timeline
+                    .attach_images_to_last_item(prompt.preview_paths.iter().cloned());
+            }
             self.thread_message_count = self.thread_message_count.saturating_add(1);
             if self.thread_title.is_none() {
                 self.thread_title = Some(truncate(&prompt.display, 72));
