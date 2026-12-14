@@ -1,6 +1,6 @@
 //! Logical pixels. Keep type independent of row heights and pointer targets.
 pub(crate) const BODY: f32 = 13.5;
-pub(crate) const BODY_LINE: f32 = 19.;
+pub(crate) const BODY_LINE: f32 = 21.;
 pub(crate) const CODE: f32 = 12.;
 pub(crate) const CODE_LINE: f32 = 18.;
 

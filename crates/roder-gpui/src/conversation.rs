@@ -221,8 +221,24 @@ pub(crate) fn conversation(
     }
     let reveal = composer_motion::Reveal::for_pane(&viewport, window, cx);
     if viewport.active || reveal.amount > 0. {
+        let drop_ink = if s.custom_theme() {
+            theme::readable_ink(colors.selected, accent, accent)
+        } else {
+            rgb(0x87bfff)
+        };
+        // Paint only the existing outline and surface so hovering never moves the draft.
+        let highlight = move |d: StyleRefinement| {
+            d.border_color(drop_ink)
+                .bg(colors.selected.blend(drop_ink.opacity(0.12)))
+                .shadow(vec![
+                    BoxShadow::new(px(0.), px(0.), drop_ink.opacity(0.35).into())
+                        .spread_radius(px(2.)),
+                ])
+        };
         let mut input = div()
             .id("composer")
+            .drag_over::<ExternalPaths>(move |d, _, _, _| highlight(d))
+            .drag_over::<std::path::PathBuf>(move |d, _, _, _| highlight(d))
             .on_drop(cx.listener(move |app, path: &std::path::PathBuf, _, _| {
                 app.send_to(tab, NativeInput::AttachFiles(vec![path.clone()]));
             }))
