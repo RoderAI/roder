@@ -1,7 +1,9 @@
 """Check a portable Flash archive on a Windows desktop with an isolated project."""
+import argparse
 import ctypes
 from ctypes import wintypes
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -68,7 +70,7 @@ assert not kernel.GetConsoleWindow(), "Flash allocated a console window"
 """, str(pid)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
-def check(root):
+def check(root, codex_desktop):
     exe = root / "Roder-Flash/bin/roder-flash.exe"
     version = tomllib.loads(Path("crates/roder-gpui/Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
     assert subprocess.check_output([exe, "--version"], cwd=root).strip() == f"roder-flash {version}".encode()
@@ -80,9 +82,15 @@ def check(root):
     project.mkdir()
     config = root / "config"
     log = root / "client.log"
+    args = [exe, project, "--config-dir", config]
+    env = os.environ.copy()
+    if codex_desktop:
+        # Explorer doesn't inherit Codex Desktop's additions to PATH.
+        env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
+    else:
+        args.extend(["--model", "roder/mock/mock"])
     with log.open("wb") as stderr:
-        app = subprocess.Popen([exe, project, "--config-dir", config, "--model", "roder/mock/mock"],
-                               cwd=root, stdout=subprocess.DEVNULL, stderr=stderr)
+        app = subprocess.Popen(args, env=env, cwd=root, stdout=subprocess.DEVNULL, stderr=stderr)
     try:
         for _ in range(120):
             if app.poll() is not None:
@@ -90,7 +98,12 @@ def check(root):
             window = workspace_window(app.pid)
             session = next(config.glob("desktop/*/tabs.json"), None)
             if window and session and json.loads(session.read_bytes())["tabs"]:
-                exercise_composer(window, session, config)
+                if codex_desktop:
+                    tab = json.loads(session.read_bytes())["tabs"][0]
+                    assert tab["backend"] == "codex" and tab["thread"], tab["backend"]
+                    print("Flash opened a Codex thread without a CLI on PATH")
+                else:
+                    exercise_composer(window, session, config)
                 if hasattr(ctypes.windll.kernel32, "AllocConsoleWithOptions"):
                     check_console(app.pid)
                     endpoint = next(config.glob("desktop/*/*/endpoint.json"))
@@ -115,7 +128,12 @@ def check(root):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive")
+    parser.add_argument("--codex-desktop", action="store_true",
+                        help="Open a thread with an already signed-in Codex Desktop installation without sending a prompt")
+    options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        with zipfile.ZipFile(sys.argv[1]) as archive:
+        with zipfile.ZipFile(options.archive) as archive:
             archive.extractall(tmp)
-        check(Path(tmp))
+        check(Path(tmp), options.codex_desktop)
