@@ -51,6 +51,7 @@ where
     pub(in crate::app) startup_events: Option<C::EventReceiver>,
     pub(in crate::app) thread_id: String,
     pub(in crate::app) project: ProjectRoot,
+    pub(in crate::app) thread_checkout: Option<PathBuf>,
     /// Workspace/root the TUI created at startup. Sent with `skills/list` so the
     /// server resolves the full workspace skill registry (not just the global
     /// snapshot, which only holds built-ins until a turn runs).

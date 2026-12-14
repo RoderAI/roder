@@ -46,7 +46,19 @@ pub enum NativeAttention {
     Question,
 }
 
+pub(super) fn checkout(thread: &roder_protocol::Thread) -> Option<PathBuf> {
+    if thread.runner.is_some() {
+        return None;
+    }
+    let path = thread
+        .workspace_fork
+        .as_ref()
+        .map_or_else(|| PathBuf::from(&thread.cwd), |fork| fork.workspace.clone());
+    path.is_absolute().then_some(path)
+}
+
 pub struct NativeViewState {
+    pub checkout: Option<PathBuf>,
     pub branch: Option<String>,
     pub remote_workspace: Option<String>,
     pub location: NativeTabLocation,
@@ -262,6 +274,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
         let history = (self.focused_thread_id() == self.thread_id).then_some(&self.resume_history);
         let (messages, prepended_rows) = self.timeline.native_frame(self.theme);
         NativeViewState {
+            checkout: self.thread_checkout.clone(),
             branch: None,
             remote_workspace: self.project.ssh_path().map(str::to_owned),
             location: if let Some(roadmap) = &self.roadmap_mode {

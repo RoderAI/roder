@@ -246,6 +246,7 @@ where
         } else {
             initial_model.clone()
         };
+        let checkout = surface::checkout(&started.thread);
         let image_origin = if project.ssh_path().is_some() {
             media::ImageOrigin::Ssh
         } else {
@@ -270,6 +271,7 @@ where
         app.native_models
             .set_route(started.thread.selection_mode.as_ref());
         app.timeline.set_image_origin(image_origin);
+        app.thread_checkout = checkout;
         app.workspace_id = Some(skills_workspace_id);
         app.root_id = Some(skills_root_id);
 

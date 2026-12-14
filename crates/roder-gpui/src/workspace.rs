@@ -4,6 +4,7 @@ mod disclosures;
 mod effort;
 mod files;
 mod fps;
+mod git_status;
 mod keyboard;
 mod labels;
 mod panes;
@@ -68,6 +69,7 @@ pub struct Workspace {
     projects: Vec<Project>,
     bookmarks: Vec<Target>,
     labels: labels::Labels,
+    git: git_status::Monitor,
     closed: Vec<SavedTab>,
     drafts: Vec<SavedTab>,
     open_sidebars: Vec<Target>,
@@ -167,6 +169,7 @@ impl Workspace {
             thread_layouts: sidebar::Layouts::load(&dir),
             pending_threads: Default::default(),
             labels: labels::Labels::default(),
+            git: Default::default(),
             tabs: Vec::new(),
             active: 0,
             resizing: None,

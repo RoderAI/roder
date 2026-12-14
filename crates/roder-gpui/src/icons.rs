@@ -29,6 +29,8 @@ pub(crate) enum Icon {
     Close,
     Folder,
     Branch,
+    Unmerged,
+    ModifiedFile,
     Conversation,
     Sandbox,
     Terminal,
@@ -127,6 +129,12 @@ impl Icon {
             Self::Branch => line!(
                 "M6 3V15M6 21a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9C18 15 9 11 7 15"
             ),
+            Self::Unmerged => line!(
+                "M6 8V16M6 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5M18 16V10Q18 5 13 5H11M14 2L11 5L14 8M18 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5"
+            ),
+            Self::ModifiedFile => {
+                line!("M11 21H5V3H14L19 8V10M14 3V8H19M13 18L19 12L22 15L16 21H13Z")
+            }
             Self::Conversation => {
                 line!("M8 18L3.5 21V7Q3.5 4 7 4H17Q20.5 4 20.5 7V15Q20.5 18 17 18Z")
             }

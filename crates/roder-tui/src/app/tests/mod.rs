@@ -37,6 +37,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
     let theme = Theme::for_dark_background(true);
     TuiApp {
         project: Default::default(),
+        thread_checkout: None,
         client,
         startup_events: None,
         thread_id: "thread-test".to_string(),

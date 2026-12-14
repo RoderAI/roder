@@ -88,8 +88,8 @@ impl WorkLabel {
         use crate::icons::Icon;
         match self {
             Self::Worktree => Icon::Branch,
-            Self::Unmerged => Icon::Fork,
-            Self::Unstaged => Icon::Pencil,
+            Self::Unmerged => Icon::Unmerged,
+            Self::Unstaged => Icon::ModifiedFile,
         }
     }
 

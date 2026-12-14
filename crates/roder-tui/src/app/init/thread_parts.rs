@@ -107,6 +107,7 @@ impl<C: AppClient> TuiApp<C> {
             client,
             startup_events: None,
             thread_id,
+            thread_checkout: None,
             project,
             workspace_id: None,
             root_id: None,
