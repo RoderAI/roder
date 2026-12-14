@@ -1,3 +1,11 @@
+## 0.3.5 (2026-12-14)
+
+### Fixes
+
+#### Trim production dependencies
+
+Move dependencies used by tests to dev-dependencies and drop the unused `async-stream` dependency from `roder-http-kit`.
+
 ## 0.3.4 (2026-12-14)
 
 ### Fixes
