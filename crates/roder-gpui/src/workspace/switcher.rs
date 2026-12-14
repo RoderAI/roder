@@ -162,7 +162,7 @@ impl Workspace {
         }
         let q = s.query.trim().to_lowercase();
         if let Page::SshProgress(_, label) = &s.page {
-            return vec![(Choice::Status, label.clone(), "SSH".into())];
+            return vec![(Choice::Status, label.clone(), "Git clone".into())];
         }
         if matches!(s.page, Page::Sandboxes) {
             return s.provider_rows(&q);

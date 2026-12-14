@@ -21,7 +21,7 @@ impl Workspace {
                 "ComputeSDK › API key · Copy your key, then choose an action"
             }
             Page::Compute(_) => "Sandboxes › ComputeSDK · Search sandboxes and actions",
-            Page::SshProgress(..) => "Sandboxes › SSH · Project setup",
+            Page::SshProgress(..) => "Sandboxes › Project setup",
             Page::SetupSsh => "Clone current GitHub project · SSH alias or user@host",
             Page::Ssh => "SSH alias or ssh://user@host/path",
             Page::Bookmarks => "Search bookmarked projects",
