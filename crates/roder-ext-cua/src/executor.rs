@@ -304,6 +304,17 @@ impl CuaTool {
                 "Cua 0.34 typing requires a single-window application; use cua_set_value for an exact editable"
             );
         }
+        // Filter before recording the observation. The two pinned drivers
+        // don't share a title filter, so don't forward this argument.
+        let window_query = if self.name == "list_windows" {
+            arguments
+                .as_object_mut()
+                .unwrap()
+                .remove("query")
+                .and_then(|value| value.as_str().map(str::to_lowercase))
+        } else {
+            None
+        };
         match self
             .shared
             .transport
@@ -312,6 +323,17 @@ impl CuaTool {
         {
             Ok(mut reply) => {
                 failed |= reply.is_error;
+                if let Some(query) = window_query
+                    && let Some(windows) = reply.observation["windows"].as_array_mut()
+                {
+                    windows.retain(|window| {
+                        ["app_name", "title"].iter().any(|key| {
+                            window[*key]
+                                .as_str()
+                                .is_some_and(|s| s.to_lowercase().contains(&query))
+                        })
+                    });
+                }
                 if !is_input(self.name)
                     && matches!(self.name, "get_window_state" | "get_desktop_state")
                     && !reply.is_error

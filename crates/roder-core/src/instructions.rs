@@ -1,3 +1,5 @@
+pub(crate) mod desktop;
+
 use roder_api::inference::{
     InstructionBundle, ModelHarnessProfile, ModelInstructionOverlay, RuntimeProfile,
 };

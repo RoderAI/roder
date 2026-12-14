@@ -72,12 +72,33 @@ mod embedded {
         registry
     });
 
+    fn permission_notice(status: platform_macos::permissions::PermissionsStatus) -> Option<String> {
+        let missing = match (status.accessibility, status.screen_recording) {
+            (true, true) => return None,
+            (false, false) => "Accessibility and Screen Recording",
+            (true, false) => "Screen Recording",
+            (false, true) => "Accessibility",
+        };
+        Some(format!(
+            "Built-in CUA is missing {missing}. Window titles or controls may be unavailable. \
+             Ask the user to grant access to the Roder host shown in macOS System Settings > \
+             Privacy & Security, then restart the host and project daemon. \
+             A standalone Cua Driver grant does not apply."
+        ))
+    }
+
     pub(super) async fn dispatch(
         lease: Arc<LocalDesktopLease>,
         tool: &str,
         mut arguments: Value,
         timeout_ms: u64,
     ) -> anyhow::Result<DriverReply> {
+        let discovery = tool == "list_windows";
+        if matches!(tool, "get_window_state" | "get_desktop_state")
+            && let Some(notice) = permission_notice(platform_macos::permissions::current_status())
+        {
+            anyhow::bail!("{notice}");
+        }
         if tool == "get_window_state" {
             arguments["tree_format"] = "elements".into();
         }
@@ -105,7 +126,13 @@ mod embedded {
             )
         })?
         .map_err(|_| anyhow::anyhow!("Cua local worker stopped; observe before another action"))?;
-        normalize(reply)
+        let mut reply = normalize(reply)?;
+        if discovery
+            && let Some(notice) = permission_notice(platform_macos::permissions::current_status())
+        {
+            reply.observation["permission_notice"] = notice.into();
+        }
+        Ok(reply)
     }
 
     fn normalize(reply: ToolResult) -> anyhow::Result<DriverReply> {
@@ -138,6 +165,22 @@ mod embedded {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn local_notice_names_only_missing_grants() {
+            for accessibility in [true, false] {
+                for screen_recording in [true, false] {
+                    let status = platform_macos::permissions::PermissionsStatus {
+                        accessibility,
+                        screen_recording,
+                    };
+                    let notice = permission_notice(status).unwrap_or_default();
+                    assert_eq!(notice.is_empty(), status.all_granted());
+                    assert_eq!(notice.contains("Accessibility"), !accessibility);
+                    assert_eq!(notice.contains("Screen Recording"), !screen_recording);
+                }
+            }
+        }
 
         #[tokio::test]
         async fn embedded_registry_supports_roder_tools() {
