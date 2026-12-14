@@ -62,7 +62,7 @@ pub fn field(
     let handle = scroll.handle.clone();
     let queued = viewport.queue_height(state.queued.len());
     let attachments = px(state.attachments.len() as f32 * 48.).min(viewport.attachment_limit());
-    let height = viewport.height;
+    let height = viewport.height - px(if state.goal.is_some() { 32. } else { 0. });
     let minimum = px(if viewport.short() {
         typography::PRIMARY_LINE
     } else {

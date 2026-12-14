@@ -21,6 +21,8 @@ mod native_panel;
 mod native_roadmap;
 mod surface;
 pub use native_panel::{NativeOption, NativePanel};
+pub use plan_panel::{PlanItem, PlanStatus};
+pub use roder_protocol::{ThreadGoal as NativeGoal, ThreadGoalStatus as NativeGoalStatus};
 pub use surface::{
     NativeAttention, NativeCompletedReply, NativeDictation, NativeInput, NativeMessage,
     NativePalette, NativePrompt, NativeQueueAction, NativeSurface, NativeTabLocation, NativeThread,

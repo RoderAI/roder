@@ -35,6 +35,14 @@ async fn editing_paused_goal_preserves_status_and_budget() {
     assert_eq!(goal.objective, "Revised work");
     assert_eq!(goal.status, ThreadGoalStatus::Paused);
     assert_eq!(goal.token_budget, Some(100));
+    let native = app.native_view_state().goal.unwrap();
+    assert_eq!(native.objective, "Revised work");
+    assert_eq!(native.status, ThreadGoalStatus::Paused);
+    app.current_goal.as_mut().unwrap().thread_id = "other-thread".into();
+    assert!(app.native_view_state().goal.is_none());
+    app.current_goal = Some(native);
+    app.run_goal_slash_command("clear").await;
+    assert!(app.native_view_state().goal.is_none());
 }
 
 #[tokio::test]

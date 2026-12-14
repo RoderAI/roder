@@ -59,6 +59,13 @@ impl AppClient for HistoryClient {
         let params = request.params.unwrap();
         response.result = match request.method.as_str() {
             "thread/state" => Some(serde_json::json!({"mode":"default"})),
+            "thread/goal/get" => {
+                assert_eq!(params["threadId"], self.latest.id);
+                Some(serde_json::json!({"goal":{
+                    "threadId":self.latest.id,"objective":"Resume this project","status":"paused",
+                    "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"
+                }}))
+            }
             "thread/resume" => {
                 assert_eq!(params["limit"], RESUME_VISIBLE_TAIL_ITEMS);
                 if let Some(error) = self.reported_error.clone() {
@@ -165,7 +172,12 @@ async fn native_history_retry_and_overlap_release_the_gate_without_new_rows() {
     assert!(failed.history_revision > initial.history_revision);
     assert_eq!(
         app.client.methods(),
-        ["thread/resume", "thread/state", "thread/history/read"]
+        [
+            "thread/resume",
+            "thread/goal/get",
+            "thread/state",
+            "thread/history/read"
+        ]
     );
     app.client.older = latest;
     app.handle_native_command(request(), &mut host).await;
@@ -293,7 +305,14 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
     )));
     let mut app = test_app_with_client(client.clone(), server);
     app.load_thread(id.to_string()).await;
-    assert_eq!(client.methods(), ["thread/resume", "thread/state"]);
+    assert_eq!(
+        client.methods(),
+        ["thread/resume", "thread/goal/get", "thread/state"]
+    );
+    assert_eq!(
+        app.native_view_state().goal.unwrap().objective,
+        "Resume this project"
+    );
     assert_eq!(app.thread_message_count, 100);
     assert_eq!(app.active_turn_id.as_deref(), Some("live-turn"));
     assert!(app.resume_history.older_items.is_empty());
@@ -316,7 +335,12 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
 
     assert_eq!(
         client.methods(),
-        ["thread/resume", "thread/state", "thread/history/read"]
+        [
+            "thread/resume",
+            "thread/goal/get",
+            "thread/state",
+            "thread/history/read"
+        ]
     );
     assert!(
         app.timeline.scroll_offset() > 0,

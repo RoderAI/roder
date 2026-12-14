@@ -76,8 +76,8 @@ pub struct NativeViewState {
     pub suggestions: Vec<String>,
     /// Selection in the visible mention or slash-command list.
     pub selected_suggestion: usize,
-    pub plan_steps: Vec<String>,
-    pub plan_count: usize,
+    pub plan_steps: Vec<super::PlanItem>,
+    pub plan_expanded: bool,
     pub widgets: Vec<String>,
     pub queued: Vec<(u64, String)>,
     pub queue_edit: Option<u64>,
@@ -95,7 +95,7 @@ pub struct NativeViewState {
     /// Insertion text and a two-line label (name, then detail).
     pub mentions: Vec<(String, String)>,
     pub dictation: NativeDictation,
-    pub goal: Option<String>,
+    pub goal: Option<super::NativeGoal>,
     pub team: Vec<(String, String, bool)>,
     pub events: Vec<String>,
     pub panel: Option<super::native_panel::NativePanel>,
@@ -305,8 +305,8 @@ impl<C: super::AppClient> super::TuiApp<C> {
                 Vec::new()
             },
             selected_suggestion,
-            plan_steps: self.plan_panel.native_steps(),
-            plan_count: self.plan_panel.len(),
+            plan_steps: self.plan_panel.native_steps().to_vec(),
+            plan_expanded: self.plan_panel.is_visible(),
             widgets: self
                 .backend_ui
                 .native_widgets()
@@ -336,12 +336,11 @@ impl<C: super::AppClient> super::TuiApp<C> {
             history_loading: history.is_some_and(|history| history.pending.is_some()),
             history_error: history.and_then(|history| history.error.clone()),
             history_revision: self.resume_history.revision,
-            goal: self.current_goal.as_ref().map(|g| {
-                format!(
-                    "{:?} goal · {} · {} tokens used",
-                    g.status, g.objective, g.tokens_used
-                )
-            }),
+            goal: self
+                .current_goal
+                .as_ref()
+                .filter(|goal| goal.thread_id == self.focused_thread_id())
+                .cloned(),
             mentions,
             events: if self.show_event_log {
                 self.events.clone()

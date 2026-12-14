@@ -238,6 +238,11 @@ Closing the last thread also closes its project. Closing the last project
 keeps its threads for the next launch. Use **Queue** to run a follow-up after
 the current turn or **Steer now** (**⌘Return** on Mac) to send it into the current turn.
 
+The **Plan** header shows how many steps are complete. Click it or press
+**Ctrl+T** to collapse the checklist and keep the current step in view.
+Set a thread objective with `/goal`. It stays pinned above the draft; hover
+over it for the full text, usage and available commands. `/goal clear` removes it.
+
 **⌘K** or **Ctrl+K** searches open projects, bookmarks, threads, commands and remote hosts.
 **Ctrl+Shift+K** opens the thread commands.
 Type **theme** and choose **Change theme**. Search by name or use the arrow
