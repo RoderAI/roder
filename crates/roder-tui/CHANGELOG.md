@@ -1,3 +1,27 @@
+## 0.5.0 (2026-12-14)
+
+### Breaking Changes
+
+#### Reduce memory and background activity in Roder Flash
+
+Flash and its persistent daemon share event payloads across readers and reserve less memory for idle threads. Idle tabs wake on input and server activity. Streaming still saves every event, while the searchable history index catches up in batches and before reads.
+
+Rust callers that name the event subscription type should use `roder_api::events::EventReceiver`. Its `recv` and `try_recv` methods return owned envelopes. Read-only consumers can use `recv_shared`. The native window input sender now uses Tokio's unbounded channel. The app-server wire format is unchanged.
+
+### Fixes
+
+#### Run Roder Flash on Linux with Ctrl shortcuts and clear startup errors for unavailable displays.
+
+Flash also omits empty token counts when a streaming provider reports no usage.
+
+#### Manage saved conversations from the Flash thread menu
+
+Right-click a thread to rename, pin, fork, copy, archive or delete it, or open its project folder in Finder or Terminal. Move a local Roder conversation to a different project while keeping its history and draft. To hide it from the current project, choose **Remove from project**. Search for **Restore thread** in **⌘K** to bring it back.
+
+#### Collapse progress in completed Flash turns
+
+Flash keeps updates visible while a turn runs. Once it finishes, expand the elapsed time between the prompt and final answer to review progress and tool calls, including in reopened threads.
+
 ## 0.4.37 (2026-12-14)
 
 ### Fixes

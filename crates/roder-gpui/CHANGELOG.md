@@ -1,3 +1,78 @@
+## 0.1.20 (2026-12-14)
+
+### Features
+
+- Manage a local API key and ComputeSDK cloud sandboxes in Flash and use them from chat through the built-in flash-sandboxes skill and MCP tools.
+
+#### Connect Flash to Boat and SSH machines
+
+Choose **Sandboxes → Boat** from the project switcher to sign in, manage private machines, and attach a Flash workspace. Set up the current GitHub project on a Boat machine or SSH host without copying local credentials.
+
+### Fixes
+
+- Add window controls, title bar dragging and resizing on Linux desktops that leave the frame to Flash.
+- Check native X11 window controls when testing Linux Flash release archives.
+
+#### Run Roder Flash on Linux with Ctrl shortcuts and clear startup errors for unavailable displays.
+
+Flash also omits empty token counts when a streaming provider reports no usage.
+
+#### Color-code Flash projects and threads
+
+Right-click a project tab or a thread in the sidebar or recent list to pick a color. Labels stay with each project and thread when you reorder them or restart Flash. Choose the same color again to remove it.
+
+#### Extend the Flash scrollbar to the bottom of the window
+
+The conversation scrollbar now runs alongside the composer. Click or drag at the bottom to return to the latest message.
+
+#### Give Flash a glass title bar on macOS
+
+Flash uses native Liquid Glass on macOS 26 and newer, with a blurred title bar on earlier versions. The conversation and composer stay opaque. Reduce Transparency or Increase Contrast keeps the entire bar solid.
+
+#### Resume recent conversations from a new Flash thread
+
+New threads show the current project, folder and Git branch, plus up to five recent conversations from that project. Select a conversation to resume it without opening the sidebar.
+
+#### Reduce memory and background activity in Roder Flash
+
+Flash and its persistent daemon share event payloads across readers and reserve less memory for idle threads. Idle tabs wake on input and server activity. Streaming still saves every event, while the searchable history index catches up in batches and before reads.
+
+Rust callers that name the event subscription type should use `roder_api::events::EventReceiver`. Its `recv` and `try_recv` methods return owned envelopes. Read-only consumers can use `recv_shared`. The native window input sender now uses Tokio's unbounded channel. The app-server wire format is unchanged.
+
+#### Preview Flash threads from the top-left corner
+
+Hover over the sidebar arrow below the project tabs to see a floating thread list. It slides away when you leave and respects Reduce Motion on macOS.
+
+#### Work in multiple Flash threads side by side
+
+Split a thread to the right with ⌘D or below with ⇧⌘D. Each pane has its own conversation, composer and scroll position. Drag dividers to resize, zoom a pane with ⇧⌘Return, and reopen Flash to restore the layout. Project and thread bookmarks now use ⇧⌘B and ⌥⌘B.
+
+On macOS, ⌥⇧⌘[ and ⌥⇧⌘] now reorder the current thread without moving its project tab.
+
+#### Give submitted messages more room in Flash
+
+Sent messages have more padding inside the bubble and extra space above and below it to separate them from replies.
+
+#### Give Markdown tables more room in Flash
+
+Added more space between tables and surrounding text and increased vertical padding inside each row.
+
+#### Manage saved conversations from the Flash thread menu
+
+Right-click a thread to rename, pin, fork, copy, archive or delete it, or open its project folder in Finder or Terminal. Move a local Roder conversation to a different project while keeping its history and draft. To hide it from the current project, choose **Remove from project**. Search for **Restore thread** in **⌘K** to bring it back.
+
+#### Close the gap below the project tabs when scrolling
+
+The space above the first message now scrolls away with the conversation.
+
+#### Give conversations more room above the Flash composer
+
+Removed the turn counter and navigation buttons above the composer. Hover over the marks on the left to preview turns or use ⌘⌥↑ and ⌘⌥↓ to move between them.
+
+#### Collapse progress in completed Flash turns
+
+Flash keeps updates visible while a turn runs. Once it finishes, expand the elapsed time between the prompt and final answer to review progress and tool calls, including in reopened threads.
+
 ## 0.1.19 (2026-12-14)
 
 ### Features

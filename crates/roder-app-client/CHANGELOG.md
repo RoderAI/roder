@@ -1,3 +1,19 @@
+## 0.2.0 (2026-12-14)
+
+### Breaking Changes
+
+#### Reduce memory and background activity in Roder Flash
+
+Flash and its persistent daemon share event payloads across readers and reserve less memory for idle threads. Idle tabs wake on input and server activity. Streaming still saves every event, while the searchable history index catches up in batches and before reads.
+
+Rust callers that name the event subscription type should use `roder_api::events::EventReceiver`. Its `recv` and `try_recv` methods return owned envelopes. Read-only consumers can use `recv_shared`. The native window input sender now uses Tokio's unbounded channel. The app-server wire format is unchanged.
+
+### Fixes
+
+#### Connect Flash to Boat and SSH machines
+
+Choose **Sandboxes → Boat** from the project switcher to sign in, manage private machines, and attach a Flash workspace. Set up the current GitHub project on a Boat machine or SSH host without copying local credentials.
+
 ## 0.1.1 (2026-12-13)
 
 ### Features

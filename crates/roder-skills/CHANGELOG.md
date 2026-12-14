@@ -1,3 +1,9 @@
+## 0.3.2 (2026-12-14)
+
+### Features
+
+- Manage a local API key and ComputeSDK cloud sandboxes in Flash and use them from chat through the built-in flash-sandboxes skill and MCP tools.
+
 ## 0.3.1 (2026-11-30)
 
 ### Fixes
