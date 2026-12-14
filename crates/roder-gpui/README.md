@@ -142,6 +142,10 @@ Choose **Split Down** (**⇧⌘D**) to stack them. Each split opens a new thread
 in the same project. Both actions are also in **⌘K**. Pick a thread from the sidebar to show it in the
 focused pane. If it is already visible, Flash focuses its pane.
 
+Right-click a sidebar thread or click **…** and choose **Split Right** or
+**Split Down** to open it beside the focused thread. If the chosen thread
+already has a pane, Flash opens a new thread next to that pane instead.
+
 Click a pane or use **⌃⌘** and an arrow key to focus it. Drag the divider
 to resize adjacent panes. Drag the grip beside a pane title onto another
 pane to swap their positions without moving the dividers. Only the focused

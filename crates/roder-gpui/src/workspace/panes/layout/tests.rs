@@ -8,6 +8,24 @@ fn nested() -> Layout {
 }
 
 #[test]
+fn selecting_a_split_thread_preserves_the_previously_focused_leaf() {
+    for direction in [Split::Right, Split::Down] {
+        for (requested, expected_focus, expected) in [
+            (20, 20, [11, 20, 13, 12]),
+            (21, 21, [11, 21, 13, 12]),
+            (11, 21, [11, 21, 13, 12]),
+            (13, 21, [11, 13, 21, 12]),
+        ] {
+            let mut layout = nested();
+            let focus = layout.split_thread(11, requested, 21, direction);
+            assert_eq!(focus, expected_focus);
+            layout.replace(11, focus);
+            assert_eq!(layout.ids(), expected);
+        }
+    }
+}
+
+#[test]
 fn replacing_and_closing_only_affects_the_target_leaf() {
     let mut layout = nested();
     layout.replace(13, 12);

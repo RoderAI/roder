@@ -346,6 +346,21 @@ mod tests {
     }
 
     #[test]
+    fn split_actions_are_adjacent_and_only_available_on_threads() {
+        use crate::workspace::panes::Split;
+        let actions = Command::available(1, true);
+        let right = SplitPane(Split::Right);
+        let down = SplitPane(Split::Down);
+        assert!(actions.contains(&right));
+        assert_eq!(Action(right).next(actions, None, false), Action(down));
+        assert!(
+            !Command::available(2, false)
+                .iter()
+                .any(|c| matches!(c, SplitPane(_)))
+        );
+    }
+
+    #[test]
     fn thread_menu_keeps_tab_actions_out_and_labels_reachable() {
         let actions = Command::available(3, true);
         assert!(!actions.contains(&Close));
