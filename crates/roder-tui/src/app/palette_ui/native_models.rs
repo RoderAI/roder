@@ -215,12 +215,15 @@ impl<C: AppClient> TuiApp<C> {
         self.palette_state.select(selected);
     }
 
-    pub(super) fn show_native_efforts(&mut self, option: ProviderOption) {
-        self.start_picker("effort");
-        let current = self.native_models.route.is_none()
+    pub(super) fn native_model_active(&self, option: &ProviderOption) -> bool {
+        self.native_models.route.is_none()
             && option.provider_id == self.provider
-            && option.model_id == self.model;
-        let selected = option
+            && option.model_id == self.model
+    }
+
+    pub(super) fn native_effort_index(&self, option: &ProviderOption) -> Option<usize> {
+        let current = self.native_model_active(option);
+        option
             .reasoning_options
             .iter()
             .position(|r| current && r.effort == self.reasoning_effort)
@@ -230,7 +233,12 @@ impl<C: AppClient> TuiApp<C> {
                     .iter()
                     .position(|r| Some(&r.effort) == option.default_reasoning.as_ref())
             })
-            .or_else(|| (!option.reasoning_options.is_empty()).then_some(0));
+            .or_else(|| (!option.reasoning_options.is_empty()).then_some(0))
+    }
+
+    pub(super) fn show_native_efforts(&mut self, option: ProviderOption) {
+        self.start_picker("effort");
+        let selected = self.native_effort_index(&option);
         self.palette_entries = option
             .reasoning_options
             .iter()
@@ -288,6 +296,9 @@ impl<C: AppClient> TuiApp<C> {
 }
 
 #[cfg(test)]
+mod selection_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::tests::{test_app, test_provider_option, test_thread_with_items};
@@ -340,44 +351,6 @@ mod tests {
         assert_eq!(picker.checked, vec![0]);
         assert_eq!(picker.entries[0].1.id, "none");
         assert_eq!(picker.entries[4].1.id, "xhigh");
-    }
-
-    #[tokio::test]
-    async fn native_model_search_groups_efforts_and_does_not_paste_into_the_draft() {
-        let mut app = test_app();
-        app.composer.insert_str("Draft");
-        let (mut host, _) = NativeSurface::new();
-        let mut list = request_provider_list(&app.client).await.unwrap();
-        list.providers.retain(|p| p.id == list.active_provider);
-        list.routing_options.clear();
-        let model = roder_api::inference::ModelDescriptor {
-            id: "thoughtful".into(),
-            name: "Thoughtful".into(),
-            context_window: None,
-            default_reasoning: Some("low".into()),
-            supported_reasoning: ["low", "xhigh"]
-                .into_iter()
-                .map(|level| ReasoningEffortDescriptor {
-                    effort: level.into(),
-                    description: String::new(),
-                })
-                .collect(),
-        };
-        list.providers[0].models = vec![model.clone(), model];
-        app.start_picker("models");
-        app.set_native_model_entries(&list);
-        app.handle_input_event_on(Event::Paste("xhigh".into()), Some(&mut host))
-            .await;
-        let frame = app.native_view_state();
-        assert_eq!(frame.composer, "Draft");
-        let picker = frame.palette.unwrap();
-        assert_eq!(picker.query, "xhigh");
-        assert_eq!(picker.entries.len(), 1);
-        assert_eq!(picker.entries[0].1.title, "Thoughtful");
-        app.execute_selected_palette_action(Some(&mut host)).await;
-        let frame = app.native_view_state();
-        assert_eq!(frame.composer_picker(), Some("effort"));
-        assert_eq!(frame.reasoning_options, ["low", "xhigh"]);
     }
 
     #[tokio::test]

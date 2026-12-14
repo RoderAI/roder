@@ -41,6 +41,7 @@ where
         mut action: PaletteAction,
         host: Option<&mut NativeSurface>,
     ) {
+        let mut slider = None;
         if host.is_some()
             && let PaletteAction::SwitchModel {
                 provider,
@@ -49,15 +50,17 @@ where
             } = &mut action
             && reasoning.is_none()
             && let Some(option) = self.palette_model_option(provider, model)
+            && let Some(index) = self.native_effort_index(option)
         {
-            match option.reasoning_options.as_slice() {
-                [] => {}
-                [only] => *reasoning = Some(only.effort.clone()),
-                _ => {
+            // Selecting a model commits it. The slider only edits effort.
+            if option.reasoning_options.len() > 1 {
+                if self.native_model_active(option) {
                     self.show_native_efforts(option.clone());
                     return;
                 }
+                slider = Some(option.clone());
             }
+            *reasoning = Some(option.reasoning_options[index].effort.clone());
         }
         let switching = self.native_model_picker_open();
         self.close_palette();
@@ -65,6 +68,11 @@ where
             self.publish_switching_model(host);
         }
         self.execute_palette_action(action).await;
+        if let Some(option) = slider
+            && self.native_model_active(&option)
+        {
+            self.show_native_efforts(option);
+        }
     }
 
     pub(super) async fn execute_palette_action(&mut self, action: PaletteAction) {
