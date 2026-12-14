@@ -1,3 +1,9 @@
+## 0.5.5 (2026-12-14)
+
+### Fixes
+
+- Run Roder Flash on Windows x64 from a portable ZIP with bundled themes.
+
 ## 0.5.4 (2026-12-14)
 
 ### Features

@@ -8989,7 +8989,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -9153,7 +9153,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "async-trait",
