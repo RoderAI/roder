@@ -196,6 +196,17 @@ impl Workspace {
         app
     }
 
+    pub(crate) fn model_query(&self) -> Option<(&str, bool)> {
+        let frame = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == self.active)?
+            .frame
+            .as_ref()?;
+        let palette = frame.palette.as_ref()?;
+        (palette.picker == Some("models")).then_some((&palette.query, palette.query_selected))
+    }
+
     pub(crate) fn editor(&self) -> Option<&NativeViewState> {
         // The composer layout describes the draft, never the switcher query.
         if self.switcher.is_some() {
@@ -318,15 +329,20 @@ impl Workspace {
                                 != frame.as_ref().map(|f| f.working);
                             let changed_title = tab.frame.as_ref().map(|f| &f.title)
                                 != frame.as_ref().map(|f| &f.title);
-                            let selection = |f: &NativeViewState| {
-                                f.palette
-                                    .as_ref()
-                                    .filter(|p| !p.entries.is_empty() && p.picker != Some("effort"))
-                                    .map(|p| (p.picker, p.selected))
-                            };
-                            if let Some((picker, sel)) = frame.as_deref().and_then(selection)
-                                && tab.frame.as_deref().and_then(selection) != Some((picker, sel))
+                            fn selection(
+                                f: &NativeViewState,
+                            ) -> Option<(Option<&'static str>, usize, &str)>
                             {
+                                let p = f.palette.as_ref()?;
+                                if p.entries.is_empty() || p.picker == Some("effort") {
+                                    return None;
+                                }
+                                Some((p.picker, p.selected, &p.query))
+                            }
+                            if let Some(next) = frame.as_deref().and_then(selection)
+                                && tab.frame.as_deref().and_then(selection) != Some(next)
+                            {
+                                let (_, sel, _) = next;
                                 tab.palette_scroll
                                     .scroll_to_item(sel, ScrollStrategy::Center);
                             }

@@ -29,6 +29,46 @@ pub fn search<'a>(
     matches
 }
 
+// Search across fields so "opus anthropic" and "gpt 6.3 high" can match
+// a display name, a provider and an effort even when the IDs use hyphens.
+pub(crate) fn search_models<'a>(entries: &'a [PaletteEntry], query: &str) -> Vec<PaletteMatch<'a>> {
+    let query = query.trim().to_lowercase();
+    let terms = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    let mut matches = entries
+        .iter()
+        .filter(|e| e.source_id == "models")
+        .filter_map(|entry| {
+            let item = &entry.item;
+            let title = item.title.to_lowercase();
+            let mut fields = title.clone();
+            for field in item.subtitle.iter().chain(&item.keywords) {
+                fields.push(' ');
+                fields.push_str(&field.to_lowercase());
+            }
+            if !fields.contains(&query)
+                && (terms.is_empty() || !terms.iter().all(|term| fields.contains(term)))
+            {
+                return None;
+            }
+            let score = if title == query {
+                4
+            } else if title.starts_with(&query) {
+                3
+            } else if title.contains(&query) {
+                2
+            } else {
+                i32::from(terms.iter().all(|term| title.contains(term)))
+            };
+            Some(PaletteMatch { entry, score })
+        })
+        .collect::<Vec<_>>();
+    matches.sort_by_key(|m| (std::cmp::Reverse(m.score), &m.entry.item.title));
+    matches
+}
+
 fn score_entry(entry: &PaletteEntry, query: &str) -> Option<i32> {
     if query.is_empty() {
         return Some(0);
@@ -110,6 +150,22 @@ mod tests {
         let matches = search(&entries, "review", Some("models"));
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].entry.source_id, "models");
+    }
+
+    #[test]
+    fn model_search_combines_fields_and_ranks_visible_names_first() {
+        let entries = [
+            entry("models", "Assistant", &["anthropic", "claude-opus-5-5"]),
+            entry("models", "Claude Opus 5.5", &["anthropic", "high"]),
+            entry("models", "Claude Sonnet", &["anthropic", "high"]),
+        ];
+        let results = search_models(&entries, "Opus");
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].entry.item.title, "Claude Opus 5.5");
+        let combined = search_models(&entries, "HIGH anthropic opus-5.5");
+        assert_eq!(combined.len(), 1);
+        assert_eq!(combined[0].entry.item.title, "Claude Opus 5.5");
+        assert!(search_models(&entries, "opus unknown").is_empty());
     }
 
     fn entry(source_id: &str, title: &str, keywords: &[&str]) -> PaletteEntry {

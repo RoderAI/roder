@@ -43,6 +43,7 @@ where
 {
     pub(super) fn close_palette(&mut self) {
         self.show_palette = false;
+        self.native_models.query_selected = false;
         self.native_models.picker = None;
         self.native_models.preview = None;
     }
@@ -283,11 +284,18 @@ where
             KeyCode::Enter => {
                 self.execute_selected_palette_action(host).await;
             }
+            KeyCode::Delete if self.native_models.query_selected => {
+                self.replace_selected_query();
+                self.focus_palette_query();
+            }
             KeyCode::Backspace => {
-                self.palette_query.pop();
+                if !self.replace_selected_query() {
+                    self.palette_query.pop();
+                }
                 self.focus_palette_query();
             }
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.replace_selected_query();
                 self.palette_query.push(c);
                 self.focus_palette_query();
             }
@@ -319,6 +327,12 @@ where
     }
 
     pub(super) fn palette_matches(&self) -> Vec<PaletteMatch<'_>> {
+        if self.native_models.picker == Some("models") && !self.palette_query.trim().is_empty() {
+            return crate::palette::index::search_models(
+                &self.palette_entries,
+                &self.palette_query,
+            );
+        }
         // Preserve provider effort order and workspace groups in the thread list.
         if self.native_models.picker == Some("effort")
             || (self.palette_source_filter.as_deref() == Some("threads")
@@ -351,10 +365,19 @@ where
 
     pub(super) fn paste_palette_query(&mut self, text: &str) {
         if self.native_models.picker != Some("effort") {
+            self.replace_selected_query();
             self.palette_query
                 .push_str(&text.replace(['\r', '\n', '\t'], " "));
             self.focus_palette_query();
         }
+    }
+
+    fn replace_selected_query(&mut self) -> bool {
+        let selected = std::mem::take(&mut self.native_models.query_selected);
+        if selected {
+            self.palette_query.clear();
+        }
+        selected
     }
 
     fn focus_palette_query(&mut self) {

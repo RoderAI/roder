@@ -10,6 +10,7 @@ pub(in crate::app) struct NativeModelPicker {
     pub(in crate::app) picker: Option<&'static str>,
     pub(super) preview: Option<ProviderOption>,
     route: Option<(String, String)>,
+    pub(in crate::app) query_selected: bool,
     pub(in crate::app) loading: bool,
     pub(in crate::app) load_failed: bool,
     catalog: Option<(Instant, Arc<ProvidersListResult>)>,
@@ -55,6 +56,7 @@ impl<C: AppClient> TuiApp<C> {
         self.native_models.picker = Some(source);
         self.native_models.preview = None;
         self.native_models.load_failed = false;
+        self.native_models.query_selected = false;
         self.palette_query.clear();
         self.palette_source_filter = Some(source.into());
         self.palette_entries.clear();
@@ -128,7 +130,7 @@ impl<C: AppClient> TuiApp<C> {
         }
         self.palette_entries = model_source(list).entries();
         self.group_native_options();
-        self.focus_current_option();
+        self.focus_palette_query();
     }
 
     pub(super) fn group_native_options(&mut self) {
