@@ -85,6 +85,9 @@ fn call_row(
         cx,
     );
     let mut body = div().w_full().min_w_0().child(header);
+    if let Some(patch) = &call.live_patch {
+        return body.when(open, |body| body.child(patch::ticker(patch, colors)));
+    }
     if open {
         let mut detail = div()
             .id(SharedString::from(format!("output/{}", call.id)))
@@ -159,10 +162,18 @@ fn trigger(
     } else {
         None
     };
-    let full = match &status {
+    let totals = calls
+        .iter()
+        .filter_map(|c| c.live_patch.as_ref())
+        .map(|p| (p.additions, p.removals))
+        .reduce(|(a, b), (c, d)| (a + c, b + d));
+    let mut full = match &status {
         Some((state, _)) => format!("{label} {state}"),
         None => label.clone(),
     };
+    if let Some((added, removed)) = totals {
+        full.push_str(&format!(", {added} added, {removed} removed"));
+    }
     div()
         .id(SharedString::from(key.clone()))
         .role(Role::Button)
@@ -186,6 +197,9 @@ fn trigger(
                 .size(px(15.)),
         )
         .child(div().min_w_0().truncate().child(label))
+        .when_some(totals, |d, (added, removed)| {
+            d.child(patch::counts(added, removed, colors))
+        })
         .when_some(status, |d, (state, ink)| {
             d.child(
                 div()
