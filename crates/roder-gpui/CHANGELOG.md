@@ -1,3 +1,12 @@
+## 0.1.27 (2026-12-14)
+
+### Fixes
+
+- Hide the Flash conversation scrollbar when idle and reveal it while scrolling, hovering over the edge or dragging.
+- Follow the system light or dark appearance in Roder Flash and separate sidebar sections with spacing instead of short divider lines.
+- Show a spinner beside running threads and their project tabs in Roder Flash, with a static indicator when Reduce Motion is enabled.
+- Smooth split-pane focus and composer transitions in Roder Flash, add Cmd+Enter to steer a running turn, and show accepted queued steers in the thread.
+
 ## 0.1.26 (2026-12-14)
 
 ### Fixes
