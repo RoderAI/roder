@@ -162,18 +162,6 @@ impl Runtime {
             .compact_with_provider(thread_id, turn_id, provider, model, &working, &options)
             .await?
         {
-            crate::provider_compaction::NativeCompactionOutcome::Preempted(window) => {
-                self.emit_compaction_skipped(
-                    thread_id,
-                    turn_id,
-                    CompactionSkipReason::NewInput,
-                    estimate_prompt_tokens(&window, images),
-                    threshold,
-                    None,
-                )
-                .await;
-                return Ok(window);
-            }
             crate::provider_compaction::NativeCompactionOutcome::Compacted {
                 window: compacted,
                 reduced_tool_count,

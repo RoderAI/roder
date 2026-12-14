@@ -58,7 +58,8 @@ results. It never enables a disabled search. Omission or `true` preserves the
 caller's requested search mode. This ceiling applies to both ordinary turns and
 native-compaction requests.
 
-Failed, disconnected, malformed, or preempted compaction attempts retain the
+Steering waits for compaction to finish. Failed, disconnected, malformed,
+or explicitly cancelled compaction attempts retain the
 original canonical replay history, including after restart. Reported provider
 usage remains billable even when a candidate boundary is discarded.
 

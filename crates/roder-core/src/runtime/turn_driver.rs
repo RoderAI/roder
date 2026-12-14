@@ -66,6 +66,11 @@ impl Runtime {
                 .await;
             }
 
+            // Drain input against the committed window and recheck routing and
+            // image support before charging a model call for a stale request.
+            if steering.has_changed().unwrap_or(false) {
+                continue;
+            }
             let active_model_ref = ModelRef::roder(&state.provider, &state.model);
             let speed_policy_decision = state.speed_policy.decision(
                 state.runtime_profile,
