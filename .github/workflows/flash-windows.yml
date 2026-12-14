@@ -1,11 +1,17 @@
 name: Windows Flash
 on:
   workflow_dispatch:
+    inputs:
+      server_run:
+        description: Reuse the four SSH server artifacts from this run
+        type: string
+        required: false
 permissions:
   actions: read
   contents: read
 jobs:
   ssh-servers:
+    if: inputs.server_run == ''
     name: SSH server (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
@@ -101,6 +107,7 @@ jobs:
   store:
     name: Assemble and test the full Flash MSIX
     needs: ssh-servers
+    if: ${{ !cancelled() && (needs.ssh-servers.result == 'success' || (needs.ssh-servers.result == 'skipped' && inputs.server_run != '')) }}
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -120,6 +127,8 @@ jobs:
         with:
           pattern: flash-ssh-*
           path: servers
+          run-id: ${{ inputs.server_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Bundle and verify all four SSH servers
         shell: bash
         run: |
