@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use roder_api::discovery::{DiscoveryCatalog, DiscoveryCatalogGroup, DiscoveryPromotionRecord};
 use roder_api::extension::ExtensionRegistry;
-use roder_api::skills::SkillDescriptor;
+use roder_api::skills::Skill;
 use roder_api::workflow::WorkflowImportItem;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -51,7 +51,7 @@ pub fn build_file_backed_catalog(
 pub fn build_file_backed_catalog_with_skills(
     registry: &ExtensionRegistry,
     workflow_items: &[WorkflowImportItem],
-    skills: &[SkillDescriptor],
+    skills: &[Skill],
     options: &DiscoveryCatalogBuildOptions,
 ) -> anyhow::Result<DiscoveryCatalogBuildResult> {
     fs::create_dir_all(&options.catalog_root)?;

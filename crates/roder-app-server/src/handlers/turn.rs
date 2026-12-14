@@ -154,7 +154,7 @@ impl AppServer {
                 model_override,
                 reasoning_override,
                 workspace,
-                instructions: self.turn_instructions(),
+                instructions: self.turn_instructions(params.supports_a2ui),
                 developer_context: params.developer_context,
                 task_ledger_required: params.task_ledger_required,
                 service_tier_override: params.service_tier,

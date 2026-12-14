@@ -17,6 +17,7 @@ pub fn builtin_skills() -> Vec<Skill> {
             "flash-sandboxes",
             include_str!("../builtin/flash-sandboxes/SKILL.md"),
         ),
+        ("flash-a2ui", include_str!("../builtin/flash-a2ui/SKILL.md")),
     ]
     .into_iter()
     .filter_map(|(name, text)| {
@@ -41,7 +42,13 @@ mod tests {
     fn builtin_registry_loads_vcs_snapshot_skill_asset() {
         let skills = builtin_skills();
 
-        assert_eq!(skills.len(), 5);
+        assert_eq!(skills.len(), 6);
+        let flash = skills
+            .iter()
+            .find(|s| s.descriptor.name == "flash-a2ui")
+            .unwrap();
+        assert_eq!(flash.descriptor.exposure, SkillExposure::DirectOnly);
+        assert!(flash.body.contains("createSurface"));
         assert_eq!(skills[4].descriptor.name, "flash-sandboxes");
         assert_eq!(skills[4].descriptor.exposure, SkillExposure::Global);
         assert_eq!(skills[0].descriptor.name, "vcs-snapshot");

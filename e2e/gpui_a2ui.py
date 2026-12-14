@@ -12,7 +12,7 @@ from gpui_resume import act, call, until
 
 def run(binary, cli, root, screenshot):
     fixture = Path(__file__).resolve().parents[1] / "crates/roder-a2ui/examples/planner.jsonl"
-    guide = (fixture.parents[2] / "roder-gpui/src/a2ui.md").read_text()
+    guide = (fixture.parents[2] / "roder-skills/builtin/flash-a2ui/SKILL.md").read_text()
     chart = guide.split("```a2ui\n", 1)[1].split("```", 1)[0]
     thread = seed(root, cli, 1, 0)
     path = thread / "item_events.jsonl"
@@ -36,7 +36,7 @@ def run(binary, cli, root, screenshot):
         until(lambda: 'AXButton "Create estimate"' in tree(window), "interactive estimate")
         until(lambda: "£376.00" in tree(window), "bound initial total")
         until(lambda: "Before, ms 42" in tree(window) and "After, ms 18" in tree(window),
-              "native bars from the Flash developer prompt")
+              "native bars from the Flash A2UI skill")
         if screenshot:
             call("get_window_state", **window, screenshot_out_file=str(screenshot))
         act(window, "Message", "type_text", text="Review", delay_ms=18)

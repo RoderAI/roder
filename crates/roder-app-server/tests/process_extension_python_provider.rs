@@ -238,6 +238,7 @@ async fn process_extension_python_provider_serves_a_full_turn() {
             input: Vec::new(),
             prompt: Some("say hello".to_string()),
             service_tier: None,
+            supports_a2ui: false,
             developer_context: None,
             mcp_auth_token: None,
             model_provider: None,

@@ -9,7 +9,7 @@ use roder_api::discovery::{
     DiscoverySourceKind,
 };
 use roder_api::extension::ExtensionRegistry;
-use roder_api::skills::{SkillActivationState, SkillDescriptor, SkillExposure, SkillSource};
+use roder_api::skills::{Skill, SkillActivationState, SkillDescriptor, SkillExposure, SkillSource};
 use roder_api::subagents::SubagentDefinition;
 use roder_api::tools::ToolRegistry;
 use roder_api::workflow::{WorkflowImportItem, WorkflowSourceType};
@@ -124,7 +124,7 @@ pub(crate) fn subagent_groups(
 }
 
 pub(crate) fn skill_groups(
-    skills: &[SkillDescriptor],
+    skills: &[Skill],
     root: &Path,
     promoted: &[DiscoveryPromotionRecord],
 ) -> anyhow::Result<Vec<roder_api::discovery::DiscoveryCatalogGroup>> {
@@ -132,13 +132,25 @@ pub(crate) fn skill_groups(
         return Ok(Vec::new());
     }
     let mut items = Vec::new();
-    for skill in skills {
+    for Skill {
+        descriptor: skill,
+        body,
+    } in skills
+    {
         let schema_path = format!(
             "skills/{}/{}.md",
             safe_segment(&source_label(&skill.source)),
             safe_segment(&skill.canonical_path)
         );
-        write_skill_markdown(root.join(&schema_path), skill)?;
+        // Built-in URIs have no filesystem path for an agent to open.
+        let instructions = if skill.source == SkillSource::BuiltIn
+            && skill.activation == SkillActivationState::Enabled
+        {
+            body.as_str()
+        } else {
+            ""
+        };
+        write_skill_markdown(root.join(&schema_path), skill, instructions)?;
         let mut item = skill_item(skill, schema_path);
         apply_promoted_state(&mut item, promoted);
         items.push(item);
@@ -280,7 +292,11 @@ fn skill_item(skill: &SkillDescriptor, schema_path: String) -> DiscoveryCatalogI
     }
 }
 
-fn write_skill_markdown(path: impl AsRef<Path>, skill: &SkillDescriptor) -> anyhow::Result<()> {
+fn write_skill_markdown(
+    path: impl AsRef<Path>,
+    skill: &SkillDescriptor,
+    instructions: &str,
+) -> anyhow::Result<()> {
     let path = path.as_ref();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -293,7 +309,7 @@ fn write_skill_markdown(path: impl AsRef<Path>, skill: &SkillDescriptor) -> anyh
     fs::write(
         path,
         format!(
-            "# Skill: {}\n\nDescription: {}\n\nSource: {}\nCanonical path: {}\nActivation: {:?}\nExposure: {:?}\nDiagnostics: {}\n",
+            "# Skill: {}\n\nDescription: {}\n\nSource: {}\nCanonical path: {}\nActivation: {:?}\nExposure: {:?}\nDiagnostics: {}\n{instructions}",
             skill.name,
             skill.description,
             source_title(&skill.source),

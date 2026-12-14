@@ -383,7 +383,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
 pub struct NativeSurface {
     pub local_codex: bool,
     /// Host rendering capabilities for native Roder turns, scoped to this surface.
-    pub developer_context: Option<&'static str>,
+    pub supports_a2ui: bool,
     pub system_dark: Option<bool>,
     pub(super) theme_before_preview: Option<(super::Theme, Option<String>)>,
     pub branch: Option<String>,
@@ -418,7 +418,7 @@ impl NativeSurface {
         (
             Self {
                 local_codex: false,
-                developer_context: None,
+                supports_a2ui: false,
                 theme_before_preview: None,
                 system_dark: None,
                 branch: None,
