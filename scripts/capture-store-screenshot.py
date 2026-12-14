@@ -1,6 +1,7 @@
 """Capture the Windows app in a disposable demo project for its Store listing."""
 
 import ctypes
+from ctypes import wintypes
 from pathlib import Path
 import subprocess
 import tempfile
@@ -40,7 +41,15 @@ with tempfile.TemporaryDirectory() as directory:
         for char in "Add keyboard shortcuts to the project dashboard.":
             user32.PostMessageW(window, 0x0102, ord(char), 1)
         time.sleep(2)
-        picture = ImageGrab.grab(window=window).convert("RGB")
+        bounds = wintypes.RECT()
+        if not user32.GetWindowRect(window, ctypes.byref(bounds)):
+            raise ctypes.WinError()
+        picture = ImageGrab.grab(bbox=(
+            max(bounds.left, 0), max(bounds.top, 0),
+            min(bounds.right, user32.GetSystemMetrics(0)),
+            min(bounds.bottom, user32.GetSystemMetrics(1)),
+        )).convert("RGB")
+        print(f"Screenshot bounds: {picture.size}, extrema: {picture.getextrema()}")
         if not picture.getbbox():
             raise RuntimeError("The Windows screenshot is blank")
         factor = max(1366 / picture.width, 768 / picture.height)
