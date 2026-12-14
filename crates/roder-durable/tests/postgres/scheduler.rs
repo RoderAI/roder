@@ -98,5 +98,71 @@ async fn admission_fairness_wakeup_and_accounting() -> Result<()> {
         b.start_for("c", "c2", request())
     );
     assert_ne!(x.is_ok(), y.is_ok());
+    // Another tenant's admission transaction must not block an eligible queue.
+    let mut lock = db.begin().await?;
+    query("SELECT tenant FROM roder_tenants WHERE tenant='c' FOR UPDATE")
+        .execute(&mut *lock)
+        .await?;
+    a.start_for("d", "d1", request()).await?;
+    let free = timeout(Duration::from_secs(2), b.claim(30))
+        .await??
+        .unwrap();
+    assert_eq!(free.tenant, "d");
+    lock.rollback().await?;
+    a.complete(&free.lease, Event::Failed("done".into()))
+        .await?;
+    let remaining = a.claim(30).await?.unwrap();
+    a.complete(&remaining.lease, Event::Failed("done".into()))
+        .await?;
+    queued_completions(&a, &db).await?;
+    Ok(())
+}
+
+async fn queued_completions(
+    store: &PostgresStore,
+    db: &sqlx_core::pool::Pool<sqlx_postgres::Postgres>,
+) -> Result<()> {
+    let writer = store.clone().with_completion_queue();
+    store
+        .start_batch_for(
+            "e",
+            vec![
+                ("e1", request()),
+                ("e2", request()),
+                ("e3", request()),
+                ("e4", request()),
+            ],
+        )
+        .await?;
+    let jobs = store.claim_batch(30, 4).await?;
+    assert_eq!(jobs.len(), 4);
+    let finish = || Event::Failed("done".into());
+    let clone = writer.clone();
+    tokio::try_join!(
+        writer.complete(&jobs[0].lease, finish()),
+        clone.complete(&jobs[1].lease, finish())
+    )?;
+    let row=query("SELECT count(*) AS n,count(DISTINCT commit_id) AS commits FROM roder_durable_transitions WHERE run=$1 OR run=$2")
+        .bind(&jobs[0].lease.run).bind(&jobs[1].lease.run).fetch_one(db).await?;
+    assert_eq!(row.try_get::<i64, _>("n")?, 2);
+    assert_eq!(row.try_get::<i64, _>("commits")?, 1);
+    // One stale result cannot lose another caller's valid result.
+    let (stale, ok) = tokio::join!(
+        writer.complete(&jobs[0].lease, finish()),
+        writer.complete(&jobs[2].lease, finish())
+    );
+    assert!(stale.unwrap_err().to_string().contains("stale lease"));
+    ok?;
+    timeout(
+        Duration::from_secs(2),
+        writer.complete(&jobs[3].lease, finish()),
+    )
+    .await??;
+    let receipt = store.settle_cpu("e", "queued", 1).await?;
+    assert_eq!(receipt.transitions, 4);
+    assert_eq!(
+        store.set_limits("e", TenantLimits::default()).await?,
+        receipt.cpu_ns
+    );
     Ok(())
 }

@@ -67,6 +67,34 @@ about 29,000 rows per tenant lookup after a bulk wake invalidated planner
 estimates. Migration now retires that index in favor of the tenant-first
 index. The diagnostic run included manual `ANALYZE` and is excluded above.
 
+## Independent completions versus explicit batches
+
+Set `RODER_DURABLE_LOAD_COMPLETION` on the `scale` command above. `batch`
+(default) submits a whole claim group atomically. `direct` and `queued`
+submit up to 32 independent `complete` futures concurrently per worker;
+only `queued` enables `with_completion_queue()`. These synthetic responses
+arrive together. Sparse live traffic may see very little batching.
+
+After changing the scheduler to skip busy tenants when alternatives exist,
+one local release run per case with fresh PostgreSQL 17 containers and no
+statement profiler produced the following. These are not repeated medians.
+
+| Agents | Mode | Drain (s) | Transitions/s | Commit IDs | Worker CPU (s) | DB CPU (s) |
+|---:|---|---:|---:|---:|---:|---:|
+| 10,000 | direct | 22.288 | 1,346 | 30,000 | 4.909 | 12.888 |
+| 10,000 | queued | 2.480 | 12,095 | 1,880 | 0.827 | 2.682 |
+| 100,000 | queued | 26.433 | 11,350 | 18,265 | 8.056 | 40.398 |
+| 100,000 | batch | 20.040 | 14,970 | 9,377 | 5.814 | 36.373 |
+
+Count distinct `commit_id` in `roder_durable_transitions` to measure actual
+grouping, including the coordinator's reconciled result. All four runs passed
+the crash, lease and ledger checks. At the illustrative CPU rate above, the
+100K queued and explicit batch cases cost $0.00227 and $0.00197 per million
+transitions respectively, including coordinator CPU. Use explicit batches
+when results are already grouped and should succeed or fail together. Use
+the local queue for independent, concurrent callers that need separate replies.
+These are not live provider costs or predictions of production latency.
+
 ## Tenant scheduler smoke run
 
 At `07307ac6`, one local release run (`--example load -- 32`, PostgreSQL 17

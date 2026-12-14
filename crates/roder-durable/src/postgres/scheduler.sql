@@ -65,10 +65,10 @@ CREATE OR REPLACE TRIGGER roder_wake_limits AFTER UPDATE OF concurrency,budget O
 -- fleet. VOLATILE gives the capacity query a fresh snapshot after locking.
 CREATE OR REPLACE FUNCTION roder_pick(n BIGINT, recovery BOOLEAN)
 RETURNS TABLE(run_id TEXT,rev BIGINT) LANGUAGE plpgsql VOLATILE ROWS 64 AS $$
-DECLARE candidate TEXT; p roder_tenants%ROWTYPE; slots BIGINT; locked BOOLEAN:=false;
+DECLARE candidate TEXT; only_choice BOOLEAN; p roder_tenants%ROWTYPE; slots BIGINT;
 BEGIN
-    FOR candidate IN
-        SELECT t.tenant FROM roder_tenants t
+    FOR candidate,only_choice IN
+        SELECT t.tenant,count(*) OVER ()=1 FROM roder_tenants t
         CROSS JOIN LATERAL (
             SELECT ready_at FROM roder_durable_runs
             WHERE tenant=t.tenant AND ready_at<=statement_timestamp()
@@ -81,20 +81,21 @@ BEGIN
                 AND token IS NOT NULL AND ready_at>statement_timestamp()))
         ORDER BY t.served,due.ready_at,t.tenant
     LOOP
-        IF locked THEN
+        -- Don't queue the whole fleet behind the same oldest tenant.
+        -- With no alternative, serialize bursts rather than returning empty.
+        IF only_choice THEN
+            SELECT * INTO p FROM roder_tenants WHERE tenant=candidate FOR UPDATE;
+        ELSE
             SELECT * INTO p FROM roder_tenants WHERE tenant=candidate FOR UPDATE SKIP LOCKED;
             IF NOT FOUND THEN CONTINUE; END IF;
-        ELSE
-            SELECT * INTO p FROM roder_tenants WHERE tenant=candidate FOR UPDATE;
-            locked:=true;
         END IF;
-        IF NOT recovery AND p.spent>=p.budget THEN RETURN; END IF;
+        IF NOT recovery AND p.spent>=p.budget THEN CONTINUE; END IF;
         slots:=n;
         IF p.concurrency IS NOT NULL THEN
             SELECT least(n,p.concurrency-count(*)) INTO slots FROM roder_durable_runs
             WHERE tenant=candidate AND token IS NOT NULL AND ready_at>statement_timestamp();
         END IF;
-        IF slots<=0 THEN RETURN; END IF;
+        IF slots<=0 THEN CONTINUE; END IF;
         RETURN QUERY SELECT id,revision FROM roder_durable_runs
             WHERE tenant=candidate AND ready_at<=statement_timestamp()
               AND quarantine IS NULL AND (reserved_revision=revision)=recovery

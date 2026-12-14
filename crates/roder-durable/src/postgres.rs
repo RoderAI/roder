@@ -11,6 +11,7 @@ use crate::payload::{self, PayloadStorage};
 use crate::store::{Metered, initial_state, meter};
 use crate::{Effect, Event, Job, Lease, Status, checkpoint};
 
+mod completions;
 mod recovery;
 mod retry;
 mod scheduler;
@@ -23,6 +24,7 @@ pub struct PostgresStore {
     pub(crate) pool: Pool<Postgres>,
     payloads: PayloadStorage,
     context: Option<ContextGuard>,
+    completions: Option<completions::Queue>,
 }
 
 type ContextGuard = std::sync::Arc<dyn Fn(&AgentInferenceRequest) -> bool + Send + Sync>;
@@ -61,6 +63,7 @@ impl PostgresStore {
             pool,
             payloads: PayloadStorage::Postgres,
             context: None,
+            completions: None,
         })
     }
 
@@ -426,6 +429,19 @@ impl PostgresStore {
             let (lease, event) = jobs.remove(0);
             return self.complete(lease, event).await;
         }
+        let mut prepared = Vec::with_capacity(n);
+        for (lease, event) in jobs {
+            prepared.push((lease, self.prepare(lease, event).await?));
+        }
+        self.commit_batch(prepared.iter().map(|(lease, delta)| (*lease, delta)))
+            .await
+    }
+
+    async fn commit_batch<'a>(
+        &self,
+        jobs: impl ExactSizeIterator<Item = (&'a Lease, &'a Metered)> + Send,
+    ) -> Result<()> {
+        let n = jobs.len();
         let mut runs = Vec::with_capacity(n);
         let mut revisions = Vec::with_capacity(n);
         let mut tokens = Vec::with_capacity(n);
@@ -434,16 +450,15 @@ impl PostgresStore {
         let mut items = Vec::with_capacity(n);
         let mut cpu = Vec::with_capacity(n);
         let mut usage = Vec::with_capacity(n);
-        for (lease, event) in jobs {
-            let delta = self.prepare(lease, event).await?;
+        for (lease, delta) in jobs {
             runs.push(lease.run.as_str());
             revisions.push(lease.revision);
             tokens.push(lease.token.as_str());
-            states.push(delta.checkpoint);
+            states.push(delta.checkpoint.as_slice());
             finished.push(delta.finished);
-            items.push(delta.items);
+            items.push(delta.items.as_str());
             cpu.push(delta.cpu_ns);
-            usage.push(delta.usage);
+            usage.push(delta.usage.as_deref());
         }
         const ADVANCE: &str = "WITH advanced AS (
                 UPDATE roder_durable_runs r
@@ -474,10 +489,7 @@ impl PostgresStore {
                 .bind(&commit)
                 .execute(&mut *tx)
                 .await?;
-            ensure!(
-                changed.rows_affected() == n as u64,
-                "stale or duplicate batch lease"
-            );
+            ensure!(changed.rows_affected() == n as u64, completions::StaleBatch);
             tx.commit().await?;
             Ok(())
         })
@@ -485,6 +497,14 @@ impl PostgresStore {
     }
 
     pub async fn complete(&self, lease: &Lease, event: Event) -> Result<()> {
+        let delta = self.prepare(lease, event).await?;
+        if let Some(queue) = &self.completions {
+            return queue.submit(lease, delta).await;
+        }
+        self.commit_one(lease, &delta).await
+    }
+
+    async fn commit_one(&self, lease: &Lease, delta: &Metered) -> Result<()> {
         const ADVANCE: &str = "WITH advanced AS (
                 UPDATE roder_durable_runs
                 SET state=$4, revision=revision+1, token=NULL,
@@ -495,7 +515,6 @@ impl PostgresStore {
              )
              INSERT INTO roder_durable_transitions(run,revision,items,cpu_ns,usage,meter_version,commit_id)
              SELECT id,$2,$6,$7,$8,2,$9 FROM advanced";
-        let delta = self.prepare(lease, event).await?;
         let commit = uuid::Uuid::new_v4().to_string();
         self.commit_retry(&commit, 1, || async {
             // Fence again after computation. The checkpoint and ledger commit together.

@@ -54,7 +54,10 @@ let spent_ns = store.set_limits("acme", TenantLimits {
 Each claim prefers the least recently served eligible tenant, then takes up
 to one batch in deadline order. This is best-effort fairness by batch, not CPU
 or token weighting. Keep batch sizes consistent. Admission and lease capacity
-are serialized per tenant across workers. Unset limits are unlimited. Open
+are serialized per tenant across workers. If several tenants are eligible,
+the scheduler skips locked tenant rows rather than waiting behind the same
+tenant. With only one choice, concurrent workers serialize as before.
+Unset limits are unlimited. Open
 runs include queued, leased and quarantined runs. An overflow rejects the
 whole insertion; apply backpressure upstream before payload upload as well.
 Concurrency counts unexpired leases, not remote calls that outlive a lease.
@@ -168,6 +171,32 @@ The claim query checks the binary header rather than parsing JSON twice.
 Rows still holding JSON may fetch unnecessary replay data until rewritten.
 
 ## Reducing round trips
+
+For independent effects returning concurrently, enable a process-local
+completion queue **once** before cloning the store in a Tokio runtime:
+
+```rust,ignore
+let store = PostgresStore::connect(url).await?.with_completion_queue();
+let queue = roder_durable_worker::Queue::Postgres(store);
+```
+
+The default is still direct commit. The optional writer takes up to 64
+already prepared results per transaction, without a batching timer. It has
+128 waiting slots, shared by clones. A full channel backpressures callers;
+also bound host concurrency and payload size, since preparing or waiting
+callers retain memory, and a lease can expire while queued. The caller
+meters the transition and stages any S3 objects before submission. The
+writer does not repeat either operation. Worker profiles exclude writer CPU.
+
+`complete` returns success only after durable commit, not channel submission.
+If a stale or duplicate lease rolls back the group, the writer retries the
+prepared updates individually under the original fences. Explicit multi-job
+`complete_batch` calls keep their all-or-nothing semantics. Keep the runtime
+alive and await outstanding completions during shutdown. Cancellation after
+submission does not cancel a write, and a process crash can lose uncommitted
+results. Reconcile ambiguous outcomes from the durable revision and downstream
+operation record; never repeat an external action based on a missing reply.
+The channel is not a second authoritative queue or durable result store.
 
 Claim returns the lease, checkpoint and, for inference only, the immutable
 request and ordered transcript prefix in one statement. In-process leases

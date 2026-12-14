@@ -91,6 +91,12 @@ async fn seed(url: &str, db: &Pool<Postgres>, store: &PostgresStore, n: usize) -
 }
 
 async fn worker(db: &Pool<Postgres>, store: &PostgresStore, victim: bool) -> Result<()> {
+    let mode = std::env::var("RODER_DURABLE_LOAD_COMPLETION").unwrap_or_else(|_| "batch".into());
+    let store = match mode.as_str() {
+        "queued" => store.clone().with_completion_queue(),
+        "batch" | "direct" => store.clone(),
+        _ => anyhow::bail!("expected batch, direct or queued"),
+    };
     let mut ready = store.listen().await?;
     let mut total = 0;
     let mut first = true;
@@ -140,7 +146,16 @@ async fn worker(db: &Pool<Postgres>, store: &PostgresStore, victim: bool) -> Res
             ));
             batch.push((&job.lease, response(job.lease.revision)?));
         }
-        store.complete_batch(batch).await?;
+        if mode == "batch" {
+            store.complete_batch(batch).await?;
+        } else {
+            futures::future::try_join_all(
+                batch
+                    .into_iter()
+                    .map(|(lease, event)| store.complete(lease, event)),
+            )
+            .await?;
+        }
         total += jobs.len();
     }
 }
