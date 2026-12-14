@@ -64,6 +64,7 @@ pub fn panel(
         palette.query.clone()
     };
     let typed_query = palette.query.clone();
+    let selected = palette.query_selected;
     let count = palette.entries.len();
     let models = picker == Some("models");
     let qualifiers = models.then(|| models::qualifiers(&palette.entries));
@@ -185,7 +186,27 @@ pub fn panel(
                             d.text_size(px(typography::PRIMARY))
                                 .when(show_placeholder, |d| d.text_color(colors.muted))
                         })
-                        .child(query),
+                        .when(models, |d| {
+                            d.cursor_text()
+                                .flex()
+                                .items_center()
+                                .gap(px(1.))
+                                .on_click(cx.listener(|app, _, _, _| {
+                                    app.send(NativeInput::SelectModelQuery(false))
+                                }))
+                                .when(show_placeholder, |d| d.child(search_caret(colors.ink)))
+                        })
+                        .child(
+                            div()
+                                .truncate()
+                                .when(selected, |d| {
+                                    d.bg(colors.selected).text_color(colors.selected_ink)
+                                })
+                                .child(query),
+                        )
+                        .when(models && !show_placeholder && !selected, |d| {
+                            d.child(search_caret(colors.ink))
+                        }),
                 )
                 .child(
                     control("dismiss", "Esc")
@@ -222,4 +243,8 @@ pub fn panel(
                         }),
                 ),
         )
+}
+
+fn search_caret(ink: Rgba) -> Div {
+    div().flex_none().w(px(1.)).h(px(16.)).bg(ink)
 }

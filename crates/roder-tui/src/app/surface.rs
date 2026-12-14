@@ -155,6 +155,7 @@ pub struct NativeToolCall {
 }
 
 pub struct NativePalette {
+    pub query_selected: bool,
     pub query: String,
     pub filter: Option<String>,
     pub picker: Option<&'static str>,
@@ -212,6 +213,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
                 .collect::<std::collections::BTreeSet<_>>();
             let matches = self.palette_matches();
             NativePalette {
+                query_selected: self.native_models.query_selected,
                 query: self.palette_query.clone(),
                 filter: self.palette_source_filter.clone(),
                 picker: self.native_models.picker,

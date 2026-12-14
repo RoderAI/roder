@@ -186,6 +186,12 @@ impl Workspace {
         }
         if k.modifiers.secondary(cx) {
             match k.key.as_str() {
+                "a" if self.model_query().is_some() => {
+                    self.send(NativeInput::SelectModelQuery(true));
+                    cx.stop_propagation();
+                    w.prevent_default();
+                    return;
+                }
                 "a" => {
                     self.selection.clear();
                     self.send(NativeInput::SelectComposer);

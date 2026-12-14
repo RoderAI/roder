@@ -235,6 +235,11 @@ impl<C: AppClient> TuiApp<C> {
                 self.open_palette().await;
                 self.group_native_options();
             }
+            NativeInput::SelectModelQuery(selected)
+                if self.native_models.picker == Some("models") =>
+            {
+                self.native_models.query_selected = selected && !self.palette_query.is_empty();
+            }
             NativeInput::Filter(source)
                 if self.show_palette && self.native_models.picker.is_none() =>
             {

@@ -107,7 +107,17 @@ def run(binary, root, pi=False):
             model = next(label for label in re.findall(r'AXButton "([^"]+)"', snapshot) if label in ("initial","example/initial","pi/example/initial"))
             act(window, model, "click")
             act(window, "Change model", "click")
-            act(window, "Search models", "type_text", text="xhigh")
+            act(window, "Search models", "click")
+            key(window, "z")
+            wait_label(window, 'AXTextField "Search models" = "z"')
+            key(window, "super+a")
+            key(window, "x")
+            wait_label(window, 'AXTextField "Search models" = "x"')
+            act(window, "Search models", "type_text", text="high example")
+            wait_label(window, 'AXTextField "Search models" = "xhigh example"')
+            snapshot = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
+            assert 'AXButton "Example"' not in snapshot and 'AXButton "Reasoning"' in snapshot, snapshot
+            print("Model search replaced the query and filtered by effort and provider.", flush=True)
             act(window, "Reasoning", "click")
             wait_label(window, 'AXSlider "Reasoning effort"')
             # Pi advertises max immediately after xhigh.

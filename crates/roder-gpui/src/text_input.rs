@@ -40,6 +40,9 @@ impl Workspace {
     pub(crate) fn document(&self) -> (String, Range<usize>, Option<Range<usize>>) {
         let (mut text, selection) = if let Some(s) = &self.switcher {
             (s.query.clone(), s.selection.clone())
+        } else if let Some((query, selected)) = self.model_query() {
+            let start = if selected { 0 } else { query.len() };
+            (query.to_owned(), start..query.len())
         } else {
             self.editor().map_or_else(
                 || (String::new(), 0..0),

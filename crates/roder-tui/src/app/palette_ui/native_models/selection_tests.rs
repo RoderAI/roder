@@ -26,12 +26,21 @@ async fn native_model_choice_survives_slider_dismissal_and_preserves_the_draft()
     list.providers[0].models = vec![model.clone(), model];
     app.start_picker("models");
     app.set_native_model_entries(&list);
-    app.handle_input_event_on(Event::Paste("xhigh".into()), Some(&mut host))
+    app.handle_input_event_on(Event::Paste("unavailable".into()), Some(&mut host))
         .await;
+    assert!(app.palette_matches().is_empty());
+    app.handle_native_command(NativeInput::SelectModelQuery(true), &mut host)
+        .await;
+    app.handle_input_event_on(
+        Event::Paste("xhigh MOCK thoughtful".into()),
+        Some(&mut host),
+    )
+    .await;
     let frame = app.native_view_state();
     assert_eq!(frame.composer, "Draft");
     let picker = frame.palette.unwrap();
-    assert_eq!(picker.query, "xhigh");
+    assert_eq!(picker.query, "xhigh MOCK thoughtful");
+    assert!(!picker.query_selected);
     assert_eq!(picker.entries.len(), 1);
     assert_eq!(picker.entries[0].1.title, "Thoughtful");
     let (source, item) = &picker.entries[0];

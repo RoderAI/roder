@@ -75,6 +75,7 @@ pub enum NativeInput {
     Suggestion(String),
     Threads,
     Commands,
+    SelectModelQuery(bool),
     Filter(Option<String>),
     Select {
         source: String,
