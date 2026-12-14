@@ -8,6 +8,8 @@ mod panel;
 
 #[derive(Default)]
 pub(super) struct Home {
+    settings: bool,
+    status_menu: Option<i64>,
     pub manager: Option<String>,
     board: Option<Result<Arc<Board>, String>>,
     opening: bool,

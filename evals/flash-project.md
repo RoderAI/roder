@@ -13,6 +13,14 @@ The integration suite uses temporary JSONL thread stores, a model stub,
 native host tool delivery and real SQLite. Check both suites when changing
 the coordinator. They test behavior, not the quality of a live model.
 
+On macOS with `cua-driver`, run the packaged app against a scripted
+loopback Chat Completions server. The test checks the prompt, canvas edits,
+delegation, restart, pause/resume, evidence collection and issue closure:
+
+```sh
+python3 e2e/gpui_project.py "bin/Roder Flash.app/Contents/MacOS/roder-gpui" --evidence target/project-e2e
+```
+
 ## Prompt comparison
 
 Use a fresh disposable local project and manager thread per run. Keep model,

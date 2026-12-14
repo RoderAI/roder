@@ -215,7 +215,8 @@ thread opens in the same project.
   and `project_send`. It coordinates rather than editing code directly.
   Workers share the project folder. Sending starts an idle thread or steers
   a running one. Review assignments to avoid overlapping changes.
-- **Model** and **Reasoning** open the coordinator thread's native pickers.
+- Select the status line or sliders beside **Project** to open settings.
+  **Model** and **Reasoning** open the coordinator thread's native pickers.
   Automatic reviews use its selection, not a separate hard-coded model.
 - **Persistent** is the default review mode. Mark an authorized commitment
   **Doing** to keep it active across sessions. Flash checks unfinished issues
