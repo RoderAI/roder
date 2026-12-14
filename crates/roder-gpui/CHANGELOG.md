@@ -1,3 +1,9 @@
+## 0.1.52 (2026-12-14)
+
+### Fixes
+
+- Install Roder Flash on Windows x64 with a per-user setup wizard, Start menu shortcut and uninstaller.
+
 ## 0.1.51 (2026-12-14)
 
 ### Fixes
