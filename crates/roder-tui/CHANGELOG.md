@@ -1,3 +1,9 @@
+## 0.5.2 (2026-12-14)
+
+### Fixes
+
+- Apply a new model immediately in Flash so closing the reasoning slider keeps the selected model.
+
 ## 0.5.1 (2026-12-14)
 
 ### Fixes

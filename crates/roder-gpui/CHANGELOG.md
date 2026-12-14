@@ -1,3 +1,11 @@
+## 0.1.24 (2026-12-14)
+
+### Fixes
+
+- Launch Flash on Linux with `roder-flash [PROJECT]` or `roder flash [PROJECT]`. Both commands support `--help` and `--version` without a display.
+- Apply a new model immediately in Flash so closing the reasoning slider keeps the selected model.
+- Drag a pane’s grip onto another pane to swap their positions. Only the focused pane shows the composer, which slides into view when focus changes.
+
 ## 0.1.23 (2026-12-14)
 
 ### Features

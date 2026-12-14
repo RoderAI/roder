@@ -7370,7 +7370,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.21"
+version = "0.7.22"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7590,7 +7590,7 @@ dependencies = [
 
 [[package]]
 name = "roder-codex-auth"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8989,7 +8989,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -9153,7 +9153,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "anyhow",
  "async-trait",

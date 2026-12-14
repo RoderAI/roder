@@ -1,3 +1,13 @@
+## 0.7.22 (2026-12-14)
+
+### Fixes
+
+- Launch Flash on Linux with `roder-flash [PROJECT]` or `roder flash [PROJECT]`. Both commands support `--help` and `--version` without a display.
+
+#### Keep Codex sign-in links and browser diagnostics out of the terminal UI
+
+The CLI still prints a manual sign-in link. If the browser cannot launch from the provider picker, the picker reports how to sign in from the CLI.
+
 ## 0.7.21 (2026-12-14)
 
 ### Features
