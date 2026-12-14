@@ -4,6 +4,7 @@ mod checkpoint;
 #[cfg(test)]
 mod codec_bench;
 mod kernel;
+pub mod payload;
 pub mod postgres;
 mod store;
 

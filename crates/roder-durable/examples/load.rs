@@ -98,6 +98,7 @@ async fn main() -> Result<()> {
         (1..=64).contains(&batch) && AGENTS.is_multiple_of(batch),
         "batch must divide {AGENTS} and be 1..=64"
     );
+    PostgresStore::migrate(&url).await?;
     let store = PostgresStore::connect(&url).await?;
     let check = PgPoolOptions::new()
         .max_connections(1)

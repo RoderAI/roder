@@ -10,6 +10,8 @@ change the interactive turn loop or run a polling daemon.
    request, thread metadata or runner destination.
 2. Use a private `Queue::Sqlite(path)` (local file, not `:memory:`) or
    `Queue::Postgres(PostgresStore::connect(url).await?)` per trust domain.
+   Run `PostgresStore::migrate(url).await?` before starting PostgreSQL workers.
+   The same queue accepts a store configured with [S3 payloads](../roder-durable/POSTGRES.md).
    `tenant` attributes usage; it is **not** an access control boundary.
 3. Persist a trusted mapping from unique turn ID to thread, model and allowed
    runner binding and tool names. Serialize against changes to these settings
@@ -46,7 +48,8 @@ Dispatch timeout covers execution, not host authorization or the final commit.
 
 Timeout, cancellation, lease loss and provider errors may leave an ambiguous
 outcome. Never automatically clear reservations or retry an external effect.
-After expiry, reclaim the job, verify the operation independently, then use
+After expiry, use `queue.claim_reconciliation()` for PostgreSQL or regular
+`queue.claim()` for SQLite. Verify the operation independently, then use
 `job.reconcile(event).await?` to record its result or a terminal failure.
 No automatic exactly-once guarantee or cross-service transaction is provided.
 The durable store owns the result; the worker does not append the final turn

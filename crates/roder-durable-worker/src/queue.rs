@@ -35,6 +35,17 @@ impl Queue {
         Ok(self.claim_batch(1).await?.pop())
     }
 
+    /// PostgreSQL keeps expired reservations out of ordinary dispatch.
+    pub async fn claim_reconciliation(&self) -> Result<Option<Pending<'_>>> {
+        let Self::Postgres(db) = self else {
+            anyhow::bail!("SQLite reclaims reservations through claim()");
+        };
+        Ok(db
+            .claim_reconciliation(SECONDS)
+            .await?
+            .map(|job| Pending { queue: self, job }))
+    }
+
     /// Claim only as many jobs as the host can immediately dispatch.
     pub async fn claim_batch(&self, limit: usize) -> Result<Vec<Pending<'_>>> {
         anyhow::ensure!((1..=64).contains(&limit), "invalid batch size");

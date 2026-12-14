@@ -8,14 +8,20 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 
+[features]
+s3 = ["dep:hex", "dep:object_store", "dep:sha2"]
+
 [dependencies]
 anyhow.workspace = true
 futures.workspace = true
+hex = { version = "0.4", optional = true }
+object_store = { version = "0.12", features = ["aws"], optional = true }
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
 roder-api.workspace = true
 rusqlite.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
 sqlx-core.workspace = true
 sqlx-postgres.workspace = true
 tokio.workspace = true

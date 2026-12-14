@@ -1,7 +1,8 @@
 # roder-durable
 
 Native Rust execution of a single Roder turn across process restarts on Unix.
-Use SQLite on one host or [PostgreSQL](POSTGRES.md) for distributed workers.
+Use SQLite on one host or [PostgreSQL with inline or S3 payloads](POSTGRES.md)
+for distributed workers.
 Each run has one ready or leased effect (inference or tool), or a
 terminal outcome. No worker needs to stay alive between transitions. This is
 an opt-in library and SQLite worker CLI, not the default Roder CLI/TUI turn driver.

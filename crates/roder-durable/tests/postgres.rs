@@ -35,6 +35,7 @@ fn request() -> AgentInferenceRequest {
 #[ignore = "requires RODER_DURABLE_TEST_POSTGRES_URL for an empty, disposable database"]
 async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
     let url = std::env::var("RODER_DURABLE_TEST_POSTGRES_URL")?;
+    PostgresStore::migrate(&url).await?;
     let (a, b) = tokio::try_join!(PostgresStore::connect(&url), PostgresStore::connect(&url))?;
     let db = PgPoolOptions::new().connect(&url).await?;
     let first = Uuid::new_v4().to_string();
@@ -66,7 +67,8 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
         .execute(&db)
         .await?;
     assert!(a.renew(&old.lease, 60).await.is_err());
-    let retry = b.claim(30).await?.unwrap();
+    assert!(b.claim(30).await?.is_none());
+    let retry = b.claim_reconciliation(30).await?.unwrap();
     assert!(b.reserve(&retry.lease).await.is_err());
     assert_eq!(retry.lease.operation_id(), old.lease.operation_id());
     assert!(
@@ -209,5 +211,174 @@ async fn concurrent_workers_recover_and_commit_once() -> Result<()> {
     ])
     .await?;
     assert_eq!(a.settle_cpu(&first, "batch", 1).await?.transitions, 3);
+    fault_isolation(&a, &db).await?;
+    Ok(())
+}
+
+fn tool_round() -> Event {
+    serde_json::from_value(json!({"inference":[
+        {"ToolCallCompleted":{"id":"a","name":"lookup","arguments":"{}"}},
+        {"Completed":{"stop_reason":"tool_calls"}}
+    ]}))
+    .unwrap()
+}
+
+fn tool_result() -> Event {
+    Event::Tool {
+        id: "a".into(),
+        result: "found\nsecond line".into(),
+        is_error: false,
+    }
+}
+
+async fn fault_isolation(
+    store: &PostgresStore,
+    db: &sqlx_core::pool::Pool<sqlx_postgres::Postgres>,
+) -> Result<()> {
+    let bad = Uuid::new_v4().to_string();
+    let good = Uuid::new_v4().to_string();
+    store
+        .start_batch_for(&good, vec![(&bad, request()), (&good, request())])
+        .await?;
+    query("UPDATE roder_durable_runs SET state=''::bytea WHERE id=$1")
+        .bind(&bad)
+        .execute(db)
+        .await?;
+    let mut jobs = store.claim_batch(30, 2).await?;
+    assert_eq!(jobs.len(), 1);
+    let job = jobs.pop().unwrap();
+    assert_eq!(job.lease.run, good);
+    let reason: String = query("SELECT quarantine FROM roder_durable_runs WHERE id=$1")
+        .bind(&bad)
+        .fetch_one(db)
+        .await?
+        .try_get("quarantine")?;
+    assert_eq!(reason, "invalid durable payload");
+
+    // A sequence survives rollback: only the first ledger insert fails.
+    sqlx_core::raw_sql::raw_sql(
+        "CREATE SEQUENCE fail_once;
+         CREATE FUNCTION reject_first() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF nextval('fail_once')=1 THEN RAISE EXCEPTION 'retry' USING ERRCODE='40001'; END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER reject_first BEFORE INSERT ON roder_durable_transitions
+             FOR EACH ROW EXECUTE FUNCTION reject_first();",
+    )
+    .execute(db)
+    .await?;
+    store.reserve(&job.lease).await?;
+    store.complete(&job.lease, tool_round()).await?;
+    sqlx_core::raw_sql::raw_sql(
+        "DROP TRIGGER reject_first ON roder_durable_transitions;
+         DROP FUNCTION reject_first(); DROP SEQUENCE fail_once;",
+    )
+    .execute(db)
+    .await?;
+    let tool = store.claim(30).await?.unwrap();
+    store.complete(&tool.lease, tool_result()).await?;
+    assert_eq!(store.settle_cpu(&good, "retry", 1).await?.transitions, 2);
+
+    let limited = store
+        .clone()
+        .with_context_guard(|req| req.transcript.len() <= 1);
+    let mut too_big = request();
+    too_big.transcript.extend(request().transcript);
+    assert!(limited.start("too-big", too_big).await.is_err());
+    assert!(limited.claim(30).await.is_err());
+    assert_eq!(
+        store.quarantine_reason(&good).await?.as_deref(),
+        Some("context budget exceeded")
+    );
+    assert!(store.claim(30).await?.is_none());
+    assert!(store.release_quarantine(&good, 1).await.is_err());
+    store.release_quarantine(&good, 2).await?;
+    let recovered = store.claim(30).await?.unwrap();
+    assert_eq!(recovered.lease.run, good);
+    store
+        .complete(&recovered.lease, Event::Failed("stop".into()))
+        .await?;
+    Ok(())
+}
+
+#[cfg(feature = "s3")]
+#[tokio::test]
+#[ignore = "requires a separate disposable Postgres database and S3 bucket"]
+async fn s3_replay_after_restart() -> Result<()> {
+    use roder_durable::payload::{AmazonS3Builder, PayloadStorage};
+    let url = std::env::var("RODER_DURABLE_TEST_S3_POSTGRES_URL")?;
+    let bucket = std::env::var("RODER_DURABLE_TEST_BUCKET")?;
+    let storage = || PayloadStorage::s3(AmazonS3Builder::from_env().with_bucket_name(&bucket));
+    PostgresStore::migrate(&url).await?;
+    let db = PgPoolOptions::new().connect(&url).await?;
+    let a = PostgresStore::connect(&url)
+        .await?
+        .with_payloads(storage()?);
+    let id = Uuid::new_v4().to_string();
+    let other = Uuid::new_v4().to_string();
+    a.start_batch_for(&id, vec![(&id, request()), (&other, request())])
+        .await?;
+    let worker = a.clone();
+    let mut jobs = tokio::spawn(async move { worker.claim_batch(30, 2).await }).await??;
+    assert_eq!(jobs.len(), 2);
+    jobs.sort_by_key(|j| j.lease.run != id);
+    a.complete_batch(vec![
+        (&jobs[0].lease, tool_round()),
+        (&jobs[1].lease, Event::Failed("cancel".into())),
+    ])
+    .await?;
+    let row = query(
+        "SELECT request, get_byte(state,0) AS tag, items FROM roder_durable_runs r
+                     JOIN roder_durable_transitions t ON t.run=r.id WHERE r.id=$1",
+    )
+    .bind(&id)
+    .fetch_one(&db)
+    .await?;
+    assert_eq!(row.try_get::<i32, _>("tag")?, 0x21);
+    for field in ["request", "items"] {
+        assert!(row.try_get::<&str, _>(field)?.starts_with("@blob/v1/"));
+    }
+    drop(a);
+    // An unconfigured reader must not quarantine an otherwise healthy run.
+    let offline = PostgresStore::connect(&url).await?;
+    assert!(offline.claim(30).await.is_err());
+    assert!(offline.quarantine_reason(&id).await?.is_none());
+    query("UPDATE roder_durable_runs SET ready_at=clock_timestamp() WHERE id=$1")
+        .bind(&id)
+        .execute(&db)
+        .await?;
+    let b = PostgresStore::connect(&url)
+        .await?
+        .with_payloads(storage()?);
+    let tool = b.claim(30).await?.unwrap();
+    assert!(matches!(tool.effect, Effect::Tool(_)));
+    // Deterministic write failure without modifying the real bucket.
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("roder"), b"not a directory")?;
+    let broken = object_store::local::LocalFileSystem::new_with_prefix(dir.path())?;
+    let failed_writer = b
+        .clone()
+        .with_payloads(PayloadStorage::Objects(std::sync::Arc::new(broken)));
+    assert!(
+        failed_writer
+            .complete(&tool.lease, tool_result())
+            .await
+            .is_err()
+    );
+    assert_eq!(b.status(&id).await?.revision, 1);
+    let worker = b.clone();
+    tokio::spawn(async move { worker.complete(&tool.lease, tool_result()).await }).await??;
+    let inference = b.claim(30).await?.unwrap();
+    let Effect::Infer(req) = inference.effect else {
+        panic!("expected inference")
+    };
+    assert!(
+        matches!(req.transcript.last(), Some(TranscriptItem::ToolResult(r)) if r.result == "found\nsecond line")
+    );
+    b.complete(&inference.lease, Event::Failed("done".into()))
+        .await?;
+    assert_eq!(b.status(&id).await?.revision, 3);
+    assert_eq!(b.settle_cpu(&id, "batch", 1).await?.transitions, 4);
     Ok(())
 }

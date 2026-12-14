@@ -1,10 +1,10 @@
 # Distributed durable turns
 
-Use `roder_durable::postgres::PostgresStore::connect(url).await?` once per
-worker process. Clone the store to share its connection pool. Point all workers
-at the same writable database and schema. Startup creates tables and indexes
-under a transaction-scoped advisory lock. Use a dedicated database role and
-schema; the database contains prompts, transcripts, tool outputs and usage.
+Run `roder_durable::postgres::PostgresStore::migrate(url).await?` once per
+schema during deployment. It takes a transaction-scoped advisory lock.
+Use `PostgresStore::connect(url).await?` once per worker process; it does
+not run DDL. Clone the store to share the pool. All workers must use the
+same writable database, schema, storage configuration and context guard.
 
 `start_for(tenant, run_id, request)` enqueues the first inference. `start`
 uses tenant `default`. Run IDs must be globally unique. Tenant attribution
@@ -22,15 +22,69 @@ is for billing, not authorization: this is a trusted internal queue, and
    usage. Terminal runs have no next claim. `status(run_id)` reads the
    committed revision, checkpoint and accumulated metered CPU.
 
-PostgreSQL time determines expiry. A crash leaves the same revision eligible
-after its deadline. Old tokens cannot complete a reclaimed revision. Delivery
-is **at least once**: pass `lease.operation_id()` to a deduplicating runner
-or reconcile ambiguous outcomes before replaying external operations.
+PostgreSQL time determines expiry. An expired **unreserved** revision goes
+back to normal dispatch. Expired **reserved** revisions are available only
+through `claim_reconciliation(seconds)`. Run a separate reconciliation
+consumer: verify the outcome using `lease.operation_id()` and submit the
+known result or failure with `complete`. Never repeat ambiguous operations.
+Old lease tokens cannot complete a reclaimed revision.
 Accounting covers committed transitions, not abandoned computation or waits.
+
+## Payload storage
+
+By default all data lives in PostgreSQL. Enable `roder-durable`'s `s3`
+feature to move initial requests, Postcard checkpoints and transcript
+deltas to a private bucket. PostgreSQL remains authoritative for scheduling,
+reservations, revision pointers, CPU, token usage and billing.
+
+```rust,ignore
+use roder_durable::payload::{AmazonS3Builder, PayloadStorage};
+use roder_durable::postgres::PostgresStore;
+
+let storage = PayloadStorage::s3(
+    AmazonS3Builder::from_env().with_bucket_name(bucket)
+)?;
+let queue = PostgresStore::connect(url).await?.with_payloads(storage);
+```
+
+Supply region and credentials to the host, not the job. Use a dedicated
+bucket per trust domain. `PayloadStorage::Objects(Arc<dyn ObjectStore>)`
+also accepts a host-configured object client. Workers need get and put
+access under `roder/v1/`. Object keys are SHA-256 digests, not run IDs.
+The reader checks each digest. The database stores `@blob/v1/<digest>`
+references; external state prefixes this with `0x20` or `0x21` (tool).
+External readers also understand inline rows. Keep the bucket available
+for the lifetime of all references, including backups.
+
+Objects are uploaded before publishing pointers. A failed upload cannot
+advance the revision. A rollback, stale writer or replaced checkpoint can
+leave unreferenced objects. There is no automatic garbage collection: do
+not expire the prefix by age. Account for shared keys, in-flight writes
+and retained database snapshots before deleting objects.
+
+## Failure handling and context
+
+PostgreSQL completion retries transient SQL failures up to three times
+using the same metered result. A commit ID checks for a lost acknowledgment.
+This is not atomic with the provider or S3. After retries are exhausted or
+a process dies, use reconciliation; no external request is retried here.
+
+Malformed checkpoints, missing transcript revisions and over-budget replay
+are isolated without dropping other valid claims. If all claimed rows fail,
+the call returns an error. Monitor `roder_durable_runs WHERE quarantine IS
+NOT NULL`; inspect `quarantine_reason(run)` and call
+`release_quarantine(run, revision)` only after repair. This preserves any
+reservation. Object service errors instead back off until lease expiry.
+
+The default input guard caps the stored request plus replay deltas at
+1,000,000 **bytes**, not tokens. For a 1M-token model, install
+`with_context_guard` with the host's model-specific tokenizer and reserve
+output headroom. The guard sees the initial request and the reconstructed
+request before each inference. It does not compact or fetch older windows.
 
 ## Upgrading checkpoint storage
 
-Stop old workers and back up the database first. On first connect to an
+Stop old workers and back up the database first. When migrating an
 existing TEXT-based queue, the schema transaction changes `runs.state`
 (`roder_durable_runs.state`) to `BYTEA` using the UTF-8 bytes of the JSON.
 This takes an exclusive table lock and may rewrite the table. Schedule
@@ -72,3 +126,9 @@ test claims queued work and intentionally inserts a conflicting ledger entry.
 RODER_DURABLE_TEST_POSTGRES_URL=postgres://localhost/roder_durable_test \
   cargo test -p roder-durable --test postgres -- --ignored
 ```
+
+For S3 set `RODER_DURABLE_TEST_S3_POSTGRES_URL` to a second disposable
+database and `RODER_DURABLE_TEST_BUCKET` to a disposable bucket. Configure
+the client via `AmazonS3Builder::from_env()` (for local MinIO also set
+`AWS_ENDPOINT` and `AWS_ALLOW_HTTP=true`). Run
+`cargo test -p roder-durable --features s3 --test postgres s3_replay -- --ignored`.
