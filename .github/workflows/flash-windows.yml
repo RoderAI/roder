@@ -1,13 +1,11 @@
 name: Windows Flash
-
 on:
   workflow_dispatch:
-
 permissions:
+  actions: read
   contents: read
-
 jobs:
-  portable:
+  store-screenshot:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -16,26 +14,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - run: cargo build --locked --release -p roder-gpui --bin roder-flash
-      - run: python scripts/package-gpui.py target/release/roder-flash.exe Roder-Flash-preview.zip --windows
-      - run: python scripts/test_flash_windows.py Roder-Flash-preview.zip
-      - uses: ./.github/actions/flash-installer
-        with:
-          archive: Roder-Flash-preview.zip
-      - name: Build Microsoft Store package
-        run: python scripts/windows/build-store-msix.py Roder-Flash-preview.zip Roder-Flash-Store-x64.msix
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Windows-Flash-Store-preview
-          path: Roder-Flash-Store-x64.msix
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: Windows-Flash-preview
-          path: |
-            Roder-Flash-preview.zip
-            Roder-Flash-Setup-x64.exe
-            Roder-Flash-Setup-x64.exe.sha256
+          run-id: 49401818161
+          github-token: ${{ github.token }}
+      - run: python -m pip install Pillow==12.0.0
+      - run: python scripts/capture-store-screenshot.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Roder-Flash-Windows-screenshot
+          path: Roder-Flash-Windows.png
+          if-no-files-found: error
