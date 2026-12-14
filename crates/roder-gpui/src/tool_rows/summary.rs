@@ -118,6 +118,7 @@ mod tests {
     use super::*;
     fn call(title: &str, subject: &str) -> NativeToolCall {
         NativeToolCall {
+            live_patch: None,
             id: "call".into(),
             title: title.into(),
             subject: subject.into(),

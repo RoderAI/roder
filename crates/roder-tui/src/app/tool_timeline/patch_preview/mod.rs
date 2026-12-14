@@ -20,6 +20,41 @@ pub(super) struct ToolDiffPreview {
 }
 
 impl ToolDiffPreview {
+    pub(super) fn live_patch(&self) -> (String, crate::app::NativeLivePatch) {
+        let file = self.files.last().expect("patch preview has a file");
+        let action = match file.action {
+            FileDiffAction::Added => "Adding",
+            FileDiffAction::Deleted => "Deleting",
+            FileDiffAction::Edited => "Editing",
+            FileDiffAction::Wrote => "Writing",
+        };
+        let name = file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path);
+        // Keep the ticker local to this file, but count the whole patch.
+        let mut lines: Vec<_> = file
+            .lines
+            .iter()
+            .rev()
+            .filter_map(|line| {
+                let sign = match line.kind {
+                    DiffPreviewLineKind::Added => '+',
+                    DiffPreviewLineKind::Removed => '-',
+                    _ => return None,
+                };
+                Some(format!("{sign}{}", line.text))
+            })
+            .take(6)
+            .collect();
+        lines.reverse();
+        (
+            format!("{action} {name}"),
+            crate::app::NativeLivePatch {
+                additions: self.additions(),
+                removals: self.deletions(),
+                lines,
+            },
+        )
+    }
+
     pub(super) fn title(&self) -> String {
         let additions = self.additions();
         let deletions = self.deletions();
@@ -143,7 +178,7 @@ enum DiffPreviewLineKind {
 
 pub(super) fn tool_diff_preview(entry: &ToolTimelineEntry) -> Option<ToolDiffPreview> {
     match entry.name.as_str() {
-        "apply_patch" => apply_patch_preview(&entry.arguments),
+        "apply_patch" | "functions.apply_patch" => apply_patch_preview(&entry.arguments),
         "edit" => edit_preview(&entry.arguments),
         "multi_edit" => multi_edit_preview(&entry.arguments),
         "write_file" => write_file_preview(&entry.arguments),

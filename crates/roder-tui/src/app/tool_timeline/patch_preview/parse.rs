@@ -87,10 +87,10 @@ pub(super) fn parse_patch_preview(patch: &str) -> Option<ToolDiffPreview> {
         };
         if let Some(hunk) = line.strip_prefix("@@") {
             file.push(DiffPreviewLineKind::Hunk, hunk.trim().to_string());
-        } else if line.starts_with('+') && !line.starts_with("+++") {
-            file.push(DiffPreviewLineKind::Added, &line[1..]);
-        } else if line.starts_with('-') && !line.starts_with("---") {
-            file.push(DiffPreviewLineKind::Removed, &line[1..]);
+        } else if let Some(text) = line.strip_prefix('+') {
+            file.push(DiffPreviewLineKind::Added, text);
+        } else if let Some(text) = line.strip_prefix('-') {
+            file.push(DiffPreviewLineKind::Removed, text);
         } else if let Some(context) = line.strip_prefix(' ') {
             file.push(DiffPreviewLineKind::Context, context);
         }
@@ -124,7 +124,11 @@ pub(super) fn json_string_field(arguments: &str, field: &str) -> Option<String> 
 }
 
 pub(super) fn patch_argument(arguments: &str) -> Option<String> {
-    json_string_field(arguments, "patch")
+    let input = arguments.trim_start();
+    if input.starts_with("*** Begin Patch") {
+        return Some(input.to_owned());
+    }
+    json_string_field(input, "patch")
 }
 
 fn partial_json_string_field(input: &str, field: &str) -> Option<String> {

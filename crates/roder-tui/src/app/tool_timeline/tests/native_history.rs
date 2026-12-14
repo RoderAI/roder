@@ -12,6 +12,44 @@ fn user(index: usize) -> Item {
 }
 
 #[test]
+fn native_live_patch_tracks_the_tail_and_restores_full_preview() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "p", "apply_patch", "");
+    timeline.record_tool_delta("p", "*** Begin Pat");
+    let start = timeline.native_messages(dark_theme());
+    assert_eq!(start[0].tools[0].title, "Applying patch");
+    assert!(start[0].tools[0].subject.is_empty());
+    timeline.record_tool_delta("p", "ch\n*** Update File: src/a\n@@\n-old\n+new\n*** Add File: src/b\n+1\n+2\n+3\n+4\n+5\n+6\n+7");
+    let rows = timeline.native_messages(dark_theme());
+    let call = &rows[0].tools[0];
+    assert_eq!(call.title, "Adding b");
+    let patch = call.live_patch.as_ref().unwrap();
+    assert_eq!((patch.additions, patch.removals), (8, 1));
+    assert_eq!(patch.lines, ["+2", "+3", "+4", "+5", "+6", "+7"]);
+    timeline.record_tool_delta("p", "\n*** End Patch");
+    timeline.record_tool_completed("p", false, None);
+    let done = timeline.native_messages(dark_theme());
+    let call = &done[0].tools[0];
+    assert!(call.live_patch.is_none());
+    assert_eq!(call.title, "Edited 2 files (+8 -1)");
+    assert_eq!(call.diff[0].0, "src/a");
+}
+
+#[test]
+fn native_live_patch_decodes_partial_json_and_ignores_context() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "p", "apply_patch", "");
+    timeline.record_tool_delta(
+        "p",
+        r#"{"patch":"*** Begin Patch\n*** Update File: a\n@@\n context\n---old\n+++new"#,
+    );
+    let rows = timeline.native_messages(dark_theme());
+    let patch = rows[0].tools[0].live_patch.as_ref().unwrap();
+    assert_eq!((patch.additions, patch.removals), (1, 1));
+    assert_eq!(patch.lines, ["---old", "+++new"]);
+}
+
+#[test]
 fn native_completed_reply_updates_only_the_final_row_and_preserves_the_terminal_summary() {
     let mut timeline = TimelineState::default();
     let summary = TurnCompletedSummary {

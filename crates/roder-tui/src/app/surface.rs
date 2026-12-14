@@ -154,8 +154,16 @@ pub struct NativeMessage {
     pub detail: Option<String>,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct NativeLivePatch {
+    pub additions: usize,
+    pub removals: usize,
+    pub lines: Vec<String>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct NativeToolCall {
+    pub live_patch: Option<NativeLivePatch>,
     pub id: String,
     pub title: String,
     pub subject: String,
