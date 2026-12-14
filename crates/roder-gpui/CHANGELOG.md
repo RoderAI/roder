@@ -1,3 +1,9 @@
+## 0.1.31 (2026-12-14)
+
+### Fixes
+
+- Hover over a Flash project tab to see open threads and jump directly to a running conversation or pending request.
+
 ## 0.1.30 (2026-12-14)
 
 ### Fixes
