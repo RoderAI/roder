@@ -82,6 +82,20 @@ impl Render for DragPreview {
 }
 
 impl Workspace {
+    #[cfg(target_os = "linux")]
+    pub(super) fn disconnect_tabs_on_close(window: &Window, cx: &Context<Self>) {
+        // Linux can retain the workspace after a window manager close. Drop the
+        // controller senders without removing tabs from the saved session.
+        let workspace = cx.weak_entity();
+        let id = window.window_handle().window_id();
+        cx.on_window_closed(move |cx, closed| {
+            if closed == id {
+                let _ = workspace.update(cx, |app, _| app.tabs.clear());
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn move_active_project(&mut self, step: isize, cx: &mut Context<Self>) {
         self.move_project_by(self.active_project_id(), step, cx);
     }
@@ -99,8 +113,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let controls = crate::titlebar::controls(window, c, cx);
         let fps = cx.has_global::<crate::app_menu::ShowFps>();
         let available = window.viewport_size().width
+            - controls.width
             - px(crate::titlebar::leading_inset(window.is_fullscreen()))
             - px(if fps { 76. } else { 0. });
         let compact = available < px(488.);
@@ -123,6 +139,7 @@ impl Workspace {
                     app.open_project(project, window, cx);
                 }
             }))
+            .children(controls.left)
             .child(self.sidebar_button(c, cx))
             .when(!tiny, |bar| {
                 bar.child(
@@ -196,6 +213,7 @@ impl Workspace {
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
                 )
             })
+            .children(controls.right)
     }
 
     fn project_tab(&self, index: usize, style: &StripStyle, cx: &Context<Self>) -> Stateful<Div> {

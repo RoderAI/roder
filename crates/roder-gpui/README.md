@@ -28,19 +28,24 @@ Run `make flash` from the repository root to build both executables. From
 your project, run `/path/to/roder/target/debug/roder flash`. Keep
 `roder-gpui` next to `roder` or put both on PATH.
 
+Flash uses the desktop’s window frame when available. On desktops that
+leave the frame to the app, the tab bar shows the configured window buttons.
+Drag empty space in the bar to move the window, double-click to maximize or
+restore, and drag an edge or corner to resize.
+
 Use **Ctrl** for **⌘**, **Alt** for **⌥** and **Shift** for **⇧** in the
 shortcuts below. **Ctrl+K** opens the workspace switcher and **Ctrl+Shift+K**
 opens thread commands. **Ctrl+A** selects the composer text. Use
 **Ctrl+Shift+A** for the two-key prefix.
 
-To run the Linux desktop regression, install `xvfb xauth xdotool xclip openbox
+To run the Linux desktop regression, install `xvfb xauth xdotool xclip weston openbox
 imagemagick dbus-x11 mesa-vulkan-drivers` and run the following from the repo.
 It uses a temporary workspace and mock model, and saves PNGs in the output directory.
 
 ```sh
 xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- sh -c '
   openbox &
-  python3 e2e/gpui_linux.py target/debug/roder-gpui /tmp/flash-screenshots'
+  python3 e2e/gpui_linux.py target/debug/roder-gpui /tmp/flash-screenshots --wayland --cli target/debug/roder'
 ```
 
 ## Updates on macOS

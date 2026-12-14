@@ -8,32 +8,64 @@ import subprocess
 import tempfile
 import time
 
+from gpui_long_history import seed, solid_png
 from gpui_resume import check_delivery, until
 
 
-def run(binary, output, root):
+def check_history(window, output, key, client):
+    # Count solid pixels from the fixture in the actual X11 surface. Session
+    # state alone cannot tell us whether the image decoder or viewport stalled.
+    def rendered(name, colors):
+        if client.poll() is not None:
+            raise RuntimeError(f"Flash exited with status {client.returncode}")
+        path = output / f"{name}.png"
+        subprocess.run(["import", "-window", window, path], check=True)
+        pixels = subprocess.check_output(["convert", path, "-depth", "8", "rgb:-"])
+        return all(pixels.count(bytes(color)) >= 3000 for color in colors)
+
+    until(lambda: rendered("history", GALLERY), "all twelve images on the latest turn")
+    key("ctrl+Home")
+    until(lambda: rendered("oldest", [(30, 197, 103)]), "first image after paging backward")
+    key("ctrl+End")
+    until(lambda: rendered("latest", GALLERY), "gallery after returning to the latest turn")
+
+
+GALLERY = [(210 + index, 197, 103) for index in range(12)]
+
+
+def run(binary, output, root, history_cli=None):
     config = root / "config"
     env = dict(os.environ, RODER_DATA_DIR=str(config), RODER_MOCK_RESPONSE_DELAY_MS="2500")
     env.pop("WAYLAND_DISPLAY", None)
     output.mkdir(parents=True, exist_ok=True)
     clients = []
-    headless = env.copy()
-    headless.pop("DISPLAY", None)
-    result = subprocess.run([binary, "--config-dir", config], cwd=root, env=headless,
-                            timeout=10, capture_output=True, text=True)
-    assert result.returncode > 0 and "X11 or Wayland" in result.stderr, result
+    if not history_cli:
+        headless = env.copy()
+        headless.pop("DISPLAY", None)
+        for display, message in [
+            ({}, "X11 or Wayland"),
+            ({"DISPLAY": ":8675"}, "Could not connect Roder Flash"),
+            ({"WAYLAND_DISPLAY": str(root / "absent")}, "Could not connect Roder Flash"),
+        ]:
+            result = subprocess.run([binary, "--config-dir", config], cwd=root,
+                                    env=headless | display, timeout=15, capture_output=True, text=True)
+            assert result.returncode == 1 and message in result.stderr, result
 
     def xdo(*args):
         return subprocess.check_output(["xdotool", *args], text=True).strip()
 
-    def launch():
-        client = subprocess.Popen([binary, "--config-dir", config, "--model", "roder/mock/mock"],
-                                  cwd=root, env=env)
+    def launch(*args):
+        with (root / "client.log").open("w") as log:
+            client = subprocess.Popen(
+                [binary, "--config-dir", config, "--model", "roder/mock/mock", *args],
+                cwd=root, env=env, stderr=log,
+            )
         clients.append(client)
 
         def find():
             if client.poll() is not None:
-                raise RuntimeError(f"Flash exited with status {client.returncode}")
+                log = (root / "client.log").read_text()
+                raise RuntimeError(log or f"Flash exited with status {client.returncode}")
             try:
                 return xdo("search", "--onlyvisible", "--pid", str(client.pid), "--name", "Roder Flash")
             except subprocess.CalledProcessError:
@@ -54,11 +86,22 @@ def run(binary, output, root):
         time.sleep(0.7)
         subprocess.run(["import", "-window", window, output / f"{name}.png"], check=True)
 
-    def quit_app():
-        key("ctrl+q")
-        assert clients[-1].wait(timeout=15) == 0
+    def quit_app(shortcut="ctrl+q"):
+        key(shortcut)
+        status = clients[-1].wait(timeout=15)
+        log = (root / "client.log").read_text()
+        assert status == 0 and "Timed out waiting for Flash controllers" not in log, log
 
     try:
+        if history_cli:
+            pictures = [solid_png(color) for color in GALLERY]
+            thread = seed(root, history_cli, 1200, len(pictures), pictures)
+            window = launch("resume", thread.name)
+            xdo("windowsize", window, "1120", "880")
+            check_history(window, output, key, clients[-1])
+            quit_app()
+            return
+
         window = launch()
         session = until(lambda: next(config.glob("desktop/*/tabs.json"), None), "saved session")
 
@@ -71,6 +114,8 @@ def run(binary, output, root):
 
         until(lambda: state()["tabs"], "first thread")
         thread = config / "threads" / active()["thread"]
+        endpoint = next(session.parent.glob("*/endpoint.json"))
+        daemon = json.loads(endpoint.read_text())
         capture("workspace")
         key("ctrl+k")
         capture("switcher")
@@ -103,7 +148,8 @@ def run(binary, output, root):
         draft = "Saved draft — café"
         paste(draft)
         until(lambda: active().get("draft") == draft, "Unicode draft")
-        quit_app()
+        # Exercise the window manager close path as well as Ctrl+Q.
+        quit_app("alt+F4")
         window = launch()
         capture("restored")
         subprocess.run(["xclip", "-selection", "clipboard"], input=b"sentinel", check=True)
@@ -112,7 +158,19 @@ def run(binary, output, root):
         key("ctrl+c")
         until(lambda: subprocess.check_output(["xclip", "-selection", "clipboard", "-o"],
                                               text=True) == draft, "restored composer")
-        key("Right")
+        # A restored draft alone does not prove that the new client reattached.
+        assert active()["thread"] == thread.name
+        assert json.loads(endpoint.read_text()) == daemon
+        messages.append("After client restart")
+        paste(messages[-1])
+        until(lambda: active().get("draft") == messages[-1], "resumed draft")
+        key("Return")
+        until(lambda: events.read_text().count('"turn.completed"') == len(messages),
+              "completed turn on the original thread")
+        check_delivery(thread, messages)
+        assert json.loads(endpoint.read_text()) == daemon
+        paste(draft)
+        until(lambda: active().get("draft") == draft, "project draft")
         key("ctrl+shift+k")
         capture("commands")
         key("Escape")
@@ -151,6 +209,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("screenshots", type=Path)
+    parser.add_argument("--cli", type=Path, help="Also test 1,200 turns of paged history using this CLI")
+    parser.add_argument("--wayland", action="store_true", help="Run a native client inside Weston")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="flash-linux-") as tmp:
         run(args.binary.resolve(), args.screenshots, Path(tmp))
+    if args.cli:
+        with tempfile.TemporaryDirectory(prefix="flash-history-") as tmp:
+            run(args.binary.resolve(), args.screenshots, Path(tmp), args.cli.resolve())
+    if args.wayland:
+        import gpui_linux_wayland
+        gpui_linux_wayland.run(args.binary.resolve(), args.screenshots)

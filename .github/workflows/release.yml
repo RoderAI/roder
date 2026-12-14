@@ -385,7 +385,7 @@ jobs:
       - name: Install Linux build and desktop test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip openbox imagemagick dbus-x11
+          sudo apt-get install -y clang cmake lld pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool xclip weston openbox imagemagick dbus-x11
       - run: cargo build --locked --release -p roder-gpui --target "${{ matrix.target }}"
       - *flash-cli-archives
       - *flash-mac-components
@@ -402,7 +402,7 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- bash -c '
             openbox &
-            python3 e2e/gpui_linux.py "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" screenshots'
+            python3 e2e/gpui_linux.py "$RUNNER_TEMP/Roder-Flash/bin/roder-gpui" screenshots --wayland --cli "components/${{ matrix.target }}"'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

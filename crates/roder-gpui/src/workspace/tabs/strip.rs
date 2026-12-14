@@ -136,6 +136,7 @@ impl Workspace {
                             app.move_project(dragged.0, last.id, cx);
                         }
                     }))
+                    .map(|area| crate::titlebar::drag_area(area, window))
                     .when(cfg!(target_os = "macos"), |area| {
                         area.on_mouse_down(MouseButton::Left, |event, window, _| {
                             if event.click_count == 2 {

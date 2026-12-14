@@ -4,4 +4,6 @@ roder-tui: patch
 roder: patch
 ---
 
-# Build Roder Flash on Linux and use Ctrl shortcuts for projects, threads, and clipboard actions.
+# Run Roder Flash on Linux with Ctrl shortcuts and clear startup errors for unavailable displays.
+
+Flash also omits empty token counts when a streaming provider reports no usage.
