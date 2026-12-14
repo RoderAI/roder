@@ -409,4 +409,34 @@ async fn start_prepared_prompt_omits_model_fields_for_routeable_defaults() {
     assert!(params.get("modelProvider").is_none());
     assert!(params.get("model").is_none());
     assert!(params.get("reasoning").is_none());
+    assert!(params.get("developerContext").is_none());
+}
+
+#[tokio::test]
+async fn native_rendering_context_is_separate_from_user_input_and_scoped_to_roder() {
+    for backend in [AgentBackendChoice::Roder, AgentBackendChoice::ClaudeCode] {
+        let client = RecordingClient::new();
+        let server = Arc::new(AppServer::new(Arc::new(Runtime::fake().unwrap())));
+        let mut app = test_app_with_client(client.clone(), server).with_agent_backend(backend);
+        let (mut surface, port) = NativeSurface::new();
+        surface.developer_context = Some("Flash renders A2UI 1.0");
+        let prompt = "Chart latency before and after";
+        for event in [
+            Event::Paste(prompt.into()),
+            Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        ] {
+            port.input.send(NativeInput::Event(event)).unwrap();
+        }
+        let request = tokio::select! {
+            result = app.run_native(&mut surface, TuiRunOptions::default()) => panic!("early exit: {result:?}"),
+            request = client.next_request() => request,
+        };
+        assert_eq!(request.method, "turn/start");
+        let params = request.params.unwrap();
+        assert_eq!(params["input"][0]["text"], prompt);
+        assert_eq!(
+            params["developerContext"].as_str(),
+            (backend == AgentBackendChoice::Roder).then_some("Flash renders A2UI 1.0")
+        );
+    }
 }

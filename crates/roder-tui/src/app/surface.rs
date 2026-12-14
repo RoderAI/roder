@@ -374,6 +374,8 @@ impl<C: super::AppClient> super::TuiApp<C> {
 }
 
 pub struct NativeSurface {
+    /// Host rendering capabilities for native Roder turns, scoped to this surface.
+    pub developer_context: Option<&'static str>,
     pub(super) theme_before_preview: Option<(super::Theme, Option<String>)>,
     pub branch: Option<String>,
     local_project: Option<PathBuf>,
@@ -406,6 +408,7 @@ impl NativeSurface {
         let (input, events) = mpsc::unbounded_channel();
         (
             Self {
+                developer_context: None,
                 theme_before_preview: None,
                 branch: None,
                 local_project: None,

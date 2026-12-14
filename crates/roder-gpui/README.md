@@ -302,6 +302,12 @@ Paste a screenshot with **⌘V** to attach it. A long draft scrolls inside
 the composer. **⌘Delete** removes the selection or deletes to the start of
 the line. Use **⌘Z** and **⇧⌘Z** to undo and redo.
 
+Try “Plot latency before (42 ms) and after (18 ms).” Flash sends the Roder
+agent a short rendering guide with each turn, including in resumed chats.
+No skill installation is required. The guide applies to the Roder backend
+only. Flash draws up to 48 unstacked bar values and displays other chart
+types or larger series as tables.
+
 Replies can include interactive [A2UI 1.0 cards](../roder-a2ui/README.md)
 in `a2ui` fences. Adjust fields directly in a card. A button that requests
 an agent action inserts its message and selected context into the composer

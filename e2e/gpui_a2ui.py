@@ -12,6 +12,8 @@ from gpui_resume import act, call, until
 
 def run(binary, cli, root, screenshot):
     fixture = Path(__file__).resolve().parents[1] / "crates/roder-a2ui/examples/planner.jsonl"
+    guide = (fixture.parents[2] / "roder-gpui/src/a2ui.md").read_text()
+    chart = guide.split("```a2ui\n", 1)[1].split("```", 1)[0]
     thread = seed(root, cli, 1, 0)
     path = thread / "item_events.jsonl"
     rows = path.read_text().splitlines()
@@ -22,7 +24,7 @@ def run(binary, cli, root, screenshot):
     rows[-2] = json.dumps(first)
     last = json.loads(rows[-1])
     last["event"]["item"]["text"] = (
-        "Here is a workshop estimate.\n\n```a2ui\n" + fixture.read_text() + "```\n\nAdjust the guest count to recalculate."
+        "Here is a workshop estimate.\n\n```a2ui\n" + fixture.read_text() + "```\n\nAdjust the guest count to recalculate.\n\n```a2ui\n" + chart + "```"
     )
     rows[-1] = json.dumps(last)
     path.write_text("\n".join(rows) + "\n")
@@ -33,6 +35,8 @@ def run(binary, cli, root, screenshot):
         call("set_window_frame", **window, x=16, y=50, width=980, height=820)
         until(lambda: 'AXButton "Create estimate"' in tree(window), "interactive estimate")
         until(lambda: "£376.00" in tree(window), "bound initial total")
+        until(lambda: "Before, ms 42" in tree(window) and "After, ms 18" in tree(window),
+              "native bars from the Flash developer prompt")
         if screenshot:
             call("get_window_state", **window, screenshot_out_file=str(screenshot))
         act(window, "Message", "type_text", text="Review", delay_ms=18)
