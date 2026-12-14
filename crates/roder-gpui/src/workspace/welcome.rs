@@ -281,6 +281,7 @@ mod tests {
         let history =
             ["current", "different", "z", "a", "d", "b", "c", "old"].map(|id| NativeThread {
                 checkout: None,
+                coordinator: false,
                 id: id.into(),
                 title: "Shared title".into(),
                 backend: if id == "different" { "pi" } else { "roder" }.into(),

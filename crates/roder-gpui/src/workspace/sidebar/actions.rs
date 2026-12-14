@@ -36,11 +36,29 @@ impl Workspace {
 
     pub(super) fn thread_rows(&self, p: &Project) -> Rc<[Row]> {
         let rows = self.ordered_rows(p);
-        if p.is_split() {
+        let rows = if p.is_split() {
             p.rows.grouped(p.panes.ids(), rows)
         } else {
             rows
+        };
+        if p.home.manager.is_none() {
+            return rows;
         }
+        rows.iter()
+            .copied()
+            .filter(|row| match row {
+                Row::Recent(i) => !p.history[*i].coordinator,
+                Row::Open(id) => !self.tabs.iter().any(|t| t.id == *id && p.home.owns(t)),
+                Row::Saved(i) => {
+                    self.thread_layouts.get(&p.target).bookmarks[*i]
+                        .key
+                        .pair()
+                        .1
+                        != p.home.manager.as_deref().unwrap_or_default()
+                }
+                _ => true,
+            })
+            .collect()
     }
 
     fn ordered_rows(&self, p: &Project) -> Rc<[Row]> {

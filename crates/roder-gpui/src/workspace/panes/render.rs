@@ -53,6 +53,14 @@ impl Workspace {
                 .map_or(chrome, |f| ChromeColors::new(Some(f)));
             let border = if split { 1. } else { 0. };
             let header = if split { HEADER } else { 0. };
+            let home = project.home.owns(tab);
+            let wide = rect.width >= 820.;
+            let rail = if home && wide { 320. } else { 0. };
+            let stack = if home && !wide {
+                (rect.height * 0.36).min(310.)
+            } else {
+                0.
+            };
             let view = window.with_id(("pane-view", id), |window| {
                 let field = if active {
                     focus.clone()
@@ -70,8 +78,8 @@ impl Workspace {
                     } else {
                         0.
                     }),
-                    width: px((rect.width - 2. * border).max(0.)),
-                    height: px((rect.height - header - 2. * border).max(0.)),
+                    width: px((rect.width - rail - 2. * border).max(0.)),
+                    height: px((rect.height - stack - header - 2. * border).max(0.)),
                     split,
                     active,
                     tab: id,
@@ -111,7 +119,31 @@ impl Workspace {
                         .min_h_0()
                         .w_full()
                         .overflow_hidden()
-                        .child(view),
+                        .when(home && wide, |d| d.flex_row())
+                        .when(home && !wide, |d| {
+                            d.child(
+                                self.project_panel(project, tab, colors, cx)
+                                    .h(px(stack))
+                                    .w_full(),
+                            )
+                        })
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .child(view),
+                        )
+                        .when(home && wide, |d| {
+                            d.child(
+                                self.project_panel(project, tab, colors, cx)
+                                    .w(px(rail))
+                                    .h_full(),
+                            )
+                        }),
                 )
                 .when(!active, |d| {
                     // Tab navigation can reach controls in a different pane

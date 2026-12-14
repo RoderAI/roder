@@ -1,6 +1,7 @@
 //! Project history lives outside the high-frequency transcript frame. Listing
 //! and managing saved threads never opens a picker or changes the active composer.
 mod actions;
+mod project;
 pub use actions::{NativeThreadAction, NativeThreadOutcome};
 
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use crate::app::{AppClient, TuiApp, thread_resume::threads_list};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeThread {
     pub checkout: Option<std::path::PathBuf>,
+    pub coordinator: bool,
     pub id: String,
     pub title: String,
     pub backend: String,
@@ -28,11 +30,23 @@ pub type NativeThreadHistory = Option<Result<Arc<[NativeThread]>, String>>;
 
 #[derive(Clone, Default)]
 pub struct NativeThreadRefresh {
+    reviews: Arc<std::sync::atomic::AtomicUsize>,
     pending: Arc<Notify>,
     actions: actions::Port,
 }
 
 impl NativeThreadRefresh {
+    pub fn set_project_reviews(&self, enabled: bool) {
+        self.reviews.store(
+            if enabled { 6 } else { 0 },
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    pub fn project_reviews(&self) -> usize {
+        self.reviews.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Coalesce repeated refresh clicks, including requests before attachment.
     pub fn request(&self) {
         self.pending.notify_one();
@@ -83,17 +97,32 @@ impl NativeSurface {
         let project = app.project_cwd().map(str::to_owned);
         let backend = app.agent_backend.id();
         let mut actions = refresh.attach_actions();
+        let local = self
+            .local_project()
+            .filter(|root| backend == "roder" && root.to_str() == project.as_deref())
+            .map(ToOwned::to_owned);
+        let frames = self.frames.subscribe();
         Some(tokio::spawn(async move {
+            let mut coordinator = project::Host::new(&client, local, frames);
             loop {
                 tokio::select! {
                     _ = results.closed() => break,
+                    event = coordinator.next() => {
+                        if let Err(error) = coordinator.handle(event, &client, &refresh).await {
+                            eprintln!("Project coordinator: {error}");
+                        }
+                        continue;
+                    },
                     Some(action) = actions.recv() => {
-                        action.run(&client, backend).await;
+                        action.run(&client, backend, coordinator.root.as_deref()).await;
                         continue;
                     }
                     _ = refresh.pending.notified() => {}
                 }
                 let list = load(&client, project.as_deref(), backend).await;
+                if let Ok(threads) = &list {
+                    coordinator.identify(threads);
+                }
                 if results
                     .send(Some(list.map_err(|err| err.to_string())))
                     .is_err()
@@ -120,6 +149,7 @@ async fn load(
 
 fn summary(thread: roder_protocol::Thread, backend: &str) -> NativeThread {
     let checkout = super::checkout(&thread);
+    let coordinator = project::is_manager(&thread);
     let title = thread
         .name
         .filter(|name| !name.trim().is_empty())
@@ -137,6 +167,7 @@ fn summary(thread: roder_protocol::Thread, backend: &str) -> NativeThread {
     };
     NativeThread {
         checkout,
+        coordinator,
         id: thread.id,
         title: title.split_whitespace().collect::<Vec<_>>().join(" "),
         backend: backend.to_owned(),
@@ -169,6 +200,7 @@ mod tests {
             summary(thread, "pi"),
             NativeThread {
                 checkout: Some(std::env::temp_dir()),
+                coordinator: false,
                 id: "thread-7".into(),
                 title: "First message".into(),
                 backend: "pi".into(),

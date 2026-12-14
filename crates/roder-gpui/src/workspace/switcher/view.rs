@@ -7,6 +7,25 @@ const INSET: f32 = 8.;
 const GAP: f32 = 5.;
 
 impl Workspace {
+    pub(in crate::workspace) fn canvas_edit(
+        &mut self,
+        id: usize,
+        edit: project_home::Edit,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = edit.text().to_owned();
+        self.composition = None;
+        self.switcher = Some(Switcher {
+            selection: 0..query.len(),
+            query,
+            page: Page::Canvas(id, edit),
+            ..Default::default()
+        });
+        w.focus(&self.focus, cx);
+        cx.notify();
+    }
+
     pub(in crate::workspace) fn switcher_view(
         &self,
         c: crate::theme::ChromeColors,
@@ -14,6 +33,40 @@ impl Workspace {
     ) -> Div {
         let s = self.switcher.as_ref().unwrap();
         let placeholder = match &s.page {
+            Page::Canvas(_, edit) => {
+                let title = if matches!(edit, project_home::Edit::Issue(_)) {
+                    "Issue title"
+                } else {
+                    "Canvas block"
+                };
+                return div()
+                    .w(px(470.))
+                    .max_w_full()
+                    .bg(c.panel)
+                    .rounded_xl()
+                    .shadow_lg()
+                    .p_3()
+                    .text_color(c.ink)
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .occlude()
+                    .child(title)
+                    .child(
+                        self.switcher_field(s, title, true, c, cx)
+                            .h(px(36.))
+                            .border_1()
+                            .border_color(c.border)
+                            .rounded_md()
+                            .px_2(),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(typography::UI))
+                            .text_color(c.muted)
+                            .child("Enter to save · Esc to cancel"),
+                    );
+            }
             Page::Thread(dialog) => return self.thread_dialog_view(s, dialog, c, cx),
             Page::Sandboxes => "Sandboxes · Search providers",
             Page::Boat(_) => "Sandboxes › Boat · Search machines and actions",
