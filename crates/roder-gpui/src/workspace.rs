@@ -7,6 +7,7 @@ mod fps;
 mod git_status;
 mod keyboard;
 mod labels;
+mod onboarding;
 mod panes;
 mod project_home;
 mod projects;
@@ -76,6 +77,7 @@ pub struct Workspace {
     pub(crate) switcher: Option<switcher::Switcher>,
     prefix: Option<std::time::Instant>,
     args: Vec<String>,
+    setup: Option<onboarding::Setup>,
     dir: PathBuf,
     launch: Target,
     projects: Vec<Project>,
@@ -135,6 +137,9 @@ impl Workspace {
             if window.is_window_active() {
                 crate::motion::refresh(cx);
                 app.titlebar.refresh(window, cx);
+                if app.setup.is_some() {
+                    app.refresh_setup(cx);
+                }
                 app.reload_bookmarks();
                 app.labels.reload(app.dir.parent().unwrap());
                 app.refresh_visible_history();
@@ -193,6 +198,7 @@ impl Workspace {
             switcher: None,
             prefix: None,
             recording,
+            setup: None,
             args,
             dir,
             runtime,
@@ -202,7 +208,12 @@ impl Workspace {
             selection: Default::default(),
         };
         app.labels.reload(app.dir.parent().unwrap());
-        if app.args.iter().any(|arg| arg == "resume") {
+        // Don't create a default thread before the user chooses a backend.
+        if onboarding::first_run(&app.dir, &app.args, &saved.tabs)
+            && std::env::var_os("RODER_FLASH_BACKGROUND").is_none()
+        {
+            app.show_setup(window, cx);
+        } else if app.args.iter().any(|arg| arg == "resume") {
             let project = app.project_for(app.launch.clone());
             app.add(project, None, window, cx);
         } else if saved.tabs.is_empty() {
@@ -269,6 +280,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.add_with_args(project_id, saved, self.args.clone(), window, cx);
+    }
+
+    fn add_with_args(
+        &mut self,
+        project_id: usize,
+        saved: Option<SavedTab>,
+        args: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let id = self.next_id;
         self.next_id += 1;
         let (mut surface, port) = NativeSurface::new();
@@ -295,7 +317,6 @@ impl Workspace {
             },
         ));
         self.select_thread(id);
-        let args = self.args.clone();
         let handle = self.runtime.clone();
         let recording = self.recording.clone();
         let controller = crate::shutdown::track_controller(cx);
