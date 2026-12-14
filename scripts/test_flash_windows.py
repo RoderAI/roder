@@ -1,0 +1,105 @@
+"""Check a portable Flash archive on a Windows desktop with an isolated project."""
+import ctypes
+from ctypes import wintypes
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+import zipfile
+
+
+def workspace_window(pid):
+    user = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        owner = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+
+    user.EnumWindows(visit, 0)
+    return next(iter(found), None)
+
+
+def exercise_composer(window, session, config):
+    def active():
+        state = json.loads(session.read_bytes())
+        return state["tabs"][state["active"]]
+
+    def post(message, key, flags):
+        if not ctypes.windll.user32.PostMessageW(window, message, key, flags):
+            raise ctypes.WinError()
+
+    # Target only this test window, even if another app has focus.
+    prompt = "Windows desktop test"
+    for char in prompt:
+        post(0x0102, ord(char), 1)  # WM_CHAR
+    for _ in range(100):
+        if active().get("draft") == prompt:
+            break
+        time.sleep(0.1)
+    else:
+        raise TimeoutError("Flash did not persist typed text")
+    events = config / "threads" / active()["thread"] / "events.jsonl"
+    post(0x0100, 13, 0x001C0001)  # Enter down
+    post(0x0101, 13, 0xC01C0001)  # Enter up
+    for _ in range(150):
+        if events.exists() and b'"turn.completed"' in events.read_bytes():
+            return
+        time.sleep(0.2)
+    raise TimeoutError("Mock turn did not complete")
+
+
+def check(root):
+    exe = root / "Roder-Flash/bin/roder-flash.exe"
+    version = tomllib.loads(Path("crates/roder-gpui/Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
+    assert subprocess.check_output([exe, "--version"], cwd=root).strip() == f"roder-flash {version}".encode()
+    assert b"Usage: roder-flash" in subprocess.check_output([exe, "--help"], cwd=root)
+    for theme in Path("themes").glob("*.css"):
+        packaged = root / "Roder-Flash/Resources/themes" / theme.name
+        assert theme.read_text(encoding="utf8") == packaged.read_text(encoding="utf8"), theme.name
+    project = root / "Windows project"
+    project.mkdir()
+    config = root / "config"
+    log = root / "client.log"
+    with log.open("wb") as stderr:
+        app = subprocess.Popen([exe, project, "--config-dir", config, "--model", "roder/mock/mock"],
+                               cwd=root, stdout=subprocess.DEVNULL, stderr=stderr)
+    try:
+        for _ in range(120):
+            if app.poll() is not None:
+                raise RuntimeError(f"Flash exited early ({app.returncode})")
+            window = workspace_window(app.pid)
+            session = next(config.glob("desktop/*/tabs.json"), None)
+            if window and session and json.loads(session.read_bytes())["tabs"]:
+                exercise_composer(window, session, config)
+                if not ctypes.windll.user32.PostMessageW(window, 0x0010, 0, 0):  # WM_CLOSE
+                    raise RuntimeError("Cannot close Flash window")
+                status = app.wait(timeout=15)
+                output = log.read_text(encoding="utf8", errors="replace")
+                assert status == 0 and "Timed out waiting for Flash controllers" not in output, output
+                return
+            time.sleep(0.5)
+        raise TimeoutError("Expected a visible workspace and app-server endpoint")
+    finally:
+        if app.poll() is None:
+            app.kill()
+            app.wait()
+        if app.returncode:
+            print(log.read_text(encoding="utf8", errors="replace"), file=sys.stderr)
+        for endpoint in config.glob("desktop/*/*/endpoint.json"):
+            pid = json.loads(endpoint.read_bytes())["pid"]
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=False)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            archive.extractall(tmp)
+        check(Path(tmp))

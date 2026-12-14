@@ -105,7 +105,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Self::disconnect_tabs_on_close(window, cx);
         cx.observe_window_appearance(window, |app, window, _| {
             let dark = system_dark(window);

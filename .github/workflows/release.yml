@@ -293,7 +293,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PYTHONPATH=scripts python3 - <<'PYTHON'
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
+          PYTHONPATH=scripts "$python_cmd" - <<'PYTHON'
           from pathlib import Path
           import subprocess
           from release_cli_npm import TARGETS, cli_version, extract_binary
@@ -429,6 +431,41 @@ jobs:
             roder-flash_*.deb
           if-no-files-found: error
 
+  windows-flash:
+    name: Build portable Windows Flash
+    runs-on: windows-2025
+    needs: [release, release-binaries, build-flash]
+    if: needs.release.outputs.flash_changed == 'true'
+    permissions:
+      contents: read
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - *checkout-release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --locked --release -p roder-gpui --bin roder-flash
+      - *flash-cli-archives
+      - *flash-mac-components
+      - *flash-extract
+      - name: Package and verify extracted Windows application
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=Roder-Flash-x86_64-pc-windows-msvc.zip
+          python scripts/package-gpui.py target/release/roder-flash.exe "$archive" --windows \
+            --server macos-aarch64=components/aarch64-apple-darwin \
+            --server macos-x86_64=components/roder \
+            --server linux-aarch64=components/aarch64-unknown-linux-gnu \
+            --server linux-x86_64=components/x86_64-unknown-linux-gnu
+          python scripts/test_flash_windows.py "$archive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-flash-x86_64
+          path: Roder-Flash-*.zip
+          if-no-files-found: error
+
   upload-linux-flash:
     name: Publish Linux Flash archives
     needs: [release, linux-flash]
@@ -440,7 +477,8 @@ jobs:
         with:
           pattern: linux-flash-*
           merge-multiple: true
-      - env:
+      - &publish-flash-archives
+        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           FLASH_VERSION: ${{ needs.release.outputs.flash_version }}
@@ -449,11 +487,24 @@ jobs:
           tag="roder-gpui/v$FLASH_VERSION"
           test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
           assets="$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
-          for archive in Roder-Flash-*.tar.gz roder-flash_*.deb; do
+          shopt -s nullglob
+          for archive in Roder-Flash-*.tar.gz roder-flash_*.deb Roder-Flash-*.zip; do
             if ! grep -Fxq "$archive" <<< "$assets"; then
               gh release upload "$tag" "$archive"
             fi
           done
+
+  upload-windows-flash:
+    name: Publish Windows Flash archive
+    needs: [release, windows-flash]
+    runs-on: boxduty-8x
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-flash-x86_64
+      - *publish-flash-archives
 
   upload-flash:
     name: Publish Flash update

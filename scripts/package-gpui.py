@@ -1,4 +1,4 @@
-"""Build a macOS or Linux application bundle from an already compiled roder-flash binary."""
+"""Stage a Flash app bundle or build a portable Windows ZIP."""
 import argparse
 import gzip
 import hashlib
@@ -26,10 +26,14 @@ def pack_servers(servers, directory):
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def package(binary, bundle, servers, linux):
+def package(binary, bundle, servers, platform_name):
     root = Path(__file__).resolve().parents[1]
-    contents = bundle if linux else bundle / "Contents"
-    executable = contents / ("bin/roder-flash" if linux else "MacOS/roder-gpui")
+    contents = bundle / "Contents" if platform_name == "macos" else bundle
+    executable = contents / {
+        "linux": "bin/roder-flash",
+        "windows": "bin/roder-flash.exe",
+        "macos": "MacOS/roder-gpui",
+    }[platform_name]
     executable.parent.mkdir(parents=True, exist_ok=True)
     (contents / "Resources").mkdir(exist_ok=True)
     shutil.copy2(binary, executable)
@@ -40,8 +44,9 @@ def package(binary, bundle, servers, linux):
     themes.mkdir(exist_ok=True)
     for stylesheet in (root / "themes").glob("*.css"):
         shutil.copyfile(stylesheet, themes / stylesheet.name)
-    pack_servers(servers, contents / "Resources/flash-servers")
-    if linux:
+    if servers:
+        pack_servers(servers, contents / "Resources/flash-servers")
+    if platform_name != "macos":
         return
 
     version = tomllib.loads((root / "crates/roder-gpui/Cargo.toml").read_text())["package"]["version"]
@@ -68,17 +73,26 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("bundle", type=Path)
-    parser.add_argument("--linux", action="store_true", help="Stage a Linux distribution")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--linux", action="store_true", help="Stage a Linux distribution")
+    target.add_argument("--windows", action="store_true", help="Write a portable Windows ZIP")
     parser.add_argument("--server", action="append", default=[], metavar="PLATFORM=CLI",
                         help="Include an SSH server built for linux/macos and aarch64/x86_64")
     options = parser.parse_args()
     native = "macos-aarch64" if platform.machine() == "arm64" else "macos-x86_64"
-    servers = {} if options.linux else {native: options.binary.with_name("roder")}
+    servers = {} if options.linux or options.windows else {native: options.binary.with_name("roder")}
     for argument in options.server:
         target, separator, filename = argument.partition("=")
         if not separator or target not in {"macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"}:
             parser.error("expected PLATFORM=CLI, for example linux-x86_64=target/x86_64-unknown-linux-gnu/release/roder")
         servers[target] = Path(filename)
-    if not servers:
+    if options.linux and not servers:
         parser.error("Provide at least one --server for Linux")
-    package(options.binary, options.bundle, servers, options.linux)
+    if options.windows:
+        if options.bundle.suffix != ".zip":
+            parser.error("Windows output must end in .zip")
+        with tempfile.TemporaryDirectory() as tmp:
+            package(options.binary, Path(tmp) / "Roder-Flash", servers, "windows")
+            shutil.make_archive(str(options.bundle.with_suffix("")), "zip", tmp, "Roder-Flash")
+    else:
+        package(options.binary, options.bundle, servers, "linux" if options.linux else "macos")

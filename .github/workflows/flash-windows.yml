@@ -1,0 +1,33 @@
+name: Windows Flash
+
+on:
+  pull_request:
+    paths:
+      - 'crates/roder-gpui/**'
+      - 'scripts/package-gpui.py'
+      - '.github/workflows/flash-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo build --locked -p roder-gpui --bin roder-flash
+      - run: python scripts/package-gpui.py target/debug/roder-flash.exe Roder-Flash-preview.zip --windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Flash-preview
+          path: Roder-Flash-preview.zip
+      - run: python scripts/test_flash_windows.py Roder-Flash-preview.zip

@@ -23,6 +23,30 @@ the window detaches the client. Reopen from the same directory to restore the
 project order, selected threads, drafts and sidebar visibility. When opened
 from Finder, the packaged app uses the last launch directory.
 
+## Windows x64
+
+Extract `Roder-Flash-x86_64-pc-windows-msvc.zip` to a writable folder.
+Keep `bin` and `Resources` together. Open `bin\roder-flash.exe` in Explorer
+to choose a project or reopen the previous workspace. To open a specific
+project from PowerShell, run `.\bin\roder-flash.exe "C:\My Projects\demo"`.
+The local server runs from the same executable. The release ZIP also
+includes the Linux and macOS servers for SSH projects.
+
+For a source build, use x64 Rust via rustup, Visual Studio 2022 Build Tools
+with Desktop development with C++, the Windows SDK including `fxc.exe`,
+CMake, and Python 3.11 or later. From the repository root in PowerShell:
+
+```powershell
+cargo build --locked --release -p roder-gpui --bin roder-flash
+python scripts/package-gpui.py target/release/roder-flash.exe Roder-Flash-local.zip --windows
+python scripts/test_flash_windows.py Roder-Flash-local.zip
+```
+
+This local ZIP supports local projects. The release workflow passes the
+four matching server binaries via `--server`. The smoke test needs a
+Windows desktop with Direct3D 11. It opens an isolated mock workspace,
+waits for its local server, and closes the window.
+
 ## Linux
 
 Use an X11 or Wayland desktop with Vulkan drivers. For a release archive,
