@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
-pub use queue::Queue;
+pub use queue::{Dispatcher, Queue};
 use roder_api::events::{ThreadId, TurnId};
 use roder_api::inference::ModelSelection;
 use roder_api::remote_runner::ThreadRunnerBinding;
@@ -60,6 +60,10 @@ pub struct Pending<'a> {
 }
 
 impl Pending<'_> {
+    pub fn tenant(&self) -> &str {
+        &self.job.tenant
+    }
+
     pub fn run(&self) -> &str {
         &self.job.lease.run
     }
@@ -81,7 +85,9 @@ impl Pending<'_> {
     /// On error, do not automatically retry: external effects may have occurred.
     pub async fn dispatch(self, target: &Target, timeout: Duration) -> Result<()> {
         ensure!(self.run() == target.turn, "wrong run");
-        let Job { mut lease, effect } = self.job;
+        let Job {
+            mut lease, effect, ..
+        } = self.job;
         match &effect {
             Effect::Infer(request) => {
                 ensure!(request.model == target.model, "unexpected model");

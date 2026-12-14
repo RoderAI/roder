@@ -13,6 +13,8 @@ use crate::{Effect, Event, Job, Lease, Status, checkpoint};
 
 mod recovery;
 mod retry;
+mod scheduler;
+pub use scheduler::{ReadyQueue, TenantLimits};
 
 use recovery::BudgetExceeded;
 
@@ -105,6 +107,9 @@ impl PostgresStore {
         .await?;
         raw_sql(crate::billing::SCHEMA).execute(&mut *tx).await?;
         raw_sql(include_str!("postgres/maintenance.sql"))
+            .execute(&mut *tx)
+            .await?;
+        raw_sql(include_str!("postgres/scheduler.sql"))
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -216,15 +221,13 @@ impl PostgresStore {
         ensure!((1..=86400).contains(&seconds), "invalid lease duration");
         ensure!((1..=64).contains(&limit), "invalid batch size");
         let rows = query(
-            "WITH next_run AS (
-                SELECT id FROM roder_durable_runs WHERE ready_at <= statement_timestamp()
-                  AND quarantine IS NULL AND (reserved_revision=revision)=$5
-                ORDER BY ready_at,id LIMIT $1 FOR UPDATE SKIP LOCKED
+            "WITH next_run AS MATERIALIZED (
+                SELECT * FROM roder_pick($1,$5)
              )
              UPDATE roder_durable_runs r
              SET token=gen_random_uuid()::text, ready_at=clock_timestamp() + $2 * interval '1 second'
-             FROM next_run WHERE r.id=next_run.id
-             RETURNING r.id,r.revision,r.state,r.token,
+             FROM next_run WHERE r.id=next_run.run_id AND r.revision=next_run.rev
+             RETURNING r.id,r.tenant,r.revision,r.state,r.token,
                CASE WHEN get_byte(NULLIF(r.state,''::bytea),0) NOT IN ($3,$4) THEN r.request END AS request,
                CASE WHEN r.revision>0 AND get_byte(NULLIF(r.state,''::bytea),0) NOT IN ($3,$4) THEN
                  (SELECT string_agg(items,chr(10) ORDER BY t.revision)
@@ -334,7 +337,11 @@ impl PostgresStore {
         if cache {
             lease.checkpoint = Some(Box::new(state));
         }
-        Ok(Job { lease, effect })
+        Ok(Job {
+            tenant: row.try_get("tenant")?,
+            lease,
+            effect,
+        })
     }
 
     /// Reserve this logical operation once, even across lease changes.

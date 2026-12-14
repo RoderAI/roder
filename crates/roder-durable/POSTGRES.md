@@ -11,8 +11,10 @@ uses tenant `default`. Run IDs must be globally unique. Tenant attribution
 is for billing, not authorization: this is a trusted internal queue, and
 `claim` can return work for any tenant. Authorize users outside this API.
 
-1. Call `claim(lease_seconds)` with a duration of 1–86,400 seconds. If `None`,
-   back off with jitter. A locked row is skipped, not waited on.
+1. Create one `let mut ready = store.listen().await?` per dispatcher and use
+   `ready.claim_when_ready(lease_seconds, free_slots).await?` for a nonempty
+   batch. `claim(lease_seconds)` remains available for a single nonblocking
+   queue check. Use 1–86,400 seconds. Locked run rows are skipped.
 2. Use `reserve_and_renew(&lease, lease_seconds)` before dispatch. Stop on
    rejection and reconcile prior attempts. While waiting, renew the
    lease before expiry with `renew(&lease, lease_seconds)`. No database lock
@@ -29,6 +31,40 @@ consumer: verify the outcome using `lease.operation_id()` and submit the
 known result or failure with `complete`. Never repeat ambiguous operations.
 Old lease tokens cannot complete a reclaimed revision.
 Accounting covers committed transitions, not abandoned computation or waits.
+
+## Scheduling and tenant limits
+
+Use a direct or session-pooled PostgreSQL connection for LISTEN. Each dispatcher
+holds one dedicated session, not one per agent. Subscribe before checking work;
+committed changes send empty, coalesced wakeups. The queue uses database time
+to sleep until the next eligible deadline, with a 25 ms floor for lock contention
+and a 60 s safety recheck for missed notifications. Reopen the dispatcher on
+listener failure. Cancellation while claiming can leave an unreserved lease
+until expiry. Notifications are hints, never authorization or job payloads.
+
+```rust,ignore
+use roder_durable::postgres::TenantLimits;
+let spent_ns = store.set_limits("acme", TenantLimits {
+    concurrency: Some(8),
+    max_open: Some(256),
+    cpu_budget_ns: Some(5_000_000_000),
+}).await?;
+```
+
+Each claim prefers the least recently served eligible tenant, then takes up
+to one batch in deadline order. This is best-effort fairness by batch, not CPU
+or token weighting. Keep batch sizes consistent. Admission and lease capacity
+are serialized per tenant across workers. Unset limits are unlimited. Open
+runs include queued, leased and quarantined runs. An overflow rejects the
+whole insertion; apply backpressure upstream before payload upload as well.
+Concurrency counts unexpired leases, not remote calls that outlive a lease.
+
+The CPU ceiling is an **admission threshold**, not preemption. Spent CPU comes
+from committed ledger entries, including pre-migration usage. Settlement does
+not reset it. Raise the absolute ceiling to resume dispatch. Leased jobs may
+finish and exceed the threshold; reconciliation can still commit known results
+but cannot reserve a second dispatch. Lowering limits does not revoke leases.
+Upgrade all workers together: old claim queries do not enforce these limits.
 
 ## Payload storage
 
@@ -161,6 +197,7 @@ test claims queued work and intentionally inserts a conflicting ledger entry.
 
 ```sh
 RODER_DURABLE_TEST_POSTGRES_URL=postgres://localhost/roder_durable_test \
+RODER_DURABLE_TEST_SCHEDULER_URL=postgres://localhost/roder_scheduler_test \
   cargo test -p roder-durable --test postgres -- --ignored
 ```
 

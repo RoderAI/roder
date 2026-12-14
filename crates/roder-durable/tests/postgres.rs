@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "postgres/scheduler.rs"]
+mod scheduler;
+
 #[cfg(feature = "s3")]
 #[path = "postgres/maintenance.rs"]
 mod maintenance;

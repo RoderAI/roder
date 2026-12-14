@@ -28,6 +28,7 @@ pub(crate) fn meter(mut state: State, event: Event) -> Result<Metered> {
     let elapsed = cpu_ns()?
         .checked_sub(before)
         .ok_or_else(|| anyhow::anyhow!("CPU clock regressed"))?;
+    crate::profile::record_transition(elapsed);
     delta.materialize(&state);
     let checkpoint = checkpoint::encode(&state)?;
     let items = serde_json::to_string(&delta.items)?;
@@ -171,10 +172,10 @@ impl Store {
         let row = tx.query_row(
             "UPDATE runs SET token=?,ready_at=unixepoch('subsec')+?
              WHERE id=(SELECT id FROM runs WHERE ready_at<=unixepoch('subsec') ORDER BY ready_at,rowid LIMIT 1)
-             RETURNING id,revision,CAST(state AS BLOB)",
-            params![token, seconds], |r| Ok((r.get::<_,String>(0)?, r.get(1)?, r.get::<_,Vec<u8>>(2)?)),
+             RETURNING id,revision,CAST(state AS BLOB),tenant",
+            params![token, seconds], |r| Ok((r.get::<_,String>(0)?, r.get(1)?, r.get::<_,Vec<u8>>(2)?,r.get(3)?)),
         ).optional()?;
-        let Some((run, revision, raw)) = row else {
+        let Some((run, revision, raw, tenant)) = row else {
             return Ok(None);
         };
         tx.commit()?;
@@ -204,7 +205,11 @@ impl Store {
             }
             Effect::Infer(Box::new(request))
         };
-        Ok(Some(Job { lease, effect }))
+        Ok(Some(Job {
+            tenant,
+            lease,
+            effect,
+        }))
     }
 
     /// Reserve this logical operation once, even across lease changes.

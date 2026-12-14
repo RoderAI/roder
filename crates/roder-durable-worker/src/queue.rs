@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use roder_api::inference::AgentInferenceRequest;
-use roder_durable::postgres::PostgresStore;
+use roder_durable::postgres::{PostgresStore, ReadyQueue};
 use roder_durable::{Event, Lease, Store};
 
 use crate::Pending;
@@ -16,7 +16,37 @@ pub enum Queue {
     Postgres(PostgresStore),
 }
 
+pub struct Dispatcher<'q> {
+    queue: &'q Queue,
+    ready: ReadyQueue,
+}
+
+impl<'q> Dispatcher<'q> {
+    pub async fn claim_when_ready(&mut self, free_slots: usize) -> Result<Vec<Pending<'q>>> {
+        Ok(self
+            .ready
+            .claim_when_ready(SECONDS, free_slots)
+            .await?
+            .into_iter()
+            .map(|job| Pending {
+                queue: self.queue,
+                job,
+            })
+            .collect())
+    }
+}
+
 impl Queue {
+    pub async fn listen(&self) -> Result<Dispatcher<'_>> {
+        let Self::Postgres(db) = self else {
+            anyhow::bail!("event-driven dispatch requires PostgreSQL");
+        };
+        Ok(Dispatcher {
+            queue: self,
+            ready: db.listen().await?,
+        })
+    }
+
     pub(crate) async fn start(
         &self,
         tenant: String,

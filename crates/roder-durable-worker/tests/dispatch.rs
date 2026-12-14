@@ -97,6 +97,7 @@ async fn dispatches_through_registered_provider() -> Result<()> {
         .await?;
     let job = queue.claim().await?.unwrap();
     assert_eq!(job.run(), "run");
+    assert_eq!(job.tenant(), "tenant");
     assert_eq!(job.operation_id(), "run:0");
     job.dispatch(&target, Duration::from_secs(5)).await?;
     assert!(queue.claim().await?.is_none());

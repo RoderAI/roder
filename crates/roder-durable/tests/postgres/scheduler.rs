@@ -1,0 +1,94 @@
+use super::*;
+use roder_durable::postgres::TenantLimits;
+use roder_durable::profile::measure;
+use tokio::time::{sleep, timeout};
+
+#[tokio::test]
+#[ignore = "requires RODER_DURABLE_TEST_SCHEDULER_URL for an empty, disposable database"]
+async fn admission_fairness_wakeup_and_accounting() -> Result<()> {
+    let url = std::env::var("RODER_DURABLE_TEST_SCHEDULER_URL")?;
+    PostgresStore::migrate(&url).await?;
+    let a = PostgresStore::connect(&url).await?;
+    let b = PostgresStore::connect(&url).await?;
+    let mut dispatcher = a.listen().await?;
+    let limits = TenantLimits {
+        concurrency: Some(1),
+        max_open: Some(2),
+        cpu_budget_ns: Some(1),
+    };
+    a.set_limits("a", limits).await?;
+    let error = a
+        .start_batch_for(
+            "a",
+            vec![("a1", request()), ("a2", request()), ("a3", request())],
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("open run limit"));
+    assert!(a.claim(30).await?.is_none());
+    let (mut jobs, ()) = tokio::try_join!(
+        async { timeout(Duration::from_secs(3), dispatcher.claim_when_ready(30, 8)).await? },
+        async {
+            sleep(Duration::from_millis(100)).await;
+            b.start_batch_for("a", vec![("a1", request()), ("a2", request())])
+                .await
+        }
+    )?;
+    assert_eq!(jobs.len(), 1);
+    assert!(b.claim(30).await?.is_none());
+    let job = jobs.pop().unwrap();
+    assert_eq!(job.tenant, "a");
+    let (outcome, profile) = measure(async {
+        sleep(Duration::from_millis(50)).await;
+        a.complete(&job.lease, Event::Failed("done".into())).await
+    })
+    .await;
+    outcome?;
+    let profile = profile.unwrap();
+    let spent = a.status(&job.lease.run).await?.cpu_ns;
+    assert!(spent > 0);
+    assert_eq!(profile.transition_cpu.as_nanos(), spent as u128);
+    assert!(profile.suspended >= Duration::from_millis(40));
+    assert!(profile.platform_cpu > Duration::ZERO);
+    assert!(b.claim(30).await?.is_none());
+    assert_eq!(
+        b.set_limits(
+            "a",
+            TenantLimits {
+                cpu_budget_ns: None,
+                ..limits
+            }
+        )
+        .await?,
+        spent
+    );
+    b.start_for("a", "a3", request()).await?;
+    let (x, y) = tokio::try_join!(a.claim(30), b.claim(30))?;
+    let only = x.xor(y).expect("one lease across both workers");
+    a.complete(&only.lease, Event::Failed("done".into()))
+        .await?;
+    b.start_for("b", "b1", request()).await?;
+    b.start_for("b", "b2", request()).await?;
+    let next = a.claim(30).await?.unwrap();
+    assert_eq!(next.lease.run, "b1");
+    let last = b.claim(1).await?.unwrap();
+    assert_eq!(last.lease.run, "a3");
+    let other = a.claim(30).await?.unwrap();
+    assert_eq!(other.lease.run, "b2");
+    // No additional writes: expiry alone must wake the idle dispatcher.
+    let mut quiet = b.listen().await?;
+    let retry = timeout(Duration::from_secs(3), quiet.claim_when_ready(30, 1)).await??;
+    assert_eq!(retry[0].lease.run, last.lease.run);
+    assert!(a.renew(&last.lease, 30).await.is_err());
+    let cap = TenantLimits {
+        max_open: Some(1),
+        ..Default::default()
+    };
+    a.set_limits("c", cap).await?;
+    let (x, y) = tokio::join!(
+        a.start_for("c", "c1", request()),
+        b.start_for("c", "c2", request())
+    );
+    assert_ne!(x.is_ok(), y.is_ok());
+    Ok(())
+}

@@ -25,7 +25,7 @@ change the interactive turn loop or run a polling daemon.
 
 ```rust,ignore
 let Some(job) = queue.claim().await? else { return Ok(()) };
-let target = host.resolve_target(job.run()).await?;
+let target = host.resolve_target(job.tenant(), job.run()).await?;
 let op = job.operation_id();
 host.authorize(&target, job.effect()).await?;
 job.dispatch(&target, Duration::from_secs(120))
@@ -38,6 +38,29 @@ Process each job independently through the same target and authorization checks.
 PostgreSQL combines the claims in one statement and refreshes the lease in
 the reservation statement. SQLite shares a connection across individual claims.
 The worker commits individual results promptly, without waiting to fill a batch.
+
+For long-lived PostgreSQL workers, retain `let mut dispatcher = queue.listen().await?`
+and call `dispatcher.claim_when_ready(free_slots).await?` when capacity is
+available. This sleeps instead of polling an empty queue. See
+[scheduling and tenant limits](../roder-durable/POSTGRES.md#scheduling-and-tenant-limits).
+SQLite remains a local, non-listening queue.
+
+For sampled PostgreSQL worker diagnostics:
+
+```rust,ignore
+let (result, profile) = roder_durable::profile::measure(
+    job.dispatch(&target, Duration::from_secs(120))
+).await;
+host.record_sample(profile);
+result?;
+```
+
+The optional profile separates transition CPU, other CPU on the dispatch
+future's poll thread, and suspended wall time. Suspended time includes network,
+database and scheduler waits, not exclusively inference latency. Sampling
+uses two thread-clock reads per poll; leave it off for the cheapest hot path.
+Spawned tasks, SQLite's blocking pool and database server CPU are outside the
+sample. Failed commits can still have measured work. Bill only from the ledger.
 
 Dispatch checks lease ownership after host authorization and reserves the
 operation in the queue's database before calling the provider or runner.

@@ -10,6 +10,7 @@ mod kernel;
 pub mod maintenance;
 pub mod payload;
 pub mod postgres;
+pub mod profile;
 mod store;
 
 use anyhow::{Result, ensure};
@@ -51,6 +52,7 @@ impl Lease {
 
 #[derive(Debug, Serialize)]
 pub struct Job {
+    pub tenant: String,
     pub lease: Lease,
     pub effect: Effect,
 }
