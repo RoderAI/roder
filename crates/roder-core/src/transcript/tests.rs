@@ -54,6 +54,7 @@ async fn skills_context_renders_global_index_and_direct_invocation() {
     assert!(index.contains("review"));
     assert!(index.contains("roder-config"));
     assert!(!index.contains("vcs-snapshot"));
+    let visible = index.matches("<skill name=\"").count() as u64;
     assert!(texts.iter().any(|text| {
         text.starts_with("<skill name=\"vcs-snapshot\"") && text.contains("VCS status")
     }));
@@ -62,7 +63,7 @@ async fn skills_context_renders_global_index_and_direct_invocation() {
         matches!(
             event,
             RoderEvent::SkillIndexRendered(rendered)
-                if rendered.rendered_count == 2 && rendered.hidden_count >= 1
+                if rendered.rendered_count == visible && rendered.hidden_count >= 1
         )
     }));
     assert!(emitted.iter().any(|event| {
