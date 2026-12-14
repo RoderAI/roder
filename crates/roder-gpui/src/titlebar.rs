@@ -8,6 +8,7 @@ use crate::{
 use gpui::{prelude::*, *};
 
 pub(crate) const HEIGHT: f32 = 48.;
+pub(crate) const GROUP_HEIGHT: f32 = 36.;
 const TRAFFIC_LIGHT_TOP: f32 = 17.;
 const TRAFFIC_LIGHT_LEFT: f32 = 12.;
 

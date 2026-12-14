@@ -63,7 +63,7 @@ impl Render for DragPreview {
         div()
             .relative()
             .w(self.width)
-            .h(px(appearance::HEIGHT))
+            .h(px(crate::titlebar::GROUP_HEIGHT))
             .px(px(9.))
             .flex()
             .items_center()
@@ -313,7 +313,7 @@ impl Workspace {
             .tooltip(move |_, cx| cx.new(|_| Tip(description.clone(), c)).into())
             .group("project-tab")
             .relative()
-            .h(px(appearance::HEIGHT))
+            .h(px(crate::titlebar::GROUP_HEIGHT))
             .min_w(px(144.).min(style.max_width))
             .max_w(style.max_width)
             .flex_none()
@@ -324,14 +324,21 @@ impl Workspace {
             .items_center()
             .cursor_pointer()
             .rounded_full()
-            .border_1()
-            .border_color(transparent_black())
             .text_color(c.muted)
             .when(active, |d| {
                 d.font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink)
                     .child(surface.selected(id))
-                    .when(style.focused, |d| d.border_color(surface.focus))
+                    .when(style.focused, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(surface.focus),
+                        )
+                    })
             })
             .when(!active, |d| {
                 d.hover(|d| d.bg(c.ink.opacity(0.065)).text_color(ink))
