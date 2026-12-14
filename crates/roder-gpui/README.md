@@ -553,7 +553,11 @@ also cancels unsaved edits. A disconnected window releases its hold after
 immediately. If Flash loses the save acknowledgement, check the queue and
 conversation before sending again.
 
-Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. Click a thumbnail to open the original in your
+Use **＋** or drop files into a conversation. Draft attachments appear in one
+row. Scroll the row to see more files, or click an attachment's trash icon to
+remove it. Images are sent as image inputs. Text documents retain their
+contents and filenames. Other file types travel as named base64 data in text
+context. Click a thumbnail to open the original in your
 system’s default image viewer, drag it to the composer to reuse it, or drag it to Finder to
 copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.

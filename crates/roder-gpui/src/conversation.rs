@@ -1,4 +1,5 @@
 mod activity;
+pub(crate) mod attachments;
 pub(crate) mod compaction;
 mod composer_motion;
 mod history;
@@ -63,10 +64,6 @@ fn needs_inset(s: &NativeViewState) -> bool {
 impl Viewport<'_> {
     pub(crate) fn short(&self) -> bool {
         self.height < px(330.)
-    }
-
-    pub(crate) fn attachment_limit(&self) -> Pixels {
-        if self.short() { px(42.) } else { px(120.) }
     }
 
     pub(crate) fn queue_height(&self, count: usize) -> Pixels {
@@ -270,39 +267,8 @@ pub(crate) fn conversation(
             input = input.child(objectives::goal(goal, colors, true));
         }
         let tools = toolbar::actions(s, editor, colors, &viewport, cx);
-        let mut strip = div()
-            .id("attachments")
-            .max_h(viewport.attachment_limit())
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
-        let mut image_index = 0;
-        for (i, (name, path, image)) in s.attachments.iter().enumerate() {
-            let label = name.clone();
-            let caption = path.as_deref().filter(|_| *image).map_or_else(
-                || name.clone(),
-                |path| crate::images::caption(path, image_index),
-            );
-            image_index += usize::from(*image);
-            strip = strip.child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when_some(path.clone().filter(|_| *image), |d, p| {
-                        d.child(crate::images::thumbnail(("attachment", i), p, 42.).w(px(42.)))
-                    })
-                    .child(div().flex_1().min_w_0().truncate().child(caption))
-                    .child(control(("remove-image", i), "Remove").on_click(cx.listener(
-                        move |app, _, _, _| {
-                            app.send(NativeInput::RemoveAttachment(i, label.clone()))
-                        },
-                    ))),
-            );
-        }
         if !s.attachments.is_empty() {
-            input = input.child(strip);
+            input = input.child(attachments::strip(s, tab, colors, cx));
         }
         input = input.child(crate::composer::field(
             s, colors, accent, &viewport, editor, window, cx,
