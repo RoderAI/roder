@@ -1,3 +1,9 @@
+## 0.1.48 (2026-12-14)
+
+### Fixes
+
+- Give Flash conversations more space between lines, paragraphs and tool summaries. Highlight the composer when dragging files or chat images over it.
+
 ## 0.1.47 (2026-12-14)
 
 ### Fixes
