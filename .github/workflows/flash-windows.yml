@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       server_run:
-        description: Reuse the four SSH server artifacts from this run
+        description: Reuse SSH server artifacts from this run
+        type: string
+        required: false
+      mac_draft_id:
+        description: Optional draft release containing the two matching macOS server archives
         type: string
         required: false
 permissions:
@@ -104,10 +108,70 @@ jobs:
           path: target/${{ matrix.target }}/release/roder
           if-no-files-found: error
 
+  notarize-mac-fallback:
+    if: inputs.mac_draft_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            asset: roder-macos-arm64.gz
+          - target: x86_64-apple-darwin
+            asset: roder-macos-x64.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the staged macOS binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_DRAFT: ${{ inputs.mac_draft_id }}
+          MAC_ASSET: ${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          [[ "$MAC_DRAFT" =~ ^[0-9]+$ ]]
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/$MAC_DRAFT/assets" --jq ".[] | select(.name == \"$MAC_ASSET\") | .digest")
+          asset_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/$MAC_DRAFT/assets" --jq ".[] | select(.name == \"$MAC_ASSET\") | .id")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$asset_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+            -H 'Accept: application/octet-stream' > "$MAC_ASSET"
+          printf '%s  %s\n' "${digest#sha256:}" "$MAC_ASSET" | sha256sum --check
+          gzip -dc "$MAC_ASSET" > roder
+          chmod 0755 roder
+          file roder
+      - name: Install the release signing tool
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL https://raw.githubusercontent.com/anchore/quill/main/install.sh | sh -s -- -b "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Sign and notarize the macOS binary
+        env:
+          QUILL_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          QUILL_SIGN_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          QUILL_NOTARY_KEY: ${{ secrets.APPLE_NOTARIZE_KEY_BASE64 }}
+          QUILL_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARIZE_KEY_ID }}
+          QUILL_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARIZE_ISSUER_ID }}
+        run: quill sign-and-notarize --entitlements .github/roder-darwin-signing-entitlements.plist roder
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flash-ssh-${{ matrix.target }}
+          path: roder
+          if-no-files-found: error
+
   store:
     name: Assemble and test the full Flash MSIX
-    needs: ssh-servers
-    if: ${{ !cancelled() && (needs.ssh-servers.result == 'success' || (needs.ssh-servers.result == 'skipped' && inputs.server_run != '')) }}
+    needs: [ssh-servers, notarize-mac-fallback]
+    if: >-
+      !cancelled() &&
+      (needs.ssh-servers.result == 'success' ||
+       (needs.ssh-servers.result == 'skipped' && inputs.server_run != '')) &&
+      (needs.notarize-mac-fallback.result == 'success' ||
+       (needs.notarize-mac-fallback.result == 'skipped' && inputs.mac_draft_id == ''))
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -125,10 +189,15 @@ jobs:
           path: existing
       - uses: actions/download-artifact@v4
         with:
-          pattern: flash-ssh-*
+          pattern: ${{ inputs.mac_draft_id != '' && 'flash-ssh-*-linux-gnu' || 'flash-ssh-*' }}
           path: servers
           run-id: ${{ inputs.server_run || github.run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.mac_draft_id != ''
+        with:
+          pattern: flash-ssh-*-apple-darwin
+          path: servers
       - name: Bundle and verify all four SSH servers
         shell: bash
         run: |
