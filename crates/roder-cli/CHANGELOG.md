@@ -1,3 +1,9 @@
+## 0.7.35 (2026-12-14)
+
+### Fixes
+
+- Set up Mac permissions and start a Codex, Claude Code or other provider session from Roder Flash.
+
 ## 0.7.34 (2026-12-14)
 
 ### Fixes

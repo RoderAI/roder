@@ -1,3 +1,13 @@
+## 0.1.57 (2026-12-14)
+
+### Features
+
+- Set up Mac permissions and start a Codex, Claude Code or other provider session from Roder Flash.
+
+### Fixes
+
+- Remove the permissions switch from the Flash composer without changing how approvals work.
+
 ## 0.1.56 (2026-12-14)
 
 ### Fixes
