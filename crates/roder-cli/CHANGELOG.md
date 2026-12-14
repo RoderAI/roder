@@ -1,3 +1,9 @@
+## 0.7.26 (2026-12-14)
+
+### Fixes
+
+- Show queued image attachments inline in Flash conversations after dispatch, with clickable previews and a filename fallback.
+
 ## 0.7.25 (2026-12-14)
 
 ### Fixes
