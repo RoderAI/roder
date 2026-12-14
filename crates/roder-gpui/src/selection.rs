@@ -91,6 +91,10 @@ impl Selection {
             };
             if matches!(message.role, "Roder" | "Plan") {
                 crate::markdown::copy_blocks(&message.text, append);
+            } else if matches!(message.role, "Compaction" | "Compacting") {
+                for (part, separator) in crate::conversation::compaction::parts(&message.text) {
+                    append(part, if part.is_empty() { "" } else { separator }, &[]);
+                }
             } else if message.tools.is_empty() {
                 let (body, _) = crate::images::message_parts(message);
                 if !body.is_empty() {
@@ -196,6 +200,26 @@ mod tests {
             tools: vec![],
             images: vec![],
         })
+    }
+
+    #[test]
+    fn compaction_copy_restores_metric_separators() {
+        let selection = Selection {
+            anchor: Some(((0, 0), 0)),
+            head: Some(((0, 2), usize::MAX)),
+        };
+        for body in [
+            "Context compacted: ~336K → ~24K tokens · 46s",
+            "Context compacted: 320ms",
+            "Context compacted",
+        ] {
+            assert_eq!(
+                selection
+                    .copy(&[message("Compaction", body)], |_| true)
+                    .as_deref(),
+                Some(body)
+            );
+        }
     }
 
     #[test]

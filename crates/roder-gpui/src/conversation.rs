@@ -1,4 +1,5 @@
 mod activity;
+pub(crate) mod compaction;
 mod composer_motion;
 mod history;
 mod mentions;
