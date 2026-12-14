@@ -1,3 +1,9 @@
+## 0.1.54 (2026-12-14)
+
+### Fixes
+
+- Show context compaction as a single updating divider in Flash, with before and after token counts and elapsed time instead of repeated System messages.
+
 ## 0.1.53 (2026-12-14)
 
 ### Fixes
