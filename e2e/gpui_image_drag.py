@@ -62,7 +62,10 @@ def check_drag(root, win, thread, originals):
         desktop_drag(center(image["frame"]), center(composer), root/"desktop.png")
         attached = until(saved_images, "gallery image dragged into composer")
         assert len(attached) == 1 and Path(attached[0]).read_bytes() in originals
-        act(win, "Remove", "click")
+        remove = until(lambda: next((e["label"] for e in elements(win) if e["role"] == "AXButton"
+                                     and (e.get("label") or "").startswith("Remove ")), None),
+                       "attachment trash button")
+        act(win, remove, "click")
         until(lambda: not saved_images(), "attachment removed")
         image = until(lambda: gallery_image(win), "gallery after removing the attachment")
         name = image["label"]

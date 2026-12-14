@@ -1,7 +1,11 @@
 //! The shared controller owns the editable document. GPUI shapes the text,
 //! places the caret and translates pointer positions into document coordinates.
 use crate::workspace::Workspace;
-use crate::{conversation::Viewport, theme::ChromeColors, typography};
+use crate::{
+    conversation::{Viewport, attachments},
+    theme::ChromeColors,
+    typography,
+};
 use gpui::{prelude::*, *};
 use roder_tui::{NativeInput, NativeViewState};
 use std::{cell::Cell, rc::Rc};
@@ -61,7 +65,11 @@ pub fn field(
         .clone();
     let handle = scroll.handle.clone();
     let queued = viewport.queue_height(state.queued.len());
-    let attachments = px(state.attachments.len() as f32 * 48.).min(viewport.attachment_limit());
+    let attachments = if state.attachments.is_empty() {
+        px(0.)
+    } else {
+        px(attachments::HEIGHT)
+    };
     let height = viewport.height - px(if state.goal.is_some() { 32. } else { 0. });
     let minimum = px(if viewport.short() {
         typography::PRIMARY_LINE
