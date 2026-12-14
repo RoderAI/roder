@@ -100,6 +100,33 @@ pub async fn access_token() -> anyhow::Result<Option<(String, Option<String>)>> 
 }
 
 pub async fn login() -> anyhow::Result<Tokens> {
+    login_with_launcher(|url| {
+        open_browser(url).map_err(|err| {
+            let cli = &roder_api::cli_identity::cli_identity().name;
+            anyhow::anyhow!(
+                "{err}. Run `{cli} auth login codex` in a terminal for a manual sign-in link."
+            )
+        })
+    })
+    .await
+}
+
+/// Print the manual link before launching so remote CLI users can sign in even
+/// when the launcher succeeds without displaying a usable browser.
+pub async fn login_in_terminal() -> anyhow::Result<Tokens> {
+    login_with_launcher(|url| {
+        eprintln!("Codex sign-in URL: {url}");
+        if let Err(err) = open_browser(url) {
+            eprintln!("Could not open browser automatically: {err}");
+        }
+        Ok(())
+    })
+    .await
+}
+
+async fn login_with_launcher(
+    launch: impl FnOnce(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<Tokens> {
     let pkce_verifier = random_string(43);
     let pkce_challenge = code_challenge(&pkce_verifier);
     let state = random_string(43);
@@ -119,11 +146,7 @@ pub async fn login() -> anyhow::Result<Tokens> {
     let redirect_uri = format!("http://localhost:{CALLBACK_PORT}{CALLBACK_PATH}");
     let auth_url = authorize_url(&redirect_uri, &pkce_challenge, &state);
 
-    eprintln!("Codex sign-in URL: {auth_url}");
-    open_browser(&auth_url).or_else(|err| {
-        eprintln!("Could not open browser automatically: {err}");
-        Ok::<(), anyhow::Error>(())
-    })?;
+    launch(&auth_url)?;
 
     let (code, returned_state) = wait_for_callback(listener)?;
     if returned_state != state {
