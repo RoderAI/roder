@@ -179,14 +179,17 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let tip = if self.sidebar_visible {
-            "Collapse threads (⌘B)"
+            crate::input::shortcut("Collapse threads (⌘B)", "Collapse threads (Ctrl+B)")
         } else {
-            "Hover to preview threads · Click to dock (⌘B)"
+            crate::input::shortcut(
+                "Hover to preview threads · Click to dock (⌘B)",
+                "Hover to preview threads · Click to dock (Ctrl+B)",
+            )
         };
         button("threads", Icon::Sidebar, "Threads", tip, c)
             .when(self.sidebar_peek.open, |d| d.bg(c.selected))
             .aria_expanded(self.sidebar_visible || self.sidebar_peek.open)
-            .aria_keyshortcuts("Meta+B")
+            .aria_keyshortcuts(crate::input::shortcut("Meta+B", "Control+B"))
             .on_hover(cx.listener(|app, inside: &bool, w, cx| {
                 app.peek_hover(Zone::Toolbar, *inside, w, cx);
             }))

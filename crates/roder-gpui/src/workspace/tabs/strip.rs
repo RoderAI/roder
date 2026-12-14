@@ -34,7 +34,7 @@ impl Workspace {
             .on_key_down(cx.listener(move |app, e: &KeyDownEvent, w, cx| {
                 let key = &e.keystroke;
                 let m = key.modifiers;
-                if m.platform && matches!(key.key.as_str(), "o" | "q" | "f") {
+                if m.secondary(cx) && matches!(key.key.as_str(), "o" | "q" | "f") {
                     return;
                 }
                 if app.navigation(key, w, cx) {
@@ -109,7 +109,7 @@ impl Workspace {
             active_id,
             focused,
             max_width,
-            show_shortcuts: window.modifiers().platform || focused,
+            show_shortcuts: window.modifiers().secondary(cx) || focused,
             colors: c,
             surface: appearance::Surface::new(c, self.project_color(active_id)),
         };
@@ -137,6 +137,7 @@ impl Workspace {
                             app.move_project(dragged.0, last.id, cx);
                         }
                     }))
+                    .map(|area| crate::titlebar::drag_area(area, window))
                     .when(cfg!(target_os = "macos"), |area| {
                         area.on_mouse_down(MouseButton::Left, |event, window, _| {
                             if event.click_count == 2 {

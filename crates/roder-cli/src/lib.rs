@@ -42,6 +42,7 @@ pub fn run_distribution(options: DistributionOptions) -> anyhow::Result<()> {
 /// Apply process-wide options once, before the native host starts worker threads.
 #[cfg(not(test))]
 pub fn prepare_native_args(raw: &[String]) -> anyhow::Result<Vec<String>> {
+    desktop_daemon::require_display()?;
     let (args, config_dir) = extract_global_config_dir(raw)?;
     if let Some(path) = config_dir {
         apply_config_dir_override(&path)?;

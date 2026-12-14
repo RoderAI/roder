@@ -64,6 +64,13 @@ fn flash_theme_dir(executable: &Path) -> Option<PathBuf> {
     if directory.ends_with("Contents/MacOS") {
         return Some(directory.parent()?.join("Resources/themes"));
     }
+    #[cfg(target_os = "linux")]
+    if directory.ends_with("bin") {
+        let themes = directory.parent()?.join("Resources/themes");
+        if themes.is_dir() {
+            return Some(themes);
+        }
+    }
     // An unbundled development binary can run from any workspace.
     if cfg!(debug_assertions) {
         return Some(
@@ -205,6 +212,16 @@ mod tests {
             flash_theme_dir(&contents.join("MacOS/roder-gpui")),
             Some(contents.join("Resources/themes"))
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_flash_discovers_extracted_themes() {
+        let root = unique_temp_dir("linux-flash");
+        let themes = root.join("Resources/themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        assert_eq!(flash_theme_dir(&root.join("bin/roder-gpui")), Some(themes));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

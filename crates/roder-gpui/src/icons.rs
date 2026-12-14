@@ -21,6 +21,9 @@ impl Render for Tip {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Icon {
+    Minimize,
+    Maximize,
+    RestoreWindow,
     Plus,
     Close,
     Folder,
@@ -86,6 +89,9 @@ impl Icon {
             };
         }
         let data = match self {
+            Self::Minimize => line!("M5 12H19"),
+            Self::Maximize => line!("M5 5H19V19H5Z"),
+            Self::RestoreWindow => line!("M5 9H15V19H5ZM9 9V5H19V15H15"),
             Self::Plus => line!("M4 12H20M12 4V20"),
             Self::Pin => line!(
                 "M15 3L21 9L19 11L17 10L12 15L12 19L10 20L4 14L5 12L9 12L14 7L13 5Z M8 16L3 21"

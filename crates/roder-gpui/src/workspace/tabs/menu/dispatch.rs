@@ -4,13 +4,17 @@ use roder_tui::NativeThreadAction;
 
 impl Command {
     pub(super) fn shortcut(key: &str, m: Modifiers, thread: bool) -> Option<Self> {
+        let primary = m.platform || (!cfg!(target_os = "macos") && m.control);
         match key {
-            "b" if m.platform && !m.control && (m.shift, m.alt) == (!thread, thread) => {
+            "b" if primary
+                && !(m.platform && m.control)
+                && (m.shift, m.alt) == (!thread, thread) =>
+            {
                 Some(Self::Bookmark)
             }
-            "w" if m.platform && m.shift && !thread => Some(Self::Close),
-            "[" if m.platform && m.alt && !thread => Some(Self::Left),
-            "]" if m.platform && m.alt && !thread => Some(Self::Right),
+            "w" if primary && m.shift && !thread => Some(Self::Close),
+            "[" if primary && m.alt && !thread => Some(Self::Left),
+            "]" if primary && m.alt && !thread => Some(Self::Right),
             _ if !thread || m.platform || m.control || m.alt => None,
             "r" => Some(Self::Rename),
             "p" => Some(Self::Bookmark),

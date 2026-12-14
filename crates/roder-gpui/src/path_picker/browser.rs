@@ -157,7 +157,7 @@ impl Browser {
 
     fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        let cmd = k.modifiers.platform;
+        let cmd = k.modifiers.secondary(cx);
         match k.key.as_str() {
             "escape" => w.remove_window(),
             "w" if cmd => w.remove_window(),
@@ -258,11 +258,16 @@ impl Browser {
 }
 
 impl Render for Browser {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.colors;
+        let controls = crate::titlebar::controls(window, c, cx);
         let files = self.purpose == Purpose::Attachments;
         let description = match self.selected.as_slice() {
-            [] => "Paste a path with ⌘V or drop it here".to_owned(),
+            [] => crate::input::shortcut(
+                "Paste a path with ⌘V or drop it here",
+                "Paste a path with Ctrl+V or drop it here",
+            )
+            .to_owned(),
             [path] => path.display().to_string(),
             paths => format!("{} selected", paths.len()),
         };
@@ -296,9 +301,16 @@ impl Render for Browser {
                     .flex()
                     .items_center()
                     .gap_1()
+                    .children(controls.left)
                     .child(
-                        button("parent", Icon::Up, "Parent folder", "Parent folder  ⌘↑", c)
-                            .on_click(cx.listener(|app, _, _, cx| app.up(cx))),
+                        button(
+                            "parent",
+                            Icon::Up,
+                            "Parent folder",
+                            crate::input::shortcut("Parent folder  ⌘↑", "Parent folder  Ctrl+↑"),
+                            c,
+                        )
+                        .on_click(cx.listener(|app, _, _, cx| app.up(cx))),
                     )
                     .child(
                         control("home", "Home").on_click(cx.listener(|app, _, _, cx| {
@@ -315,8 +327,10 @@ impl Render for Browser {
                         .min_w_0()
                         .flex_1()
                         .truncate()
+                        .map(|area| crate::titlebar::drag_area(area, window))
                         .text_color(c.muted),
-                    ),
+                    )
+                    .children(controls.right),
             )
             .child(div().h(px(1.)).bg(c.border))
             .when(self.items.is_empty(), |d| {
@@ -377,5 +391,6 @@ impl Render for Browser {
                             }),
                     ),
             )
+            .children(crate::titlebar::resize_edges(window))
     }
 }

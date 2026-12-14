@@ -197,7 +197,7 @@ impl Workspace {
                 (Icon::Bookmark, "Bookmark thread")
             };
             let hint = if active {
-                format!("{label} (⌥⌘B)")
+                format!("{label} ({})", crate::input::shortcut("⌥⌘B", "Ctrl+Alt+B"))
             } else {
                 label.into()
             };
@@ -236,7 +236,9 @@ impl Workspace {
                         ChromeColors { ink, ..c },
                     )
                     .size(px(21.))
-                    .when(active, |d| d.aria_keyshortcuts("Meta+Alt+B"))
+                    .when(active, |d| {
+                        d.aria_keyshortcuts(crate::input::shortcut("Meta+Alt+B", "Control+Alt+B"))
+                    })
                     .when(!saved && !show_actions, |d| d.hidden())
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |app, _, _, cx| {
@@ -256,7 +258,7 @@ impl Workspace {
                     Icon::Close,
                     "Close thread",
                     if active {
-                        "Close thread (⌘W)"
+                        crate::input::shortcut("Close thread (⌘W)", "Close thread (Ctrl+W)")
                     } else {
                         "Close thread"
                     },
