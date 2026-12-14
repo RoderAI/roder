@@ -1,3 +1,13 @@
+## 0.7.4 (2026-12-14)
+
+### Features
+
+- Add opt-in durable turn preparation and dispatch through Roder's provider and remote tool runtime
+
+### Fixes
+
+- Show Chrome actions and the latest visible tab preview in Flash. Start Chrome in Control mode and respect the extension's site permissions.
+
 ## 0.7.3 (2026-12-14)
 
 ### Fixes
