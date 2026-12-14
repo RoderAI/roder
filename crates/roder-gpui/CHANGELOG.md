@@ -1,3 +1,9 @@
+## 0.1.60 (2026-12-14)
+
+### Fixes
+
+- Sign back in to Claude Code from Flash after a local OAuth session expires.
+
 ## 0.1.59 (2026-12-14)
 
 ### Fixes
