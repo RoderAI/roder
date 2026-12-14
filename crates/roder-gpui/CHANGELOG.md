@@ -1,3 +1,9 @@
+## 0.1.46 (2026-12-14)
+
+### Fixes
+
+- Press Cmd+R to rename the focused thread or terminal in Flash.
+
 ## 0.1.45 (2026-12-14)
 
 ### Features
