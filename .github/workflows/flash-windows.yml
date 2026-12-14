@@ -187,6 +187,22 @@ jobs:
           run-id: 49401818161
           github-token: ${{ github.token }}
           path: existing
+      - name: Wait for both Linux SSH artifacts
+        if: inputs.mac_draft_id != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVER_RUN: ${{ inputs.server_run }}
+        run: |
+          set -euo pipefail
+          for _ in {1..18}; do
+            artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SERVER_RUN/artifacts" \
+              --jq '[.artifacts[] | select(.name | test("^flash-ssh-.*-linux-gnu$"))] | length')
+            if [[ "$artifacts" -eq 2 ]]; then exit 0; fi
+            sleep 20
+          done
+          echo "The Linux build has not uploaded both artifacts."
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           pattern: ${{ inputs.mac_draft_id != '' && 'flash-ssh-*-linux-gnu' || 'flash-ssh-*' }}
