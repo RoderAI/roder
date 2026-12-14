@@ -56,6 +56,18 @@ def exercise_composer(window, session, config):
     raise TimeoutError("Mock turn did not complete")
 
 
+def check_console(pid):
+    # Attach in a disposable process so the test runner keeps its own console.
+    subprocess.run([sys.executable, "-c", """
+import ctypes, sys
+kernel = ctypes.windll.kernel32
+kernel.FreeConsole()
+assert kernel.AttachConsole(int(sys.argv[1])), "No console for helpers to inherit"
+assert kernel.GetConsoleCP(), "Console is unavailable"
+assert not kernel.GetConsoleWindow(), "Flash allocated a console window"
+""", str(pid)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def check(root):
     exe = root / "Roder-Flash/bin/roder-flash.exe"
     version = tomllib.loads(Path("crates/roder-gpui/Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
@@ -79,6 +91,10 @@ def check(root):
             session = next(config.glob("desktop/*/tabs.json"), None)
             if window and session and json.loads(session.read_bytes())["tabs"]:
                 exercise_composer(window, session, config)
+                if hasattr(ctypes.windll.kernel32, "AllocConsoleWithOptions"):
+                    check_console(app.pid)
+                    endpoint = next(config.glob("desktop/*/*/endpoint.json"))
+                    check_console(json.loads(endpoint.read_bytes())["pid"])
                 if not ctypes.windll.user32.PostMessageW(window, 0x0010, 0, 0):  # WM_CLOSE
                     raise RuntimeError("Cannot close Flash window")
                 status = app.wait(timeout=15)

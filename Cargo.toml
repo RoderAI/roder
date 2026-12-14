@@ -12,6 +12,7 @@ license = "MIT"
 repository = "https://github.com/RoderAI/roder"
 
 [workspace.dependencies]
+windows-sys = "0.61.2"
 pulldown-cmark = { version = "0.13", default-features = false }
 roder-a2ui = { path = "crates/roder-a2ui", version = "0.1.1" }
 unicode-segmentation = "1.13.3"

@@ -23,6 +23,8 @@ mod tool_rows;
 mod typography;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod updates;
+#[cfg(windows)]
+mod windows_console;
 mod workspace;
 
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
@@ -30,6 +32,13 @@ use workspace::Workspace;
 
 fn main() -> anyhow::Result<()> {
     let mut raw = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(windows)]
+    if !matches!(
+        raw.first().map(String::as_str),
+        Some("--version" | "-V" | "--help" | "-h")
+    ) {
+        windows_console::prepare();
+    }
     let explicit_project = raw.first().is_some_and(|arg| !arg.starts_with('-'));
     match raw.first().map(String::as_str) {
         Some("app-server") => return roder::run(),
