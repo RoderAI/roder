@@ -133,6 +133,15 @@ impl TimelineState {
         }
     }
 
+    pub(in crate::app) fn attach_embedded_images(&mut self, urls: impl Iterator<Item = String>) {
+        let paths: Vec<_> = urls
+            .filter_map(|url| self.stored_images.materialize(&url))
+            .collect();
+        if !paths.is_empty() {
+            self.attach_images_to_last_item(paths);
+        }
+    }
+
     pub fn restore_user(
         &mut self,
         text: String,

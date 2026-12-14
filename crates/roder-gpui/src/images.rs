@@ -124,8 +124,43 @@ fn gallery_size(columns: usize) -> (f32, f32) {
     (width * columns as f32 + 8. * (columns - 1) as f32, height)
 }
 
+pub(crate) fn message_parts(message: &roder_tui::NativeMessage) -> (&str, Vec<&str>) {
+    use roder_tui::NativePrompt;
+    if !matches!(
+        message.prompt,
+        Some(NativePrompt::Submitted | NativePrompt::Steer)
+    ) {
+        return (&message.text, Vec::new());
+    }
+    split_labels(&message.text, message.images.len())
+}
+
+// Only move a generated suffix into the gallery when every image is available.
+// Labels are display text, never paths to open on the client.
+fn split_labels(text: &str, count: usize) -> (&str, Vec<&str>) {
+    if count == 0 {
+        return (text, Vec::new());
+    }
+    let (body, line) = text.rsplit_once('\n').unwrap_or_else(|| {
+        text.strip_prefix("steer: ")
+            .map_or(("", text), |line| ("steer:", line))
+    });
+    let prefix = if count == 1 {
+        "attached image: "
+    } else {
+        "attached images: "
+    };
+    if let Some(labels) = line.strip_prefix(prefix) {
+        let names: Vec<_> = labels.split(", ").collect();
+        if names.len() == count && names.iter().all(|name| !name.is_empty()) {
+            return (body, names);
+        }
+    }
+    (text, Vec::new())
+}
+
 pub(crate) fn gallery(
-    paths: &[PathBuf],
+    (paths, names): (&[PathBuf], &[&str]),
     row: usize,
     available: Pixels,
     colors: crate::theme::ChromeColors,
@@ -143,7 +178,9 @@ pub(crate) fn gallery(
         let count = (paths.len() - taken).div_ceil(lines);
         let mut line = div().flex().gap_2().w_full().min_w_0();
         for (index, path) in paths.iter().enumerate().skip(taken).take(count) {
-            let name = caption(path, index);
+            let name = names
+                .get(index)
+                .map_or_else(|| caption(path, index), |name| name.to_string());
             let dimensions = crate::thumbnails::dimensions(path, window, cx);
             let composer = composer.clone();
             let id = SharedString::from(format!("inline-{row}-{index}"));
@@ -235,8 +272,23 @@ pub(crate) fn gallery(
 
 #[cfg(test)]
 mod tests {
-    use super::{caption, gallery_columns, gallery_size};
+    use super::{caption, gallery_columns, gallery_size, split_labels};
     use gpui::px;
+
+    #[test]
+    fn gallery_labels_replace_only_complete_image_suffixes() {
+        let prompt = "compare\nattached images: a.png, b.png";
+        assert_eq!(split_labels(prompt, 2), ("compare", vec!["a.png", "b.png"]));
+        assert_eq!(split_labels(prompt, 1).0, prompt);
+        assert_eq!(
+            split_labels("attached image: a.png", 1),
+            ("", vec!["a.png"])
+        );
+        assert_eq!(split_labels("steer: attached image: a.png", 1).0, "steer:");
+        for text in ["attached image: a.png", "attached files: a.png, b.txt"] {
+            assert_eq!(split_labels(text, 0).0, text);
+        }
+    }
 
     #[test]
     fn restored_names_are_filtered_without_hiding_regular_filenames() {

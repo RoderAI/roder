@@ -276,6 +276,38 @@ async fn interrupted_admission_is_never_automatically_replayed_or_skipped() -> R
 }
 
 #[tokio::test]
+async fn delivery_returns_all_embedded_images_only_to_the_matching_turn() -> Result<()> {
+    let queue = fixture().await?;
+    let first = "data:image/png;base64,AA==";
+    let second = "data:image/jpeg;base64,AQ==";
+    let mut state = queue.state.lock().await;
+    let mut entry = state.store.prompt("a", 1)?;
+    entry.display = "photos".into();
+    entry.input = json!([
+        {"type":"image","imageUrl":first},
+        {"type":"image","imageUrl":"file:///local.png"},
+        {"type":"image","imageUrl":"https://example.org/image.png"},
+        {"type":"image","imageUrl":second}
+    ]);
+    state.record_delivery("a", "turn", entry);
+    drop(state);
+    for (thread, turn, expected) in [
+        ("b", "turn", Value::Null),
+        ("a", "other", Value::Null),
+        ("a", "turn", json!(["photos", [first, second]])),
+        ("a", "turn", json!(["photos", [first, second]])),
+    ] {
+        assert_eq!(
+            queue
+                .request(json!({"action":"delivered","threadId":thread,"turnId":turn}))
+                .await?,
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn cold_daemon_starts_saved_followups_in_order_without_a_window() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -326,7 +358,7 @@ async fn cold_daemon_starts_saved_followups_in_order_without_a_window() -> Resul
         state
             .delivered
             .iter()
-            .map(|(_, _, s)| s.as_str())
+            .map(|d| d.display.as_str())
             .collect::<Vec<_>>(),
         ["first", "second"]
     );

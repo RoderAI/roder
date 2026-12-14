@@ -65,13 +65,14 @@ impl<C: AppClient> TuiApp<C> {
         )
     }
     pub(super) async fn show_dispatched_prompt(&mut self, thread: &str, turn: &str) {
-        if let Ok(Some(display)) = self
-            .desktop_queue_call::<Option<String>>(
+        if let Ok(Some((display, images))) = self
+            .desktop_queue_call::<Option<(String, Vec<String>)>>(
                 serde_json::json!({"action":"delivered","threadId":thread,"turnId":turn}),
             )
             .await
         {
             self.timeline.push_user(display);
+            self.timeline.attach_embedded_images(images.into_iter());
             self.thread_message_count = self.thread_message_count.saturating_add(1);
         }
     }
@@ -285,12 +286,9 @@ impl<C: AppClient> TuiApp<C> {
                 {
                     self.timeline
                         .push_prompt(format!("steer: {display}"), NativePrompt::Steer);
-                    let images = input.iter().filter_map(|part| {
-                        self.desktop_queue
-                            .images
-                            .materialize(part.image_url.as_deref()?)
-                    });
-                    self.timeline.attach_images_to_last_item(images);
+                    self.timeline.attach_embedded_images(
+                        input.into_iter().filter_map(|part| part.image_url),
+                    );
                     self.thread_message_count = self.thread_message_count.saturating_add(1);
                 }
                 self.desktop_queue.rows.retain(|r| r.0 != id);
