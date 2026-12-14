@@ -97,7 +97,13 @@ pub(super) struct Session {
     pub size: Size,
 }
 
-fn options(target: &Target) -> anyhow::Result<tty::Options> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Program {
+    Shell,
+    ClaudeLogin,
+}
+
+fn options(target: &Target, program: Program) -> anyhow::Result<tty::Options> {
     let mut opts = tty::Options::default();
     for (k, v) in [
         ("TERM", "xterm-256color"),
@@ -110,8 +116,24 @@ fn options(target: &Target) -> anyhow::Result<tty::Options> {
         Target::Local(dir) => {
             anyhow::ensure!(dir.is_dir(), "Project folder is unavailable");
             opts.working_directory = Some(dir.clone());
+            if program == Program::ClaudeLogin {
+                let (cli, path) = roder::desktop_claude().ok_or_else(|| {
+                    anyhow::anyhow!("Claude Code CLI not found. Install Claude Code and try again.")
+                })?;
+                opts.env.insert(
+                    "PATH".into(),
+                    path.into_string()
+                        .map_err(|_| anyhow::anyhow!("Invalid Claude search path"))?,
+                );
+                opts.shell = Some(login_shell(cli));
+                opts.drain_on_exit = true;
+            }
         }
         Target::Ssh(destination) => {
+            anyhow::ensure!(
+                program == Program::Shell,
+                "Sign in to Claude on the remote host"
+            );
             let (remote, path) = roder::remote_shell(destination)?;
             let RemoteShell::OpenSsh(mut args) = remote else {
                 anyhow::bail!("Interactive terminals require a local or OpenSSH project");
@@ -128,9 +150,16 @@ fn options(target: &Target) -> anyhow::Result<tty::Options> {
     Ok(opts)
 }
 
+fn login_shell(cli: std::path::PathBuf) -> tty::Shell {
+    tty::Shell::new(
+        cli.to_string_lossy().into_owned(),
+        vec!["auth".into(), "login".into()],
+    )
+}
+
 impl Session {
-    pub fn open(target: &Target) -> anyhow::Result<(Self, mpsc::Receiver<()>)> {
-        let opts = options(target)?;
+    pub fn open(target: &Target, program: Program) -> anyhow::Result<(Self, mpsc::Receiver<()>)> {
+        let opts = options(target, program)?;
         let (session, rx) = Self::grid();
         let pty = tty::new(&opts, session.size.window(), 0)?;
         let io = EventLoop::new(
@@ -217,6 +246,49 @@ impl Drop for Session {
 mod tests {
     use super::*;
     use alacritty_terminal::vte::ansi::Processor;
+
+    #[test]
+    fn login_rejects_remote_projects() {
+        assert!(options(&Target::Ssh("remote".into()), Program::ClaudeLogin).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn login_runs_interactively_with_fixed_arguments() {
+        use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+        // Isolate the CLI override from concurrent tests.
+        const CHILD: &str = "RODER_TEST_LOGIN_PTY";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let (session, _) =
+                Session::open(&Target::Local(dir.into()), Program::ClaudeLogin).unwrap();
+            for _ in 0..200 {
+                if session.status().1 {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            panic!("test CLI did not exit");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("fake claude");
+        fs::write(
+            &cli,
+            "#!/bin/sh\n[ -t 0 ] && [ -t 1 ] && printf '%s\\n' \"$@\" > args\n",
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .arg("login_runs_interactively_with_fixed_arguments")
+            .env(CHILD, dir.path())
+            .env("RODER_CLAUDE_CODE_CLI_PATH", cli)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("args")).unwrap(),
+            "auth\nlogin\n"
+        );
+    }
 
     #[test]
     fn grid_handles_title_resize_fullscreen_and_exit() {

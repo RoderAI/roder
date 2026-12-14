@@ -54,13 +54,18 @@ pub fn desktop_backend_args(original: &[String], backend: &str) -> Vec<String> {
 
 /// Probe the same installations used by the local daemon.
 pub async fn desktop_agents() -> (bool, bool) {
-    let claude = codex::search_path(None).is_some_and(|path| {
-        std::env::split_paths(&path).any(|dir| {
-            dir.join(format!("claude{}", std::env::consts::EXE_SUFFIX))
-                .is_file()
-        })
-    });
-    (codex::detect().await.is_some(), claude)
+    (codex::detect().await.is_some(), desktop_claude().is_some())
+}
+
+/// Resolve the local CLI and its interpreter search path for Flash sign-in.
+pub fn desktop_claude() -> Option<(PathBuf, std::ffi::OsString)> {
+    let path = codex::search_path(None)?;
+    let name = std::env::var_os("RODER_CLAUDE_CODE_CLI_PATH")
+        .unwrap_or_else(|| format!("claude{}", std::env::consts::EXE_SUFFIX).into());
+    let program = std::env::split_paths(&path)
+        .map(|dir| dir.join(&name))
+        .find(|exe| exe.is_file())?;
+    Some((program, path))
 }
 
 fn project_state_dir(project: &Path) -> Result<PathBuf> {
