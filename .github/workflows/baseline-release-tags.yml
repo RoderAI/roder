@@ -9,7 +9,7 @@ on:
 jobs:
   baseline-release-tags:
     name: Create missing baseline tags
-    runs-on: ubuntu-latest
+    runs-on: boxduty-8x
     if: github.repository_owner == 'RoderAI'
     permissions:
       contents: write

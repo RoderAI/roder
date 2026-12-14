@@ -12,7 +12,7 @@ permissions:
 jobs:
   changeset-gate:
     name: Require changesets for changed packages
-    runs-on: ubuntu-latest
+    runs-on: boxduty-8x
     if: false # keep job definition for manual re-enable; see on: above
     steps:
       - name: Checkout repository
