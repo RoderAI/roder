@@ -2,6 +2,41 @@ use super::*;
 use crate::app::state::ProjectRoot;
 
 #[tokio::test]
+async fn flash_system_appearance_follows_pairs_and_preserves_preview() {
+    let (mut surface, _port) = NativeSurface::new();
+    let mut app = test_app();
+    let dir = tempfile::tempdir().unwrap();
+    app.project = ProjectRoot::Local(dir.path().display().to_string());
+    for (dark, expected) in [(false, "light"), (true, "default")] {
+        app.handle_native_command(NativeInput::SystemAppearance { dark }, &mut surface)
+            .await;
+        assert_eq!(app.active_theme_id.as_deref(), Some(expected));
+    }
+    for (dark_id, light_id) in [
+        ("github-dark", "github-light"),
+        ("tokyo-night", "tokyo-night-light"),
+        ("dracula", "dracula-light"),
+    ] {
+        app.handle_native_command(NativeInput::SetTheme(dark_id.into()), &mut surface)
+            .await;
+        app.handle_native_command(NativeInput::SystemAppearance { dark: false }, &mut surface)
+            .await;
+        assert_eq!(app.active_theme_id.as_deref(), Some(light_id));
+        app.handle_native_command(
+            NativeInput::PreviewTheme(Some("focus".into())),
+            &mut surface,
+        )
+        .await;
+        app.handle_native_command(NativeInput::SystemAppearance { dark: true }, &mut surface)
+            .await;
+        assert_eq!(app.active_theme_id.as_deref(), Some("focus"));
+        app.handle_native_command(NativeInput::PreviewTheme(None), &mut surface)
+            .await;
+        assert_eq!(app.active_theme_id.as_deref(), Some(dark_id));
+    }
+}
+
+#[tokio::test]
 async fn flash_preview_restores_the_original_palette_until_committed() {
     let (mut surface, _port) = NativeSurface::new();
     let mut app = test_app();

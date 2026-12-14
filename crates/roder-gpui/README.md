@@ -215,7 +215,10 @@ Type **theme** and choose **Change theme**. Search by name or use the arrow
 keys, then press **Return** or click a theme to apply it. **Esc** goes back
 without changing colors. Flash saves the choice for future launches and
 updates open tabs that have that theme. Project and user CSS files take
-precedence over the bundled themes.
+precedence over the bundled themes. At launch and when the system appearance
+changes, Flash switches between light and dark versions of the selected theme.
+Themes without a matching variant stay unchanged. Automatic switches do not
+change the saved terminal theme.
 
 Choose **Sandboxes → Boat** to reuse your [Boat CLI](https://docs.boat.dev/cli-reference)
 sign-in or authenticate in the browser with Google or GitHub. Select a machine

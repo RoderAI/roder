@@ -39,6 +39,7 @@ enum Seek {
 
 #[derive(Default)]
 pub(crate) struct History {
+    pub last_scroll: Rc<Cell<Option<std::time::Instant>>>,
     pub rows: Arc<[Row]>,
     pub turns: Arc<[usize]>,
     pub prepended_turns: usize,
@@ -87,9 +88,11 @@ impl History {
             *self = Self::default();
             let seek = self.seek.clone();
             let target = self.target.clone();
+            let last_scroll = self.last_scroll.clone();
             // This callback runs inside ListState's mutable borrow. Don't
             // query the list again until the following render.
             list.set_scroll_handler(move |_, _, _| {
+                last_scroll.set(Some(std::time::Instant::now()));
                 seek.set(Seek::None);
                 target.set(None);
             });
@@ -227,6 +230,9 @@ impl Tab {
     }
 
     fn jump_to(&self, index: usize) {
+        self.history
+            .last_scroll
+            .set(Some(std::time::Instant::now()));
         self.history.seek.set(Seek::None);
         self.history.target.set(Some(index));
         self.chat_scroll.scroll_to(ListOffset {
@@ -236,6 +242,9 @@ impl Tab {
     }
 
     pub(super) fn latest(&self) {
+        self.history
+            .last_scroll
+            .set(Some(std::time::Instant::now()));
         self.history.target.set(None);
         self.history.seek.set(Seek::None);
         self.chat_scroll.set_follow_mode(FollowMode::Tail);
@@ -380,6 +389,7 @@ impl Workspace {
                 }
             }
             Jump::Page(direction) => {
+                tab.history.last_scroll.set(Some(std::time::Instant::now()));
                 tab.history.target.set(None);
                 let page = (tab.chat_scroll.viewport_bounds().size.height - px(40.)).max(px(48.));
                 tab.chat_scroll.scroll_by(page * direction as f32);

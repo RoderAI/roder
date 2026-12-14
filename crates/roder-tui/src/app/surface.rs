@@ -183,6 +183,9 @@ impl<C: super::AppClient> super::TuiApp<C> {
         surface: &mut NativeSurface,
         options: super::TuiRunOptions,
     ) -> anyhow::Result<()> {
+        if let Some(dark) = surface.system_dark {
+            self.follow_system_theme(dark);
+        }
         let history = surface.serve_thread_history(self);
         let result = self.run_surface(Surface::Native(surface), options).await;
         if let Some(task) = history {
@@ -381,6 +384,7 @@ pub struct NativeSurface {
     pub local_codex: bool,
     /// Host rendering capabilities for native Roder turns, scoped to this surface.
     pub developer_context: Option<&'static str>,
+    pub system_dark: Option<bool>,
     pub(super) theme_before_preview: Option<(super::Theme, Option<String>)>,
     pub branch: Option<String>,
     local_project: Option<PathBuf>,
@@ -416,6 +420,7 @@ impl NativeSurface {
                 local_codex: false,
                 developer_context: None,
                 theme_before_preview: None,
+                system_dark: None,
                 branch: None,
                 local_project: None,
                 history: history::ThreadHistory::default(),

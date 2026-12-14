@@ -4,6 +4,23 @@ use crate::typography;
 use crate::workspace::Workspace;
 use gpui::{prelude::*, *};
 use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+const HOLD: Duration = Duration::from_millis(650);
+const FADE: Duration = Duration::from_millis(180);
+
+fn opacity(elapsed: Option<Duration>, highlighted: bool, reduced_motion: bool) -> f32 {
+    if highlighted || elapsed.is_some_and(|age| age < HOLD) {
+        return 1.;
+    }
+    match elapsed {
+        Some(age) if !reduced_motion && age < HOLD + FADE => {
+            1. - (age - HOLD).as_secs_f32() / FADE.as_secs_f32()
+        }
+        _ => 0.,
+    }
+}
 
 pub(in crate::conversation) const WIDTH: f32 = 14.;
 const TOP_INSET: f32 = 3.;
@@ -80,6 +97,7 @@ impl Track {
 
 #[derive(Default)]
 struct State {
+    wake_pending: Cell<bool>,
     bounds: Cell<Bounds<Pixels>>,
     hovered: bool,
     drag: Option<Drag>,
@@ -111,6 +129,7 @@ impl Drag {
 pub(in crate::conversation) fn view(
     thread_id: &str,
     scroll: &ListState,
+    last_scroll: &Rc<Cell<Option<Instant>>>,
     colors: ChromeColors,
     window: &mut Window,
     cx: &mut Context<Workspace>,
@@ -120,6 +139,26 @@ pub(in crate::conversation) fn view(
     let model = state.read(cx);
     let dragging = model.drag.as_ref().map(|drag| drag.position);
     let highlighted = model.hovered || dragging.is_some();
+    let elapsed = last_scroll.get().map(|time| time.elapsed());
+    let alpha = opacity(elapsed, highlighted, cx.reduce_motion());
+    // Sleep through the hold interval, then repaint only during the fade.
+    if !highlighted && let Some(age) = elapsed {
+        if age < HOLD && !model.wake_pending.replace(true) {
+            let weak = state.downgrade();
+            cx.spawn(async move |owner, cx| {
+                cx.background_executor().timer(HOLD - age).await;
+                let _ = owner.update(cx, |_, cx| {
+                    if let Some(state) = weak.upgrade() {
+                        state.read(cx).wake_pending.set(false);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        } else if age >= HOLD && alpha > 0. {
+            window.request_animation_frame();
+        }
+    }
     let previous_width = scroll.viewport_bounds().size.width;
     let bounds = model.bounds.get();
     let track = Track::read(scroll, bounds);
@@ -142,10 +181,12 @@ pub(in crate::conversation) fn view(
     let paint_list = scroll.clone();
     let adjust = |direction: f32| {
         let list = scroll.clone();
+        let last_scroll = last_scroll.clone();
         move |_: Option<&gpui::accesskit::ActionData>, window: &mut Window, _: &mut App| {
             if let Some(track) = Track::read(&list, bounds) {
                 let next = (track.position(&list) + direction * 0.01).clamp(0., 1.);
                 list.set_offset_from_scrollbar(point(px(0.), -track.max * next));
+                last_scroll.set(Some(Instant::now()));
                 window.refresh();
             }
         }
@@ -264,13 +305,18 @@ pub(in crate::conversation) fn view(
                         window.request_animation_frame();
                     }
                     let Some(actual) = actual else { return };
+                    if alpha == 0. {
+                        return;
+                    }
                     let position = dragging.unwrap_or_else(|| actual.position(&paint_list));
                     let width = px(if highlighted { 7. } else { 5. });
                     let origin = point(
                         bounds.left() + (bounds.size.width - width) / 2.,
                         bounds.top() + actual.top(position),
                     );
-                    let tint = colors.ink.opacity(if highlighted { 0.72 } else { 0.46 });
+                    let tint = colors
+                        .ink
+                        .opacity(alpha * if highlighted { 0.72 } else { 0.46 });
                     window.paint_quad(
                         fill(Bounds::new(origin, size(width, actual.thumb)), tint)
                             .corner_radii(width / 2.),
@@ -283,8 +329,18 @@ pub(in crate::conversation) fn view(
 
 #[cfg(test)]
 mod tests {
-    use super::{Track, px, restore_height_hints};
+    use super::{FADE, HOLD, Track, opacity, px, restore_height_hints};
     use gpui::{FollowMode, ListAlignment, ListOffset, ListState};
+
+    #[test]
+    fn idle_thumb_hides_unless_hovered_or_dragged() {
+        assert_eq!(opacity(None, false, false), 0.);
+        assert_eq!(opacity(Some(HOLD / 2), false, false), 1.);
+        assert_eq!(opacity(Some(HOLD + FADE / 2), false, false), 0.5);
+        assert_eq!(opacity(Some(HOLD + FADE), false, false), 0.);
+        assert_eq!(opacity(Some(HOLD + FADE), true, false), 1.);
+        assert_eq!(opacity(Some(HOLD), false, true), 0.);
+    }
 
     #[test]
     fn restoring_missing_estimates_keeps_follow_and_scroll_anchors() {

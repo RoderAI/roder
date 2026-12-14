@@ -1,3 +1,4 @@
+mod activity;
 mod alerts;
 mod disclosures;
 mod effort;
@@ -87,6 +88,13 @@ pub struct Workspace {
     pub(crate) selection: crate::selection::Selection,
 }
 
+fn system_dark(window: &Window) -> bool {
+    matches!(
+        window.appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    )
+}
+
 impl Workspace {
     pub fn new(
         args: Vec<String>,
@@ -99,6 +107,13 @@ impl Workspace {
     ) -> Self {
         #[cfg(target_os = "linux")]
         Self::disconnect_tabs_on_close(window, cx);
+        cx.observe_window_appearance(window, |app, window, _| {
+            let dark = system_dark(window);
+            for tab in &app.tabs {
+                let _ = tab.input.send(NativeInput::SystemAppearance { dark });
+            }
+        })
+        .detach();
         #[cfg(target_os = "macos")]
         crate::motion::refresh(cx);
         #[cfg(target_os = "macos")]
@@ -243,6 +258,7 @@ impl Workspace {
         self.next_id += 1;
         let (mut surface, port) = NativeSurface::new();
         surface.developer_context = Some(include_str!("a2ui.md"));
+        surface.system_dark = Some(system_dark(window));
         let project = self.project_mut(project_id);
         let host = match &project.target {
             Target::Local(folder) => {
