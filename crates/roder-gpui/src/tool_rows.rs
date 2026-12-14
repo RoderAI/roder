@@ -1,4 +1,5 @@
 //! Native transcript disclosures for individual calls and contiguous tool activity.
+mod chrome;
 mod details;
 mod patch;
 mod summary;
@@ -29,6 +30,9 @@ pub fn activity(
         .flex()
         .flex_col()
         .text_size(px(typography::PRIMARY));
+    if calls[0].is_chrome() {
+        body = body.child(chrome::card(message, colors));
+    }
     if calls.len() == 1 {
         return body.child(call_row(&calls[0], row, message, colors, app, window, cx));
     }
@@ -71,7 +75,11 @@ fn call_row(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
-    let images = &message.images;
+    let images: &[_] = if message.tools.len() > 1 {
+        &[]
+    } else {
+        &message.images
+    };
     let nested = message.tools.len() > 1;
     let key = format!("call/{}", call.id);
     let open = app.disclosure(&key);

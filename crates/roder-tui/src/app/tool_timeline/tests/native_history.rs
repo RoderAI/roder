@@ -205,3 +205,32 @@ fn native_cursor_counts_only_visible_prepends_across_changed_tail_and_coalesced_
     assert_eq!(cursor, 2);
     assert_eq!(rows[cursor].text, "current");
 }
+
+#[test]
+fn native_chrome_activity_keeps_the_latest_preview_in_its_own_group() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "before", "read", "");
+    record_tool(&mut timeline, "a", "chrome_page_snapshot", "{}");
+    timeline.record_tool_completed("a", false, None);
+    timeline.attach_chrome_preview(
+        "a",
+        Some(&serde_json::json!({"chromePreview":"data:image/jpeg;base64,/9j/2Q=="})),
+    );
+    record_tool(&mut timeline, "b", "chrome_click", "{}");
+    let rows = timeline.native_messages(dark_theme());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].images.len(), 1);
+    assert_eq!(rows[1].tools[1].subject, "Clicking an element");
+    let first = rows[1].images[0].clone();
+    timeline.record_tool_completed("b", false, None);
+    timeline.attach_chrome_preview(
+        "b",
+        Some(&serde_json::json!({"chromePreview":"https://example.org/image.jpg"})),
+    );
+    assert_eq!(timeline.native_messages(dark_theme())[1].images[0], first);
+    timeline.attach_chrome_preview(
+        "b",
+        Some(&serde_json::json!({"chromePreview":"data:image/jpeg;base64,/9j/AAD/2Q=="})),
+    );
+    assert_ne!(timeline.native_messages(dark_theme())[1].images[0], first);
+}

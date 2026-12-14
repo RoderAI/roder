@@ -49,12 +49,10 @@ mod pending;
 pub enum ChromePermissionMode {
     /// Chat, tab status and connection state only.
     Observe,
-    /// Inspect actions can run when the site permits; privileged actions queue
-    /// for approval.
-    #[default]
+    /// Ordinary interactions within site permissions, without protected commands.
     Assist,
-    /// Enabled actions execute inside the approved plan and site scope;
-    /// protected actions still require explicit approval.
+    /// Run enabled commands directly within site permissions.
+    #[default]
     Control,
 }
 
@@ -125,8 +123,6 @@ pub struct ChromeSitePermission {
     pub recording: bool,
     #[serde(default)]
     pub schedule: bool,
-    #[serde(default)]
-    pub always_allow: bool,
 }
 
 /// Snapshot of the connection, mirrored to TUI/CLI/SDK clients via `chrome/status`.

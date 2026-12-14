@@ -77,6 +77,12 @@ async fn item_event_kinds_for_event(
             {
                 return Ok(None);
             }
+            // Chrome thumbnails belong to the live native view only. A
+            // completion can also arrive before its transcript projection.
+            let mut input = event.display_payload.clone();
+            if let Some(fields) = input.as_mut().and_then(serde_json::Value::as_object_mut) {
+                fields.remove("chromePreview");
+            }
             Ok(Some((
                 event.thread_id.clone(),
                 event.turn_id.clone(),
@@ -94,7 +100,7 @@ async fn item_event_kinds_for_event(
                         } else {
                             ThreadItemStatus::Completed
                         },
-                        input: event.display_payload.clone(),
+                        input,
                         output: event.output.clone(),
                         error: None,
                     },

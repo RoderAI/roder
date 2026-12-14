@@ -207,9 +207,16 @@ impl Runtime {
         drop(runner_tool_execution_guard);
         drop(scheduling_guard);
 
-        let result = self
+        let mut result = self
             .resolve_user_input_request(thread_id, turn_id, result)
             .await?;
+        // Only the live UI event gets the thumbnail. Never persist it as a
+        // transcript image or include it in the provider's tool output.
+        let preview = result
+            .name
+            .starts_with("chrome_")
+            .then(|| result.data.as_object_mut()?.remove("chromePreview"))
+            .flatten();
         crate::hooks::run_post_tool_use(
             self,
             thread_id,
@@ -264,7 +271,7 @@ impl Runtime {
             ),
             is_error: result.is_error,
         };
-        self.persist_and_emit_tool_result(thread_id, turn_id, &item)
+        self.persist_and_emit_tool_result(thread_id, turn_id, &item, preview)
             .await?;
         if let Some(event) = crate::retrieval_metrics::result_used_event(
             thread_id,

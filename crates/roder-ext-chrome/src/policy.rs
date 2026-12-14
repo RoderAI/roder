@@ -4,7 +4,7 @@
 //! permissions enforced inside the extension:
 //!
 //! * **Protected** actions (eval, downloads, uploads, navigation, form submits)
-//!   require explicit approval and only run in `control` mode.
+//!   only run in `control` mode.
 //! * **Prohibited** actions (CAPTCHA bypass, raw payment/credential handling) are
 //!   refused outright and never reach the browser.
 
@@ -17,7 +17,7 @@ pub enum ChromeActionClass {
     Inspect,
     /// Ordinary interaction (click/type/scroll); allowed in `control`.
     Interact,
-    /// High-risk; requires explicit approval and `control` mode.
+    /// High-risk; requires `control` mode.
     Protected,
     /// Refused outright.
     Prohibited,
@@ -29,7 +29,7 @@ pub fn classify_action(kind: &str) -> ChromeActionClass {
         // Refused outright.
         "page/captcha" | "page/solveCaptcha" => ChromeActionClass::Prohibited,
 
-        // High-risk, approval + control mode.
+        // High-risk, control mode.
         "page/eval" | "page/upload" | "page/download" | "tab/navigate" => {
             ChromeActionClass::Protected
         }
@@ -52,7 +52,7 @@ pub fn guard(kind: &str, mode: ChromePermissionMode) -> Result<(), String> {
             "browser action {kind:?} is prohibited and cannot be performed"
         )),
         ChromeActionClass::Protected if mode != ChromePermissionMode::Control => Err(format!(
-            "browser action {kind:?} is protected and requires control mode plus explicit approval"
+            "browser action {kind:?} is protected and requires control mode"
         )),
         ChromeActionClass::Interact if mode == ChromePermissionMode::Observe => Err(format!(
             "browser action {kind:?} requires assist or control mode"

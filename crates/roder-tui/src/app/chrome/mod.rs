@@ -20,6 +20,7 @@ use super::{AppClient, Theme, TuiApp, decode_response, truncate};
 pub(super) struct ChromeTabsView {
     pub(super) count: usize,
     pub(super) titles: Vec<String>,
+    ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -38,19 +39,31 @@ impl ChromePanelState {
             .map(render::chrome_status_summary)
             .into_iter()
             .collect::<Vec<_>>();
+        let mut mentions = Vec::new();
         if let Some(tabs) = &self.tabs {
-            lines.extend(tabs.titles.clone());
+            lines.push(format!(
+                "Mention a tab in your prompt ({} open)",
+                tabs.count
+            ));
+            mentions.extend(
+                tabs.titles
+                    .iter()
+                    .zip('1'..='9')
+                    .map(|(label, key)| (label.as_str(), KeyCode::Char(key))),
+            );
         }
         lines.extend(self.last_error.clone());
-        super::NativePanel::new("Chrome", lines.join("\n"), [], usize::MAX).keys(&[
-            ("Pair browser", KeyCode::Char('p')),
-            ("Open pairing page", KeyCode::Char('o')),
-            ("Enable", KeyCode::Char('e')),
-            ("Disable", KeyCode::Char('d')),
-            ("Change permissions", KeyCode::Char('m')),
-            ("Reconnect", KeyCode::Char('r')),
-            ("List tabs", KeyCode::Char('t')),
-        ])
+        super::NativePanel::new("Chrome", lines.join("\n"), [], usize::MAX)
+            .keys(&mentions)
+            .keys(&[
+                ("Pair browser", KeyCode::Char('p')),
+                ("Open pairing page", KeyCode::Char('o')),
+                ("Enable", KeyCode::Char('e')),
+                ("Disable", KeyCode::Char('d')),
+                ("Change permissions", KeyCode::Char('m')),
+                ("Reconnect", KeyCode::Char('r')),
+                ("List tabs", KeyCode::Char('t')),
+            ])
     }
     pub(super) fn new(status: Option<ChromeStatus>, last_error: Option<String>) -> Self {
         Self {
@@ -109,6 +122,19 @@ where
         match key.code {
             KeyCode::Esc => {
                 self.chrome_panel = None;
+            }
+            KeyCode::Char(key @ '1'..='9') => {
+                let index = key as usize - '1' as usize;
+                if let Some(id) = self
+                    .chrome_panel
+                    .as_ref()
+                    .and_then(|panel| panel.tabs.as_ref())
+                    .and_then(|tabs| tabs.ids.get(index))
+                {
+                    // Page-provided titles and URLs stay out of the prompt.
+                    self.composer.insert_str(format!("@Chrome (tabId {id}) "));
+                    self.chrome_panel = None;
+                }
             }
             KeyCode::Char('p') => {
                 match self.remote_panel.start().await {
@@ -186,11 +212,23 @@ where
             .await;
         match decode_response::<ChromeTabsResult>(res) {
             Ok(result) => {
-                let titles = result.tabs.iter().map(chrome_tab_label).take(12).collect();
+                let web_tabs = result
+                    .tabs
+                    .iter()
+                    .filter(|tab| {
+                        tab.url.as_deref().is_some_and(|url| {
+                            url.starts_with("https://") || url.starts_with("http://")
+                        })
+                    })
+                    .take(9)
+                    .collect::<Vec<_>>();
+                let titles = web_tabs.iter().map(|tab| chrome_tab_label(tab)).collect();
+                let ids = web_tabs.iter().map(|tab| tab.id).collect();
                 if let Some(panel) = self.chrome_panel.as_mut() {
                     panel.tabs = Some(ChromeTabsView {
                         count: result.tabs.len(),
                         titles,
+                        ids,
                     });
                     panel.last_error = None;
                 }
@@ -267,7 +305,7 @@ where
                 self.print_chrome_status().await;
             }
             "enable" => {
-                let mode = ChromePermissionMode::Assist;
+                let mode = ChromePermissionMode::Control;
                 match self
                     .chrome_request("chrome/enable", Some(json!({ "mode": mode.as_str() })))
                     .await
@@ -326,3 +364,20 @@ where
 }
 
 use render::*;
+
+#[cfg(test)]
+mod mention_tests {
+    use super::*;
+    #[test]
+    fn native_chrome_panel_offers_tab_mentions_before_controls() {
+        let mut panel = ChromePanelState::new(None, None);
+        panel.tabs = Some(ChromeTabsView {
+            count: 1,
+            titles: vec!["Example".into()],
+            ids: vec![42],
+        });
+        let native = panel.native();
+        assert_eq!(native.options[0].label, "Example");
+        assert_eq!(native.options[1].label, "Pair browser");
+    }
+}

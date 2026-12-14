@@ -319,6 +319,10 @@ where
             }
             RoderEvent::ToolCallCompleted(ev) => {
                 self.record_tool_completed(&ev.tool_id, ev.is_error, ev.output);
+                if !ev.is_error && ev.thread_id == self.thread_id {
+                    self.timeline
+                        .attach_chrome_preview(&ev.tool_id, ev.display_payload.as_ref());
+                }
             }
             RoderEvent::ToolOutputDelta(ev) => {
                 if let Some(timeline) = self.team_timeline_for_thread_mut(&ev.thread_id) {
