@@ -1,5 +1,6 @@
 mod appearance;
 mod jump;
+pub(super) use jump::{priority as thread_priority, status as thread_status};
 pub(super) mod menu;
 mod strip;
 

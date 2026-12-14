@@ -11,7 +11,7 @@ struct Picker {
     dismissed: bool,
 }
 
-fn priority(alert: Option<Alert>, working: bool, selected: bool) -> u8 {
+pub(in crate::workspace) fn priority(alert: Option<Alert>, working: bool, selected: bool) -> u8 {
     match alert {
         Some(Alert::Request(_)) => 0,
         _ if working => 1,
@@ -69,7 +69,7 @@ fn working(tab: &Tab) -> bool {
     tab.frame.as_ref().is_some_and(|f| f.working)
 }
 
-fn status(tab: &Tab) -> &'static str {
+pub(in crate::workspace) fn status(tab: &Tab) -> &'static str {
     if tab.error.is_some() {
         "Offline"
     } else if let Some(alert) = tab.alert() {
