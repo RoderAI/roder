@@ -7370,7 +7370,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.24"
+version = "0.7.25"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -8989,7 +8989,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.29"
+version = "0.1.30"
 dependencies = [
  "anyhow",
  "crossterm",

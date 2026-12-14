@@ -1,3 +1,9 @@
+## 0.1.30 (2026-12-14)
+
+### Fixes
+
+- Animate new follow-ups rising from the Flash composer into the queue, respecting reduced motion and manual scrolling.
+
 ## 0.1.29 (2026-12-14)
 
 ### Fixes
