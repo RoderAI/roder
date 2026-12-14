@@ -270,8 +270,9 @@ Click the model in the composer to adjust reasoning effort. Drag the slider
 and release to apply, or preview with the arrow keys and press **Return**.
 **Esc** cancels a preview. Click the model name inside the popup or press
 **Tab**, then **Return**, to search the provider catalog. Search by model name,
-ID or provider. Hover over a model for its full ID. The slider appears
-when a model has multiple reasoning levels. Dots mark the available levels
+ID or provider. Hover over a model for its full ID. Selecting a new model applies
+it immediately at its default effort. If the slider opens, you can adjust
+effort or dismiss it without undoing the model change. Dots mark the available levels
 on the solid blue slider. Ultra uses an animated gradient that respects
 Reduce Motion on macOS. Click the permission mode beside the attachment
 button to review the available modes and select one.
