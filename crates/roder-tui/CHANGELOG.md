@@ -1,3 +1,9 @@
+## 0.5.8 (2026-12-14)
+
+### Fixes
+
+- Switch between bookmarked Flash threads by keyboard and see automatic local Git badges for linked worktrees, unmerged commits and unstaged files.
+
 ## 0.5.7 (2026-12-14)
 
 ### Fixes
