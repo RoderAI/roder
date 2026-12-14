@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Install Roder · Flash and CLI</title>
+		<meta
+			name="description"
+			content="Install Roder Flash, the Roder terminal coding agent, or both on macOS and Linux."
+		/>
+		<link rel="icon" href="https://roder.sh/favicon.svg" />
+		<style>
+			* {
+				box-sizing: border-box;
+			}
+			:root {
+				--ink: #29251e;
+				--soft: #726b60;
+				--line: #ded7c9;
+				--orange: #ff520c;
+				--paper: #fffdf7;
+			}
+			body {
+				margin: 0;
+				background: #f4f1e9;
+				color: var(--ink);
+				font:
+					16px -apple-system,
+					BlinkMacSystemFont,
+					"Segoe UI",
+					sans-serif;
+			}
+			main,
+			header,
+			footer {
+				width: min(920px, 92%);
+				margin: auto;
+			}
+			header,
+			nav,
+			footer,
+			.row,
+			.line,
+			.product,
+			button,
+			a,
+			.wordmark {
+				display: flex;
+				align-items: center;
+			}
+			header,
+			footer,
+			.row,
+			.line {
+				justify-content: space-between;
+			}
+			header {
+				height: 86px;
+			}
+			a {
+				text-decoration: none;
+				color: inherit;
+				gap: 6px;
+			}
+			a:hover {
+				text-decoration: underline;
+				text-underline-offset: 4px;
+			}
+			nav {
+				gap: 24px;
+				font-size: 14px;
+				font-weight: 500;
+			}
+			.wordmark {
+				font-weight: 750;
+				font-size: 25px;
+				letter-spacing: -1px;
+				gap: 5px;
+			}
+			.wordmark img {
+				width: 36px;
+			}
+			svg {
+				width: 18px;
+				height: 18px;
+				flex: none;
+				stroke: currentColor;
+				stroke-width: 1.7;
+				stroke-linecap: round;
+				stroke-linejoin: round;
+				fill: none;
+			}
+			main {
+				background: var(--paper);
+				border-radius: 23px;
+				box-shadow:
+					0 10px 35px #51390e0d,
+					0 1px 3px #39260819;
+				overflow: hidden;
+				border: 1px solid #38270625;
+			}
+			.hero {
+				background: #ffe3b7 url(https://roder.sh/product/flash/express.webp) center 67% / cover
+					no-repeat;
+				position: relative;
+				height: clamp(268px, 33vw, 322px);
+				padding: 5%;
+			}
+			h1 {
+				font-size: clamp(48px, 6vw, 74px);
+				letter-spacing: -0.055em;
+				line-height: 1.04;
+				margin: 0 0 12px;
+				font-weight: 700;
+				color: #211d18;
+			}
+			h1 span {
+				color: #ee4800;
+			}
+			.hero p {
+				font-size: 18px;
+				line-height: 1.4;
+				letter-spacing: -0.025em;
+				margin: 0;
+				max-width: 17em;
+			}
+			.ticket {
+				padding: 30px 5% 0;
+			}
+			h2 {
+				font-size: 19px;
+				margin: 0;
+				font-weight: 620;
+				letter-spacing: -0.04em;
+			}
+			select,
+			button {
+				font: inherit;
+				cursor: pointer;
+				color: inherit;
+			}
+			select {
+				background: transparent;
+				border: 0;
+				font-size: 14px;
+				font-weight: 550;
+				padding: 7px 2px;
+				max-width: 49%;
+			}
+			.choices {
+				display: grid;
+				grid-template-columns: repeat(3, 1fr);
+				gap: 12px;
+				margin: 18px 0 22px;
+			}
+			.product {
+				gap: 12px;
+				background: transparent;
+				text-align: left;
+				padding: 17px 14px;
+				border-radius: 13px;
+				border: 1px solid var(--line);
+				transition:
+					background 0.14s,
+					border-color 0.14s;
+			}
+			.product:hover {
+				background: #faf5e9;
+				border-color: #ad9f8a;
+			}
+			.product[aria-pressed="true"] {
+				border-color: #f65a14;
+				box-shadow: 0 0 0 0.5px #f65a14;
+				background: #fff2e6;
+			}
+			.product svg {
+				width: 26px;
+				height: 26px;
+				stroke-width: 1.5;
+			}
+			.product[aria-pressed="true"] svg {
+				color: #d64200;
+			}
+			.product strong {
+				font-size: 16px;
+				font-weight: 640;
+				letter-spacing: -0.025em;
+			}
+			small {
+				display: block;
+				color: var(--soft);
+				font-size: 13px;
+				line-height: 1.4;
+				margin-top: 3px;
+			}
+			.terminal {
+				border-radius: 13px;
+				background: #252420;
+				color: white;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				padding: 12px 12px 12px 21px;
+				gap: 12px;
+			}
+			code {
+				font:
+					15px/1.65 ui-monospace,
+					"SFMono-Regular",
+					Consolas,
+					monospace;
+				overflow-wrap: anywhere;
+				user-select: all;
+			}
+			code:before {
+				content: "$ ";
+				color: #ff8d53;
+				user-select: none;
+			}
+			#copy {
+				background: var(--orange);
+				color: #21170f;
+				border: 0;
+				padding: 13px 17px;
+				gap: 8px;
+				justify-content: center;
+				font-weight: 660;
+				border-radius: 9px;
+				font-size: 14px;
+				white-space: nowrap;
+			}
+			#copy:hover {
+				background: #ff733c;
+			}
+			#copy:active {
+				transform: scale(0.98);
+			}
+			:focus-visible {
+				outline: 3px solid #247ba1;
+				outline-offset: 3px;
+			}
+			#note,
+			.line,
+			footer {
+				font-size: 14px;
+				color: #665f55;
+				line-height: 1.55;
+			}
+			#note {
+				margin: 15px 0 24px;
+			}
+			.line {
+				padding: 20px 0;
+				border-top: 1px dashed #cfc6b5;
+				gap: 12px;
+				flex-wrap: wrap;
+			}
+			.line a {
+				font-weight: 550;
+				color: #474135;
+			}
+			.line a:last-child {
+				margin-left: auto;
+			}
+			footer {
+				padding: 20px 4px 30px;
+				font-size: 13px;
+				gap: 18px;
+			}
+			#status {
+				color: #ffcfab;
+			}
+			@media (max-width: 740px) {
+				header {
+					height: 68px;
+				}
+				nav {
+					gap: 15px;
+				}
+				.wordmark {
+					font-size: 22px;
+				}
+				.hero {
+					height: clamp(213px, 54vw, 280px);
+					background-size: 100% auto;
+					background-position: center bottom;
+					background-image:
+						linear-gradient(#ffe5bb, transparent 40%),
+						url(https://roder.sh/product/flash/express.webp);
+				}
+				.hero p {
+					font-size: 15px;
+					max-width: 14em;
+				}
+				h1 {
+					font-size: clamp(37px, 8vw, 50px);
+					margin-bottom: 5px;
+				}
+				.ticket {
+					padding-top: 20px;
+				}
+				.choices {
+					gap: 7px;
+					margin: 13px 0 16px;
+				}
+				.product {
+					padding: 14px 3px;
+					flex-direction: column;
+					gap: 7px;
+					text-align: center;
+				}
+				.product strong {
+					font-size: 14px;
+				}
+				.product small {
+					display: none;
+				}
+				.product svg {
+					width: 22px;
+					height: 22px;
+				}
+				.terminal {
+					flex-direction: column;
+					align-items: stretch;
+					padding: 15px;
+				}
+				#copy {
+					width: 100%;
+				}
+				code {
+					font-size: 13px;
+				}
+				h2 {
+					font-size: 17px;
+				}
+				#note,
+				.line,
+				select {
+					font-size: 13px;
+				}
+				footer {
+					align-items: flex-start;
+				}
+				footer a {
+					white-space: nowrap;
+				}
+			}
+			@media (max-width: 460px) {
+				.hero {
+					padding-top: 22px;
+				}
+				.hero p {
+					font-size: 14px;
+				}
+				.line {
+					gap: 9px;
+				}
+				.line svg {
+					width: 15px;
+				}
+				.wordmark img {
+					width: 30px;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<a class="wordmark" href="https://roder.sh"
+				><img src="https://roder.sh/favicon.svg" alt="" />roder</a
+			>
+			<nav>
+				<a href="https://roder.sh/docs/">Docs</a
+				><a href="https://github.com/RoderAI/roder">GitHub ↗</a>
+			</nav>
+		</header>
+		<main>
+			<div class="hero">
+				<h1>Install Roder<span>.</span></h1>
+				<p>One coding agent.<br />Terminal, desktop, or both.</p>
+			</div>
+			<section class="ticket" aria-label="Installer">
+				<div class="row">
+					<h2>Choose your setup</h2>
+					<select id="system" aria-label="Operating system">
+						<option value="auto">Auto-detect OS</option>
+						<option value="mac">macOS · Apple Silicon</option>
+						<option value="arch">Arch / Omarchy</option>
+						<option value="apt">Ubuntu / Debian</option>
+						<option value="linux">Linux · portable</option>
+					</select>
+				</div>
+				<div class="choices">
+					<button class="product" data-id="cli" aria-pressed="true">
+						<svg viewBox="0 0 24 24">
+							<rect x="2" y="4" width="20" height="16" rx="4" />
+							<path d="m6 9 3 3-3 3m6 0h5" /></svg
+						><span><strong>Roder CLI</strong><small>Terminal interface</small></span>
+					</button>
+					<button class="product" data-id="flash" aria-pressed="false">
+						<svg viewBox="0 0 24 24"><path d="M14 2 3 14h8l-1 8 11-13h-8z" /></svg
+						><span><strong>Roder Flash</strong><small>Native desktop app</small></span>
+					</button>
+					<button class="product" data-id="both" aria-pressed="false">
+						<svg viewBox="0 0 24 24">
+							<rect x="8" y="8" width="14" height="13" rx="3" />
+							<path
+								d="M5 16H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v.2M12 14.5h6M15 12v5"
+							/></svg
+						><span><strong>Both</strong><small>CLI and Flash</small></span>
+					</button>
+				</div>
+				<div class="terminal">
+					<code id="command">curl -fsSL https://dl.roder.sh/install | bash</code>
+					<button id="copy">
+						<svg viewBox="0 0 24 24">
+							<rect x="8" y="8" width="13" height="13" rx="3" />
+							<path d="M5 16H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v.2" /></svg
+						><span aria-live="polite">Copy command</span>
+					</button>
+				</div>
+				<p id="note" aria-live="polite">
+					Run in Bash on macOS or Linux. Then open a project and run roder.
+				</p>
+				<div class="line">
+					<a id="inspect" href="/install"
+						><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-4-13-3 16" /></svg
+						>Inspect script</a
+					>
+					<a id="download" href="https://github.com/RoderAI/roder/releases">All releases ↗</a>
+				</div>
+			</section>
+		</main>
+		<footer>
+			<span>macOS on Apple Silicon · Linux x86_64 and ARM64</span
+			><a href="https://roder.sh/flash/">Explore Flash →</a>
+		</footer>
+		<script>
+			const get = (id) => document.getElementById(id);
+			const system = get("system"),
+				command = get("command"),
+				copy = get("copy"),
+				buttons = document.querySelectorAll(".product");
+			let product = "cli",
+				reset;
+			const onMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
+			if (onMac) system.value = "mac";
+			if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent))
+				system.options[0].text = "Linux · auto-detect";
+			function refresh() {
+				const os = system.value;
+				const path = "/install" + (product === "cli" ? "" : "/" + product);
+				const flag =
+					os === "linux"
+						? " --portable"
+						: os === "auto" || (onMac && os === "mac")
+							? ""
+							: " --" + os;
+				command.textContent =
+					"curl -fsSL https://dl.roder.sh" + path + " | bash" + (flag ? " -s --" + flag : "");
+				get("inspect").href = path;
+				const mac = os === "mac" && product === "flash";
+				get("download").href = mac
+					? "/install/mac.zip"
+					: "https://github.com/RoderAI/roder/releases";
+				get("download").textContent = mac ? "Download .zip ↓" : "All releases ↗";
+				const method = {
+					auto: "Run in Bash. The installer detects your system.",
+					arch: "Uses sudo, pacman and Python 3.11+. Rerun to update.",
+					mac: "Requires Apple Silicon.",
+					apt:
+						product === "cli"
+							? "Installs in ~/.local/bin."
+							: "Adds the Roder APT repository for Flash. Requires sudo and glibc 2.39+.",
+					linux:
+						product === "cli"
+							? "Installs in ~/.local/bin without sudo."
+							: "Requires glibc 2.39+. Installs without sudo.",
+				};
+				const after = {
+					cli: "Run roder in your project.",
+					flash:
+						os === "mac"
+							? "Open Roder Flash from Applications."
+							: "Run roder-flash from your project.",
+					both: os === "mac" ? "Run roder or open Roder Flash." : "Run roder or roder-flash.",
+				};
+				get("note").textContent = method[os] + " " + after[product];
+				buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === product)));
+				copy.lastElementChild.textContent = "Copy command";
+			}
+			buttons.forEach(
+				(b) =>
+					(b.onclick = () => {
+						product = b.dataset.id;
+						refresh();
+					}),
+			);
+			system.onchange = refresh;
+			copy.onclick = async () => {
+				clearTimeout(reset);
+				try {
+					await navigator.clipboard.writeText(command.textContent);
+					copy.lastElementChild.textContent = "Copied!";
+				} catch {
+					const range = document.createRange();
+					range.selectNodeContents(command);
+					getSelection().removeAllRanges();
+					getSelection().addRange(range);
+					copy.lastElementChild.textContent = "Select & copy";
+				}
+				reset = setTimeout(() => (copy.lastElementChild.textContent = "Copy command"), 1800);
+			};
+			refresh();
+		</script>
+	</body>
+</html>
