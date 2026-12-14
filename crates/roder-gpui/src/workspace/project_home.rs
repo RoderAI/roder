@@ -173,7 +173,14 @@ impl Workspace {
                 if let Err(e) = result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Self::action_error(&e.to_string(), w, cx);
                 }
-                if app.projects.iter().any(|p| p.id == id) {
+                if let Some(p) = app.projects.iter().find(|p| p.id == id) {
+                    if let Some(t) = app
+                        .tabs
+                        .iter()
+                        .find(|t| t.project_id == id && p.home.owns(t))
+                    {
+                        t.history_refresh.project_changed();
+                    }
                     app.load_board(id, cx);
                 }
             });

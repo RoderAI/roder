@@ -30,11 +30,16 @@ pub type NativeThreadHistory = Option<Result<Arc<[NativeThread]>, String>>;
 
 #[derive(Clone, Default)]
 pub struct NativeThreadRefresh {
+    project_changed: Arc<Notify>,
     pending: Arc<Notify>,
     actions: actions::Port,
 }
 
 impl NativeThreadRefresh {
+    pub fn project_changed(&self) {
+        self.project_changed.notify_one();
+    }
+
     /// Coalesce repeated refresh clicks, including requests before attachment.
     pub fn request(&self) {
         self.pending.notify_one();
@@ -95,6 +100,10 @@ impl NativeSurface {
             loop {
                 tokio::select! {
                     _ = results.closed() => break,
+                    _ = refresh.project_changed.notified() => {
+                        coordinator.check_soon();
+                        continue;
+                    }
                     event = coordinator.next() => {
                         if let Err(error) = coordinator.handle(event, &client, &refresh).await {
                             eprintln!("Project coordinator: {error}");

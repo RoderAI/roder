@@ -46,6 +46,11 @@ impl<R: AppNotificationReceiver> Host<R> {
             .collect();
     }
 
+    pub(in crate::app::surface::history) fn check_soon(&mut self) {
+        self.expedited = true;
+        self.tick.reset_after(Duration::from_secs(2));
+    }
+
     pub(in crate::app::surface::history) async fn next(&mut self) -> Event {
         if self.root.is_none() || self.managers.is_empty() {
             return std::future::pending().await;

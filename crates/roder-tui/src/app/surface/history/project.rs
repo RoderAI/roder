@@ -234,9 +234,9 @@ async fn execute(client: &impl AppClient, root: &Path, name: &str, args: Value) 
             Ok(json!({"status":t.status,"messages":messages}))
         }
         "project_create" | "project_send" => {
+            let assignment = field("message")?;
             let message = format!(
-                "Project coordinator follow-up (within the user's existing authorization): {}",
-                field("message")?
+                "{assignment}\n\nFrom the project coordinator. Stay within the user's existing authorization."
             );
             let t = if name == "project_create" {
                 create(client, root, false).await?
