@@ -2,6 +2,7 @@ mod activity;
 mod composer_motion;
 mod history;
 mod mentions;
+mod objectives;
 pub(crate) mod progress;
 mod queue;
 mod rows;
@@ -55,7 +56,7 @@ fn transcript_row(child: impl IntoElement, user: bool) -> Div {
 }
 
 fn needs_inset(s: &NativeViewState) -> bool {
-    s.messages.is_empty() || s.goal.is_some() || !s.team.is_empty()
+    s.messages.is_empty() || !s.team.is_empty()
 }
 
 impl Viewport<'_> {
@@ -124,9 +125,6 @@ pub(crate) fn conversation(
             12.
         }))
         .gap_2();
-    if let Some(goal) = &s.goal {
-        timeline = timeline.child(centered().child(label("goal", goal.clone()).text_color(accent)));
-    }
     if !s.team.is_empty() {
         let mut team = div().flex().flex_wrap().gap_2();
         for (i, (id, title, selected)) in s.team.iter().enumerate() {
@@ -193,21 +191,13 @@ pub(crate) fn conversation(
                     })),
             );
     }
-    if s.plan_count > 0 {
-        footer = footer.child(
-            control("toggle-plan", format!("Plan · {} steps", s.plan_count)).on_click(cx.listener(
-                |app, _, _, _| app.event(key(KeyCode::Char('t'), KeyModifiers::CONTROL)),
-            )),
-        );
-        if !s.plan_steps.is_empty() {
-            footer = footer.child(
-                div()
-                    .id("plan")
-                    .max_h(px(140.).min(viewport.height * 0.2))
-                    .overflow_y_scroll()
-                    .children(s.plan_steps.iter().cloned()),
-            );
-        }
+    if !s.plan_steps.is_empty() {
+        footer = footer.child(objectives::plan(s, &viewport, colors, accent, cx));
+    }
+    if !viewport.active
+        && let Some(goal) = &s.goal
+    {
+        footer = footer.child(objectives::goal(goal, colors, false));
     }
     for widget in &s.widgets {
         footer = footer.child(widget.clone());
@@ -257,6 +247,11 @@ pub(crate) fn conversation(
             .gap_2()
             .when(short, |d| d.py(px(6.)).gap_1().rounded(px(16.)));
 
+        if viewport.active
+            && let Some(goal) = &s.goal
+        {
+            input = input.child(objectives::goal(goal, colors, true));
+        }
         let tools = toolbar::actions(s, editor, colors, &viewport, cx);
         let mut strip = div()
             .id("attachments")

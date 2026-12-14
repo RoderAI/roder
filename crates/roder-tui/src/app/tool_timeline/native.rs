@@ -226,6 +226,10 @@ impl super::ToolTimelineTool {
             .next()
             .unwrap_or(&self.entry.name);
         let title = match name {
+            "update_plan" | "task_ledger_update" => {
+                subject.clear();
+                "Update plan".into()
+            }
             "media_generate_image" | "media_attach" | "view_image" => {
                 subject.clear();
                 media_title(name, self.status, image_count)

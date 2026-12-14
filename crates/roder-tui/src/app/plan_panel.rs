@@ -16,25 +16,8 @@ pub(super) struct PlanPanelState {
 }
 
 impl PlanPanelState {
-    pub(super) fn native_steps(&self) -> Vec<String> {
-        if !self.is_visible() {
-            return Vec::new();
-        }
-        self.items
-            .iter()
-            .map(|i| {
-                format!(
-                    "{}  {}",
-                    match i.status {
-                        PlanStatus::Completed => "✓",
-                        PlanStatus::Pending => "○",
-                        PlanStatus::Blocked => "×",
-                        PlanStatus::InProgress => "●",
-                    },
-                    i.step
-                )
-            })
-            .collect()
+    pub(super) fn native_steps(&self) -> &[PlanItem] {
+        &self.items
     }
     pub(super) fn is_empty(&self) -> bool {
         self.items.is_empty()
@@ -81,13 +64,13 @@ impl PlanPanelState {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-struct PlanItem {
-    step: String,
-    status: PlanStatus,
+pub struct PlanItem {
+    pub step: String,
+    pub status: PlanStatus,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-enum PlanStatus {
+pub enum PlanStatus {
     Pending,
     InProgress,
     Completed,
@@ -292,6 +275,8 @@ mod tests {
 
         state.toggle();
         assert!(!state.is_visible());
+        assert_eq!(state.native_steps().len(), 2);
+        assert_eq!(state.native_steps()[0].status, PlanStatus::Completed);
     }
 
     #[test]

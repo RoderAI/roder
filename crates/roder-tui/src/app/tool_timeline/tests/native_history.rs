@@ -87,6 +87,18 @@ fn paged_history_reuses_rows_while_the_tail_streams_and_composer_repaints() {
 }
 
 #[test]
+fn plan_summary_keeps_raw_steps_out_of_the_headline() {
+    let mut timeline = TimelineState::default();
+    let args = r#"{"plan":[{"step":"Verify","status":"pending"}]}"#;
+    record_tool(&mut timeline, "plan", "update_plan", args);
+    let messages = timeline.native_messages(dark_theme());
+    let call = &messages[0].tools[0];
+    assert_eq!(call.title, "Update plan");
+    assert!(call.subject.is_empty());
+    assert!(call.input.contains("Verify"));
+}
+
+#[test]
 fn cached_tool_groups_merge_across_both_ends_and_match_a_fresh_render() {
     let mut timeline = TimelineState::default();
     let theme = dark_theme();
