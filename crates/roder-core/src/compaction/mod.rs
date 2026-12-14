@@ -40,7 +40,6 @@ pub(crate) struct CompactionOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompactionSkipReason {
-    NewInput,
     BelowThreshold,
     PruneSufficient,
     Hysteresis,
@@ -50,7 +49,6 @@ pub(crate) enum CompactionSkipReason {
 impl CompactionSkipReason {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
-            Self::NewInput => "new_input",
             Self::BelowThreshold => "below_threshold",
             Self::PruneSufficient => "prune_sufficient",
             Self::Hysteresis => "hysteresis",

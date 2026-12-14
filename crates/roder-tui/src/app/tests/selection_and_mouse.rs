@@ -285,6 +285,28 @@ fn working_status_label_reflects_server_side_compaction() {
 }
 
 #[test]
+fn compaction_updates_one_native_marker_without_replacing_other_notices() {
+    let mut app = test_app();
+    app.record_local_compaction_started(336_000, Some(1623));
+    let active = app.timeline.native_messages(app.theme);
+    assert_eq!(active.last().unwrap().role, "Compacting");
+    app.timeline.push_system("Unrelated notice");
+    app.record_local_compaction_completed(336_000, 24_000, Some(46_000));
+    let rows = app.timeline.native_messages(app.theme);
+    assert_eq!(rows.len(), active.len() + 1);
+    let result = &rows[active.len() - 1];
+    assert_eq!(result.role, "Compaction");
+    assert_eq!(result.text, "Context compacted: ~336K → ~24K tokens · 46s");
+    assert_eq!(rows.last().unwrap().text, "Unrelated notice");
+    assert_eq!(active.last().unwrap().role, "Compacting");
+    app.record_local_compaction_started(24_000, None);
+    app.reset_active_turn_counters();
+    let next = app.timeline.native_messages(app.theme);
+    assert_eq!(next.len(), rows.len() + 1);
+    assert_eq!(next.last().unwrap().text, "Context compaction interrupted");
+}
+
+#[test]
 fn compaction_messages_include_token_and_duration_summary() {
     assert_eq!(
         format_compaction_started(Some(120_000), Some(42)),

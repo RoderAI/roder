@@ -1,10 +1,42 @@
 use super::*;
+use crate::theme::{ChromeColors, luminance};
 use crate::typography;
 
 const QUERY: f32 = 44.;
 const ROW: f32 = 36.;
 const INSET: f32 = 8.;
 const GAP: f32 = 5.;
+
+// Opaque stops keep the transcript from bleeding through the picker.
+fn frost(light: bool) -> (ChromeColors, Rgba, Rgba) {
+    if light {
+        (
+            ChromeColors {
+                panel: rgb(0xf4effb),
+                border: rgb(0xc6bed9),
+                ink: rgb(0x242034),
+                muted: rgb(0x524c68),
+                selected: rgb(0xdcd5f1),
+                selected_ink: rgb(0x242034),
+            },
+            rgb(0xeaf0fc),
+            rgb(0x68469a),
+        )
+    } else {
+        (
+            ChromeColors {
+                panel: rgb(0x392e48),
+                border: rgb(0x665f78),
+                ink: rgb(0xfbf9ff),
+                muted: rgb(0xddd9eb),
+                selected: rgb(0x50485f),
+                selected_ink: rgb(0xfbf9ff),
+            },
+            rgb(0x292e44),
+            rgb(0xeed8ff),
+        )
+    }
+}
 
 impl Workspace {
     pub(in crate::workspace) fn canvas_edit(
@@ -82,6 +114,13 @@ impl Workspace {
             Page::Themes(_) => "Search themes",
             Page::All => "Search projects, threads, commands, SSH hosts or paste a folder path",
         };
+        let bookmarks = matches!(s.page, Page::Bookmarks);
+        let (c, end, accent) = if bookmarks {
+            frost(luminance(c.panel) > 0.5)
+        } else {
+            (c, c.panel, c.ink)
+        };
+        let row_height = if bookmarks { 42. } else { ROW };
         let mut list = div()
             .id("switch-results")
             .overflow_y_scroll()
@@ -89,7 +128,8 @@ impl Workspace {
             .mt(px(GAP))
             .min_h_0();
         let choices = self.choices(cx);
-        let height = 2. * (INSET + 1.) + QUERY + GAP + ROW * choices.len().clamp(1, 8) as f32;
+        let height =
+            2. * (INSET + 1.) + QUERY + GAP + row_height * choices.len().clamp(1, 8) as f32;
         if choices.is_empty() {
             list = list.child(div().px_3().py_2().text_color(c.muted).child(
                 if matches!(s.page, Page::Bookmarks) && self.bookmarks.is_empty() {
@@ -129,7 +169,7 @@ impl Workspace {
                 | Choice::Draft(..)
                 | Choice::Browse => Icon::Threads,
                 Choice::Bookmarks => Icon::Bookmarks,
-                Choice::Accounts => Icon::Account,
+                Choice::Accounts | Choice::Setup => Icon::Account,
                 Choice::Commands => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
                 Choice::Terminal => Icon::Terminal,
@@ -157,7 +197,7 @@ impl Workspace {
                     .aria_label(title.clone())
                     .when(!host.is_empty(), |d| d.aria_description(host.clone()))
                     .px_3()
-                    .h(px(ROW))
+                    .h(px(row_height))
                     .flex_none()
                     .border_1()
                     .border_color(transparent_black())
@@ -166,7 +206,18 @@ impl Workspace {
                     .items_center()
                     .justify_between()
                     .rounded_md()
-                    .when(i == s.selected, |d| {
+                    .when(bookmarks, |d| {
+                        d.rounded(px(14.))
+                            .gap(px(11.))
+                            .pr_2()
+                            .text_size(px(14.))
+                            .when(i == s.selected, |d| {
+                                d.bg(c.selected)
+                                    .border_color(c.ink.opacity(0.12))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                    })
+                    .when(!bookmarks && i == s.selected, |d| {
                         d.border_color(c.muted).bg(c.ink.opacity(0.06))
                     })
                     .when(matches!(choice, Choice::Theme(_)), |row| {
@@ -182,10 +233,18 @@ impl Workspace {
                     })
                     .when(current, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .when(enabled, |d| {
-                        d.cursor_pointer().hover(|d| d.bg(c.ink.opacity(0.09)))
+                        d.cursor_pointer().when(!bookmarks || i != s.selected, |d| {
+                            d.hover(|d| d.bg(c.ink.opacity(0.09)))
+                        })
                     })
                     .when(!enabled, |d| d.opacity(0.6))
-                    .child(icon.draw(if current { c.ink } else { c.muted }))
+                    .child(icon.draw(if bookmarks {
+                        accent
+                    } else if current {
+                        c.ink
+                    } else {
+                        c.muted
+                    }))
                     .child(div().flex_1().min_w_0().truncate().child(title))
                     .map(|row| {
                         if let Choice::Theme(theme) = &choice {
@@ -196,6 +255,9 @@ impl Workspace {
                                     .max_w(relative(0.4))
                                     .truncate()
                                     .text_size(px(typography::SMALL))
+                                    .when(bookmarks, |d| {
+                                        d.text_size(px(13.)).font_weight(FontWeight::NORMAL)
+                                    })
                                     .text_color(c.muted)
                                     .child(host),
                             )
@@ -248,13 +310,20 @@ impl Workspace {
                 .border_color(c.border)
                 .bg(c.panel)
                 .shadow_lg()
+                .when(bookmarks, |d| {
+                    d.rounded(px(22.)).text_color(c.ink).bg(linear_gradient(
+                        75.,
+                        linear_color_stop(c.panel, 0.),
+                        linear_color_stop(end, 1.),
+                    ))
+                })
                 .child(
                     self.switcher_field(s, placeholder, true, c, cx)
                         .h(px(QUERY))
                         .px_3()
-                        .border_b_1()
-                        .border_color(c.border)
-                        .gap_2(),
+                        .gap_2()
+                        .when(!bookmarks, |d| d.border_b_1().border_color(c.border))
+                        .when(bookmarks, |d| d.text_size(px(16.)).gap(px(11.))),
                 )
                 .child(list),
         )
@@ -282,5 +351,29 @@ impl Workspace {
                         app.dismiss_switcher(w, cx);
                     })),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frost;
+    use crate::theme::{contrast, luminance};
+
+    #[test]
+    fn frost_has_readable_text_and_icons_on_both_themes() {
+        for light in [true, false] {
+            let (c, end, accent) = frost(light);
+            for bg in [
+                c.panel,
+                end,
+                c.selected,
+                c.panel.blend(c.ink.opacity(0.09)),
+                end.blend(c.ink.opacity(0.09)),
+            ] {
+                for fg in [c.ink, c.muted, accent] {
+                    assert!(contrast(luminance(bg), luminance(fg)) >= 4.5);
+                }
+            }
+        }
     }
 }

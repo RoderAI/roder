@@ -42,6 +42,9 @@ pub(crate) enum Icon {
     Sidebar,
     SidebarPeek,
     Refresh,
+    Compact,
+    Clock,
+    Info,
     Sliders,
     Bookmark,
     Bookmarked,
@@ -154,6 +157,9 @@ impl Icon {
             Self::SidebarPeek => line!(
                 "M5 3.5H19Q22 3.5 22 6.5V17.5Q22 20.5 19 20.5H5Q2 20.5 2 17.5V6.5Q2 3.5 5 3.5ZM8 4V20M13.5 9L16.5 12L13.5 15"
             ),
+            Self::Compact => line!("M5 3L12 9L19 3M5 21L12 15L19 21M3 12H21"),
+            Self::Clock => line!("M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 7V12L15 14"),
+            Self::Info => line!("M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 11V16M12 7.5V8"),
             Self::Refresh => {
                 line!("M21 4V10H15M20.5 10A8.8 8.8 0 0 0 4 8M3 20V14H9M3.5 14A8.8 8.8 0 0 0 20 16")
             }

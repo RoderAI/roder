@@ -120,6 +120,11 @@ impl TimelineState {
                 Shell(t) => ("Shell", t.clone(), None),
                 ShellOutput(t) => ("Output", t.clone(), None),
                 System(t) => ("System", t.clone(), None),
+                Compaction { text, running } => (
+                    if *running { "Compacting" } else { "Compaction" },
+                    text.trim_end_matches('.').to_owned(),
+                    None,
+                ),
                 Tool(_) => ("Tool", String::new(), None),
                 // Some streaming providers omit usage. A completed answer
                 // with no reported counts should only show its elapsed time.
@@ -188,7 +193,7 @@ impl TimelineState {
                         theme.tool_running
                     }
                     Tool(_) => theme.tool,
-                    TurnCompleted(_) | System(_) => theme.muted,
+                    TurnCompleted(_) | System(_) | Compaction { .. } => theme.muted,
                     _ => theme.text,
                 },
                 role,

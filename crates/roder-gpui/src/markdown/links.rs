@@ -130,14 +130,14 @@ pub(super) fn inline(
                     let local = tip_owner
                         .upgrade()
                         .is_some_and(|app| app.read(cx).local_transcript_root().is_some());
-                    let reveal = if !local {
-                        ""
+                    let action = if !local {
+                        "Click to copy path"
                     } else if cfg!(target_os = "macos") {
-                        " · ⌘-click to reveal in Finder"
+                        "Click to save · ⌘-click to reveal in Finder · Shift-click to copy path"
                     } else {
-                        " · Ctrl-click to reveal"
+                        "Click to save · Ctrl-click to reveal · Shift-click to copy path"
                     };
-                    format!("{path}\nClick to copy path{reveal}")
+                    format!("{path}\n{action}")
                 }
             };
             Some(cx.new(|_| Tip(tip, colors)).into())
@@ -261,6 +261,26 @@ mod tests {
                 .runs
                 .iter()
                 .all(|(_, style)| style.font_weight == Some(FontWeight::BOLD))
+        );
+    }
+
+    #[test]
+    fn image_label_and_download_link_target_the_file() {
+        let blocks = parse(
+            "![Poster](file:///Users/me/Downloads/Flash%20X.png)\n\n[Download PNG](file:///Users/me/Downloads/Flash%20X.png)\n\n[![Preview](thumb.png)](full.png)",
+            rgb(0),
+        );
+        for block in &blocks[..2] {
+            assert_eq!(block.links.len(), 1);
+            assert_eq!(
+                block.links[0].destination,
+                Destination::File("/Users/me/Downloads/Flash X.png".into())
+            );
+        }
+        assert_eq!(blocks[2].links.len(), 1);
+        assert_eq!(
+            blocks[2].links[0].destination,
+            Destination::File("full.png".into())
         );
     }
 

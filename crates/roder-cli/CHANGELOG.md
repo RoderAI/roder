@@ -1,3 +1,27 @@
+## 0.7.36 (2026-12-14)
+
+### Fixes
+
+- Sign back in to Claude Code from Flash after a local OAuth session expires.
+
+## 0.7.35 (2026-12-14)
+
+### Fixes
+
+- Set up Mac permissions and start a Codex, Claude Code or other provider session from Roder Flash.
+
+## 0.7.34 (2026-12-14)
+
+### Fixes
+
+- Keep incoming messages in order while context compaction finishes instead of cancelling and restarting it for each new message.
+
+## 0.7.33 (2026-12-14)
+
+### Fixes
+
+- Show context compaction as a single updating divider in Flash, with before and after token counts and elapsed time instead of repeated System messages.
+
 ## 0.7.32 (2026-12-14)
 
 ### Fixes

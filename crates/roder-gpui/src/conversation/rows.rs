@@ -44,7 +44,9 @@ pub(super) fn transcript(
                 let s = frame.as_ref();
                 let user = m.role == "You";
                 let inset_x = px(if user { 16. } else { 12. });
-                let row = if !m.tools.is_empty() {
+                let row = if matches!(m.role, "Compacting" | "Compaction") {
+                    compaction::row(i, m, row_state.selection, colors, accent, cx)
+                } else if !m.tools.is_empty() {
                     crate::tool_rows::activity(i, frame, &row_state, window, cx)
                 } else {
                     let heading = div()

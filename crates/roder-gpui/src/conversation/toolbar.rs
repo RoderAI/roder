@@ -52,13 +52,7 @@ pub(super) fn actions(
     let label_space = viewport.width
         - px(if s.active_turn.is_some() { 34. } else { 0. })
         - px(if s.working { 34. } else { 0. });
-    let policy_label = label_space >= px(490.);
     let model_label = label_space >= px(350.);
-    let permissions = if policy_label {
-        "Change permissions".to_owned()
-    } else {
-        format!("Change permissions · {}", s.mode)
-    };
     let ink = colors.selected_ink;
     let on_surface = ChromeColors { ink, ..colors };
     let primary = ChromeColors {
@@ -107,35 +101,7 @@ pub(super) fn actions(
                     })),
             );
     }
-    row = row
-        .child(
-            div()
-                .id("policy")
-                .relative()
-                .role(Role::Button)
-                .aria_label(s.mode.clone())
-                .flex()
-                .items_center()
-                .gap_1()
-                .min_w_0()
-                .h_full()
-                .px_1()
-                .rounded_full()
-                .cursor_pointer()
-                .text_size(px(typography::UI))
-                .text_color(ink)
-                .tooltip(move |_, cx| cx.new(|_| Tip(permissions.clone(), colors)).into())
-                .hover(|d| d.bg(ink.opacity(0.09)))
-                .child(Icon::Shield.draw(ink.opacity(0.75)))
-                .when(policy_label, |d| {
-                    d.child(div().min_w_0().truncate().child(s.mode.clone()))
-                        .child(Icon::Chevron.draw(ink.opacity(0.7)))
-                })
-                .when(!policy_label, |d| d.w(px(30.)).flex_none().justify_center())
-                .when(viewport.active, |d| d.child(editor.policy_anchor(s)))
-                .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Permissions))),
-        )
-        .child(div().flex_1());
+    row = row.child(div().flex_1());
     if s.model_switch_pending || s.signing_in {
         row = row.child(
             div()

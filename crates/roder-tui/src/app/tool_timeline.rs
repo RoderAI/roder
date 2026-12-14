@@ -106,6 +106,7 @@ enum TimelineItemKind {
     Assistant(AssistantMessage),
     Reasoning(AnimatedMessage),
     System(String),
+    Compaction { text: String, running: bool },
     TerminalNotice(String),
     TurnCompleted(TurnCompletedSummary),
     Error(String),

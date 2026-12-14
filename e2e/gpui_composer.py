@@ -120,6 +120,20 @@ def run(binary, root, evidence):
                 f.write(content)
                 files.append(Path(f.name))
             pick(win, files[-1])
+            if len(files) == 2:
+                labels = [f"Remove {file.name}" for file in files]
+
+                def removal_centers():
+                    buttons = {e["label"]: center(e["frame"]) for e in elements(win)
+                               if e.get("role") == "AXButton" and e.get("label") in labels}
+                    return [buttons[label] for label in labels] if len(buttons) == 2 else None
+
+                first, second = until(removal_centers, "both attachment trash buttons")
+                assert first[0] < second[0] and abs(first[1] - second[1]) <= 2, (first, second)
+                act(win, labels[1], "click")
+                until(lambda: saved(files[0].name) and not saved(files[1].name),
+                      "only the selected attachment removed")
+                pick(win, files[1])
             files[-1].unlink()
         proc.terminate(); proc.wait(timeout=15)
         proc, win, trace = launch()
@@ -149,7 +163,7 @@ def run(binary, root, evidence):
         until(lambda: 'AXButton "Edit"' in tree(win), "queued message menu")
         act(win, "Edit", "click")
         until(lambda: 'AXButton "Save"' in tree(win) and 'AXButton "Cancel"' in tree(win), "queue edit controls")
-        until(lambda: 'AXButton "Remove"' in tree(win) and not saved(files[-1].name),
+        until(lambda: f'AXButton "Remove {files[-1].name}"' in tree(win) and not saved(files[-1].name),
               "queued file chip kept out of the ordinary saved draft")
         key(win, "super+a")
         act(win, "Message", "type_text", text="Revised follow-up")

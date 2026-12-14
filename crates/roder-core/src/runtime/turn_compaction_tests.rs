@@ -30,10 +30,16 @@ enum Mode {
     WindowFailed,
 }
 
+#[derive(Default)]
+struct CompactionGate {
+    staged: Notify,
+    release: Notify,
+}
+
 struct FixtureEngine {
     mode: Mode,
     requests: std::sync::Mutex<Vec<AgentInferenceRequest>>,
-    staged: Arc<Notify>,
+    gate: Arc<CompactionGate>,
     tool_ran: Arc<Notify>,
 }
 
@@ -132,11 +138,12 @@ impl InferenceEngine for FixtureEngine {
                 events.push(Ok(completed()));
             }
             Mode::Pending => {
-                let staged = self.staged.clone();
+                let gate = self.gate.clone();
                 return Ok(Box::pin(futures::stream::iter(events).chain(
                     futures::stream::once(async move {
-                        staged.notify_one();
-                        std::future::pending::<anyhow::Result<InferenceEvent>>().await
+                        gate.staged.notify_one();
+                        gate.release.notified().await;
+                        Ok(completed())
                     }),
                 )));
             }
@@ -278,7 +285,7 @@ async fn run(
     runtime: &Arc<Runtime>,
     directory: &std::path::Path,
     thread: &ThreadId,
-    steer: Option<Arc<Notify>>,
+    steer: Option<Arc<CompactionGate>>,
 ) -> Vec<EventEnvelope> {
     let mut events = runtime.subscribe_events();
     let turn = runtime
@@ -297,14 +304,15 @@ async fn run(
         })
         .await
         .unwrap();
-    if let Some(staged) = steer {
-        tokio::time::timeout(Duration::from_secs(5), staged.notified())
+    if let Some(gate) = steer {
+        tokio::time::timeout(Duration::from_secs(5), gate.staged.notified())
             .await
             .unwrap();
         runtime
             .steer_turn(thread.clone(), turn.clone(), "new steering".into(), vec![])
             .await
             .unwrap();
+        gate.release.notify_one();
     }
     let mut seen = vec![];
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -330,21 +338,47 @@ fn assert_original(transcript: &[TranscriptItem]) {
 }
 
 #[tokio::test]
+async fn steering_waits_for_streamed_compaction_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FixtureEngine {
+        mode: Mode::Pending,
+        requests: Default::default(),
+        gate: Default::default(),
+        tool_ran: Arc::new(Notify::new()),
+    });
+    let live = runtime(
+        dir.path(),
+        engine.clone(),
+        engine.tool_ran.clone(),
+        Default::default(),
+    );
+    let thread = live.create_thread(None).await.unwrap().thread_id;
+    seed(&live, &thread).await;
+    run(&live, dir.path(), &thread, Some(engine.gate.clone())).await;
+    assert_eq!(live.compaction_generation(&thread), 1);
+    let requests = engine.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    let items = &requests[1].transcript;
+    assert!(items.iter().any(crate::compaction::is_compaction_boundary));
+    assert!(
+        matches!(items.last(), Some(TranscriptItem::UserMessage(message)) if message.text == "new steering")
+    );
+}
+
+#[tokio::test]
 async fn failed_ordinary_compaction_retains_history_billing_and_cold_replay() {
     for mode in [
         Mode::Failed,
         Mode::Disconnect,
         Mode::Retry,
-        Mode::Pending,
         Mode::Conflict,
         Mode::WindowFailed,
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let staged = Arc::new(Notify::new());
         let engine = Arc::new(FixtureEngine {
             mode,
             requests: Default::default(),
-            staged: staged.clone(),
+            gate: Default::default(),
             tool_ran: Arc::new(Notify::new()),
         });
         let live = runtime(
@@ -362,13 +396,7 @@ async fn failed_ordinary_compaction_retains_history_billing_and_cold_replay() {
                 .reliability
                 .provider_retry_max_attempts = 1;
         }
-        let seen = run(
-            &live,
-            dir.path(),
-            &thread,
-            matches!(mode, Mode::Pending).then_some(staged),
-        )
-        .await;
+        let seen = run(&live, dir.path(), &thread, None).await;
         assert!(
             !seen
                 .iter()
@@ -384,23 +412,19 @@ async fn failed_ordinary_compaction_retains_history_billing_and_cold_replay() {
         assert!(!items.iter().any(crate::compaction::is_compaction_boundary));
         assert!(!items.iter().any(|item| matches!(item,TranscriptItem::ProviderMetadata(metadata) if metadata.get(COMMIT_FIELD).is_some())));
         assert_original(&items);
-        let expected = if matches!(mode, Mode::Retry | Mode::Pending) {
-            13
-        } else {
-            10
-        };
+        let expected = if matches!(mode, Mode::Retry) { 13 } else { 10 };
         assert_eq!(
             snapshot.metadata.unwrap().usage.unwrap().total_tokens,
             expected
         );
-        if matches!(mode, Mode::Retry | Mode::Pending) {
+        if matches!(mode, Mode::Retry) {
             assert_original(&engine.requests.lock().unwrap()[1].transcript);
         }
         drop(live);
         let cold_engine = Arc::new(FixtureEngine {
             mode: Mode::Failed,
             requests: std::sync::Mutex::new(vec![engine.requests.lock().unwrap()[0].clone()]),
-            staged: Arc::new(Notify::new()),
+            gate: Default::default(),
             tool_ran: Arc::new(Notify::new()),
         });
         let cold = runtime(
@@ -431,7 +455,7 @@ async fn successful_ordinary_compaction_preserves_exactly_one_eager_call_result_
         let engine = Arc::new(FixtureEngine {
             mode,
             requests: Default::default(),
-            staged: Arc::new(Notify::new()),
+            gate: Default::default(),
             tool_ran: ran.clone(),
         });
         let live = runtime(dir.path(), engine.clone(), ran.clone(), executions.clone());

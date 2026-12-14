@@ -1,3 +1,55 @@
+## 0.1.61 (2026-12-14)
+
+### Fixes
+
+- Click a local file link to save a copy, Command-click or Ctrl-click to reveal files outside the project, and Shift-click to copy the path.
+
+## 0.1.60 (2026-12-14)
+
+### Fixes
+
+- Sign back in to Claude Code from Flash after a local OAuth session expires.
+
+## 0.1.59 (2026-12-14)
+
+### Fixes
+
+- Give the Flash bookmark picker a Frost finish with softer selection and larger project paths.
+
+## 0.1.58 (2026-12-14)
+
+### Fixes
+
+- Show draft attachments in a single horizontally scrollable row in Flash, with a trash button for each attachment.
+
+## 0.1.57 (2026-12-14)
+
+### Features
+
+- Set up Mac permissions and start a Codex, Claude Code or other provider session from Roder Flash.
+
+### Fixes
+
+- Remove the permissions switch from the Flash composer without changing how approvals work.
+
+## 0.1.56 (2026-12-14)
+
+### Fixes
+
+- Keep incoming messages in order while context compaction finishes instead of cancelling and restarting it for each new message.
+
+## 0.1.55 (2026-12-14)
+
+### Fixes
+
+- Show Flash compaction status and elapsed time with subtle monochrome icons in the conversation divider.
+
+## 0.1.54 (2026-12-14)
+
+### Fixes
+
+- Show context compaction as a single updating divider in Flash, with before and after token counts and elapsed time instead of repeated System messages.
+
 ## 0.1.53 (2026-12-14)
 
 ### Fixes

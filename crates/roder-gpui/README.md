@@ -4,6 +4,17 @@ A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app i
 run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
 Hover over a toolbar icon to see its action.
 
+On first launch, choose **Codex**, **Claude Code**, or **Other providers**.
+If Flash can't find Claude Code, install the CLI, run `claude` to sign in,
+then select **Check again**. **Skip for now** keeps your normal startup
+settings. To start another session or revisit permissions, press ⌘K or
+Ctrl+K and search for **Set up Roder Flash**.
+
+On macOS, Accessibility and Screen Recording are optional. Select **Allow**
+for each permission you want, then approve the host macOS names in System
+Settings. Return to Flash to refresh the status. Granting access doesn't
+enable [computer use](#built-in-computer-use-on-macos) in your Roder config.
+
 Open **Accounts & providers** with ⌘K or Ctrl+K and search for “Codex”.
 Flash checks `codex login status` using Codex Desktop's bundled executable
 on Windows and macOS, then tries the local CLI. On Windows the Store app
@@ -471,8 +482,7 @@ ID or provider. Hover over a model for its full ID. Selecting a new model applie
 it immediately at its default effort. If the slider opens, you can adjust
 effort or dismiss it without undoing the model change. Dots mark the available levels
 on the solid blue slider. Ultra uses an animated gradient that respects
-Reduce Motion on macOS. Click the permission mode beside the attachment
-button to review the available modes and select one.
+Reduce Motion on macOS.
 
 Click the microphone to dictate into the current draft. Click its red stop
 button to transcribe, or press **Esc** to cancel. Switching tabs cancels
@@ -509,8 +519,10 @@ an agent action inserts its message and selected context into the composer
 for review. Only sending the draft starts a turn. Unsupported blocks stay
 visible as copyable code.
 
-Web links have a dotted underline and ↗. Click a Markdown file link to
-copy its path or **⌘-click** to reveal an existing local project file.
+Web links have a dotted underline and ↗. Click a local Markdown file link to
+save a copy, **Shift-click** to copy its path, or **⌘-click** (Ctrl-click on
+Windows and Linux) to reveal it. Absolute paths can point outside the project.
+Remote sessions only copy paths.
 Hover to see the destination or drag to select text. Tool activity stays
 on one line until you expand it. Hover for the full summary or click to
 inspect individual calls, diffs and raw input or output. For long edits
@@ -543,7 +555,11 @@ also cancels unsaved edits. A disconnected window releases its hold after
 immediately. If Flash loses the save acknowledgement, check the queue and
 conversation before sending again.
 
-Use **＋** or drop files into a conversation. Images are sent as image inputs. Text documents retain their contents and filenames. Other file types travel as named base64 data in text context. Click a thumbnail to open the original in your
+Use **＋** or drop files into a conversation. Draft attachments appear in one
+row. Scroll the row to see more files, or click an attachment's trash icon to
+remove it. Images are sent as image inputs. Text documents retain their
+contents and filenames. Other file types travel as named base64 data in text
+context. Click a thumbnail to open the original in your
 system’s default image viewer, drag it to the composer to reuse it, or drag it to Finder to
 copy the original. Flash keeps dropped files under the configuration directory
 in `desktop/attachments` so a saved draft can reopen after its source moves.

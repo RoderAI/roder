@@ -97,7 +97,7 @@ impl Runtime {
                 loop {
                     tokio::select! {
                         biased;
-                        _ = wait_for_steer(steering) => break Some(Err(SamplingPreempted.into())),
+                        _ = wait_for_steer(steering), if !stream_compaction.defers_steering() => break Some(Err(SamplingPreempted.into())),
                         result = eager_tools.poll_result(), if eager_tools.pending() => {
                             if let Err(error) = result { break Some(Err(error)); }
                         }

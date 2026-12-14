@@ -5,7 +5,7 @@ mod input;
 mod paint;
 
 use super::*;
-use engine::Session;
+use engine::{Program, Session};
 
 #[derive(Default)]
 pub(super) struct Title {
@@ -113,12 +113,28 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_terminal(Program::Shell, split, w, cx);
+    }
+
+    pub(crate) fn claude_login(&mut self, tab: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.active == tab {
+            self.open_terminal(Program::ClaudeLogin, None, w, cx);
+        }
+    }
+
+    fn open_terminal(
+        &mut self,
+        program: Program,
+        split: Option<panes::Split>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let project = self.active_project_id();
         if project == 0 {
             return;
         }
         let target = &self.project_mut(project).target;
-        let (session, events) = match Session::open(target) {
+        let (session, events) = match Session::open(target, program) {
             Ok(pair) => pair,
             Err(err) => {
                 drop(w.prompt(
@@ -162,7 +178,10 @@ impl Workspace {
             None,
             Content::Terminal {
                 view,
-                title: Default::default(),
+                title: Title {
+                    custom: (program == Program::ClaudeLogin).then(|| "Claude sign-in".into()),
+                    ..Default::default()
+                },
             },
         ));
         self.open_thread_row(id, w, cx);

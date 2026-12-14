@@ -359,6 +359,7 @@ impl TimelineState {
                     | TimelineItemKind::Assistant(_)
                     | TimelineItemKind::TerminalNotice(_)
                     | TimelineItemKind::System(_)
+                    | TimelineItemKind::Compaction { .. }
                     | TimelineItemKind::Error(_)
                     | TimelineItemKind::Shell(_)
                     | TimelineItemKind::ShellOutput(_),
