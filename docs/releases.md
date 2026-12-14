@@ -329,3 +329,12 @@ root access. Keep these jobs on GitHub-hosted runners:
 - Both Linux archive builds, which run in the pinned Ubuntu 22.04 container.
 - [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), which requires a hosted runner.
 - Pull requests from forks, which must stay outside the repository's runner pool.
+
+### Microsoft Store
+
+The Windows Flash release job produces the unsigned `Roder-Flash-Store-x64.msix`
+in its `windows-flash-store-x86_64` Actions artifact. Upload it to the Packages
+section of the [Roder Flash submission](https://partner.microsoft.com/en-US/dashboard/products/9MTZKB7Z7CMJ/overview)
+in Partner Center. Microsoft signs the package during publishing. Use a release
+build for submission because the manual Windows Flash preview includes only
+local project support.

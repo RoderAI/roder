@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap10 rescap">
+  <Identity Name="Composal.RoderFlash" Publisher="CN=0F9B7690-78E5-4419-B7FC-7A1074613E9D"
+            ProcessorArchitecture="x64" Version="__PACKAGE_VERSION__" />
+  <Properties>
+    <DisplayName>Roder Flash</DisplayName>
+    <PublisherDisplayName>Composal</PublisherDisplayName>
+    <Description>A desktop workspace for coding agents</Description>
+    <Logo>Assets\Logo50.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="RoderFlash" Executable="bin\roder-flash.exe"
+                 uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="Roder Flash" Description="A desktop workspace for coding agents"
+                          BackgroundColor="transparent" Square44x44Logo="Assets\Logo44.png"
+                          Square150x150Logo="Assets\Logo150.png" />
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

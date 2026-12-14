@@ -475,6 +475,13 @@ jobs:
       - uses: ./.github/actions/flash-installer
         with:
           archive: Roder-Flash-x86_64-pc-windows-msvc.zip
+      - name: Build Microsoft Store package
+        run: python scripts/windows/build-store-msix.py Roder-Flash-x86_64-pc-windows-msvc.zip Roder-Flash-Store-x64.msix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-flash-store-x86_64
+          path: Roder-Flash-Store-x64.msix
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: windows-flash-x86_64
