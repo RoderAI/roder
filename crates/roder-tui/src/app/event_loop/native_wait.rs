@@ -30,6 +30,7 @@ impl<C: AppClient> TuiApp<C> {
         // Background jobs complete independently of the event stream. Keep
         // polling their handles until delivery, even on a quiet connection.
         if !self.pending_turn_requests.is_empty()
+            || self.native_models.login.is_some()
             || self.prompt_admission.awaiting_receipt()
             || self.source_copy.is_pending()
             || !self.remote_panel.is_attached()

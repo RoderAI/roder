@@ -18,7 +18,7 @@ pub(crate) fn height(count: usize, available: Pixels) -> Pixels {
 }
 
 // The model can be served through a gateway. Prefer its own mark to the gateway's.
-fn logo(id: &str, title: &str) -> Option<&'static [u8]> {
+pub(super) fn logo(id: &str, title: &str) -> Option<&'static [u8]> {
     macro_rules! mark {
         ($name:literal) => {
             include_bytes!(concat!("../../assets/models/", $name, ".svg")).as_slice()

@@ -8,6 +8,7 @@ const CATALOG_TTL: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(in crate::app) struct NativeModelPicker {
     pub(in crate::app) picker: Option<&'static str>,
+    pub(in crate::app) login: Option<tokio::task::JoinHandle<anyhow::Result<ProviderAuthResult>>>,
     pub(super) preview: Option<ProviderOption>,
     route: Option<(String, String)>,
     pub(in crate::app) query_selected: bool,
@@ -39,6 +40,9 @@ fn option_name(option: &ProviderOption) -> &str {
 
 impl Drop for NativeModelPicker {
     fn drop(&mut self) {
+        if let Some(task) = &self.login {
+            task.abort();
+        }
         if let Some(request) = &self.request {
             request.abort();
         }
@@ -68,6 +72,14 @@ impl<C: AppClient> TuiApp<C> {
         self.palette_entries = mode_source(self.policy_mode).entries();
         self.group_native_options();
         self.focus_current_option();
+    }
+
+    pub(super) fn invalidate_model_catalog(&mut self) {
+        self.native_models.catalog = None;
+        if let Some(task) = self.native_models.request.take() {
+            task.abort();
+        }
+        self.native_models.loading = false;
     }
 
     pub(super) fn open_native_model_picker(&mut self, source: &'static str) {

@@ -4,6 +4,14 @@ A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app i
 run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
 Hover over a toolbar icon to see its action.
 
+Open **Accounts & providers** with ⌘K or Ctrl+K and search for “Codex”.
+Flash checks `codex login status` locally. New local threads with no configured
+model, backend or provider can use a signed-in Codex CLI automatically.
+**Use local Codex** starts a thread with the CLI, which manages its own login.
+For Roder's own tools, choose **Use Roder** if needed, then **Sign in to Codex**
+in Accounts to connect separately through your browser. SSH projects use
+the remote machine's configuration.
+
 On macOS, `make flash` prints the path to the local app. If a window is
 using `bin/Roder Flash.app`, the builder leaves that copy in place and uses
 the first available preview directory under `bin/`. This keeps the system

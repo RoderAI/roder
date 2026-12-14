@@ -80,6 +80,10 @@ def run(binary, root, pi=False):
     # Leave time for two queue actions and a cold relaunch during one mock turn.
     env = dict(os.environ, RODER_MOCK_RESPONSE_DELAY_MS="12000", RODER_DATA_DIR=str(config))
 
+    # Isolate account detection from the developer's Codex configuration.
+    (root / "codex").write_text('#!/bin/sh\n[ "$*" = "login status" ]\n')
+    (root / "codex").chmod(0o700)
+    env.update(PATH=str(root)+os.pathsep+env["PATH"])
     options = ["--model", "roder/mock/mock"]
     if pi:
         options = ["--backend", "pi", "--mode", "bypass"]
@@ -175,6 +179,14 @@ def run(binary, root, pi=False):
         until(lambda: len(json.loads(session.read_text())["tabs"]) == 1, "first thread")
         act(window, "Commands", "click")
         wait_label(window, "Close commands")
+        act(window, "Accounts", "click")
+        wait_label(window, 'AXButton "Use local Codex"')
+        wait_label(window, 'AXButton "Sign in to Codex"')
+        act(window, "Models", "click")
+        act(window, "Search models", "type_text", text="mock")
+        wait_label(window, 'AXButton "Mock"')
+        key(window, "Escape")
+        act(window, "Commands", "click")
         act(window, "Search commands and threads", "type_text", text="theme")
         wait_label(window, "theme")
         act(window, "Close commands", "click")

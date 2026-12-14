@@ -77,6 +77,14 @@ where
 
     pub(super) async fn execute_palette_action(&mut self, action: PaletteAction) {
         match action {
+            PaletteAction::UseBackend(id) => {
+                if !composer_text(&self.composer).is_empty() || !self.image_attachments.is_empty() {
+                    self.record_error("Save or clear your draft before changing agents.".into());
+                } else if let Some(backend) = AgentBackendChoice::from_id(&id) {
+                    self.request_agent_backend_switch(backend);
+                }
+            }
+            PaletteAction::SignIn(id) => self.start_sign_in(&id),
             PaletteAction::SendCommand(command) => {
                 let invocation = format!("/{command}");
                 if let Some((name, args)) =
