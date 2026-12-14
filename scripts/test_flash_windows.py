@@ -124,7 +124,9 @@ def check(root, codex_desktop):
             print(log.read_text(encoding="utf8", errors="replace"), file=sys.stderr)
         for endpoint in config.glob("desktop/*/*/endpoint.json"):
             pid = json.loads(endpoint.read_bytes())["pid"]
-            subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=False)
+            # The isolated daemon's Codex app-server also holds the project
+            # directory open. Stop the whole test tree before removing it.
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=False)
 
 
 if __name__ == "__main__":
