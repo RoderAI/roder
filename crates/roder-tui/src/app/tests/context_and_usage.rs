@@ -86,49 +86,39 @@ fn provider_options_include_auto_routing_options() {
 }
 
 #[test]
-fn provider_menu_starts_with_models_then_plan_toggle_and_submenus() {
-    let items = main_provider_menu_items(&[], false);
+fn provider_menu_starts_with_models_then_submenus() {
+    let items = main_provider_menu_items();
     assert!(matches!(items.first(), Some(ProviderMenuItem::Models)));
     assert!(matches!(
         items.get(1),
-        Some(ProviderMenuItem::PlanModeToggle(false))
-    ));
-    assert!(matches!(
-        items.get(2),
         Some(ProviderMenuItem::AgentBackends)
     ));
-    assert!(matches!(items.get(3), Some(ProviderMenuItem::Providers)));
-    assert!(matches!(items.get(4), Some(ProviderMenuItem::Settings)));
-    assert!(matches!(items.get(5), Some(ProviderMenuItem::RoadmapMode)));
+    assert!(matches!(items.get(2), Some(ProviderMenuItem::Providers)));
+    assert!(matches!(items.get(3), Some(ProviderMenuItem::Settings)));
+    assert!(matches!(items.get(4), Some(ProviderMenuItem::RoadmapMode)));
     assert!(matches!(
-        items.get(6),
+        items.get(5),
         Some(ProviderMenuItem::RunnerSettings)
     ));
     assert!(matches!(
-        items.get(7),
+        items.get(6),
         Some(ProviderMenuItem::ResumeThreads)
     ));
     assert!(matches!(
-        items.get(8),
+        items.get(7),
         Some(ProviderMenuItem::WebSearchSettings)
     ));
     assert!(matches!(
-        items.get(9),
+        items.get(8),
         Some(ProviderMenuItem::SpinnerSettings)
     ));
     assert!(matches!(
-        items.get(10),
+        items.get(9),
         Some(ProviderMenuItem::ThemesSettings)
     ));
     assert!(matches!(
-        items.get(11),
+        items.get(10),
         Some(ProviderMenuItem::MarketplacesSettings)
-    ));
-
-    let enabled_items = main_provider_menu_items(&[], true);
-    assert!(matches!(
-        enabled_items.get(1),
-        Some(ProviderMenuItem::PlanModeToggle(true))
     ));
 }
 
@@ -346,26 +336,26 @@ fn settings_menu_includes_toggles_before_back() {
     let items = settings_menu_items(TimelineSettings::default(), true, "bash", true);
 
     assert!(matches!(
-        items.get(4),
+        items.get(3),
         Some(ProviderMenuItem::SearchIndexToggle(true))
     ));
     assert!(matches!(
-        items.get(5),
+        items.get(4),
         Some(ProviderMenuItem::ShellSettings(shell)) if shell == "bash"
     ));
     assert!(matches!(
-        items.get(6),
+        items.get(5),
         Some(ProviderMenuItem::VoiceModelSettings)
     ));
     assert!(matches!(
-        items.get(7),
+        items.get(6),
         Some(ProviderMenuItem::FileBackedDynamicContextToggle(true))
     ));
     assert!(matches!(
-        items.get(8),
+        items.get(7),
         Some(ProviderMenuItem::MessageFoldingToggle(false))
     ));
-    assert!(matches!(items.get(9), Some(ProviderMenuItem::Back)));
+    assert!(matches!(items.get(8), Some(ProviderMenuItem::Back)));
 }
 
 #[test]

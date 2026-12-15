@@ -8,7 +8,6 @@ pub(super) fn codex_policy(mode: PolicyMode) -> (&'static str, &'static str) {
     match mode {
         PolicyMode::Default => ("on-request", "workspaceWrite"),
         PolicyMode::AcceptAll => ("never", "workspaceWrite"),
-        PolicyMode::Plan => ("on-request", "readOnly"),
         PolicyMode::Bypass => ("never", "dangerFullAccess"),
     }
 }

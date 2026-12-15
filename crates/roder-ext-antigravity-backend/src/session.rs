@@ -160,11 +160,7 @@ impl Session {
         }
         // agy rejects yolo/auto_edit. Bypass at startup uses its native flag;
         // switching to Bypass later uses host approval without restarting agy.
-        let mode = if policy == PolicyMode::Plan {
-            "plan"
-        } else {
-            "default"
-        };
+        let mode = "default";
         if let Some(option) = mapping::config(&self.state, "mode").cloned() {
             if option["currentValue"] != mode {
                 self.config_option(option, mode).await?;
@@ -181,10 +177,6 @@ impl Session {
                 .await?;
                 self.state["modes"]["currentModeId"] = mode.into();
             }
-        } else if policy == PolicyMode::Plan {
-            bail!(
-                "Antigravity does not advertise plan mode; refusing an unrestricted plan session"
-            );
         }
         self.policy = policy;
         Ok(())
@@ -241,11 +233,10 @@ impl Session {
                     kind,
                     "read" | "edit" | "delete" | "move" | "execute" | "search"
                 ));
-        let deny = self.policy == PolicyMode::Plan && !matches!(kind, "read" | "search");
-        if allow || deny {
+        if allow {
             let choice = options
                 .iter()
-                .find(|option| option["kind"] == if allow { "allow_once" } else { "reject_once" })
+                .find(|option| option["kind"] == "allow_once")
                 .and_then(|option| option["optionId"].as_str());
             return self.permission_reply(&request, choice).await;
         }

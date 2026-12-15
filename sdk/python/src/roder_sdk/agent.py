@@ -212,15 +212,6 @@ class RoderAgent:
                 "thread/resolve_user_input",
                 {"requestId": _extract_string(params, "requestId"), "answers": decision.get("answers")},
             )
-        elif method == "thread/planExitRequested" and "on_plan_exit" in self.approvals:
-            decision = await _maybe_await(self.approvals["on_plan_exit"](params))
-            await self.client.call(
-                "thread/exit_plan",
-                {
-                    "requestId": _extract_string(params, "requestId"),
-                    "approved": bool(decision.get("approved")),
-                },
-            )
 
 
 async def _resolve_transport(

@@ -230,8 +230,6 @@ impl Runtime {
             self.emit_subagent_events(thread_id, turn_id, &parsed_args, &result)
                 .await;
         }
-        self.emit_policy_exit_plan_request(thread_id, turn_id, &result)
-            .await;
         self.emit_hunk_records(&result).await;
         self.emit_workspace_change_observed(
             thread_id,

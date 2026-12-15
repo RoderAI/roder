@@ -5,7 +5,7 @@ use roder_api::tools::{ToolCall, ToolResult};
 use serde_json::Value;
 use time::OffsetDateTime;
 
-use crate::runtime::{PendingPlanExit, Runtime};
+use crate::runtime::Runtime;
 
 impl Runtime {
     pub(super) async fn emit_policy_decision(
@@ -279,39 +279,6 @@ impl Runtime {
             }))
             .await;
         }
-    }
-
-    pub(super) async fn emit_policy_exit_plan_request(
-        &self,
-        thread_id: &ThreadId,
-        turn_id: &TurnId,
-        result: &ToolResult,
-    ) {
-        let Some(request) = result.data.get("policy_exit_plan_request") else {
-            return;
-        };
-        let Some(request_id) = request.get("request_id").and_then(Value::as_str) else {
-            return;
-        };
-        let target_mode = request
-            .get("target_mode")
-            .cloned()
-            .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or(PolicyMode::Default);
-        let plan_summary = request
-            .get("summary")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let next_steps = json_string_array(request.get("next_steps"));
-        self.record_pending_plan_exit(PendingPlanExit::new(
-            thread_id.clone(),
-            turn_id.clone(),
-            request_id.to_string(),
-            target_mode,
-            plan_summary,
-            next_steps,
-        ))
-        .await;
     }
 }
 

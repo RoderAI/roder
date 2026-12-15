@@ -177,10 +177,7 @@ fn summary(thread: roder_protocol::Thread, backend: &str) -> NativeThread {
     let flags = &thread.status.active_flags;
     let attention = if flags.iter().any(|flag| flag == "userInputRequired") {
         Some(NativeAttention::Question)
-    } else if flags
-        .iter()
-        .any(|flag| matches!(flag.as_str(), "approvalRequired" | "planExitRequired"))
-    {
+    } else if flags.iter().any(|flag| flag == "approvalRequired") {
         Some(NativeAttention::Approval)
     } else {
         None
@@ -237,7 +234,7 @@ mod tests {
         thread.status.active_turn_id = Some("active".into());
         thread.status.active_flags = vec!["externalToolPending".into(), "interrupting".into()];
         assert_eq!(summary(thread.clone(), "roder").attention, None);
-        thread.status.active_flags.push("planExitRequired".into());
+        thread.status.active_flags.push("approvalRequired".into());
         assert_eq!(
             summary(thread.clone(), "roder").attention,
             Some(NativeAttention::Approval)

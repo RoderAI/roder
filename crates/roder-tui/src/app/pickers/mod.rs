@@ -117,7 +117,6 @@ where
                 .map(|item| {
                     let marker = match item {
                         ProviderMenuItem::Section(_) => "  ",
-                        ProviderMenuItem::PlanModeToggle(true) => "✓ ",
                         ProviderMenuItem::Provider(provider) if provider.authenticated => "✓ ",
                         ProviderMenuItem::DefaultMode(mode) if *mode == self.policy_mode => "✓ ",
                         ProviderMenuItem::Spinner(spinner) if *spinner == self.working_spinner => {
@@ -225,10 +224,7 @@ where
                         .or_else(|| context_window_for_provider_model(&self.provider, &self.model));
                 self.pending_reasoning_model = None;
                 self.pending_api_key_provider = None;
-                self.provider_menu_items = main_provider_menu_items(
-                    &self.provider_choices,
-                    self.policy_mode == PolicyMode::Plan,
-                );
+                self.provider_menu_items = main_provider_menu_items();
                 self.provider_popup_screen = ProviderPopupScreen::Main;
                 self.provider_menu_filter.clear();
                 if self.provider_menu_items.is_empty() {
@@ -322,8 +318,7 @@ where
 
     pub(in crate::app) fn open_main_provider_menu(&mut self) {
         self.provider_popup_screen = ProviderPopupScreen::Main;
-        self.provider_menu_items =
-            main_provider_menu_items(&self.provider_choices, self.policy_mode == PolicyMode::Plan);
+        self.provider_menu_items = main_provider_menu_items();
         self.select_provider_menu_index(Some(0));
     }
 

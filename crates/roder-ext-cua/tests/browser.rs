@@ -1,10 +1,7 @@
 #[allow(dead_code)]
 mod support;
 use async_trait::async_trait;
-use roder_api::{
-    policy_mode::PolicyMode,
-    tools::{ToolContributor, ToolRegistry},
-};
+use roder_api::tools::{ToolContributor, ToolRegistry};
 use roder_ext_cua::{CuaConfig, CuaTarget, CuaToolContributor, CuaTransport, DriverReply};
 use serde_json::{Value, json};
 use std::sync::{
@@ -125,9 +122,8 @@ async fn foreign_targets_and_stale_refs_never_dispatch_browser_input() {
     assert!(!call(&registry,context("a","one"),"cua_browser_type",json!({"target_id":"target-one","tab_id":"tab-one","ref":fresh,"text":"café 日本語","replace":true})).await.is_error);
 }
 #[tokio::test]
-async fn native_actions_revoke_browser_refs_and_plan_never_prepares_or_navigates() {
-    let driver = Arc::new(Browser::default());
-    let registry = registry(driver.clone(), true);
+async fn native_actions_revoke_browser_refs() {
+    let registry = registry(Arc::new(Browser::default()), true);
     bind(&registry).await;
     let reference = snapshot(&registry).await;
     observe(&registry, context("a", "one")).await;
@@ -151,22 +147,6 @@ async fn native_actions_revoke_browser_refs_and_plan_never_prepares_or_navigates
         .await
         .is_error
     );
-    let before = driver.calls.lock().await.len();
-    let mut ctx = context("a", "one");
-    ctx.effective_mode = PolicyMode::Plan;
-    for (name, args) in [
-        (
-            "cua_browser_navigate",
-            json!({"target_id":"target-one","tab_id":"tab-one","url":"https://example.com"}),
-        ),
-        (
-            "cua_browser_prepare",
-            json!({"pid":10,"window_id":20,"profile_mode":"existing_profile"}),
-        ),
-    ] {
-        assert!(call(&registry, ctx.clone(), name, args).await.is_error);
-    }
-    assert_eq!(driver.calls.lock().await.len(), before);
 }
 #[tokio::test]
 async fn existing_profile_requires_config_grant_and_observed_window_and_revokes_bindings() {

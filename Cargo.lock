@@ -8693,20 +8693,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "roder-ext-plan-mode"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "roder-api",
- "semver",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "roder-ext-postgres-session"
 version = "0.4.1"
 dependencies = [
@@ -9156,7 +9142,6 @@ dependencies = [
  "roder-ext-openrouter",
  "roder-ext-parallel-search",
  "roder-ext-perplexity-search",
- "roder-ext-plan-mode",
  "roder-ext-postgres-session",
  "roder-ext-process-host",
  "roder-ext-roder-cloud",

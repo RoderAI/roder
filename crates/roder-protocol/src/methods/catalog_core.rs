@@ -99,7 +99,6 @@ pub(super) const CORE_METHOD_SPECS: &[AppServerMethodSpecSeed] = &crate::methods
         "thread/events/list" => (ReadOnly, Idempotent),
         "thread/events/publish" => (LocalState, NonIdempotent),
         "thread/events/subscribe" => (LocalState, NonIdempotent),
-        "thread/exit_plan" => (LocalState, NonIdempotent),
         "thread/export" => (ReadOnly, Idempotent),
         "thread/fork" => (LocalState, NonIdempotent),
         "thread/fork_status" => (ReadOnly, Idempotent),

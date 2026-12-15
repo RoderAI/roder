@@ -83,7 +83,7 @@ Input is disabled by default. The scripted smoke sets
 `RODER_CUA_ALLOW_INPUT=1` as the trusted evaluation launcher. Add it explicitly
 only for a dedicated disposable evaluation: this prototype does **not** connect
 input admission to Roder's per-turn policy mode, and must not be used as a
-production or Plan-mode integration. The native contributor must implement that
+production integration. The native contributor must implement that
 policy boundary before general use. Each child binds to the first thread it
 sees and refuses a second thread; production must resolve the runner from the
 actual `ToolExecutionContext`.

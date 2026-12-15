@@ -244,10 +244,9 @@ pub(in crate::app) enum ConfirmChoice {
 
 /// Whether `mode` gates every side-effecting tool behind an individual
 /// approval, which would stall a swarm fan-out because each child blocks on its
-/// own approval. `Default` prompts per tool and `Plan` blocks writes; both are
-/// gating. `AcceptAll` and `Bypass` let children run unattended.
+/// own approval. `Default` prompts per tool. `AcceptAll` and `Bypass` let children run unattended.
 pub(in crate::app) fn policy_mode_gates_swarm(mode: PolicyMode) -> bool {
-    matches!(mode, PolicyMode::Default | PolicyMode::Plan)
+    matches!(mode, PolicyMode::Default)
 }
 
 /// The non-gating policy mode to recommend when entering swarm mode from a

@@ -46,7 +46,7 @@ async fn local_backend_rejects_remote_context_before_dispatch() {
 }
 
 #[tokio::test]
-async fn launch_rejects_plan_mode_and_non_bundle_arguments_without_dispatch() {
+async fn launch_rejects_non_bundle_arguments_without_dispatch() {
     let driver = Arc::new(Driver::default());
     let registry = local_registry(driver.clone());
     for arguments in [
@@ -62,16 +62,6 @@ async fn launch_rejects_plan_mode_and_non_bundle_arguments_without_dispatch() {
                 .is_error
         );
     }
-    assert!(
-        call(
-            &registry,
-            ToolExecutionContext::new("launch", "turn", PolicyMode::Plan),
-            "cua_launch_app",
-            json!({"bundle_id":"com.apple.Terminal"})
-        )
-        .await
-        .is_error
-    );
     assert!(driver.calls.lock().await.is_empty());
 }
 

@@ -165,18 +165,13 @@ where
             self.toggle_plan_panel();
         } else if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.confirm_dialog = Some(ConfirmDialogState::new(ConfirmDialog::Exit));
-        } else if is_policy_mode_shortcut_key_in(&self.keymap, key) && self.roadmap_mode.is_none() {
+        } else if host.is_none()
+            && is_policy_mode_shortcut_key_in(&self.keymap, key)
+            && self.roadmap_mode.is_none()
+        {
             // In roadmap mode shift-tab navigates panes instead
             // of cycling policy modes.
             self.cycle_policy_mode().await;
-        } else if self.pending_plan_exit.is_some()
-            && matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y'))
-        {
-            self.resolve_pending_plan_exit(true).await;
-        } else if self.pending_plan_exit.is_some()
-            && matches!(key.code, KeyCode::Char('n') | KeyCode::Char('N'))
-        {
-            self.resolve_pending_plan_exit(false).await;
         } else if self.show_provider_popup {
             if key.code == KeyCode::Enter
                 && let Some(host) = host

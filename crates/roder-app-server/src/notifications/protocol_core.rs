@@ -2,8 +2,7 @@ use roder_api::events::RoderEvent;
 use roder_protocol::{
     ApprovalRequestedNotification, ApprovalResolvedNotification, AutomationRunFailedNotification,
     AutomationRunNotification, AutomationRunSkippedNotification, ExternalToolCall,
-    JsonRpcNotification, PlanExitRequestedNotification, PlanExitResolvedNotification,
-    ThreadGoalClearedNotification, ThreadGoalUpdatedNotification,
+    JsonRpcNotification, ThreadGoalClearedNotification, ThreadGoalUpdatedNotification,
     ToolExecutionRequestedNotification, ToolExecutionResolvedNotification, Turn,
     TurnCompletedNotification, TurnLifecycleUpdatedNotification, TurnStartedNotification,
     UserInputRequestedNotification, UserInputResolvedNotification,
@@ -248,39 +247,6 @@ pub(super) fn notifications(event: &RoderEvent) -> Option<Vec<JsonRpcNotificatio
                     turn_id: event.turn_id.clone(),
                     request_id: event.request_id.clone(),
                     answers: event.answers.clone(),
-                },
-            ),
-            thread_status_notification(&event.thread_id, "running", Some(event.turn_id.clone())),
-        ],
-        RoderEvent::PolicyExitPlanRequested(event) => vec![
-            protocol_notification(
-                "thread/planExitRequested",
-                PlanExitRequestedNotification {
-                    thread_id: event.thread_id.clone(),
-                    turn_id: event.turn_id.clone(),
-                    request_id: event.request_id.clone(),
-                    target_mode: event.target_mode,
-                    plan_summary: event.plan_summary.clone(),
-                    next_steps: event.next_steps.clone(),
-                },
-            ),
-            thread_status_notification_with_flags(
-                &event.thread_id,
-                "running",
-                Some(event.turn_id.clone()),
-                vec!["planExitRequired".to_string()],
-            ),
-        ],
-        RoderEvent::PolicyExitPlanResolved(event) => vec![
-            protocol_notification(
-                "thread/planExitResolved",
-                PlanExitResolvedNotification {
-                    thread_id: event.thread_id.clone(),
-                    turn_id: event.turn_id.clone(),
-                    request_id: event.request_id.clone(),
-                    approved: event.approved,
-                    target_mode: event.target_mode,
-                    resolved_mode: event.resolved_mode,
                 },
             ),
             thread_status_notification(&event.thread_id, "running", Some(event.turn_id.clone())),

@@ -146,7 +146,7 @@ impl<C: AppClient> TuiApp<C> {
         if self.show_shortcuts_dialog {
             return Some(NativePanel::new(
                 "Keyboard shortcuts",
-                shortcuts::help_text(),
+                shortcuts::native_help_text(),
                 [],
                 0,
             ));
@@ -162,21 +162,6 @@ impl<C: AppClient> TuiApp<C> {
         }
         if let Some(panel) = self.workflows.native() {
             return Some(panel);
-        }
-        if let Some(plan) = &self.pending_plan_exit {
-            return Some(
-                NativePanel::new(
-                    "Exit plan mode",
-                    plan.plan_summary.clone().unwrap_or_default(),
-                    [],
-                    usize::MAX,
-                )
-                .for_request(plan.request_id.clone())
-                .keys(&[
-                    ("Approve", KeyCode::Char('y')),
-                    ("Decline", KeyCode::Char('n')),
-                ]),
-            );
         }
         if self.show_provider_popup {
             let mut description = self.provider_menu_filter.clone();

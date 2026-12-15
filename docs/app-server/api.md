@@ -240,12 +240,11 @@ Threads and turns:
 | `turn/interrupt` | Interrupt an active turn. |
 | `runtime/drain` | Stop admitting turns and boundedly interrupt/drain locally owned runtime work. |
 | `lifecycle/metrics` | Read redacted process-local lifecycle counters. |
-| `thread/state` | Read policy mode and pending plan-exit state. |
+| `thread/state` | Read policy mode and pending approval and user-input requests. |
 | `thread/set_mode` | Set the live policy mode. |
 | `thread/set_agent_swarm_mode` | Enable or disable agent-swarm mode (global or per-thread). |
 | `thread/set_service_tier` | Persist or clear the default inference service tier for one thread. |
 | `thread/set_ultra_mode` | Enable or disable ultra mode (proactive multi-agent for any model). |
-| `thread/exit_plan` | Resolve a pending plan-exit request. |
 | `thread/resolve_approval` | Resolve a pending tool approval request. |
 | `thread/resolve_user_input` | Resolve a pending model-requested user input request. |
 
@@ -1171,7 +1170,7 @@ Request:
 
 ```json
 {
-  "mode": "plan"
+  "mode": "default"
 }
 ```
 
@@ -1179,7 +1178,7 @@ Response:
 
 ```json
 {
-  "default_mode": "plan"
+  "default_mode": "default"
 }
 ```
 
@@ -1439,7 +1438,7 @@ Behavior:
   with an error tool result. Other threads are unaffected.
 - `developerInstructions` is optional. When present, the text is added to the
   developer slot of every turn's inference request, layered under the harness
-  system prompt and ahead of harness addenda such as plan mode.
+  system prompt and ahead of harness addenda.
 - `externalTools` is optional. Each entry is a JSON-schema tool spec executed
   by the client, not the server. The tools are advertised to the model on every
   turn of the thread as given (allowlists do not filter them); an external tool
@@ -2047,7 +2046,8 @@ Behavior:
   same-turn steering and returns that active `turnId`.
 - Otherwise uses explicit model/provider/reasoning overrides first, then the
   thread selection, then runtime defaults. If `policyMode` is supplied, applies
-  it as the live policy mode before starting the turn.
+  it to the selected thread before starting the turn. This does not change
+  the server default or other threads.
 - Starts a runtime turn with the thread's persisted workspace and records the
   active turn id for optional `turn/interrupt`.
 
@@ -2058,7 +2058,7 @@ Notifications:
 - zero or more typed item-event notifications such as `item/started`,
   `item/agentMessage/delta`, `item/reasoning/textDelta`, and `item/completed`
 - optional wait-state notifications: `thread/approvalRequested`,
-  `thread/userInputRequested`, `thread/planExitRequested`, or
+  `thread/userInputRequested`, or
   `thread/toolExecutionRequested`, paired with their corresponding resolved
   notifications when the client answers
 - zero or more `turn/lifecycleUpdated` notifications as runtime lifecycle
@@ -2234,9 +2234,9 @@ Behavior:
 
 ### `thread/state`
 
-Purpose: Read policy mode and any pending plan-exit request. Omit `threadId` for
-the runtime default. Supply it for an existing thread's effective mode and only
-that thread's pending plan exit. Unknown thread IDs return `-32602`.
+Purpose: Read the runtime default policy mode. Supply `threadId` to read an
+existing thread's effective mode and pending prompts instead. Unknown thread
+IDs return `-32602`.
 
 A client attaching to an existing thread should subscribe to live events, then
 request `thread/state` with `{"threadId":"thread-123"}`. The optional arrays
@@ -2256,20 +2256,14 @@ Response:
 
 ```json
 {
-  "mode": "plan",
-  "pendingPlanExit": {
-    "threadId": "thread-123",
-    "turnId": "turn-123",
-    "requestId": "request-123",
-    "targetMode": "default",
-    "planSummary": "Implement the test first.",
-    "requestedAt": "2026-05-18T12:00:00Z",
-    "expiresAt": null
-  }
+  "mode": "default"
 }
 ```
 
 ### `thread/set_mode`
+
+Supported modes are `default`, `accept_all`, and `bypass`. Roder Flash always
+uses `bypass`, regardless of the CLI default.
 
 Purpose: Set the live runtime default, or persist one thread's mode when
 `threadId` is supplied. Roder-managed threads keep their override across unload and process restart.
@@ -2361,28 +2355,6 @@ Notes:
   change the runtime-global default exposed by `settings/get`.
 - When `threadId` is omitted, the runtime-global default is toggled.
 - Emits `UltraModeChanged` / notification `ultra/modeChanged`.
-
-### `thread/exit_plan`
-
-Purpose: Approve or reject a pending plan-mode exit.
-
-Request:
-
-```json
-{
-  "requestId": "request-123",
-  "approved": true
-}
-```
-
-Response:
-
-```json
-{
-  "resolved": true,
-  "mode": "default"
-}
-```
 
 ### `thread/resolve_approval`
 
@@ -6191,22 +6163,6 @@ echoes `threadId`, `turnId`, `approvalId`, `toolId`, `toolName`, and
 Clients answer with `thread/resolve_user_input`. `thread/userInputResolved`
 echoes `threadId`, `turnId`, `requestId`, and `answers`.
 
-`thread/planExitRequested`:
-
-```json
-{
-  "threadId": "thread-123",
-  "turnId": "turn-123",
-  "requestId": "exit-plan-123",
-  "targetMode": "default",
-  "planSummary": "Implement approved edits"
-}
-```
-
-Clients answer with `thread/exit_plan`. `thread/planExitResolved` echoes
-`threadId`, `turnId`, `requestId`, `approved`, `targetMode`, and
-`resolvedMode`.
-
 Ordering:
 
 - `turn/started` is emitted before terminal `turn/completed`.
@@ -6217,7 +6173,7 @@ Ordering:
   drain.
 - A running status notification is emitted when a turn starts.
 - Wait states keep `status.type` as `running` and set `activeFlags` to
-  `approvalRequired`, `userInputRequired`, or `planExitRequired`.
+  `approvalRequired` or `userInputRequired`.
 - An idle status notification is emitted after completed, failed, or
   interrupted terminal turn notifications.
 
@@ -6467,7 +6423,7 @@ The stored transcript keeps the image either way. ACP projects it into
 with `mimeType: "image/png"` and base64 `data`. Clients must preserve the
 tool's failed status even when its after-action screenshot is available.
 Read tools have ACP kind `read`; input has kind `execute` and uses the normal
-permission bridge. Plan mode rejects input before dispatch. This adds tool
+permission bridge. This adds tool
 output images without advertising support for image prompts.
 
 Example ACP notification after refused input with a fresh partial-state PNG:

@@ -188,7 +188,6 @@ pub(super) fn permission_mode(mode: PolicyMode) -> &'static str {
     match mode {
         PolicyMode::Default => "default",
         PolicyMode::AcceptAll => "acceptEdits",
-        PolicyMode::Plan => "plan",
         PolicyMode::Bypass => "bypassPermissions",
     }
 }

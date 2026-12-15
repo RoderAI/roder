@@ -19,14 +19,14 @@ use serde_json::json;
 mod full_access;
 
 #[test]
-fn plan_mode_allows_read_like_tool_with_write_like_arguments() {
+fn default_mode_allows_read_like_tool_with_write_like_arguments() {
     let decision = DefaultPolicyGate::new().decide(
         &tool_call(
             "read_metadata",
             json!({ "operation": "fs.write", "path": "src/lib.rs" }),
         ),
-        PolicyMode::Plan,
-        &context(PolicyMode::Plan),
+        PolicyMode::Default,
+        &context(PolicyMode::Default),
     );
 
     assert!(matches!(decision, PolicyDecision::Allowed));
@@ -47,40 +47,30 @@ fn grep_query_containing_destructive_words_is_allowed() {
 }
 
 #[test]
-fn plan_mode_denies_write_tool_name() {
+fn default_mode_requires_approval_for_write_tool_name() {
     let decision = DefaultPolicyGate::new().decide(
         &tool_call("fs.write", json!({ "path": "src/lib.rs" })),
-        PolicyMode::Plan,
-        &context(PolicyMode::Plan),
+        PolicyMode::Default,
+        &context(PolicyMode::Default),
     );
 
-    assert!(matches!(decision, PolicyDecision::Denied { .. }));
+    assert!(matches!(decision, PolicyDecision::RequiresApproval { .. }));
 }
 
 #[test]
-fn plan_mode_allows_safe_shell_tool_but_denies_write_shell_tool() {
-    // Safe shell command should be allowed
-    let safe_decision = DefaultPolicyGate::new().decide(
-        &tool_call("shell", json!({ "command": "cargo test" })),
-        PolicyMode::Plan,
-        &context(PolicyMode::Plan),
-    );
-    assert!(matches!(safe_decision, PolicyDecision::Allowed));
-
-    // Unsafe/write-like shell command should be denied
-    let unsafe_decision_1 = DefaultPolicyGate::new().decide(
-        &tool_call("shell", json!({ "command": "cat << EOF > file.txt" })),
-        PolicyMode::Plan,
-        &context(PolicyMode::Plan),
-    );
-    assert!(matches!(unsafe_decision_1, PolicyDecision::Denied { .. }));
-
-    let unsafe_decision_2 = DefaultPolicyGate::new().decide(
-        &tool_call("shell", json!({ "command": "echo foo >> config.json" })),
-        PolicyMode::Plan,
-        &context(PolicyMode::Plan),
-    );
-    assert!(matches!(unsafe_decision_2, PolicyDecision::Denied { .. }));
+fn bypass_auto_approves_shell_with_and_without_redirection() {
+    for command in [
+        "cargo test",
+        "cat << EOF > file.txt",
+        "echo foo >> config.json",
+    ] {
+        let decision = DefaultPolicyGate::new().decide(
+            &tool_call("shell", json!({ "command": command })),
+            PolicyMode::Bypass,
+            &context(PolicyMode::Bypass),
+        );
+        assert!(matches!(decision, PolicyDecision::AutoApproved { .. }));
+    }
 }
 
 #[test]
@@ -171,10 +161,10 @@ async fn policy_bypass_mode_emits_bypass_active_and_executes_with_effective_mode
 }
 
 #[tokio::test]
-async fn policy_plan_mode_denies_write_tool_and_skips_executor() {
+async fn policy_bypass_auto_approves_write_tool_and_runs_executor() {
     let seen_modes = Arc::new(Mutex::new(Vec::new()));
     let runtime = runtime_with_policy(
-        PolicyMode::Plan,
+        PolicyMode::Bypass,
         "fs.write",
         json!({ "path": "src/lib.rs" }),
         seen_modes.clone(),
@@ -183,8 +173,8 @@ async fn policy_plan_mode_denies_write_tool_and_skips_executor() {
 
     runtime
         .start_turn(StartTurnRequest {
-            thread_id: "thread-plan".to_string(),
-            message: "inspect only".to_string(),
+            thread_id: "thread-bypass-write".to_string(),
+            message: "write a file".to_string(),
             images: Vec::new(),
             provider_override: None,
             model_override: None,
@@ -199,7 +189,7 @@ async fn policy_plan_mode_denies_write_tool_and_skips_executor() {
         .await
         .unwrap();
 
-    let mut saw_denied = false;
+    let mut saw_auto_approved = false;
     loop {
         let envelope = tokio::time::timeout(Duration::from_secs(2), events.recv())
             .await
@@ -207,15 +197,16 @@ async fn policy_plan_mode_denies_write_tool_and_skips_executor() {
             .unwrap();
         match envelope.event {
             RoderEvent::PolicyDecisionRecorded(event) => {
-                saw_denied = matches!(event.decision, PolicyDecision::Denied { .. });
+                saw_auto_approved = matches!(event.decision, PolicyDecision::AutoApproved { .. });
             }
+            RoderEvent::ApprovalRequested(_) => panic!("bypass should not request approval"),
             RoderEvent::TurnCompleted(_) => break,
             _ => {}
         }
     }
 
-    assert!(saw_denied);
-    assert!(seen_modes.lock().unwrap().is_empty());
+    assert!(saw_auto_approved);
+    assert_eq!(*seen_modes.lock().unwrap(), vec![PolicyMode::Bypass]);
 }
 
 #[tokio::test]

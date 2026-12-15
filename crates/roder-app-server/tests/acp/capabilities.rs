@@ -180,7 +180,7 @@ async fn models_and_modes_are_scoped_and_survive_cold_restore() {
         &first,
         &peer,
         "session/set_mode",
-        json!({"sessionId":id,"modeId":"plan"}),
+        json!({"sessionId":id,"modeId":"accept_all"}),
     )
     .await;
     assert!(mode.error.is_none(), "{mode:?}");
@@ -218,7 +218,7 @@ async fn models_and_modes_are_scoped_and_survive_cold_restore() {
     .await;
     assert!(loaded.error.is_none(), "{loaded:?}");
     let state = loaded.result.unwrap();
-    assert_eq!(state["modes"]["currentModeId"], "plan");
+    assert_eq!(state["modes"]["currentModeId"], "accept_all");
     assert_eq!(state["configOptions"][0]["currentValue"], "mock/other");
     let b_cold = rpc(
         &cold,
@@ -364,7 +364,7 @@ impl AcpClientPeer for RejectPeer {
 }
 
 #[tokio::test]
-async fn injected_mcp_never_executes_in_plan_mode_or_after_permission_denial() {
+async fn rejected_mode_does_not_bypass_injected_mcp_permission_denial() {
     let root = tempfile::tempdir().unwrap();
     let fixture = mcp_fixture::Server::start().await;
     let adapter = adapter(root.path(), Default::default());
@@ -383,19 +383,11 @@ async fn injected_mcp_never_executes_in_plan_mode_or_after_permission_denial() {
         json!({"sessionId":id,"modeId":"plan"}),
     )
     .await;
-    assert!(result.error.is_none());
-    prompt(&adapter, &peer, id, json!([{"type":"text","text":"MCP"}])).await;
-    assert_eq!(*peer.permission_requests.lock().await, 0);
-    let b = new_session(
-        &adapter,
-        &peer,
-        json!({"cwd":root.path(),"mcpServers":fixture.config()}),
-    )
-    .await;
+    assert_eq!(result.error.unwrap().code, -32602);
     prompt(
         &adapter,
         &RejectPeer,
-        b["sessionId"].as_str().unwrap(),
+        id,
         json!([{"type":"text","text":"MCP"}]),
     )
     .await;

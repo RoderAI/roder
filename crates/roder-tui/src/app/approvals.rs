@@ -261,15 +261,10 @@ where
             .is_some_and(|q| matches_turn(&q.turn_id))
         {
             Some(WaitKind::Question)
-        } else if self
-            .pending_plan_exit
-            .as_ref()
-            .is_some_and(|plan| matches_turn(&plan.turn_id))
-            || matches!(
-                self.confirm_dialog.as_ref().map(|state| &state.dialog),
-                Some(ConfirmDialog::ToolApproval { turn_id, .. }) if matches_turn(turn_id)
-            )
-        {
+        } else if matches!(
+            self.confirm_dialog.as_ref().map(|state| &state.dialog),
+            Some(ConfirmDialog::ToolApproval { turn_id, .. }) if matches_turn(turn_id)
+        ) {
             Some(WaitKind::Permission)
         } else {
             None
@@ -420,13 +415,6 @@ where
             Some(ConfirmDialog::ToolApproval { turn_id: pending, .. }) if pending == turn_id
         ) {
             self.confirm_dialog = None;
-        }
-        if self
-            .pending_plan_exit
-            .as_ref()
-            .is_some_and(|plan| plan.turn_id == turn_id)
-        {
-            self.pending_plan_exit = None;
         }
         if self
             .user_input_dialog

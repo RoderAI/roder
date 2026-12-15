@@ -65,7 +65,6 @@ pub enum NativeInput {
     Models,
     ClosePicker,
     Effort,
-    Permissions,
     SteerComposer(String),
     QueueComposer,
     RestoreDraft {

@@ -82,13 +82,9 @@ impl PolicyGate for DefaultPolicyGate {
             };
         }
         if looks_like_side_effect(call) {
-            if mode == PolicyMode::Plan && !looks_like_write(call) {
-                // Allowed process-like tools (that don't write/edit files) are fully allowed in Plan mode.
-            } else {
-                return PolicyDecision::RequiresApproval {
-                    reason: Some("side-effecting tool call".to_string()),
-                };
-            }
+            return PolicyDecision::RequiresApproval {
+                reason: Some("side-effecting tool call".to_string()),
+            };
         }
         PolicyDecision::Allowed
     }
@@ -238,13 +234,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plan_mode_allows_read_like_tool_with_write_like_arguments() {
+    fn default_mode_allows_read_like_tool_with_write_like_arguments() {
         let decision = DefaultPolicyGate::new().decide(
             &call(
                 "read_metadata",
                 json!({ "operation": "fs.write", "path": "src/lib.rs" }),
             ),
-            PolicyMode::Plan,
+            PolicyMode::Default,
             &context(),
         );
 
@@ -263,41 +259,6 @@ mod tests {
         );
 
         assert!(matches!(decision, PolicyDecision::Allowed));
-    }
-
-    #[test]
-    fn plan_mode_denies_write_tool_name() {
-        let decision = DefaultPolicyGate::new().decide(
-            &call("fs.write", json!({ "path": "src/lib.rs" })),
-            PolicyMode::Plan,
-            &context(),
-        );
-
-        assert!(matches!(decision, PolicyDecision::Denied { .. }));
-    }
-
-    #[test]
-    fn plan_mode_allows_safe_shell_tool_but_denies_write_shell_tool() {
-        let safe_decision = DefaultPolicyGate::new().decide(
-            &call("shell", json!({ "command": "cargo test" })),
-            PolicyMode::Plan,
-            &context(),
-        );
-        assert!(matches!(safe_decision, PolicyDecision::Allowed));
-
-        let unsafe_decision_1 = DefaultPolicyGate::new().decide(
-            &call("shell", json!({ "command": "cat << EOF > file.txt" })),
-            PolicyMode::Plan,
-            &context(),
-        );
-        assert!(matches!(unsafe_decision_1, PolicyDecision::Denied { .. }));
-
-        let unsafe_decision_2 = DefaultPolicyGate::new().decide(
-            &call("shell", json!({ "command": "echo foo >> config.json" })),
-            PolicyMode::Plan,
-            &context(),
-        );
-        assert!(matches!(unsafe_decision_2, PolicyDecision::Denied { .. }));
     }
 
     #[test]
@@ -361,16 +322,6 @@ mod tests {
                 matches!(default_decision, PolicyDecision::RequiresApproval { .. }),
                 "{tool} should require approval in default mode"
             );
-
-            let plan_decision = DefaultPolicyGate::new().decide(
-                &call(tool, json!({})),
-                PolicyMode::Plan,
-                &context(),
-            );
-            assert!(
-                matches!(plan_decision, PolicyDecision::Denied { .. }),
-                "{tool} should be denied in plan mode"
-            );
         }
     }
 
@@ -433,7 +384,7 @@ mod computer_policy_tests {
     use serde_json::json;
     #[test]
     fn native_observations_and_input_follow_existing_policy_modes() {
-        let ctx = ToolExecutionContext::new("computer-policy", "turn", PolicyMode::Plan);
+        let ctx = ToolExecutionContext::new("computer-policy", "turn", PolicyMode::Default);
         let call = |actions| ToolCall {
             id: "native".into(),
             name: "computer".into(),
@@ -446,15 +397,15 @@ mod computer_policy_tests {
         assert!(matches!(
             gate.decide(
                 &call(json!([{"type":"screenshot"}])),
-                PolicyMode::Plan,
+                PolicyMode::Default,
                 &ctx
             ),
             PolicyDecision::Allowed
         ));
         let input = call(json!([{"type":"click","button":"left","x":0,"y":0}]));
         assert!(matches!(
-            gate.decide(&input, PolicyMode::Plan, &ctx),
-            PolicyDecision::Denied { .. }
+            gate.decide(&input, PolicyMode::Default, &ctx),
+            PolicyDecision::RequiresApproval { .. }
         ));
         assert!(matches!(
             gate.decide(&input, PolicyMode::Bypass, &ctx),

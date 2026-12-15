@@ -84,9 +84,9 @@ def run(binary, root, pi=False):
     (root / "codex").write_text('#!/bin/sh\n[ "$*" = "login status" ]\n')
     (root / "codex").chmod(0o700)
     env.update(PATH=str(root)+os.pathsep+env["PATH"])
-    options = ["--model", "roder/mock/mock"]
+    options = ["--model", "roder/mock/mock", "--mode", "default"]
     if pi:
-        options = ["--backend", "pi", "--mode", "bypass"]
+        options = ["--backend", "pi", "--mode", "accept-all"]
         fixture = Path(__file__).resolve().parents[1] / "crates/roder-cli/tests/pi_backend_process/fake_pi.py"
         shutil.copyfile(fixture, root / "pi")
         (root / "pi").chmod(0o700)
@@ -285,7 +285,11 @@ def run(binary, root, pi=False):
         assert json.loads(endpoint.read_text()) == original
         trace = [json.loads(line) for path in root.glob("client-*.jsonl") for line in path.read_text().splitlines()]
         assert any("gpui" in r.get("features", []) for r in trace), "native recording header"
-        assert any(r.get("request", {}).get("method") == "turn/start" for r in trace), "recorded RPC"
+        requests = [r["request"] for r in trace if "request" in r]
+        turns = [r["params"] for r in requests if r["method"] == "turn/start"]
+        assert turns and all(t["policyMode"] == "bypass" for t in turns), "Flash turn policy"
+        modes = [r["params"] for r in requests if r["method"] == "thread/set_mode"]
+        assert modes and all(m["mode"] == "bypass" for m in modes), "Flash thread policy"
         assert any(r.get("artifact", {}).get("mediaType") == "application/json" for r in trace), "recorded view"
         wait_label(window, "Unsent local draft")
         key(window, "super+a")

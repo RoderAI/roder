@@ -225,7 +225,6 @@ async fn goal_permission_instructions_follow_selected_mode_without_escalation() 
         (PolicyMode::Bypass, "Full Access"),
         (PolicyMode::Default, "Default mode"),
         (PolicyMode::AcceptAll, "Accept All mode"),
-        (PolicyMode::Plan, "Plan mode"),
     ] {
         runtime.set_policy_mode(mode, None).await.unwrap();
         let instructions = runtime

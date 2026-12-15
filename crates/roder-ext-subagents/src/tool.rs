@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use anyhow::bail;
 use roder_api::extension::ToolProviderId;
-use roder_api::policy_mode::PolicyMode;
 use roder_api::subagents::{
     AgentSwarmConfig, SubagentDispatcher, SubagentExitReason, SubagentLane, SubagentRequest,
     SubagentResult,
@@ -215,14 +214,6 @@ impl ToolExecutor for TaskTool {
                 err.to_string(),
             ));
         }
-        if let Err(err) = validate_policy_mode(ctx.effective_mode, &request) {
-            return Ok(error_result(
-                call.id,
-                call.name,
-                "policy_mode",
-                err.to_string(),
-            ));
-        }
         match self
             .dispatcher
             .dispatch_with_context(
@@ -301,44 +292,6 @@ pub(crate) fn apply_parent_model_selection(
         request.provider = Some(parent.provider.clone());
     }
     request
-}
-
-fn validate_policy_mode(mode: PolicyMode, request: &SubagentRequest) -> anyhow::Result<()> {
-    if mode != PolicyMode::Plan {
-        return Ok(());
-    }
-    if matches!(
-        request.lane,
-        Some(SubagentLane::Editor | SubagentLane::Runner)
-    ) {
-        bail!("plan mode only allows scout or reviewer subagent lanes");
-    }
-    let tool_names = request
-        .tools
-        .iter()
-        .flatten()
-        .chain(request.allowed_tools.iter().flatten());
-    if tool_names
-        .into_iter()
-        .any(|tool| is_state_changing_tool(tool))
-    {
-        bail!("plan mode blocks editor, runner, write, and process subagent tools");
-    }
-    Ok(())
-}
-
-fn is_state_changing_tool(tool: &str) -> bool {
-    matches!(
-        tool,
-        "Shell"
-            | "shell"
-            | "exec_command"
-            | "run_command"
-            | "write_file"
-            | "edit"
-            | "multi_edit"
-            | "apply_patch"
-    )
 }
 
 fn result_to_tool_result(

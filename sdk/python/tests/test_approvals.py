@@ -9,7 +9,7 @@ from roder_sdk import InMemoryTransport, RoderAgent
 
 
 @pytest.mark.anyio
-async def test_agent_resolves_approval_user_input_and_plan_exit_callbacks() -> None:
+async def test_agent_resolves_approval_and_user_input_callbacks() -> None:
     methods: list[str] = []
     requests: list[dict[str, Any]] = []
 
@@ -31,7 +31,6 @@ async def test_agent_resolves_approval_user_input_and_plan_exit_callbacks() -> N
         approvals={
             "on_tool_approval": on_tool_approval,
             "on_user_input": lambda request: {"answers": "answer"},
-            "on_plan_exit": lambda request: {"approved": True},
         },
     )
 
@@ -45,22 +44,17 @@ async def test_agent_resolves_approval_user_input_and_plan_exit_callbacks() -> N
     await transport.emit(
         {"jsonrpc": "2.0", "method": "thread/userInputRequested", "params": {"requestId": "input-1"}}
     )
-    await transport.emit(
-        {"jsonrpc": "2.0", "method": "thread/planExitRequested", "params": {"requestId": "plan-1"}}
-    )
 
     for _ in range(20):
         if {
             "thread/resolve_approval",
             "thread/resolve_user_input",
-            "thread/exit_plan",
         }.issubset(methods):
             break
         await anyio.sleep(0.005)
 
     assert "thread/resolve_approval" in methods
     assert "thread/resolve_user_input" in methods
-    assert "thread/exit_plan" in methods
     assert requests == [
         {
             "method": "thread/resolve_approval",
@@ -69,10 +63,6 @@ async def test_agent_resolves_approval_user_input_and_plan_exit_callbacks() -> N
         {
             "method": "thread/resolve_user_input",
             "params": {"requestId": "input-1", "answers": "answer"},
-        },
-        {
-            "method": "thread/exit_plan",
-            "params": {"requestId": "plan-1", "approved": True},
         },
     ]
     await agent.close()

@@ -29,7 +29,6 @@ fn policy_mode_label(mode: PolicyMode) -> &'static str {
     match mode {
         PolicyMode::Default => "default",
         PolicyMode::AcceptAll => "accept_all",
-        PolicyMode::Plan => "plan",
         PolicyMode::Bypass => "bypass",
     }
 }
@@ -38,7 +37,6 @@ fn policy_mode_description(mode: PolicyMode) -> &'static str {
     match mode {
         PolicyMode::Default => "Ask before risky actions",
         PolicyMode::AcceptAll => "Accept all tool approvals without prompting",
-        PolicyMode::Plan => "Plan-only mode",
         PolicyMode::Bypass => "Bypass policy gates",
     }
 }

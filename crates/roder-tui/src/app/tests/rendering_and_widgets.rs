@@ -31,7 +31,7 @@ fn provider_choices_live_under_providers_submenu() {
         recommended: true,
     };
 
-    let main = main_provider_menu_items(std::slice::from_ref(&provider), false);
+    let main = main_provider_menu_items();
     assert!(
         !main
             .iter()

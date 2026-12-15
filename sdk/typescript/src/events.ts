@@ -94,8 +94,6 @@ export type RawEventType =
   | "approval.resolved"
   | "user_input.requested"
   | "user_input.resolved"
-  | "plan_exit.requested"
-  | "plan_exit.resolved"
   | "command.output_delta"
   | "review.started"
   | "review.completed"
@@ -127,8 +125,6 @@ const PASSTHROUGH_TYPES: Record<string, Exclude<RawEventType, "raw.notification"
   "thread/approvalResolved": "approval.resolved",
   "thread/userInputRequested": "user_input.requested",
   "thread/userInputResolved": "user_input.resolved",
-  "thread/planExitRequested": "plan_exit.requested",
-  "thread/planExitResolved": "plan_exit.resolved",
   "command/exec/outputDelta": "command.output_delta",
   "review/started": "review.started",
   "review/completed": "review.completed",

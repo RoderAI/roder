@@ -22,26 +22,6 @@ impl AppServer {
         } else {
             self.runtime.status().await.policy_mode
         };
-        let pending = self
-            .runtime
-            .pending_plan_exit()
-            .await
-            .filter(|pending| {
-                params
-                    .thread_id
-                    .as_ref()
-                    .is_none_or(|id| id == &pending.thread_id)
-            })
-            .map(|pending| PendingPlanExitDescriptor {
-                thread_id: pending.thread_id,
-                turn_id: pending.turn_id,
-                request_id: pending.request_id,
-                target_mode: pending.target_mode,
-                plan_summary: pending.plan_summary,
-                next_steps: pending.next_steps,
-                requested_at: pending.requested_at,
-                expires_at: pending.expires_at,
-            });
         let (pending_approvals, pending_user_inputs) = match &params.thread_id {
             Some(id) if let Some(backend) = &self.agent_backend => {
                 backend.pending_prompts(id).await
@@ -53,7 +33,6 @@ impl AppServer {
             pending_approvals,
             pending_user_inputs,
             mode,
-            pending_plan_exit: pending,
         })
         .unwrap())
     }

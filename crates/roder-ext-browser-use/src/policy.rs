@@ -2,10 +2,9 @@
 //!
 //! Reads, navigation and housekeeping of the provider's own browser run
 //! without a prompt, in every mode. Clicking and typing act on a page, so
-//! default mode asks, accept-all mode allows, and plan mode denies them. The
+//! default mode asks and accept-all mode allows them. The
 //! autonomous agent tool can do anything a person could in that browser, so
-//! it is asked about in default and accept-all mode alike and denied in plan
-//! mode. Bypass mode, which skips every check by the user's choice, allows it.
+//! default and accept-all modes both ask. Bypass allows all these tools.
 
 use roder_api::context::{PolicyContribution, PolicyContributor, PolicyReview};
 use roder_api::policy_mode::PolicyMode;
@@ -58,11 +57,6 @@ pub(crate) fn decide(
     use BrowserUseActionClass::*;
     match (class, mode) {
         (Read | Navigate | Manage, _) => PolicyContribution::Allow { reason: None },
-        (Act | Agent, PolicyMode::Plan) => PolicyContribution::Deny {
-            reason: "browser-use clicks, typing and agent tasks act on pages and cannot run in \
-                     plan mode"
-                .into(),
-        },
         (_, PolicyMode::Bypass) | (Act, PolicyMode::AcceptAll) => {
             PolicyContribution::Allow { reason: None }
         }
@@ -155,16 +149,10 @@ mod tests {
     }
 
     #[test]
-    fn plan_mode_denies_acting_tools_only() {
-        for class in [Act, Agent] {
-            assert!(matches!(
-                decide(class, PolicyMode::Plan, &json!({})),
-                PolicyContribution::Deny { .. }
-            ));
-        }
-        for class in [Read, Navigate, Manage] {
+    fn bypass_allows_every_tool_class() {
+        for class in [Read, Navigate, Manage, Act, Agent] {
             assert_eq!(
-                decide(class, PolicyMode::Plan, &json!({})),
+                decide(class, PolicyMode::Bypass, &json!({})),
                 PolicyContribution::Allow { reason: None }
             );
         }

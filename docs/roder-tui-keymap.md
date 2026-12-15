@@ -8,7 +8,7 @@ The TUI keeps keyboard actions aligned with mouse interactions so clickable regi
 | --- | --- |
 | Open command palette | `ctrl+k` |
 | Open model, provider, backend, and settings menu | `ctrl+p` |
-| Cycle policy mode (`default` -> `accept_all` -> `plan` -> `bypass`) | `shift+tab` |
+| Cycle policy mode (`default` -> `accept_all` -> `bypass`) | `shift+tab` |
 | Focus next region | `tab` |
 | Focus previous region | `shift+tab` |
 | Queue a prompt while a turn is running | `tab` (composer has content) |

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { InMemoryTransport, RoderAgent } from "../src/index.js";
 
-test("agent resolves user input and plan exit callbacks", async () => {
+test("agent resolves user input callbacks", async () => {
   const methods: string[] = [];
   const requests: Array<{ method: string; params?: unknown }> = [];
   const transport = new InMemoryTransport((request) => {
@@ -16,9 +16,6 @@ test("agent resolves user input and plan exit callbacks", async () => {
       onUserInput() {
         return { answers: "answer" };
       },
-      onPlanExit() {
-        return { approved: true };
-      },
     },
   });
 
@@ -27,23 +24,12 @@ test("agent resolves user input and plan exit callbacks", async () => {
     method: "thread/userInputRequested",
     params: { requestId: "input-1" },
   });
-  transport.emit({
-    jsonrpc: "2.0",
-    method: "thread/planExitRequested",
-    params: { requestId: "plan-1" },
-  });
 
-  await eventually(() =>
-    methods.includes("thread/resolve_user_input") && methods.includes("thread/exit_plan"),
-  );
+  await eventually(() => methods.includes("thread/resolve_user_input"));
   assert.deepEqual(requests.filter((request) => request.method.startsWith("thread/")), [
     {
       method: "thread/resolve_user_input",
       params: { requestId: "input-1", answers: "answer" },
-    },
-    {
-      method: "thread/exit_plan",
-      params: { requestId: "plan-1", approved: true },
     },
   ]);
 });

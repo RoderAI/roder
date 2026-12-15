@@ -53,6 +53,10 @@ where
             &self.command_shell,
             self.file_backed_dynamic_context,
         );
+        if self.flash {
+            self.provider_menu_items
+                .retain(|item| !matches!(item, ProviderMenuItem::DefaultMode(_)));
+        }
         self.provider_menu_items.insert(
             self.provider_menu_items.len().saturating_sub(1),
             ProviderMenuItem::ContextWindowSettings(self.context_settings.saved),

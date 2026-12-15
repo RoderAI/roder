@@ -2090,15 +2090,6 @@
       "sideEffect": "localState"
     },
     {
-      "method": "thread/exit_plan",
-      "paramsType": "ThreadExitPlanParams",
-      "resultType": "ThreadExitPlanResult",
-      "stability": "stable",
-      "featureGroup": "thread",
-      "idempotency": "nonIdempotent",
-      "sideEffect": "localState"
-    },
-    {
       "method": "thread/export",
       "paramsType": "ThreadExportParams",
       "resultType": "ThreadExportResult",

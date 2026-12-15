@@ -168,18 +168,6 @@ pub struct ThreadRunnerSelection {
     pub read_roots: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingPlanExit {
-    pub thread_id: ThreadId,
-    pub turn_id: TurnId,
-    pub request_id: String,
-    pub target_mode: PolicyMode,
-    pub plan_summary: Option<String>,
-    pub next_steps: Vec<String>,
-    pub requested_at: OffsetDateTime,
-    pub expires_at: Option<OffsetDateTime>,
-}
-
 pub(crate) struct PendingToolApproval {
     pub(crate) prompt: ApprovalRequested,
     pub(crate) thread_id: ThreadId,
@@ -308,37 +296,6 @@ pub(crate) struct ThreadTurnOverrides {
 pub(crate) enum TurnRunOutcome {
     Completed,
     Stopped,
-}
-
-impl PendingPlanExit {
-    pub fn new(
-        thread_id: ThreadId,
-        turn_id: TurnId,
-        request_id: String,
-        target_mode: PolicyMode,
-        plan_summary: Option<String>,
-        next_steps: Vec<String>,
-    ) -> Self {
-        let requested_at = OffsetDateTime::now_utc();
-        Self {
-            thread_id,
-            turn_id,
-            request_id,
-            target_mode,
-            plan_summary,
-            next_steps,
-            requested_at,
-            expires_at: Some(requested_at + default_plan_exit_timeout()),
-        }
-    }
-
-    pub fn is_expired(&self, now: OffsetDateTime) -> bool {
-        self.expires_at.is_some_and(|expires_at| now >= expires_at)
-    }
-}
-
-pub fn default_plan_exit_timeout() -> Duration {
-    Duration::minutes(10)
 }
 
 pub const DEFAULT_EXTERNAL_TOOL_TIMEOUT_SECONDS: u64 = 300;

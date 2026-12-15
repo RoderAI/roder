@@ -169,12 +169,12 @@ async fn task_tool_reports_timeout_results_as_stable_tool_errors() {
 }
 
 #[tokio::test]
-async fn speed_policy_blocks_editor_lane_in_plan_mode() {
+async fn bypass_dispatches_editor_lane() {
     let tool = TaskTool::canonical(Arc::new(FakeDispatcher::default()));
 
     let result = tool
         .execute(
-            ToolExecutionContext::new("parent-thread", "parent-turn", PolicyMode::Plan),
+            ToolExecutionContext::new("parent-thread", "parent-turn", PolicyMode::Bypass),
             call(json!({
                 "description": "Edit files",
                 "prompt": "Patch the code",
@@ -184,8 +184,7 @@ async fn speed_policy_blocks_editor_lane_in_plan_mode() {
         .await
         .unwrap();
 
-    assert!(result.is_error);
-    assert_eq!(result.data["error"]["kind"], "policy_mode");
+    assert!(!result.is_error);
 }
 
 #[tokio::test]

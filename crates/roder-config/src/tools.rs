@@ -67,12 +67,24 @@ pub fn default_fork_provider(config: &Config) -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PolicyModesConfig {
+    #[serde(default, deserialize_with = "deserialize_saved_policy_mode")]
     pub default: Option<String>,
     pub warn_on_bypass: Option<bool>,
-    pub plan_blocks_network: Option<bool>,
-    pub exit_plan_requires_summary: Option<bool>,
     #[serde(default)]
     pub auto_approve: PolicyAutoApproveConfig,
+}
+
+fn deserialize_saved_policy_mode<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    // Do not let a removed restrictive mode fall back to implicit bypass.
+    Ok(Option::<String>::deserialize(deserializer)?.map(|mode| {
+        if mode.trim().eq_ignore_ascii_case("plan") {
+            "default".to_string()
+        } else {
+            mode
+        }
+    }))
 }
 
 impl Default for PolicyModesConfig {
@@ -80,8 +92,6 @@ impl Default for PolicyModesConfig {
         Self {
             default: Some("bypass".to_string()),
             warn_on_bypass: Some(false),
-            plan_blocks_network: Some(false),
-            exit_plan_requires_summary: Some(true),
             auto_approve: PolicyAutoApproveConfig::default(),
         }
     }
@@ -93,8 +103,6 @@ pub struct PolicyAutoApproveConfig {
     pub default: Vec<String>,
     #[serde(default, alias = "accept_edits")]
     pub accept_all: Vec<String>,
-    #[serde(default)]
-    pub plan: Vec<String>,
     #[serde(default)]
     pub bypass: Vec<String>,
 }

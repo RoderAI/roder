@@ -133,7 +133,7 @@ use crate::inference_routing::{
 };
 use crate::instructions::{
     apply_agent_swarm_mode, apply_codex_multi_agent_mode, apply_model_instruction_overlay,
-    apply_parallel_web_tools, apply_plan_mode, apply_runtime_profile, apply_task_ledger_required,
+    apply_parallel_web_tools, apply_runtime_profile, apply_task_ledger_required,
     apply_thread_developer_instructions, apply_turn_developer_context,
 };
 use crate::policy_gate::DefaultPolicyGate;
@@ -175,8 +175,8 @@ use types::{
 };
 pub use types::{
     CreateThreadRequest, CustomChatProviderBudget, DEFAULT_EXTERNAL_TOOL_TIMEOUT_SECONDS,
-    ExternalToolResolution, PendingPlanExit, RuntimeConfig, RuntimeDrainOutcome, StartTurnRequest,
-    ThreadActivity, ThreadRunnerSelection, default_plan_exit_timeout,
+    ExternalToolResolution, RuntimeConfig, RuntimeDrainOutcome, StartTurnRequest, ThreadActivity,
+    ThreadRunnerSelection,
 };
 pub(crate) use types::{
     PendingExternalToolCall, PendingToolApproval, PendingUserInput, ThreadTurnOverrides,
@@ -208,7 +208,6 @@ pub struct Runtime {
     pub registry: ExtensionRegistry,
     pub(crate) config: RwLock<RuntimeConfig>,
     pub(crate) execution_lease: Option<Arc<crate::execution_lease::RuntimeExecutionLease>>,
-    pending_plan_exit: RwLock<Option<PendingPlanExit>>,
     pub(crate) pending_tool_approvals: Mutex<HashMap<String, PendingToolApproval>>,
     pub(crate) pending_user_inputs: Mutex<HashMap<String, PendingUserInput>>,
     pub(crate) pending_external_tool_calls: Mutex<HashMap<String, PendingExternalToolCall>>,
@@ -328,7 +327,6 @@ impl Runtime {
             registry,
             config: RwLock::new(config),
             execution_lease: None,
-            pending_plan_exit: RwLock::new(None),
             pending_tool_approvals: Mutex::new(HashMap::new()),
             pending_user_inputs: Mutex::new(HashMap::new()),
             pending_external_tool_calls: Mutex::new(HashMap::new()),

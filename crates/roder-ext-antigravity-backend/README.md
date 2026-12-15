@@ -16,8 +16,7 @@ explicit command.
 Models and thinking levels come from ACP session capabilities, not a static
 catalogue. Session resume requires the server's advertised load capability.
 The agent owns tools; requests for unsupported client filesystem or terminal
-services are rejected. Plan policy is rejected if the agent does not advertise
-a plan mode. Approval choices use the exact option IDs supplied by the agent.
+services are rejected. Approval choices use the exact option IDs supplied by the agent.
 
 Run deterministic protocol tests with
 `cargo test -p roder-ext-antigravity-backend`.

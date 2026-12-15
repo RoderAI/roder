@@ -4,9 +4,6 @@ use roder_api::policy_mode::PolicyMode;
 pub(super) fn permission_prompt(mode: PolicyMode) -> &'static str {
     match mode {
         PolicyMode::Bypass => include_str!("full_access.md"),
-        PolicyMode::Plan => {
-            "Goal permissions: Plan mode. Inspect and plan within the current permissions; file modifications remain denied. A goal does not grant permission to leave Plan mode."
-        }
         PolicyMode::AcceptAll => {
             "Goal permissions: Accept All mode. Continue authorized work using the configured auto-approved tools. Other tools may require approval. A goal does not expand these permissions."
         }

@@ -44,11 +44,7 @@ pub fn browser_use_config(
 
 pub(crate) fn install_platform_extensions(
     builder: &mut ExtensionRegistryBuilder,
-    config: &DefaultRegistryConfig,
 ) -> anyhow::Result<()> {
-    builder.install(roder_ext_plan_mode::PlanModeExtension::new(
-        config.policy_mode,
-    ))?;
     builder.install(roder_ext_task_ledger::TaskLedgerExtension)?;
     builder.install(roder_ext_verification::VerificationExtension)?;
     Ok(())

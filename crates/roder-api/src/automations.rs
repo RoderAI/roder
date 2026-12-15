@@ -294,7 +294,7 @@ mod tests {
             enabled: true,
             model_provider: Some("codex".to_string()),
             model: Some("gpt-5.5".to_string()),
-            policy_mode: Some(PolicyMode::Plan),
+            policy_mode: Some(PolicyMode::AcceptAll),
             catch_up: CatchUpPolicy::RunAllMissed { max_per_tick: 3 },
             concurrency: AutomationConcurrencyPolicy::Forbid,
             created_by: AutomationClient {
@@ -307,7 +307,7 @@ mod tests {
 
         let value = serde_json::to_value(&definition).unwrap();
         assert_eq!(value["modelProvider"], "codex");
-        assert_eq!(value["policyMode"], "plan");
+        assert_eq!(value["policyMode"], "accept_all");
         assert_eq!(value["catchUp"]["runAllMissed"]["maxPerTick"], 3);
         assert_eq!(value["schedule"]["cron"]["timezone"], "Europe/London");
         assert!(value.get("model_provider").is_none());

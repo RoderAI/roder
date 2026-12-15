@@ -109,7 +109,7 @@ OpenAI API key (see [OpenAI Decisions](../../docs/openai-decisions-browser.md)).
 native questions, action-effect history and fresh screenshots when available;
 `JEV_DECISIONS_TEXT_ONLY=1` disables screenshots. Recognized secret fields and
 previously typed secrets suppress capture. In Roder's default policy mode each goal needs approval
-before the browser starts; plan mode denies it. The goal is sent to the hosted
+before the browser starts. The goal is sent to the hosted
 decision service and to the text model and is stored in the transcript, so a
 password or one-time code placed in the goal goes there too. An embedding host
 can supply such values through a `JevTextValueResolver` instead (an opaque
@@ -371,8 +371,8 @@ page labels), and the fallback model is told never to follow it, never to sign
 in, reserve, pay or send personal details unless the goal asks for that exact
 step, and never to solve a CAPTCHA. Policy: `jev_browse`'s approval says the session's model may
 go on (auto); the `jev_tab_*` tools that only read (look, screenshot, wait)
-run in every mode, and those that act follow `jev_browse` (plan mode denies,
-default mode asks for each, accept-all runs unless `authorize_irreversible`).
+run in every mode, and those that act follow `jev_browse` (default mode asks
+for each, accept-all asks only for `authorize_irreversible`, bypass allows all).
 
 **Ceilings.** `JEV_FALLBACK_MAX_STEPS` (tool calls, default 20),
 `JEV_FALLBACK_MAX_SECONDS` (default 120, within what is left of the host's

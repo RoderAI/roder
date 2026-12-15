@@ -414,23 +414,12 @@ where
             RoderEvent::TeamMemberCompleted(ev) => {
                 self.team_ui.set_member_status(&ev.member_id, ev.status);
             }
-            RoderEvent::PolicyModeChanged(ev) => {
+            RoderEvent::PolicyModeChanged(ev) if !self.flash => {
                 self.policy_mode = ev.new_mode;
                 self.push_event(format!(
                     "policy mode changed: {}",
                     policy_mode_label(ev.new_mode)
                 ));
-            }
-            RoderEvent::PolicyExitPlanRequested(ev) => {
-                self.timeline.push_system(plan_exit_request_text(
-                    ev.plan_summary.as_deref(),
-                    &ev.next_steps,
-                    ev.target_mode,
-                ));
-                self.refresh_thread_state().await;
-            }
-            RoderEvent::PolicyExitPlanResolved(_) => {
-                self.refresh_thread_state().await;
             }
             _ => {}
         }

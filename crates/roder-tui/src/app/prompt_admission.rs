@@ -127,7 +127,6 @@ impl<C: AppClient> TuiApp<C> {
             || self.show_provider_popup
             || self.confirm_dialog.is_some()
             || self.user_input_dialog.is_some()
-            || self.pending_plan_exit.is_some()
             || self.source_copy_active()
     }
 
@@ -242,7 +241,11 @@ impl<C: AppClient> TuiApp<C> {
             developer_context: None,
             supports_a2ui: self.supports_a2ui && self.agent_backend == AgentBackendChoice::Roder,
             mcp_auth_token: None,
-            policy_mode: Some(self.policy_mode),
+            policy_mode: Some(if self.flash {
+                PolicyMode::Bypass
+            } else {
+                self.policy_mode
+            }),
             task_ledger_required: false,
         };
         let client = self.client.clone();

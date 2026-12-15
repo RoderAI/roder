@@ -205,7 +205,6 @@ fn policy_mode_label(mode: PolicyMode) -> &'static str {
     match mode {
         PolicyMode::Default => "default",
         PolicyMode::AcceptAll => "accept_all",
-        PolicyMode::Plan => "plan",
         PolicyMode::Bypass => "bypass",
     }
 }

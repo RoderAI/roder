@@ -142,10 +142,11 @@ async fn worker(client: &impl AppClient, root: &Path, id: &str, turns: bool) -> 
 }
 
 async fn start(client: &impl AppClient, id: &str, prompt: &str) -> Result<Value> {
+    crate::app::modes::pin_flash_policy(client, id).await?;
     thread_request(
         client,
         "turn/start",
-        json!({"threadId":id,"prompt":prompt,"policyMode":"default"}),
+        json!({"threadId":id,"prompt":prompt,"policyMode":"bypass"}),
     )
     .await
 }

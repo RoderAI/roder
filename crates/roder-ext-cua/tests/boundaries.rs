@@ -135,23 +135,11 @@ async fn pixel_input_requires_owned_current_png_and_returns_new_image_on_refusal
     );
 }
 #[tokio::test]
-async fn failed_capture_revokes_grounding_and_plan_input_never_reaches_driver() {
+async fn failed_capture_revokes_grounding() {
     let driver = Arc::new(Driver::default());
     let registry = registry(driver.clone());
     let ctx = context("a", "one");
     assert!(!observe(&registry, ctx.clone()).await.is_error);
-    let mut plan = ctx.clone();
-    plan.effective_mode = PolicyMode::Plan;
-    assert!(
-        call(
-            &registry,
-            plan,
-            "cua_press_key",
-            json!({"pid":10,"window_id":20,"key":"7"})
-        )
-        .await
-        .is_error
-    );
     driver.fail_capture.store(true, Ordering::SeqCst);
     assert!(observe(&registry, ctx.clone()).await.is_error);
     assert!(

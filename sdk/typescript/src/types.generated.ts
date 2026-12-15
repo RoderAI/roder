@@ -2092,15 +2092,6 @@ export const appServerManifest = {
       "sideEffect": "localState"
     },
     {
-      "method": "thread/exit_plan",
-      "paramsType": "ThreadExitPlanParams",
-      "resultType": "ThreadExitPlanResult",
-      "stability": "stable",
-      "featureGroup": "thread",
-      "idempotency": "nonIdempotent",
-      "sideEffect": "localState"
-    },
-    {
       "method": "thread/export",
       "paramsType": "ThreadExportParams",
       "resultType": "ThreadExportResult",
@@ -3203,7 +3194,6 @@ export const appServerMethods = [
   "thread/events/list",
   "thread/events/publish",
   "thread/events/subscribe",
-  "thread/exit_plan",
   "thread/export",
   "thread/fork",
   "thread/fork_status",

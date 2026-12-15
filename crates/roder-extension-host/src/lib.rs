@@ -74,7 +74,7 @@ pub fn build_default_registry(config: DefaultRegistryConfig) -> anyhow::Result<E
     };
 
     providers::install_inference_providers(&mut builder, &config)?;
-    tools::install_platform_extensions(&mut builder, &config)?;
+    tools::install_platform_extensions(&mut builder)?;
     runners::install_runners(&mut builder)?;
     tools::install_feature_tools(&mut builder, &config)?;
 

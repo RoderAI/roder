@@ -149,12 +149,15 @@ impl AppServer {
         if let Some(token) = mcp_auth_token {
             roder_api::mcp_auth::set_thread_token(params.thread_id.clone(), token);
         }
-        if let Some(policy_mode) = params.policy_mode {
+        if let Some(policy_mode) = params.policy_mode
+            && self
+                .runtime
+                .effective_policy_mode_for_thread(&params.thread_id)
+                .await
+                != policy_mode
+        {
             self.runtime
-                .set_policy_mode(
-                    policy_mode,
-                    Some("turn/start selected policy mode".to_string()),
-                )
+                .set_thread_policy_mode(&params.thread_id, policy_mode)
                 .await
                 .map_err(internal_error)?;
         }

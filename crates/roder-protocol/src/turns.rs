@@ -3,7 +3,6 @@ use roder_api::inference::TokenUsage;
 use roder_api::lifecycle::TurnLifecycleRecord;
 use roder_api::policy_mode::PolicyMode;
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 
 use crate::external_tools::ToolExecutorLease;
 use crate::items::Item;
@@ -165,21 +164,6 @@ pub struct ThreadStateResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_user_inputs: Vec<roder_api::events::UserInputRequested>,
     pub mode: PolicyMode,
-    pub pending_plan_exit: Option<PendingPlanExitDescriptor>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PendingPlanExitDescriptor {
-    pub thread_id: ThreadId,
-    pub turn_id: TurnId,
-    pub request_id: String,
-    pub target_mode: PolicyMode,
-    pub plan_summary: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub next_steps: Vec<String>,
-    pub requested_at: OffsetDateTime,
-    pub expires_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -267,20 +251,6 @@ pub struct ThreadSetUltraModeResult {
     /// Echoes the thread the toggle was scoped to, when it was per-thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadExitPlanParams {
-    pub request_id: String,
-    pub approved: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadExitPlanResult {
-    pub resolved: bool,
-    pub mode: PolicyMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -13,7 +13,7 @@ in config and bind the thread to a provisioned desktop runner. See
 | Cancellation | Already-started atomic drag completed under its desktop fence; no held button; no late input from abandoned queued worker |
 | Cleanup | All three final evaluation sandboxes report TERMINATED |
 | Rust Cua | 2 capture/binding tests plus 8 executor/transport boundary tests passed |
-| Public ACP | Three Cua wire checks cover approvals, images, runner routing, Plan refusal and failed input retaining its image; full 13-test suite passed serially |
+| Public ACP | Wire checks covered approvals, images, runner routing and failed input retaining its image; full 13-test suite passed serially |
 | App-server JSON-RPC e2e | 132 passed, 1 ignored, with live API credentials removed from test process environment |
 | Remaining workspace | 3,284 passed, 68 ignored with roder-ext-jev excluded after its fixture failures |
 | Provider image/config/registry tests | Passed; Gemini's nullable enum mapping also passed its 19-test lib suite |
@@ -133,7 +133,7 @@ calculator acceptance without changing the qualified desktop implementation.
 | Click, double/right click, keys/chords, text, drag and scroll | Exact calculator button trace plus all 16 GTK checks; app-owned event grader verifies the primitives, Unicode replacement, dialog and multiple-window targeting |
 | Pixels match scaled screenshots and handles cannot cross targets | GTK scaled drag/scroll proof, two-sandbox foreign capture/token rejection, and executor tests for stale, foreign, wrong-window and out-of-image input |
 | Coding and desktop tools share the thread's leased runner | Core workspace tool routing includes cua_*; the runtime holds its runner lock/lease across execution and capture; public ACP tests inspect the selected runner command |
-| Plan refusal, Default approvals, existing permissive modes | Native policy contributor and executor Plan guard; public ACP tests prove approved actions, observational Plan access and zero input dispatch in Plan |
+| Default approvals, existing permissive modes | Native policy contributor; public ACP tests cover approved actions |
 | Partial state after failure and no automatic input replay | Refusal boundary and ACP tests keep failed status with a fresh PNG and exactly one action dispatch; failed-capture tests revoke grounding |
 | Standby/resume, detach/rejoin, crash and cancellation | App-owned GTK checks record successful pause/resume and rejoin, restart refusal plus recovery, cancelled atomic drag with no held button; abandoned-worker test rejects late dispatch |
 | Model-visible untrusted observations and bounded images | Live Responses requests contain image blocks; Anthropic/Gemini serialization and ACP wire checks preserve images; Cua results label desktop content untrusted and enforce PNG/response limits |
@@ -172,8 +172,8 @@ LaunchServices and preserves its own TCC identity, including across restart.
 | Owned native AppKit oracle | All 17 checks passed: discovery, double/right click, scaled drag/scroll, Unicode typing, exact sibling value, dialog/submission, closed-window capture failure, chord, resize, desktop capture/scaled cursor, cancellation/no held button, cross-thread invalidation, runtime restart and daemon restart |
 | Cancelled input and timeout | Worker retains the local desktop fence; after-action observation waits; abandoned version-probe caller does not dispatch input; lost reply blocks further calls |
 | Restart | PID-bound stop of the evaluation-owned daemon followed by signed app launch; old pixel handle rejected and fresh window capture recovered |
-| Routing/policy | Explicit local backend refuses remote workspace contexts before transport; runner backend refuses unbound local context; Plan refuses input; Default requests approval |
-| Public ACP | Six Cua wire checks passed, covering both backends' approvals, images, Plan refusal and partial state on refusal |
+| Routing/policy | Explicit local backend refuses remote workspace contexts before transport; runner backend refuses unbound local context; Default requests approval |
+| Public ACP | Six Cua wire checks passed, covering both backends' approvals, images and partial state on refusal |
 | Setup | Pinned installer preserves a matching installation and refuses replacing another version; no TCC database changes or global Roder/CLI replacement |
 
 Evidence is under
@@ -267,7 +267,7 @@ Current focused checks: **26 Cua tests**, **102 config tests passed / 1 ignored*
 **six existing Cua ACP wire checks**, **18 Linux offline checks**, strict Cua
 Clippy, Python compilation, changed-file formatting, changeset/release config
 and diff gates. New browser boundary checks cover foreign thread/runner handles,
-stale refs after snapshots/native input, Plan refusal, approval classification,
+stale refs after snapshots/native input, approval classification,
 profile grants, cancellation, corrupt captures, refusal with fresh media,
 explicit session revocation and bounded inline handles on large pages.
 

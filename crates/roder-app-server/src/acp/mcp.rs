@@ -236,7 +236,6 @@ impl<C: AppClient> AcpAdapter<C> {
             .await?;
         use roder_api::policy_mode::PolicyMode;
         let approved = match state.mode {
-            PolicyMode::Plan => false,
             PolicyMode::Bypass => true,
             _ => {
                 let call = acp::ToolCallUpdate::new(
@@ -269,13 +268,7 @@ impl<C: AppClient> AcpAdapter<C> {
                 matches!(response.outcome, acp::RequestPermissionOutcome::Selected(ref choice) if choice.option_id.to_string() == "allow_once")
             }
         };
-        let current: roder_protocol::ThreadStateResult = self
-            .call(
-                "thread/state",
-                serde_json::json!({"threadId":session.thread_id}),
-            )
-            .await?;
-        let outcome = if approved && current.mode != PolicyMode::Plan {
+        let outcome = if approved {
             session
                 .mcp
                 .call(&request.call.name, request.call.arguments)

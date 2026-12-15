@@ -15,7 +15,6 @@ extensions = [
   "memory",
   "subagents",
   "task-process",
-  "plan-mode",
   "notify-terminal",
 ]
 default_provider = "openai-responses"

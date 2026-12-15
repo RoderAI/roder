@@ -11,6 +11,13 @@ impl Runtime {
         thread_id: &str,
         mode: PolicyMode,
     ) -> anyhow::Result<()> {
+        // Team members read their policy from the team, not the thread store.
+        if let Some((team_id, member)) = self.teams.member_for_thread(thread_id).await {
+            self.set_team_member_policy_mode(&team_id, &member.id, mode)
+                .await?;
+            self.auto_resolve_pending_tool_approvals().await;
+            return Ok(());
+        }
         let previous_mode = self.effective_policy_mode_for_thread(thread_id).await;
         let mut modes = self.thread_policy_modes.write().await;
         if let Some(store) = &self.thread_store {
@@ -73,7 +80,12 @@ impl Runtime {
                     }),
             "invalid thread policy state"
         );
-        let mode = serde_json::from_value(record.value.clone())?;
+        // A retired thread override must not inherit a more permissive global mode.
+        let mode = if record.value == "plan" {
+            PolicyMode::Default
+        } else {
+            serde_json::from_value(record.value.clone())?
+        };
         modes.insert(thread_id.into(), mode);
         Ok(Some(mode))
     }
@@ -84,30 +96,16 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn thread_policy_plan_exit_changes_only_the_requesting_thread() {
+    async fn thread_policy_changes_only_the_requesting_thread() {
         let mut builder = roder_api::extension::ExtensionRegistryBuilder::new();
         builder.inference_engine(Arc::new(crate::fake_provider::FakeInferenceEngine));
         let runtime = Runtime::new(builder.build().unwrap(), Default::default()).unwrap();
         runtime
-            .set_thread_policy_mode("a", PolicyMode::Plan)
+            .set_thread_policy_mode("a", PolicyMode::AcceptAll)
             .await
             .unwrap();
         runtime
-            .set_thread_policy_mode("b", PolicyMode::Plan)
-            .await
-            .unwrap();
-        runtime
-            .record_pending_plan_exit(PendingPlanExit::new(
-                "a".into(),
-                "turn".into(),
-                "exit".into(),
-                PolicyMode::AcceptAll,
-                Some("Approved implementation".into()),
-                vec![],
-            ))
-            .await;
-        runtime
-            .resolve_pending_plan_exit("exit", true)
+            .set_thread_policy_mode("b", PolicyMode::Bypass)
             .await
             .unwrap();
         assert_eq!(
@@ -116,49 +114,27 @@ mod tests {
         );
         assert_eq!(
             runtime.effective_policy_mode_for_thread("b").await,
-            PolicyMode::Plan
+            PolicyMode::Bypass
         );
         assert_eq!(runtime.status().await.policy_mode, PolicyMode::Default);
     }
 
     #[tokio::test]
-    async fn thread_policy_denied_plan_exit_reports_scoped_mode() {
+    async fn explicit_default_overrides_global_bypass() {
         let mut builder = roder_api::extension::ExtensionRegistryBuilder::new();
         builder.inference_engine(Arc::new(crate::fake_provider::FakeInferenceEngine));
         let runtime = Runtime::new(builder.build().unwrap(), Default::default()).unwrap();
         runtime
-            .set_thread_policy_mode("a", PolicyMode::Plan)
+            .set_thread_policy_mode("a", PolicyMode::Default)
             .await
             .unwrap();
         runtime
             .set_policy_mode(PolicyMode::Bypass, None)
             .await
             .unwrap();
-        let mut events = runtime.subscribe_events();
-        runtime
-            .record_pending_plan_exit(PendingPlanExit::new(
-                "a".into(),
-                "turn".into(),
-                "exit".into(),
-                PolicyMode::Default,
-                None,
-                vec![],
-            ))
-            .await;
-        runtime
-            .resolve_pending_plan_exit("exit", false)
-            .await
-            .unwrap();
-        loop {
-            if let RoderEvent::PolicyExitPlanResolved(event) = events.recv().await.unwrap().event {
-                assert!(!event.approved);
-                assert_eq!(event.resolved_mode, PolicyMode::Plan);
-                break;
-            }
-        }
         assert_eq!(
             runtime.effective_policy_mode_for_thread("a").await,
-            PolicyMode::Plan
+            PolicyMode::Default
         );
         assert_eq!(runtime.status().await.policy_mode, PolicyMode::Bypass);
     }

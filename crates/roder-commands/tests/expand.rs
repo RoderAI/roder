@@ -90,8 +90,8 @@ fn expand_truncates_oversize_file_include() {
 }
 
 #[test]
-fn expand_blocks_shell_includes_by_default_and_allows_enabled_plan_processes() {
-    let dir = tempdir("expand_blocks_shell_includes_by_default_and_in_plan_mode");
+fn expand_blocks_shell_includes_by_default_and_allows_enabled_bypass_processes() {
+    let dir = tempdir("expand_shell_includes_in_bypass");
     let mut spec = command("review", "{{include.shell.diff}}");
     spec.include.shell.push(ShellInclude {
         id: Some("diff".to_string()),
@@ -106,7 +106,7 @@ fn expand_blocks_shell_includes_by_default_and_allows_enabled_plan_processes() {
 
     let options = CommandExpansionOptions {
         allow_shell_includes: true,
-        policy_mode: PolicyMode::Plan,
+        policy_mode: PolicyMode::Bypass,
         ..CommandExpansionOptions::default()
     };
     let result = expand_command(CommandExpansionRequest {

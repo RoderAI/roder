@@ -162,7 +162,7 @@ Finish with `cua_end_browser_session`. It deletes `isolated_new` profiles;
 `isolated_named` and existing profiles persist. It revokes the driver attachment
 but does not disable Chrome's remote-debugging setting; change that in Chrome
 when needed. Roder process exit alone is not a claim that the browser's setting
-was reset. Plan denies prepare/navigation/input/session cleanup; Default uses
+was reset. Default uses
 the normal approval bridge. Browser inspection remains available.
 
 The [browser example](../examples/cua-linux/README.md#browser-on-the-full-x11-desktop)
@@ -206,10 +206,9 @@ The pinned driver may return a plain-text stale-window refusal. The Linux
 launcher retains its message and error status so the agent can discover the
 new window instead of losing the reason in a JSON decoding failure.
 
-Plan mode permits observation and denies all desktop input, including scroll,
-cursor movement and activation. Default mode requests Roder approval for each
-input. Accept All and Bypass follow existing Roder policy modes. The executor
-repeats the Plan check immediately before native dispatch.
+Default mode requests Roder approval for each desktop input, including scroll,
+cursor movement and activation. Accept All and Bypass follow existing Roder
+policy modes.
 
 Input is atomic; separate held-button tools are not exposed. Each input result
 includes an after-action screenshot. A refused action remains an error even

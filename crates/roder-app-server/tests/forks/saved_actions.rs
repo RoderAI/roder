@@ -54,7 +54,7 @@ async fn saved_thread_actions_persist_and_branch_in_place_without_a_checkout() {
     client
         .app_server()
         .runtime
-        .set_thread_policy_mode(&parent, PolicyMode::Plan)
+        .set_thread_policy_mode(&parent, PolicyMode::AcceptAll)
         .await
         .unwrap();
     let copy: ThreadBranchResult =
@@ -106,7 +106,7 @@ async fn saved_thread_actions_persist_and_branch_in_place_without_a_checkout() {
             .thread_policy_mode(&child)
             .await
             .unwrap(),
-        Some(PolicyMode::Plan)
+        Some(PolicyMode::AcceptAll)
     );
     let saved: ThreadReadResult = request(&client, "thread/read", json!({"threadId":parent})).await;
     assert_eq!(saved.thread.unwrap().name.as_deref(), Some("Parent"));

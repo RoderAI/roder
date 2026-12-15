@@ -248,6 +248,9 @@ where
         match thread_resume::read_thread(&self.client, &thread_id).await {
             Ok(read) => match read.thread {
                 Some(thread) => {
+                    if !self.prepare_thread_policy(&thread.id).await {
+                        return;
+                    }
                     self.roadmap_mode = None;
                     self.apply_resumed_thread(thread, read.lifecycle, read.before);
                     self.timeline.push_system(format!(
@@ -279,6 +282,9 @@ where
                     match thread_resume::read_thread(&self.client, &thread.thread_id).await {
                         Ok(read) => match read.thread {
                             Some(protocol_thread) => {
+                                if !self.prepare_thread_policy(&protocol_thread.id).await {
+                                    return;
+                                }
                                 let replacement_id = thread.thread_id.clone();
                                 self.roadmap_mode = None;
                                 self.apply_resumed_thread(

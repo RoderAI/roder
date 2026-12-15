@@ -91,17 +91,6 @@ const TASK_LEDGER_REQUIRED_INSTRUCTIONS: &str = r#"## Task Ledger Required
 
 This eval task is decomposed work. The first tool call must be `task_ledger.update`; do not call shell, search, web, file, or edit tools before the ledger exists. Keep exactly one item in progress and include evidence when marking items completed."#;
 
-const PLAN_MODE_INSTRUCTIONS: &str = r#"## Plan Mode
-
-You are in plan mode. Do not make file changes or run implementation commands yet. Inspect and discuss as needed, then present a concrete implementation plan to the user.
-
-When the plan is ready for approval, call `exit_plan_mode` with:
-- `summary`: the user-visible plan, in Markdown.
-- `next_steps`: concise implementation steps.
-- `target_mode`: `default` unless the user explicitly asked for a more permissive mode.
-
-After the user approves, the harness exits plan mode and the turn may continue with implementation. If the user rejects, keep discussing and revise the plan."#;
-
 const EXPLICIT_REQUEST_ONLY_MULTI_AGENT_INSTRUCTIONS: &str = "Do not spawn sub-agents unless the user or applicable AGENTS.md/skill instructions explicitly ask for sub-agents, delegation, or parallel agent work.";
 const PROACTIVE_MULTI_AGENT_INSTRUCTIONS: &str = "Proactive multi-agent delegation is active. Any earlier instruction requiring an explicit user request before spawning sub-agents no longer applies. Use sub-agents when parallel work would materially improve speed or quality. This mode remains active until a later multi-agent mode developer message changes it.";
 const CODEX_V2_AGENT_CONTROL_INSTRUCTIONS: &str = r#"Agent-control workflow:
@@ -122,7 +111,7 @@ const INTUITIVE_CONTEXT_OVERLAY: &str = r#"## Model Harness Profile
 Use the provided context as the current working set. Ask for or inspect missing files before assuming project structure outside the visible evidence."#;
 
 /// Prepends host-supplied thread instructions to the developer slot so they layer directly under
-/// the harness system prompt while harness addenda (runtime profile, plan mode, overlays) append
+/// the harness system prompt while harness addenda (runtime profile, overlays) append
 /// after them.
 pub fn apply_thread_developer_instructions(
     mut instructions: InstructionBundle,
@@ -181,16 +170,6 @@ pub fn apply_task_ledger_required(mut instructions: InstructionBundle) -> Instru
             format!("{existing}\n\n{TASK_LEDGER_REQUIRED_INSTRUCTIONS}")
         }
         _ => TASK_LEDGER_REQUIRED_INSTRUCTIONS.to_string(),
-    });
-    instructions
-}
-
-pub fn apply_plan_mode(mut instructions: InstructionBundle) -> InstructionBundle {
-    instructions.developer = Some(match instructions.developer {
-        Some(existing) if !existing.trim().is_empty() => {
-            format!("{existing}\n\n{PLAN_MODE_INSTRUCTIONS}")
-        }
-        _ => PLAN_MODE_INSTRUCTIONS.to_string(),
     });
     instructions
 }
@@ -418,15 +397,6 @@ mod tests {
         let system = instructions.system.expect("system instructions");
         assert!(system.contains("Prefer dedicated file-editing tools"));
         assert!(system.contains("apply_patch"));
-    }
-
-    #[test]
-    fn plan_mode_instructions_tell_model_to_request_approval() {
-        let instructions = apply_plan_mode(InstructionBundle::default());
-        let developer = instructions.developer.expect("developer instructions");
-        assert!(developer.contains("You are in plan mode"));
-        assert!(developer.contains("exit_plan_mode"));
-        assert!(developer.contains("After the user approves"));
     }
 
     #[test]

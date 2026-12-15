@@ -235,7 +235,7 @@ async fn authentication_and_session_failures_have_safe_login_guidance() {
 }
 
 #[tokio::test]
-async fn advertised_resume_replays_history_and_unsupported_plan_is_rejected() {
+async fn advertised_resume_replays_history_and_unsupported_model_is_rejected() {
     let fixture = Fixture::new("");
     let mut start = fixture.start();
     start.resume_thread = Some("existing".into());
@@ -243,12 +243,6 @@ async fn advertised_resume_replays_history_and_unsupported_plan_is_rejected() {
     assert_eq!(session.thread_id(), "existing");
     assert_eq!(session.snapshot().turns.len(), 1);
     assert_eq!(session.snapshot().turns[0].items.len(), 2);
-    assert!(
-        session
-            .send("hello".into(), Some(PolicyMode::Plan), None, None)
-            .await
-            .is_err()
-    );
     assert!(
         session
             .send("hello".into(), None, Some("nonexistent".into()), None)
@@ -287,10 +281,9 @@ async fn native_skip_permissions_is_only_enabled_for_bypass_at_startup() {
     for policy in [
         PolicyMode::Default,
         PolicyMode::AcceptAll,
-        PolicyMode::Plan,
         PolicyMode::Bypass,
     ] {
-        let fixture = Fixture::new("supports-plan");
+        let fixture = Fixture::new("");
         let mut start = fixture.start();
         start.policy_mode = policy;
         let mut session = fixture.backend().connect(start).await.unwrap();
@@ -306,11 +299,11 @@ async fn native_skip_permissions_is_only_enabled_for_bypass_at_startup() {
 
 #[tokio::test]
 async fn native_bypass_cannot_be_tightened_without_a_new_process() {
-    let fixture = Fixture::new("supports-plan");
+    let fixture = Fixture::new("");
     let mut start = fixture.start();
     start.policy_mode = PolicyMode::Bypass;
     let mut session = fixture.backend().connect(start).await.unwrap();
-    for policy in [PolicyMode::Default, PolicyMode::AcceptAll, PolicyMode::Plan] {
+    for policy in [PolicyMode::Default, PolicyMode::AcceptAll] {
         let error = session
             .send("must not run".into(), Some(policy), None, None)
             .await
@@ -334,7 +327,7 @@ async fn native_bypass_cannot_be_tightened_without_a_new_process() {
 
 #[tokio::test]
 async fn default_process_can_switch_to_host_bypass_and_back_without_native_flag() {
-    let fixture = Fixture::new("supports-plan");
+    let fixture = Fixture::new("");
     let mut session = fixture.backend().connect(fixture.start()).await.unwrap();
     session
         .send("approval".into(), Some(PolicyMode::Bypass), None, None)

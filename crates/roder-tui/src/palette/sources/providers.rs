@@ -112,7 +112,6 @@ pub fn mode_source(active: PolicyMode) -> StaticPaletteSource {
         [
             PolicyMode::Default,
             PolicyMode::AcceptAll,
-            PolicyMode::Plan,
             PolicyMode::Bypass,
         ]
         .into_iter()

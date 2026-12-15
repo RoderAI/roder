@@ -11,7 +11,6 @@ extensions = [
   "openai-images",
   "openai-responses",
   "jsonl-thread-store",
-  "plan-mode",
   "notify-terminal",
 ]
 default_provider = "openai-responses"

@@ -197,7 +197,6 @@ fn policy_mode_name(mode: super::PolicyMode) -> &'static str {
     match mode {
         super::PolicyMode::Default => "Approve",
         super::PolicyMode::AcceptAll => "Accept All",
-        super::PolicyMode::Plan => "Plan",
         super::PolicyMode::Bypass => "Bypass",
     }
 }
@@ -477,7 +476,7 @@ pub(super) enum ConfirmDialog {
         reason: Option<String>,
     },
     /// Offered when agent-swarm mode is enabled from an approval-gating policy
-    /// mode (`Default`/`Plan`): every swarm child tool call would otherwise
+    /// mode (`Default`): every swarm child tool call would otherwise
     /// block on a separate approval. Confirming switches to `target_mode`
     /// (a non-gating mode) so the fan-out can run unattended.
     SwarmPolicySwitch {

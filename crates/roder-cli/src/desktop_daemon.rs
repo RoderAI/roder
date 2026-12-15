@@ -100,11 +100,17 @@ fn lock(path: &Path) -> Result<File> {
         .open(path)?)
 }
 
+fn flash_options(args: &[String]) -> Result<crate::CliOptions> {
+    let mut options = parse_cli_options(args)?;
+    options.policy_mode = Some(roder_api::policy_mode::PolicyMode::Bypass);
+    Ok(options)
+}
+
 fn config(
     args: &[String],
     project: &Path,
 ) -> Result<(crate::CliOptions, roder_config::Config, PathBuf)> {
-    let mut options = parse_cli_options(args)?;
+    let mut options = flash_options(args)?;
     let cfg = roder_config::load_config()?;
     resolve_effective_backend_and_model(&mut options, &cfg)?;
     let path = project_state_dir(project)?.join(options.backend.id());
@@ -479,6 +485,18 @@ pub(crate) fn open_window(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flash_overrides_approval_modes_before_daemon_startup() {
+        for args in [vec![], vec!["--mode=default"], vec!["--mode", "accept-all"]] {
+            let options =
+                flash_options(&args.into_iter().map(String::from).collect::<Vec<_>>()).unwrap();
+            assert_eq!(
+                options.policy_mode,
+                Some(roder_api::policy_mode::PolicyMode::Bypass)
+            );
+        }
+    }
 
     #[test]
     fn desktop_backend_selection_starts_fresh_and_is_explicit() {

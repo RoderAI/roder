@@ -16,9 +16,6 @@ impl PolicyContributor for CuaPolicy {
             return Ok(PolicyContribution::Abstain);
         }
         Ok(match review.mode {
-            PolicyMode::Plan => PolicyContribution::Deny {
-                reason: "desktop input is disabled in Plan mode".into(),
-            },
             PolicyMode::Default => PolicyContribution::RequireApproval {
                 reason: Some("operate the thread's configured desktop".into()),
             },
@@ -33,12 +30,16 @@ mod tests {
     use roder_api::tools::{ToolCall, ToolExecutionContext};
     use serde_json::json;
     #[tokio::test]
-    async fn desktop_mutations_require_approval_and_plan_denies_them() {
+    async fn desktop_mutations_require_approval_only_by_default() {
         for tool in crate::specs::INPUT_TOOLS
             .iter()
             .chain(crate::browser_specs::TOOLS)
         {
-            for mode in [PolicyMode::Default, PolicyMode::Plan, PolicyMode::Bypass] {
+            for mode in [
+                PolicyMode::Default,
+                PolicyMode::AcceptAll,
+                PolicyMode::Bypass,
+            ] {
                 let result = CuaPolicy
                     .review_tool(PolicyReview {
                         mode,
@@ -54,10 +55,8 @@ mod tests {
                     })
                     .await
                     .unwrap();
-                if *tool == "get_browser_state" || mode == PolicyMode::Bypass {
+                if *tool == "get_browser_state" || mode != PolicyMode::Default {
                     assert_eq!(result, PolicyContribution::Abstain);
-                } else if mode == PolicyMode::Plan {
-                    assert!(matches!(result, PolicyContribution::Deny { .. }));
                 } else {
                     assert!(matches!(result, PolicyContribution::RequireApproval { .. }));
                 }

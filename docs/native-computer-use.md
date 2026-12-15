@@ -134,7 +134,7 @@ every action; skipping that request on these engines is not done yet.
 - ACP exposes the batch in `rawInput`, retains the native `call_id` as the tool
   id, and reports completed or failed execution. A completed tool call is an
   execution result; the model must still observe and verify its goal.
-- Existing policy modes apply. Plan mode denies input; screenshot and wait are
+- Existing policy modes apply. Screenshot and wait are
   read-only. The eval uses explicit Bypass mode, as requested. No additional
   sensitive-action consent layer was added.
 

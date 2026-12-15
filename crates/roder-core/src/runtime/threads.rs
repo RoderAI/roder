@@ -202,8 +202,10 @@ impl Runtime {
             Ok(Some(mode)) => mode,
             Ok(None) => self.status().await.policy_mode,
             Err(error) => {
-                eprintln!("could not read thread policy for {thread_id}: {error}; using plan mode");
-                PolicyMode::Plan
+                eprintln!(
+                    "could not read thread policy for {thread_id}: {error}; using default mode"
+                );
+                PolicyMode::Default
             }
         }
     }

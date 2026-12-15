@@ -171,7 +171,7 @@ mod tests {
             .iter()
             .map(|cell| cell.text.as_str())
             .collect::<Vec<_>>();
-        assert!(text.contains(&"mode:plan"));
+        assert!(text.contains(&"mode:default"));
         assert!(text.contains(&"model:gpt-test"));
         assert!(text.contains(&"profile:gpt-test"));
         assert!(text.contains(&"thread:12345678"));
@@ -224,7 +224,7 @@ mod tests {
                 thread_id: "1234567890abcdef".to_string(),
                 title: Some("Test".to_string()),
             }),
-            policy_mode: PolicyMode::Plan,
+            policy_mode: PolicyMode::Default,
             model: Some("gpt-test"),
             model_profile: Some("gpt-test"),
             model_switch_summary: None,

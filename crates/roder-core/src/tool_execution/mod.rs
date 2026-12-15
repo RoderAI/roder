@@ -268,11 +268,6 @@ impl Runtime {
             .await;
         }
         if let PolicyDecision::Denied { reason } = decision {
-            if let Some(event) = crate::plan_review::plan_review_for_blocked_tool(
-                thread_id, turn_id, &tool_call, mode,
-            ) {
-                self.emit(event).await;
-            }
             let tool_name = tool_call.name.clone();
             let item = self
                 .finish_tool_error(

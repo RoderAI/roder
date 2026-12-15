@@ -252,11 +252,11 @@ impl<C: AppClient> TuiApp<C> {
             keymap: tui_config.keymap.clone(),
             startup_warnings: tui_config.keymap_warnings.clone(),
             workflows: workflows::WorkflowUiState::default(),
+            flash: false,
             policy_mode: policy_state
                 .as_ref()
                 .map(|state| state.mode)
                 .unwrap_or_default(),
-            pending_plan_exit: policy_state.and_then(|state| state.pending_plan_exit),
             current_goal,
             compaction_active: false,
             compaction_started_at: None,

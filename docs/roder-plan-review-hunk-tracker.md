@@ -1,6 +1,6 @@
 # Roder Plan Review And Hunk Tracker
 
-Plan review is the protocol-visible layer on top of plan mode. Plan mode still owns whether file-changing tools can run; plan review records the reviewable artifact, comments, rewrites, approvals, and resulting hunks so app-server clients and the TUI can display the work without inventing their own state.
+Plan review records the artifact, comments, rewrites, approvals, and resulting hunks for app-server clients and the TUI. The active policy mode controls whether file-changing tools can run.
 
 ## Events
 
