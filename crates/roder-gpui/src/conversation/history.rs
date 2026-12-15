@@ -21,6 +21,8 @@ pub(super) fn viewport(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
+    let tail = viewport.history.tail_room.clone();
+    let scroll = viewport.scroll.clone();
     div()
         .relative()
         .flex()
@@ -28,7 +30,18 @@ pub(super) fn viewport(
         .flex_1()
         .min_h_0()
         .w_full()
-        .child(list)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .on_scroll(move |event, _, _| {
+                    tail.wheel(&scroll, -event.delta.pixel_delta(px(20.)).y);
+                })
+                .child(list),
+        )
         .child(rail::view(frame, viewport, colors, window, cx))
 }
 
