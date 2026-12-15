@@ -1,6 +1,6 @@
 [package]
 name = "roder-gpui"
-version = "0.1.69"
+version = "0.1.70"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -21,7 +21,7 @@ alacritty_terminal.workspace = true
 regex.workspace = true
 roder-app-client.workspace = true
 gpui_platform.workspace = true
-roder = { version = "0.7.40", path = "../roder-cli", features = ["chrome"] }
+roder = { version = "0.7.41", path = "../roder-cli", features = ["chrome"] }
 roder-tui.workspace = true
 roder-config.workspace = true
 ratatui.workspace = true
