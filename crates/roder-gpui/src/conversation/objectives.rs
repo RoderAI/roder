@@ -3,7 +3,7 @@ use crate::icons::Icon;
 use crate::theme::{ChromeColors, readable_ink};
 use roder_tui::{NativeGoal, NativeGoalStatus, PlanItem, PlanStatus};
 
-fn goal_label(status: NativeGoalStatus) -> &'static str {
+pub(crate) fn goal_label(status: NativeGoalStatus) -> &'static str {
     match status {
         NativeGoalStatus::Active => "Goal",
         NativeGoalStatus::Paused => "Goal paused",
@@ -14,60 +14,18 @@ fn goal_label(status: NativeGoalStatus) -> &'static str {
     }
 }
 
-struct GoalDetails(NativeGoal, ChromeColors);
+pub(crate) const GOAL_HEIGHT: f32 = 30.;
 
-impl Render for GoalDetails {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let Self(goal, c) = self;
-        let usage = match goal.token_budget {
-            Some(limit) => format!("{} / {limit} tokens", goal.tokens_used),
-            None => format!("{} tokens", goal.tokens_used),
-        };
-        let commands = match goal.status {
-            NativeGoalStatus::Active => "/goal edit   /goal pause   /goal clear",
-            NativeGoalStatus::Paused
-            | NativeGoalStatus::Blocked
-            | NativeGoalStatus::UsageLimited => "/goal edit   /goal resume   /goal clear",
-            _ => "/goal edit   /goal clear",
-        };
-        div()
-            .id("goal-details")
-            .occlude()
-            .rounded_lg()
-            .border_1()
-            .border_color(c.border)
-            .bg(c.panel)
-            .shadow_md()
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .w(px(400.).min(window.viewport_size().width * 0.9))
-            .text_color(c.ink)
-            .text_size(px(typography::UI))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(goal_label(goal.status)),
-            )
-            .child(
-                div()
-                    .id("goal-objective")
-                    .max_h(window.viewport_size().height * 0.35)
-                    .overflow_y_scroll()
-                    .child(goal.objective.clone()),
-            )
-            .child(
-                div()
-                    .text_color(c.muted)
-                    .child(format!("{usage} · {}s elapsed", goal.time_used_seconds)),
-            )
-            .child(div().text_size(px(typography::SMALL)).child(commands))
-    }
-}
-
-pub(super) fn goal(goal: &NativeGoal, c: ChromeColors, composer: bool) -> impl IntoElement + use<> {
+pub(super) fn goal(
+    goal: &NativeGoal,
+    c: ChromeColors,
+    composer: bool,
+    tab: usize,
+    cx: &Context<Workspace>,
+) -> impl IntoElement + use<> {
     let ink = if composer { c.selected_ink } else { c.ink };
+    let base = if composer { c.selected } else { c.panel };
+    let muted = readable_ink(base.blend(ink.opacity(0.09)), c.muted, c.muted);
     let label = goal_label(goal.status);
     let objective = goal
         .objective
@@ -76,20 +34,28 @@ pub(super) fn goal(goal: &NativeGoal, c: ChromeColors, composer: bool) -> impl I
         .join(" ");
     let details = goal.clone();
     div()
-        .id("goal")
-        .role(Role::Status)
-        .aria_label(format!("{label}: {objective}"))
+        .id(("goal", tab))
+        .role(Role::Button)
+        .aria_label(format!("Edit {label}: {objective}"))
+        .cursor_pointer()
+        .focusable()
+        .tab_stop(true)
+        .focus_visible(move |d| d.border_color(ink))
         .flex()
         .flex_none()
         .items_center()
         .min_w_0()
         .gap_2()
         .px_2()
-        .h(px(24.))
-        .border_b_1()
-        .border_color(ink.opacity(0.14))
+        .h(px(GOAL_HEIGHT))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(ink.opacity(0.07))
+        .bg(base.blend(ink.opacity(0.045)))
+        .hover(move |d| d.bg(base.blend(ink.opacity(0.09))))
         .text_color(ink)
         .text_size(px(typography::UI))
+        .line_height(px(18.))
         .child(Icon::Pin.draw(ink).size(px(13.)))
         .child(
             div()
@@ -97,8 +63,19 @@ pub(super) fn goal(goal: &NativeGoal, c: ChromeColors, composer: bool) -> impl I
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(label),
         )
-        .child(div().min_w_0().flex_1().truncate().child(objective))
-        .hoverable_tooltip(move |_, cx| cx.new(|_| GoalDetails(details.clone(), c)).into())
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_color(muted)
+                .child(objective),
+        )
+        .child(Icon::Pencil.draw(muted).size(px(14.)).flex_none())
+        .on_click(cx.listener(move |app, _, w, cx| {
+            cx.stop_propagation();
+            app.open_goal(tab, details.clone(), w, cx);
+        }))
 }
 
 fn step(index: usize, item: &PlanItem, c: ChromeColors, accent: Rgba) -> Div {

@@ -55,6 +55,7 @@ impl Workspace {
     ) -> Div {
         let s = self.switcher.as_ref().unwrap();
         let placeholder = match &s.page {
+            Page::Goal(dialog) => return self.goal_view(s, dialog, c, cx),
             Page::Canvas(_, edit) => {
                 let title = if matches!(edit, project_home::Edit::Issue(_)) {
                     "Issue title"

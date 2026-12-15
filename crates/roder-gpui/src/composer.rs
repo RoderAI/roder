@@ -13,8 +13,8 @@ use std::{cell::Cell, rc::Rc};
 type CaretPosition = (usize, Pixels, Size<Pixels>);
 
 #[derive(Default, Clone)]
-struct DraftScroll {
-    handle: ScrollHandle,
+pub(crate) struct DraftScroll {
+    pub(crate) handle: ScrollHandle,
     // Keep wheel scroll independent of repaints, including the activity animation.
     last_caret: Rc<Cell<Option<CaretPosition>>>,
 }
@@ -70,7 +70,12 @@ pub fn field(
     } else {
         px(attachments::HEIGHT)
     };
-    let height = viewport.height - px(if state.goal.is_some() { 32. } else { 0. });
+    let height = viewport.height
+        - px(if state.goal.is_some() {
+            crate::conversation::objectives::GOAL_HEIGHT + if viewport.short() { 4. } else { 8. }
+        } else {
+            0.
+        });
     let minimum = px(if viewport.short() {
         typography::PRIMARY_LINE
     } else {
@@ -158,32 +163,7 @@ pub fn field(
         )
         .child(text)
         .when(editing, |d| {
-            d.child(
-                canvas(
-                    |_, _, _| (),
-                    move |_, (), window, _| {
-                        if let Some(origin) = layout.position_for_index(cursor) {
-                            let view = scroll.handle.bounds();
-                            let offset = scroll.handle.offset();
-                            let y = origin.y - view.top();
-                            let caret = Some((cursor, y - offset.y, view.size));
-                            if scroll.last_caret.replace(caret) != caret {
-                                let delta = caret_scroll(y, layout.line_height(), view.size.height);
-                                if delta != px(0.) {
-                                    scroll.handle.set_offset(point(offset.x, offset.y + delta));
-                                    window.request_animation_frame();
-                                }
-                            }
-                            window.paint_quad(fill(
-                                Bounds::new(origin, size(px(1.5), layout.line_height())),
-                                accent,
-                            ));
-                        }
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
+            d.child(self::caret(layout, cursor, scroll, accent))
         });
     div().child(
         div()
@@ -193,6 +173,38 @@ pub fn field(
             .track_scroll(&handle)
             .child(content),
     )
+}
+
+pub(crate) fn caret(
+    layout: TextLayout,
+    cursor: usize,
+    scroll: DraftScroll,
+    accent: Rgba,
+) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |_, (), window, _| {
+            if let Some(origin) = layout.position_for_index(cursor) {
+                let view = scroll.handle.bounds();
+                let offset = scroll.handle.offset();
+                let y = origin.y - view.top();
+                let caret = Some((cursor, y - offset.y, view.size));
+                if scroll.last_caret.replace(caret) != caret {
+                    let delta = caret_scroll(y, layout.line_height(), view.size.height);
+                    if delta != px(0.) {
+                        scroll.handle.set_offset(point(offset.x, offset.y + delta));
+                        window.request_animation_frame();
+                    }
+                }
+                window.paint_quad(fill(
+                    Bounds::new(origin, size(px(1.5), layout.line_height())),
+                    accent,
+                ));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 #[cfg(test)]

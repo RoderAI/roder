@@ -57,13 +57,19 @@ impl Switcher {
         if self.query.get(range.clone()).is_none() {
             return;
         }
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        let goal = matches!(self.page, Page::Goal(_));
+        let text: String = text
+            .chars()
+            .filter(|c| !c.is_control() || (goal && *c == '\n'))
+            .collect();
         self.query.replace_range(range.clone(), &text);
         self.folder_error = None;
         let cursor = range.start + text.len();
         self.selection = cursor..cursor;
-        self.highlight(0);
-        self.scroll.scroll_to_item(0);
+        if !goal {
+            self.highlight(0);
+            self.scroll.scroll_to_item(0);
+        }
     }
 }
 

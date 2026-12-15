@@ -24,6 +24,33 @@ async fn paused_app() -> (TuiApp<LocalAppClient>, Arc<Runtime>) {
 }
 
 #[tokio::test]
+async fn native_controls_preserve_draft_and_ignore_stale_actions() {
+    use NativeGoalAction::*;
+    let (mut app, _) = paused_app().await;
+    app.run_goal_slash_command("").await;
+    app.composer.insert_str("Unsent draft");
+    let old = app.current_goal.clone().unwrap();
+    app.apply_goal_action(&old, Edit("Revised\nwork".into()))
+        .await;
+    // Simulate an editor whose controller hasn't seen the server update yet.
+    app.current_goal = Some(old.clone());
+    app.apply_goal_action(&old, Clear).await;
+    let goal = app.current_goal.clone().unwrap();
+    assert_eq!(goal.objective, "Revised\nwork");
+    assert_eq!(goal.token_budget, Some(100));
+    assert_eq!(goal.status, ThreadGoalStatus::Paused);
+    app.apply_goal_action(&goal, Resume).await;
+    let active = app.current_goal.clone().unwrap();
+    assert_eq!(active.status, ThreadGoalStatus::Active);
+    app.apply_goal_action(&active, Pause).await;
+    let paused = app.current_goal.clone().unwrap();
+    assert_eq!(paused.status, ThreadGoalStatus::Paused);
+    app.apply_goal_action(&paused, Clear).await;
+    assert!(app.current_goal.is_none());
+    assert_eq!(app.native_view_state().composer, "Unsent draft");
+}
+
+#[tokio::test]
 async fn editing_paused_goal_preserves_status_and_budget() {
     let (mut app, runtime) = paused_app().await;
     app.run_goal_slash_command("edit Revised work").await;

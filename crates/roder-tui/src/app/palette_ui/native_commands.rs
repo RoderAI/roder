@@ -104,6 +104,9 @@ impl<C: AppClient> TuiApp<C> {
             return;
         }
         match command {
+            NativeInput::Goal { expected, action } => {
+                self.apply_goal_action(&expected, action).await;
+            }
             NativeInput::FinishQueueEdit { id, save } => {
                 self.finish_queue_edit(id, save).await;
             }

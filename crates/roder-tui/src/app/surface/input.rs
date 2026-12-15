@@ -14,6 +14,10 @@ pub enum NativeQueueAction {
 }
 
 pub enum NativeInput {
+    Goal {
+        expected: Box<crate::app::NativeGoal>,
+        action: crate::app::NativeGoalAction,
+    },
     /// A successful server rename may arrive after this tab has switched threads.
     ThreadRenamed {
         backend: String,
