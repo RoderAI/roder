@@ -1,3 +1,15 @@
+## 0.1.73 (2026-12-15)
+
+### Fixes
+
+#### Flash always runs tools in Bypass mode, including in resumed threads. Use `roder --mode default` in the terminal for approval prompts.
+
+Removed the Plan permission mode, its exit tool and RPC, and the corresponding SDK APIs. Saved Plan settings fall back to Default outside Flash. Task plans and plan reviews remain available.
+
+#### Reload Flash automatically after Mac updates
+
+Flash reopens the workspace after a verified update while the daemon continues active turns and queued work. Reload waits for integrated terminals to close and leaves transcript recordings uninterrupted.
+
 ## 0.1.72 (2026-12-15)
 
 ### Fixes
