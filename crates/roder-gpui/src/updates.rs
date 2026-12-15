@@ -68,6 +68,14 @@ impl Installation {
                 fs::TryLockError::Error(err) => Err(err.into()),
             };
         }
+        let result = self.check_locked(manual, progress).await;
+        // A concurrently spawning process can briefly inherit the descriptor
+        // before exec. Release the lock before announcing the update.
+        lock.unlock()?;
+        result
+    }
+
+    async fn check_locked(self, manual: bool, progress: watch::Sender<Progress>) -> Result<Status> {
         let running = Version::parse(VERSION)?;
         let installed = install::version(&self.bundle)?;
         if installed > running {

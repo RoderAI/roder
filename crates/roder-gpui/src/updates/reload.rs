@@ -67,10 +67,15 @@ pub(super) fn schedule(manual: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut first = manual;
         loop {
-            if cx.update(|cx| attempt(first, cx)) {
+            // A manual download can also finish in the middle of typing.
+            if cx.update(|cx| {
+                if cx.global::<Updater>().last_key.elapsed() < Duration::from_secs(2) {
+                    return false;
+                }
+                attempt(std::mem::take(&mut first), cx)
+            }) {
                 break;
             }
-            first = false;
             cx.background_executor().timer(Duration::from_secs(2)).await;
         }
     })
@@ -83,9 +88,6 @@ pub(super) fn attempt(manual: bool, cx: &mut App) -> bool {
     let Phase::Ready(version) = &updater.phase else {
         return true;
     };
-    if !manual && updater.last_key.elapsed() < Duration::from_secs(2) {
-        return false;
-    }
     let version = version.clone();
     let Some(handle) = cx
         .windows()

@@ -159,15 +159,17 @@ PROJECT defaults to the current directory.
                 cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
             },
         );
-        cx.spawn(async move |cx| {
-            if let Err(err) = opening.await {
+        cx.spawn(async move |cx| match opening.await {
+            Ok(_) =>
+            {
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                if let Some(reload) = reload {
+                    reload.ready();
+                }
+            }
+            Err(err) => {
                 eprintln!("Could not open the Flash workspace: {err}");
                 cx.update(|cx| cx.quit());
-                return;
-            }
-            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            if let Some(reload) = reload {
-                reload.ready();
             }
         })
         .detach();
