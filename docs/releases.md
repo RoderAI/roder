@@ -338,3 +338,26 @@ section of the [Roder Flash submission](https://partner.microsoft.com/en-US/dash
 in Partner Center. Microsoft signs the package during publishing. Use a release
 build for submission because the manual Windows Flash preview includes only
 local project support.
+
+The [Microsoft Store Flash update workflow](https://github.com/RoderAI/roder/actions/workflows/microsoft-store.yml)
+submits the full Windows release MSIX for certification. It keeps the existing
+listing and defaults to a manual publishing hold. After certification, select
+**Publish now** in Partner Center. Set `STORE_PUBLISH_AFTER_CERTIFICATION` to
+`true` to publish approved updates automatically. The workflow leaves existing
+pending submissions in place.
+
+For setup, associate a dedicated Microsoft Entra application with Partner Center
+and grant the Store submission permissions for Roder Flash. Configure a
+[federated credential for GitHub Actions](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials#add-a-federated-credential)
+with issuer `https://token.actions.githubusercontent.com`, subject
+`repo:RoderAI/roder:environment:microsoft-store`, and audience
+`api://AzureADTokenExchange`. Set `STORE_TENANT_ID` and `STORE_CLIENT_ID` as
+variables in the repository's `microsoft-store` Actions environment. Restrict
+the environment's deployment branch to `master`. The workflow exchanges a
+short-lived GitHub OIDC token for a Store API token.
+
+Run the workflow with **Check connection** selected to verify authentication.
+Once the first Store submission is published, deselect **Check connection**
+and supply the Release run ID to submit an existing release artifact. Set the
+repository variable `STORE_AUTOMATIC_UPDATES` to `true` to submit future Flash
+release builds automatically.

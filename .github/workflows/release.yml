@@ -519,6 +519,16 @@ jobs:
             fi
           done
 
+  submit-windows-flash-to-store:
+    name: Submit Windows Flash update to the Microsoft Store
+    needs: windows-flash
+    if: vars.STORE_AUTOMATIC_UPDATES == 'true'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/microsoft-store.yml
+
   upload-windows-flash:
     name: Publish Windows Flash installer, checksum and ZIP
     needs: [release, windows-flash]
