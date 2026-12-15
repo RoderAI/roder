@@ -190,9 +190,6 @@ pub(crate) fn conversation(
                     })),
             );
     }
-    if !s.plan_steps.is_empty() {
-        footer = footer.child(objectives::plan(s, &viewport, colors, accent, cx));
-    }
     if !viewport.active
         && let Some(goal) = &s.goal
     {

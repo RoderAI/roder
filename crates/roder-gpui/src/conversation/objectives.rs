@@ -140,11 +140,10 @@ fn step(index: usize, item: &PlanItem, c: ChromeColors, accent: Rgba) -> Div {
         })
 }
 
-pub(super) fn plan(
+pub(crate) fn plan(
     s: &NativeViewState,
-    pane: &Viewport<'_>,
     c: ChromeColors,
-    accent: Rgba,
+    size: Size<Pixels>,
     cx: &Context<Workspace>,
 ) -> Div {
     let total = s.plan_steps.len();
@@ -153,47 +152,28 @@ pub(super) fn plan(
         .iter()
         .filter(|i| i.status == PlanStatus::Completed)
         .count();
-    let open = s.plan_expanded;
-    let id = pane.tab;
-    let accent = readable_ink(c.panel, accent, accent);
-    let arrow = if open {
-        Icon::Chevron
+    let accent = if s.custom_theme() {
+        rgb(theme::color(s.accent, 0xf38ace))
     } else {
-        Icon::ChevronRight
+        c.ink
     };
+    let accent = readable_ink(c.panel, accent, accent);
     let header = div()
-        .id("toggle-plan")
-        .role(Role::Button)
-        .aria_label(format!("Plan, {done} of {total} completed"))
-        .aria_expanded(open)
-        .cursor_pointer()
         .flex()
+        .flex_none()
         .items_center()
         .gap_2()
         .px_2()
-        .h(px(28.))
-        .rounded_md()
-        .hover(move |d| d.bg(c.ink.opacity(0.06)))
+        .h(px(32.))
         .text_color(c.ink)
         .text_size(px(typography::UI))
-        .child(arrow.draw(c.muted).size(px(13.)))
-        .child(div().font_weight(FontWeight::SEMIBOLD).child("Plan"))
         .child(
             div()
                 .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(c.muted)
-                .when(!open, |d| {
-                    d.children(
-                        s.plan_steps
-                            .iter()
-                            .find(|i| i.status == PlanStatus::InProgress)
-                            .map(|i| i.step.clone()),
-                    )
-                }),
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Plan"),
         )
-        .when(pane.width > px(310.), |d| {
+        .when(size.width > px(310.), |d| {
             d.child(
                 div()
                     .w(px(68.))
@@ -215,33 +195,50 @@ pub(super) fn plan(
                 .text_color(c.muted)
                 .child(format!("{done}/{total}")),
         )
-        .on_click(cx.listener(move |app, _, _, _| {
-            app.send_to(
-                id,
-                NativeInput::Event(key(KeyCode::Char('t'), KeyModifiers::CONTROL)),
+        .child(
+            crate::icons::button(
+                "close-plan",
+                Icon::Close,
+                "Close plan",
+                "Close plan (Esc)",
+                c,
             )
-        }));
+            .on_click(cx.listener(|app, _, _, cx| app.close_plan(cx))),
+        );
     div()
-        .rounded(px(12.))
-        .p_1()
+        .absolute()
+        .right_2()
+        .top_2()
+        .on_mouse_down_out(cx.listener(|app, e: &MouseDownEvent, _, cx| {
+            // Let the toolbar trigger handle its own second click.
+            if e.position.y >= px(crate::titlebar::HEIGHT) {
+                app.close_plan(cx);
+            }
+        }))
+        .w(px(420.).min((size.width - px(16.)).max(px(0.))))
+        .rounded(px(16.))
+        .p_2()
+        .occlude()
+        .shadow_lg()
+        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
         .bg(c.panel)
         .border_1()
         .border_color(c.border)
         .child(header)
-        .when(open, |d| {
-            d.child(
-                div()
-                    .id("plan")
-                    .max_h(px(144.).min(pane.height * 0.2))
-                    .overflow_y_scroll()
-                    .children(
-                        s.plan_steps
-                            .iter()
-                            .enumerate()
-                            .map(|(index, item)| step(index, item, c, accent)),
-                    ),
-            )
-        })
+        .child(
+            div()
+                .id("plan")
+                .role(Role::Group)
+                .aria_label("Plan steps")
+                .max_h(px(360.).min(size.height * 0.45))
+                .overflow_y_scroll()
+                .children(
+                    s.plan_steps
+                        .iter()
+                        .enumerate()
+                        .map(|(index, item)| step(index, item, c, accent)),
+                ),
+        )
 }
 
 #[cfg(test)]

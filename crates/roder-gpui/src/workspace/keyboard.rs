@@ -9,6 +9,26 @@ impl Workspace {
     ) -> bool {
         let m = k.modifiers;
         let key = k.key.as_str();
+        if self.plan_open && key == "escape" {
+            self.close_plan(cx);
+            return true;
+        }
+        if cfg!(target_os = "macos")
+            && key == "t"
+            && m.control
+            && !m.platform
+            && !m.alt
+            && !m.shift
+            && self.switcher.is_none()
+            && !self.compact_threads()
+            && self
+                .active_plan()
+                .is_some_and(|f| f.panel.is_none() && f.palette.is_none())
+        {
+            self.plan_open = !self.plan_open;
+            cx.notify();
+            return true;
+        }
         let pane_modifier = m.platform && m.control;
         let prefix = self
             .prefix

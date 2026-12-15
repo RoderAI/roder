@@ -239,6 +239,7 @@ impl Workspace {
         self.prefix = None;
         self.sidebar_cursor = None;
         self.project_menu = None;
+        self.plan_open = false;
         self.sidebar_peek = Default::default();
         if changed {
             self.cancel_history_jump();

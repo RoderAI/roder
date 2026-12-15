@@ -9,6 +9,7 @@ mod keyboard;
 mod labels;
 mod onboarding;
 mod panes;
+mod plan;
 mod project_home;
 mod projects;
 mod render;
@@ -73,6 +74,7 @@ pub struct Workspace {
     next_id: usize,
     tab_scroll: ScrollHandle,
     project_menu: Option<tabs::menu::Open>,
+    plan_open: bool,
     pub(crate) switcher: Option<switcher::Switcher>,
     prefix: Option<std::time::Instant>,
     args: Vec<String>,
@@ -148,6 +150,7 @@ impl Workspace {
                 crate::app_menu::refresh(cx);
             } else {
                 app.prefix = None;
+                app.close_plan(cx);
                 app.dismiss_peek(cx);
                 if app.project_menu.take().is_some() {
                     cx.notify();
@@ -193,6 +196,7 @@ impl Workspace {
             next_id: 1,
             tab_scroll: Default::default(),
             project_menu: None,
+            plan_open: false,
             switcher: None,
             prefix: None,
             recording,
