@@ -1,3 +1,9 @@
+## 0.5.17 (2026-12-15)
+
+### Fixes
+
+- Offer Persistent reasoning for GPT-6.3 Astra in Roder and Flash, preserving server timing across tool calls.
+
 ## 0.5.16 (2026-12-15)
 
 ### Fixes
