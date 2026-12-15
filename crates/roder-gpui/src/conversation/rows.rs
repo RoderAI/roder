@@ -207,6 +207,7 @@ pub(super) fn transcript(
     )
     .flex_1()
     .min_h_0()
+    .pb(history.tail_room.padding(scroll, viewport.height))
     .w_full();
     history::viewport(list, frame, viewport, colors, window, cx)
 }

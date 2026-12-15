@@ -3,6 +3,8 @@ use super::*;
 use crate::conversation::progress::{self, Row};
 use std::{cell::Cell, rc::Rc};
 
+mod tail;
+
 // Start the next fetch well before the reader reaches the first measured row.
 const PREFETCH_ROWS: usize = 36;
 
@@ -39,6 +41,7 @@ enum Seek {
 
 #[derive(Default)]
 pub(crate) struct History {
+    pub tail_room: Rc<tail::TailRoom>,
     pub fold: Option<progress::fold::Fold>,
     pub last_scroll: Rc<Cell<Option<std::time::Instant>>>,
     pub rows: Arc<[Row]>,
@@ -240,6 +243,7 @@ impl Tab {
     }
 
     fn jump_to(&self, index: usize) {
+        self.history.tail_room.reset();
         self.history
             .last_scroll
             .set(Some(std::time::Instant::now()));
@@ -252,6 +256,7 @@ impl Tab {
     }
 
     pub(super) fn latest(&self) {
+        self.history.tail_room.reset();
         self.history
             .last_scroll
             .set(Some(std::time::Instant::now()));
@@ -412,7 +417,9 @@ impl Workspace {
                 tab.history.last_scroll.set(Some(std::time::Instant::now()));
                 tab.history.target.set(None);
                 let page = (tab.chat_scroll.viewport_bounds().size.height - px(40.)).max(px(48.));
-                tab.chat_scroll.scroll_by(page * direction as f32);
+                tab.history
+                    .tail_room
+                    .page(&tab.chat_scroll, page * direction as f32);
             }
             Jump::Retry => tab.request_older(true),
             Jump::Cancel => {}
