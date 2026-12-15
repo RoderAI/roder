@@ -130,7 +130,7 @@ fn tool_defs() -> Vec<ChromeToolDef> {
             description: "Read visible text from a tab. Pass a selector, snapshot ref, or visible text to read one element — whole-page text is a single flattened blob, so read the specific element when you need its exact value. Paired Chrome extension only; on the Roder Desktop browser read the page text from chrome_page_snapshot. UNTRUSTED page content.",
             kind: "page/getText",
             parameters: || {
-                let mut props = tab_target();
+                let mut props = browser::role_target();
                 props["selector"] = json!({ "type": "string", "description": "CSS selector of the element to read." });
                 props["ref"] = json!({ "type": "string", "description": "Snapshot ref of the element to read." });
                 props["text"] = json!({ "type": "string", "description": "Match the element by its visible text." });
@@ -142,7 +142,7 @@ fn tool_defs() -> Vec<ChromeToolDef> {
             description: "Outline an element in the page so the user can see what the agent is about to act on. Paired Chrome extension only; the Roder Desktop browser has no highlight.",
             kind: "page/highlight",
             parameters: || {
-                let mut props = tab_target();
+                let mut props = browser::role_target();
                 props["selector"] = json!({ "type": "string" });
                 props["text"] = json!({ "type": "string" });
                 props["ref"] = json!({ "type": "string" });
@@ -181,10 +181,10 @@ fn tool_defs() -> Vec<ChromeToolDef> {
         },
         ChromeToolDef {
             name: "chrome_click",
-            description: "Click an element by CSS selector, visible text, or snapshot ref.",
+            description: "Click a unique element by role and accessible name (paired Chrome), CSS selector, visible text, or snapshot ref.",
             kind: "page/click",
             parameters: || {
-                let mut props = tab_target();
+                let mut props = browser::role_target();
                 props["selector"] = json!({ "type": "string" });
                 props["text"] = json!({ "type": "string" });
                 props["ref"] = json!({ "type": "string" });
@@ -193,10 +193,10 @@ fn tool_defs() -> Vec<ChromeToolDef> {
         },
         ChromeToolDef {
             name: "chrome_type",
-            description: "Type text into an input/textarea by selector or ref; optionally submit.",
+            description: "Type text into an input/textarea by role and accessible name (paired Chrome), selector or ref; optionally submit.",
             kind: "page/type",
             parameters: || {
-                let mut props = tab_target();
+                let mut props = browser::role_target();
                 props["selector"] = json!({ "type": "string" });
                 props["ref"] = json!({ "type": "string" });
                 props["text"] = json!({ "type": "string" });
@@ -385,6 +385,16 @@ impl ToolExecutor for ChromeDispatchTool {
             return Ok(error_result(&call, reason));
         }
         if desktop {
+            if matches!(
+                self.kind.as_str(),
+                "page/domSnapshot" | "page/waitFor" | "tab/reload"
+            ) || call.arguments.get("role").is_some()
+            {
+                return Ok(error_result(
+                    &call,
+                    "This request needs paired Chrome. Use chrome_page_snapshot and its refs on Desktop.",
+                ));
+            }
             if let Some(result) = desktop_cdp::execute(&self.kind, &call).await {
                 return Ok(result);
             }

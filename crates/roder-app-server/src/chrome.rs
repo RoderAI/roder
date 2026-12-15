@@ -23,6 +23,8 @@ use crate::server::AppServer;
 
 /// Wire actions accepted by `chrome/page/action`, mapped to `page/<action>`.
 const PAGE_ACTIONS: &[&str] = &[
+    "domSnapshot",
+    "waitFor",
     "click",
     "type",
     "keypress",

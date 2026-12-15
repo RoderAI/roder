@@ -182,7 +182,7 @@ enum Shape {
 fn shape(kind: &str) -> Shape {
     match kind {
         "page/snapshot" => Shape::Snapshot,
-        "tab/navigate" => Shape::Navigation,
+        "tab/navigate" | "tab/reload" => Shape::Navigation,
         "page/click" | "page/type" | "page/keypress" | "page/scroll" | "page/select" => {
             Shape::Action
         }
