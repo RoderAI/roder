@@ -261,7 +261,6 @@
               "thread/events/list",
               "thread/events/publish",
               "thread/events/subscribe",
-              "thread/exit_plan",
               "thread/export",
               "thread/fork",
               "thread/fork_status",

@@ -311,12 +311,11 @@ pub fn parse_permission_mode(value: &str) -> anyhow::Result<PermissionMode> {
     match value.trim().to_ascii_lowercase().replace('_', "-").as_str() {
         "default" => Ok(PermissionMode::Default),
         "accept-edits" | "acceptedits" => Ok(PermissionMode::AcceptEdits),
-        "plan" => Ok(PermissionMode::Plan),
         "bypass-permissions" | "bypasspermissions" => Ok(PermissionMode::BypassPermissions),
         "dont-ask" | "dontask" => Ok(PermissionMode::DontAsk),
         "auto" => Ok(PermissionMode::Auto),
         other => anyhow::bail!(
-            "unsupported Claude Code permission mode {other:?}; expected default, accept-edits, plan, bypass-permissions, dont-ask, or auto"
+            "unsupported Claude Code permission mode {other:?}; expected default, accept-edits, bypass-permissions, dont-ask, or auto"
         ),
     }
 }

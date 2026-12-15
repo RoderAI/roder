@@ -157,7 +157,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         startup_warnings: Vec::new(),
         workflows: workflows::WorkflowUiState::default(),
         policy_mode: PolicyMode::Default,
-        pending_plan_exit: None,
+        flash: false,
         current_goal: None,
         compaction_active: false,
         compaction_started_at: None,
@@ -296,6 +296,9 @@ impl AppClient for RecordingClient {
     async fn send_request(&self, request: JsonRpcRequest) -> JsonRpcResponse {
         let id = request.id.clone();
         let result = match request.method.as_str() {
+            "thread/set_mode" => {
+                Some(serde_json::json!({"mode": request.params.as_ref().unwrap()["mode"]}))
+            }
             "speech/transcribe" => Some(serde_json::json!({
                 "provider": "mock",
                 "model": "mock-stt",

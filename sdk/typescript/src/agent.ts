@@ -93,7 +93,6 @@ export interface ExternalToolResult {
 export interface RoderApprovals {
   onToolApproval?(request: unknown): Promise<ApprovalDecision> | ApprovalDecision;
   onUserInput?(request: unknown): Promise<UserInputDecision> | UserInputDecision;
-  onPlanExit?(request: unknown): Promise<PlanExitDecision> | PlanExitDecision;
 }
 
 export interface ApprovalDecision {
@@ -102,10 +101,6 @@ export interface ApprovalDecision {
 
 export interface UserInputDecision {
   answers: unknown;
-}
-
-export interface PlanExitDecision {
-  approved: boolean;
 }
 
 export class RoderAgent {
@@ -353,12 +348,6 @@ export class RoderAgent {
       await this.client.call("thread/resolve_user_input", {
         requestId: extractString(params, "requestId"),
         answers: decision.answers,
-      });
-    } else if (method === "thread/planExitRequested" && approvals.onPlanExit) {
-      const decision = await approvals.onPlanExit(params);
-      await this.client.call("thread/exit_plan", {
-        requestId: extractString(params, "requestId"),
-        approved: decision.approved,
       });
     }
   }

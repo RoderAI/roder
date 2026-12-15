@@ -54,6 +54,7 @@ Usage: roder-flash [PROJECT] [OPTIONS]
        roder flash [PROJECT] [OPTIONS]
 
 PROJECT defaults to the current directory.
+Flash always runs in Bypass mode. Tools run without Roder approval prompts.
 
   --model <backend/provider/model>  Select a model
   --backend <id>                   Select an agent backend

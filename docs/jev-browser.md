@@ -2202,8 +2202,8 @@ and the approval names the thread's tab and where Jev works in it ("Jev may
 navigate, click and type in this thread's browser tab, continuing on
 resy.com", "..., loading shop.example.com", "... in a new tab of this
 thread's browser session, opening tock.com"), plus "; it may only visit
-https://*.example.com" when the operator set `JEV_ALLOWED_ORIGINS`. Plan mode
-denies it, except `tab: "close"`, which only closes Jev's own tabs and is
+https://*.example.com" when the operator set `JEV_ALLOWED_ORIGINS`.
+`tab: "close"` only closes Jev's own tabs and is
 allowed in every mode. The tool requires only `goal`. Roder sends every
 property of a tool's schema, so each optional one has an empty value that
 means "not given" (`null`, `""` or `[]`; `0` for `timeout_seconds`):
@@ -3207,7 +3207,7 @@ Jev's next call goes on where they left the tab. `JEV_SESSION_LOG` logs each.
 - **Approvals.** In default mode `jev_browse`'s approval says the session's
   model may go on in the same tab (`auto`). The `jev_tab_*` tools that only
   read (look, screenshot, wait) run in every mode; the ones that act follow
-  `jev_browse`: plan mode denies them, default mode asks for each, accept-all
+  `jev_browse`: default mode asks for each, accept-all
   runs them unless `authorize_irreversible` is set, bypass allows them.
 
 ### Ceilings

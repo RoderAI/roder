@@ -44,10 +44,7 @@ use crate::subagents::{
     UltraModeChanged,
 };
 
-pub use crate::policy_mode::{
-    PolicyBypassActive, PolicyDecisionRecorded, PolicyExitPlanRequested, PolicyExitPlanResolved,
-    PolicyModeChanged,
-};
+pub use crate::policy_mode::{PolicyBypassActive, PolicyDecisionRecorded, PolicyModeChanged};
 pub use crate::tasks::{TaskCancelled, TaskCompleted, TaskFailed, TaskOutput, TaskStarted};
 
 mod core_events;
@@ -138,8 +135,6 @@ pub enum RoderEvent {
     AgentSwarmProgress(AgentSwarmProgress),
     AgentSwarmCompleted(AgentSwarmCompleted),
     UltraModeChanged(UltraModeChanged),
-    PolicyExitPlanRequested(PolicyExitPlanRequested),
-    PolicyExitPlanResolved(PolicyExitPlanResolved),
     ToolCallStarted(ToolCallStarted),
     ToolCallCompleted(ToolCallCompleted),
     ToolOutputDelta(ToolOutputDelta),

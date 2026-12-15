@@ -156,7 +156,7 @@ test("typescript sdk replays developer context fixture", async () => {
   assert.equal(completed?.turn.id, "turn-context-2");
 });
 
-test("typescript sdk replays user input and plan exit fixture", async () => {
+test("typescript sdk replays user input fixture", async () => {
   const fixture = loadFixture("user-input-flow.jsonl");
   const transport = fixtureTransport(fixture);
   const agent = await RoderAgent.create({
@@ -167,20 +167,13 @@ test("typescript sdk replays user input and plan exit fixture", async () => {
       onUserInput() {
         return { answers: "fixture answer" };
       },
-      onPlanExit() {
-        return { approved: true };
-      },
     },
   });
 
   await agent.send("ask me");
   emitNotifications(transport, fixture);
 
-  await eventually(
-    () =>
-      transport.seenMethods.includes("thread/resolve_user_input") &&
-      transport.seenMethods.includes("thread/exit_plan"),
-  );
+  await eventually(() => transport.seenMethods.includes("thread/resolve_user_input"));
 });
 
 test("typescript sdk replays command output and interrupt fixture", async () => {

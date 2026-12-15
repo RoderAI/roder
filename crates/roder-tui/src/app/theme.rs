@@ -380,7 +380,6 @@ impl Theme {
         let color = match mode {
             PolicyMode::Default => self.mode_default,
             PolicyMode::AcceptAll => self.mode_accept_all,
-            PolicyMode::Plan => self.mode_plan,
             PolicyMode::Bypass => self.mode_bypass,
         };
         Style::default().fg(color).add_modifier(Modifier::BOLD)

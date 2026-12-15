@@ -132,7 +132,7 @@ pub fn tool_defs() -> &'static [BrowserUseToolDef] {
                 "browser_click",
                 Act,
                 false,
-                "Asks for approval in default mode; denied in plan mode. Cannot operate a native \
+                "Asks for approval in default mode. Cannot operate a native \
                  <select> dropdown (browser-use ignores the click yet reports success), so \
                  Roder refuses it and names the tools that can pick an option.",
             ),
@@ -141,7 +141,7 @@ pub fn tool_defs() -> &'static [BrowserUseToolDef] {
                 "browser_type",
                 Act,
                 false,
-                "Asks for approval in default mode; denied in plan mode. Do not type passwords, \
+                "Asks for approval in default mode. Do not type passwords, \
                  card numbers or other secrets. Cannot operate a native <select> dropdown: \
                  Roder refuses it and names the tools that can pick an option.",
             ),
@@ -197,7 +197,7 @@ pub fn tool_defs() -> &'static [BrowserUseToolDef] {
                     true,
                     "Hands the whole task to browser-use's autonomous agent (an LLM inside the \
                      server; needs an OpenAI key). Always asks for approval unless \
-                     the user bypasses approvals; denied in plan mode. Pass allowed_domains to \
+                     the user bypasses approvals. Pass allowed_domains to \
                      keep it on the sites the task needs. It works in its own temporary browser, \
                      which is closed when it finishes: no page state comes back with its report, \
                      and browser_use_get_state shows a different browser. Its report is a \

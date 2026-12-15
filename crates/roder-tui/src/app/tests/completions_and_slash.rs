@@ -262,8 +262,7 @@ fn rect_contains_uses_half_open_bounds() {
 #[test]
 fn policy_mode_switcher_cycles_all_modes() {
     assert_eq!(next_policy_mode(PolicyMode::Default), PolicyMode::AcceptAll);
-    assert_eq!(next_policy_mode(PolicyMode::AcceptAll), PolicyMode::Plan);
-    assert_eq!(next_policy_mode(PolicyMode::Plan), PolicyMode::Bypass);
+    assert_eq!(next_policy_mode(PolicyMode::AcceptAll), PolicyMode::Bypass);
     assert_eq!(next_policy_mode(PolicyMode::Bypass), PolicyMode::Default);
 }
 
@@ -287,23 +286,7 @@ fn shift_tab_is_policy_mode_shortcut() {
 fn policy_mode_labels_match_protocol_values() {
     assert_eq!(policy_mode_label(PolicyMode::Default), "default");
     assert_eq!(policy_mode_label(PolicyMode::AcceptAll), "accept_all");
-    assert_eq!(policy_mode_label(PolicyMode::Plan), "plan");
     assert_eq!(policy_mode_label(PolicyMode::Bypass), "bypass");
-}
-
-#[test]
-fn plan_exit_request_text_includes_plan_and_approval_keys() {
-    let text = plan_exit_request_text(
-        Some("## Plan\nImplement the feature."),
-        &["edit files".to_string(), "run tests".to_string()],
-        PolicyMode::Default,
-    );
-
-    assert!(text.contains("Approve with y"));
-    assert!(text.contains("reject with n"));
-    assert!(text.contains("## Plan"));
-    assert!(text.contains("- edit files"));
-    assert!(text.contains("- run tests"));
 }
 
 #[test]
@@ -313,7 +296,6 @@ fn pretty_policy_mode_labels_are_human_readable() {
         pretty_policy_mode_label(PolicyMode::AcceptAll),
         "Accept All"
     );
-    assert_eq!(pretty_policy_mode_label(PolicyMode::Plan), "Plan");
     assert_eq!(pretty_policy_mode_label(PolicyMode::Bypass), "Bypass");
 }
 
@@ -324,7 +306,6 @@ fn policy_mode_styles_are_distinct() {
         let colors = [
             theme.policy_mode(PolicyMode::Default).fg,
             theme.policy_mode(PolicyMode::AcceptAll).fg,
-            theme.policy_mode(PolicyMode::Plan).fg,
             theme.policy_mode(PolicyMode::Bypass).fg,
         ];
 

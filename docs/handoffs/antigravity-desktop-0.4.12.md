@@ -170,7 +170,7 @@ flow, with ambient API-key/cloud-auth selectors removed.
 
 ## 4. Preserve permission semantics
 
-- Default, AcceptAll, and Plan startups do not pass native permission bypass.
+- Default and AcceptAll startups do not pass native permission bypass.
 - Bypass startup launches `agy acp --dangerously-skip-permissions`.
 - `--yolo` selects Bypass for a CLI/app-server launch.
 - A session launched with native bypass rejects later tightening of its policy.
@@ -178,7 +178,6 @@ flow, with ambient API-key/cloud-auth selectors removed.
 - Switching a normally launched session to Bypass uses host-side approval
   handling, rather than changing immutable process arguments.
 - Do not silently equate AcceptAll with native Bypass.
-- Plan requires the installed agent to advertise a supported plan mode.
 
 Verify that Desktop policy choices reach the actual backend launch/turn paths.
 Do not display a safer mode while retaining a native-bypass process underneath.

@@ -240,9 +240,6 @@ impl Runtime {
         let effective_policy_mode = self
             .effective_policy_mode_for_thread(&state.req.thread_id)
             .await;
-        if effective_policy_mode == PolicyMode::Plan {
-            instructions = apply_plan_mode(instructions);
-        }
         if state.agent_swarm_mode_active {
             instructions = apply_agent_swarm_mode(instructions);
         }

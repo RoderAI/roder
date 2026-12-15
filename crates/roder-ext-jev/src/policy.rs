@@ -5,11 +5,8 @@ use serde_json::Value;
 use crate::runner::Ceilings;
 use crate::session::{JevSessions, SessionSummary};
 
-/// Roder's policy for `jev_browse`: plan mode denies it, default mode asks
-/// for every goal, and accept-all mode lets it run, except a call that sets
-/// `authorize_irreversible`, which is always asked about: no mode that skips
-/// approval may authorize a purchase, payment, send or deletion unseen.
-/// Bypass mode, which skips every check by the user's choice, allows it.
+/// Default mode asks for every `jev_browse` goal. Accept-all asks only for
+/// calls that set `authorize_irreversible`. Bypass allows all goals.
 /// A call with `tab: "close"` only closes Jev's own tabs, so every mode
 /// allows it.
 pub(crate) struct JevPolicy;
@@ -32,9 +29,6 @@ impl PolicyContributor for JevPolicy {
             return Ok(PolicyContribution::Allow { reason: None });
         }
         Ok(match review.mode {
-            PolicyMode::Plan => PolicyContribution::Deny {
-                reason: "Jev browser tasks interact with pages and cannot run in plan mode".into(),
-            },
             PolicyMode::AcceptAll if !authorizes_irreversible(args) => {
                 PolicyContribution::Allow { reason: None }
             }
@@ -52,7 +46,7 @@ impl PolicyContributor for JevPolicy {
 
 /// The hand-over tools on the thread's Jev tab. Reading it (look,
 /// screenshot, wait) is allowed in every mode. Acting on it follows
-/// `jev_browse`: plan mode denies it, default mode asks for each action,
+/// `jev_browse`: default mode asks for each action,
 /// accept-all lets it run unless the call sets `authorize_irreversible`,
 /// and bypass allows it.
 fn review_tab_tool(short: &str, review: &PolicyReview) -> PolicyContribution {
@@ -61,9 +55,6 @@ fn review_tab_tool(short: &str, review: &PolicyReview) -> PolicyContribution {
     }
     let args = &review.call.arguments;
     match review.mode {
-        PolicyMode::Plan => PolicyContribution::Deny {
-            reason: "the jev_tab_* tools act on a page and cannot run in plan mode".into(),
-        },
         PolicyMode::AcceptAll if !authorizes_irreversible(args) => {
             PolicyContribution::Allow { reason: None }
         }
@@ -353,7 +344,6 @@ mod tests {
     #[tokio::test]
     async fn the_hand_over_tools_follow_jevs_policy() {
         for mode in [
-            PolicyMode::Plan,
             PolicyMode::Default,
             PolicyMode::AcceptAll,
             PolicyMode::Bypass,
@@ -369,10 +359,6 @@ mod tests {
             }
         }
         let click = json!({"ref": "e3"});
-        assert!(matches!(
-            review_tool(PolicyMode::Plan, "jev_tab_click", click.clone()).await,
-            PolicyContribution::Deny { .. }
-        ));
         match review_tool(PolicyMode::Default, "jev_tab_click", click.clone()).await {
             PolicyContribution::RequireApproval {
                 reason: Some(reason),
@@ -453,15 +439,15 @@ mod tests {
             PolicyContribution::RequireApproval { .. }
         ));
         assert!(matches!(
-            review(PolicyMode::Plan, authorized.clone()).await,
-            PolicyContribution::Deny { .. }
-        ));
-        assert!(matches!(
             review(PolicyMode::Bypass, authorized).await,
             PolicyContribution::Allow { .. }
         ));
-        // Closing only closes Jev's own tabs: allowed even in plan mode.
-        for mode in [PolicyMode::Plan, PolicyMode::Default, PolicyMode::AcceptAll] {
+        // Closing only closes Jev's own tabs.
+        for mode in [
+            PolicyMode::Default,
+            PolicyMode::AcceptAll,
+            PolicyMode::Bypass,
+        ] {
             assert!(matches!(
                 review(mode, json!({"goal": "", "url": "", "tab": "close"})).await,
                 PolicyContribution::Allow { .. }

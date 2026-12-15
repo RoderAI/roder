@@ -63,8 +63,6 @@ impl RoderEvent {
             RoderEvent::AgentSwarmProgress(_) => "agent_swarm.progress",
             RoderEvent::AgentSwarmCompleted(_) => "agent_swarm.completed",
             RoderEvent::UltraModeChanged(_) => "ultra.mode_changed",
-            RoderEvent::PolicyExitPlanRequested(_) => "policy.exit_plan_requested",
-            RoderEvent::PolicyExitPlanResolved(_) => "policy.exit_plan_resolved",
             RoderEvent::ToolCallStarted(_) => "tool.call_started",
             RoderEvent::ToolCallCompleted(_) => "tool.call_completed",
             RoderEvent::ToolOutputDelta(_) => "tool.output_delta",

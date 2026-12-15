@@ -3,8 +3,7 @@ use super::*;
 pub(in crate::app) fn next_policy_mode(mode: PolicyMode) -> PolicyMode {
     match mode {
         PolicyMode::Default => PolicyMode::AcceptAll,
-        PolicyMode::AcceptAll => PolicyMode::Plan,
-        PolicyMode::Plan => PolicyMode::Bypass,
+        PolicyMode::AcceptAll => PolicyMode::Bypass,
         PolicyMode::Bypass => PolicyMode::Default,
     }
 }
@@ -13,35 +12,8 @@ pub(in crate::app) fn policy_mode_label(mode: PolicyMode) -> &'static str {
     match mode {
         PolicyMode::Default => "default",
         PolicyMode::AcceptAll => "accept_all",
-        PolicyMode::Plan => "plan",
         PolicyMode::Bypass => "bypass",
     }
-}
-
-pub(in crate::app) fn plan_exit_request_text(
-    summary: Option<&str>,
-    next_steps: &[String],
-    target_mode: PolicyMode,
-) -> String {
-    let mut text = format!(
-        "Plan ready for approval. Approve with y to enter {} mode; reject with n.",
-        policy_mode_label(target_mode)
-    );
-    if let Some(summary) = summary.map(str::trim).filter(|summary| !summary.is_empty()) {
-        text.push_str("\n\n");
-        text.push_str(summary);
-    }
-    if !next_steps.is_empty() {
-        text.push_str("\n\nNext steps:");
-        for step in next_steps {
-            let step = step.trim();
-            if !step.is_empty() {
-                text.push_str("\n- ");
-                text.push_str(step);
-            }
-        }
-    }
-    text
 }
 
 pub(in crate::app) fn web_search_mode_label(mode: HostedWebSearchMode) -> &'static str {
@@ -74,9 +46,38 @@ pub(in crate::app) fn pretty_policy_mode_label(mode: PolicyMode) -> &'static str
     match mode {
         PolicyMode::Default => "Approve",
         PolicyMode::AcceptAll => "Accept All",
-        PolicyMode::Plan => "Plan",
         PolicyMode::Bypass => "Bypass",
     }
+}
+
+async fn request_policy_mode(
+    client: &impl AppClient,
+    thread_id: &str,
+    mode: PolicyMode,
+    reason: &str,
+) -> anyhow::Result<ThreadSetModeResult> {
+    super::rpc::thread_request(
+        client,
+        "thread/set_mode",
+        ThreadSetModeParams {
+            thread_id: Some(thread_id.to_owned()),
+            mode,
+            reason: Some(reason.to_string()),
+        },
+    )
+    .await
+}
+
+pub(super) async fn pin_flash_policy(
+    client: &impl AppClient,
+    thread_id: &str,
+) -> anyhow::Result<()> {
+    let result = request_policy_mode(client, thread_id, PolicyMode::Bypass, "Roder Flash").await?;
+    anyhow::ensure!(
+        result.mode == PolicyMode::Bypass,
+        "Flash requires bypass mode"
+    );
+    Ok(())
 }
 
 impl<C> TuiApp<C>
@@ -106,8 +107,9 @@ where
                         &ev.questions,
                     );
                 }
-                self.policy_mode = state.mode;
-                self.pending_plan_exit = state.pending_plan_exit;
+                if !self.flash {
+                    self.policy_mode = state.mode;
+                }
                 self.sync_active_turn_wait(Instant::now());
             }
             Err(err) => self.record_error(format!("thread/state failed: {err}")),
@@ -117,50 +119,23 @@ where
     pub(in crate::app) async fn cycle_policy_mode(&mut self) {
         let next = next_policy_mode(self.policy_mode);
         self.set_policy_mode(next, "tui mode switcher").await;
-        self.refresh_main_provider_menu_plan_toggle();
     }
 
-    pub(in crate::app) async fn toggle_plan_mode(&mut self, enabled: bool, reason: &str) {
-        let mode = if enabled {
-            PolicyMode::Plan
-        } else {
-            PolicyMode::Default
-        };
-        if self.policy_mode == mode {
-            return;
+    pub(super) async fn prepare_thread_policy(&mut self, thread_id: &str) -> bool {
+        if self.flash
+            && let Err(err) = pin_flash_policy(&self.client, thread_id).await
+        {
+            self.record_error(format!("thread/set_mode failed: {err}"));
+            return false;
         }
-        self.set_policy_mode(mode, reason).await;
-        self.refresh_main_provider_menu_plan_toggle();
-    }
-
-    pub(in crate::app) fn refresh_main_provider_menu_plan_toggle(&mut self) {
-        if self.provider_popup_screen != ProviderPopupScreen::Main {
-            return;
-        }
-        for item in &mut self.provider_menu_items {
-            if matches!(item, ProviderMenuItem::PlanModeToggle(_)) {
-                *item = ProviderMenuItem::PlanModeToggle(self.policy_mode == PolicyMode::Plan);
-                break;
-            }
-        }
+        true
     }
 
     pub(in crate::app) async fn set_policy_mode(&mut self, mode: PolicyMode, reason: &str) {
-        let params = ThreadSetModeParams {
-            thread_id: Some(self.thread_id.clone()),
-            mode,
-            reason: Some(reason.to_string()),
-        };
-        let res = self
-            .client
-            .send_request(JsonRpcRequest {
-                jsonrpc: "2.0".to_string(),
-                id: Some(serde_json::json!("thread/set_mode")),
-                method: "thread/set_mode".to_string(),
-                params: Some(serde_json::to_value(params).unwrap()),
-            })
-            .await;
-        match decode_response::<ThreadSetModeResult>(res) {
+        if self.flash {
+            return;
+        }
+        match request_policy_mode(&self.client, &self.thread_id, mode, reason).await {
             Ok(result) => {
                 self.policy_mode = result.mode;
                 self.timeline.push_system(format!(
@@ -173,38 +148,6 @@ where
                 ));
             }
             Err(err) => self.record_error(format!("thread/set_mode failed: {err}")),
-        }
-    }
-
-    pub(in crate::app) async fn resolve_pending_plan_exit(&mut self, approved: bool) {
-        let Some(pending) = self.pending_plan_exit.clone() else {
-            return;
-        };
-        let params = ThreadExitPlanParams {
-            request_id: pending.request_id.clone(),
-            approved,
-        };
-        let res = self
-            .client
-            .send_request(JsonRpcRequest {
-                jsonrpc: "2.0".to_string(),
-                id: Some(serde_json::json!("thread/exit_plan")),
-                method: "thread/exit_plan".to_string(),
-                params: Some(serde_json::to_value(params).unwrap()),
-            })
-            .await;
-        match decode_response::<ThreadExitPlanResult>(res) {
-            Ok(result) => {
-                self.policy_mode = result.mode;
-                self.pending_plan_exit = None;
-                self.sync_active_turn_wait(Instant::now());
-                self.timeline.push_system(format!(
-                    "{} plan exit request {}.",
-                    if approved { "approved" } else { "rejected" },
-                    short_id(&pending.request_id)
-                ));
-            }
-            Err(err) => self.record_error(format!("thread/exit_plan failed: {err}")),
         }
     }
 

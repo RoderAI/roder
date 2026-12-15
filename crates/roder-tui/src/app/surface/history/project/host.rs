@@ -190,7 +190,7 @@ impl<R: AppNotificationReceiver> Host<R> {
                 let params = json!({
                     "threadId":id,
                     "prompt":prompt,
-                    "policyMode":"default",
+                    "policyMode":"bypass",
                     "developerContext":context
                 });
                 let result: Result<Value> = thread_request(client, "turn/start", params).await;
@@ -224,11 +224,9 @@ pub(super) fn review_phase(t: &Thread, notified: bool) -> Option<&'static str> {
         return Some("finished");
     }
     (!notified
-        && t.status.active_flags.iter().any(|flag| {
-            matches!(
-                flag.as_str(),
-                "approvalRequired" | "userInputRequired" | "planExitRequired"
-            )
-        }))
+        && t.status
+            .active_flags
+            .iter()
+            .any(|flag| matches!(flag.as_str(), "approvalRequired" | "userInputRequired")))
     .then_some("attention")
 }

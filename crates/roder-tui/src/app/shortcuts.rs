@@ -27,6 +27,11 @@ struct ShortcutGroup {
     shortcuts: &'static [Shortcut],
 }
 
+const CYCLE_POLICY: Shortcut = Shortcut {
+    keys: "shift+tab",
+    action: "cycle mode",
+};
+
 const GLOBAL_SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         keys: "?",
@@ -44,10 +49,7 @@ const GLOBAL_SHORTCUTS: &[Shortcut] = &[
         keys: "left (empty input)",
         action: "agent overview; enter inspects, left/esc returns",
     },
-    Shortcut {
-        keys: "shift+tab",
-        action: "cycle mode",
-    },
+    CYCLE_POLICY,
     Shortcut {
         keys: "esc",
         action: "interrupt or exit",
@@ -298,7 +300,7 @@ pub(super) fn render_shortcuts_dialog(f: &mut Frame<'_>, area: Rect, theme: Them
     f.render_widget(controls_line(theme), chunks[1]);
 }
 
-pub(super) fn help_text() -> String {
+pub(super) fn native_help_text() -> String {
     HELP_DIALOG_GROUPS
         .iter()
         .map(|g| {
@@ -308,6 +310,7 @@ pub(super) fn help_text() -> String {
                 g.title,
                 g.shortcuts
                     .iter()
+                    .filter(|s| **s != CYCLE_POLICY)
                     .map(|s| format!("{}    {}", s.keys, s.action))
                     .collect::<Vec<_>>()
                     .join(

@@ -5,7 +5,7 @@
 //! ▌
 //! ▌ fix the flaky test in tui
 //! ▌
-//! ▌ Plan  claude-opus-5-5
+//! ▌ Approve  claude-opus-5-5
 //! ```
 //!
 //! Bypass is the default policy mode, so it gets no label and the bar uses

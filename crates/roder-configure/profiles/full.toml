@@ -23,7 +23,6 @@ extensions = [
   "openai-responses",
   "parallel-search",
   "perplexity-search",
-  "plan-mode",
   "subagents",
   "synthetic-search",
   "task-process",

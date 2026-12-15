@@ -77,10 +77,10 @@ fn bypass_is_unlabeled_and_uses_the_accent_bar() {
 
 #[test]
 fn alternate_modes_label_the_info_line_and_color_the_bar() {
-    let chrome = chrome(ComposerMode::Chat, PolicyMode::Plan);
+    let chrome = chrome(ComposerMode::Chat, PolicyMode::Default);
     let buffer = render(chrome, "hi", 40, None);
-    assert_eq!(lines(&buffer)[3], format!("{BAR} Plan  gpt-5.5"));
-    assert_eq!(buffer[(0, 0)].fg, chrome.theme.mode_plan);
+    assert_eq!(lines(&buffer)[3], format!("{BAR} Approve  gpt-5.5"));
+    assert_eq!(buffer[(0, 0)].fg, chrome.theme.mode_default);
 }
 
 #[test]
@@ -97,14 +97,14 @@ fn shell_input_is_labeled_shell() {
 #[test]
 fn mode_and_model_stay_visible_when_hints_do_not_fit() {
     let hints = ["left: 1 agent", "tab queue", "? shortcuts"].map(str::to_string);
-    let chrome = chrome(ComposerMode::Chat, PolicyMode::Plan);
+    let chrome = chrome(ComposerMode::Chat, PolicyMode::Default);
     let wide = lines(&render_with_hints(chrome, "", 70, None, &hints));
     assert_eq!(
         wide[3],
-        format!("{BAR} Plan  gpt-5.5  left: 1 agent  tab queue  ? shortcuts")
+        format!("{BAR} Approve  gpt-5.5  left: 1 agent  tab queue  ? shortcuts")
     );
-    let narrow = lines(&render_with_hints(chrome, "", 28, None, &hints));
-    assert_eq!(narrow[3], format!("{BAR} Plan  gpt-5.5  tab queue"));
+    let narrow = lines(&render_with_hints(chrome, "", 31, None, &hints));
+    assert_eq!(narrow[3], format!("{BAR} Approve  gpt-5.5  tab queue"));
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn composer_grows_with_content_up_to_the_limit() {
 
 #[test]
 fn renders_at_tiny_sizes_without_panicking() {
-    let chrome = chrome(ComposerMode::Chat, PolicyMode::Plan);
+    let chrome = chrome(ComposerMode::Chat, PolicyMode::Default);
     for (width, height) in [(1, 1), (2, 1), (3, 2), (12, 3), (200, 4)] {
         render(chrome, "a long prompt that wraps", width, Some(height));
     }

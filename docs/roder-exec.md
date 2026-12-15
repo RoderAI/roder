@@ -37,7 +37,7 @@ Supported options:
   does not enforce a git repository check in this path
 - `--ephemeral`: requests an ephemeral thread from the app-server
 - `--profile eval|non_interactive`: selects an existing runtime profile
-- `--mode bypass|accept_all|plan`: selects an existing policy mode
+- `--mode default|accept_all|bypass`: selects a policy mode
 - `--image FILE`: attaches a local image input
 - `--record-api-transcript FILE`: captures the app-server API transcript
   (header, requests, responses, notifications) as JSONL for debugging harness

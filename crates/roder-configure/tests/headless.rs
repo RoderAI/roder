@@ -73,7 +73,7 @@ version = "0.1.0"
 include_tui = true
 include_app_server = false
 include_cli = true
-extensions = ["jsonl-thread-store", "plan-mode", "notify-terminal"]
+extensions = ["jsonl-thread-store", "notify-terminal"]
 default_thread_store = "jsonl-thread-store"
 "#,
     );

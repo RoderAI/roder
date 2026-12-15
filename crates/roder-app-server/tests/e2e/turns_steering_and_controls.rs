@@ -30,7 +30,7 @@ async fn turn_start_selected_controls_override_defaults_for_next_turn() {
             "modelProvider": PROVIDER_MOCK,
             "model": "gpt-5.5",
             "reasoning": REASONING_HIGH,
-            "policyMode": "plan"
+            "policyMode": "bypass"
         })),
     )
     .await;
@@ -39,7 +39,13 @@ async fn turn_start_selected_controls_override_defaults_for_next_turn() {
     assert_eq!(request.model.provider, PROVIDER_MOCK);
     assert_eq!(request.model.model, "gpt-5.5");
     assert_eq!(request.reasoning.level.as_deref(), Some(REASONING_HIGH));
-    assert_eq!(runtime.status().await.policy_mode, PolicyMode::Plan);
+    assert_eq!(
+        runtime
+            .effective_policy_mode_for_thread(&started.thread.id)
+            .await,
+        PolicyMode::Bypass
+    );
+    assert_eq!(runtime.status().await.policy_mode, PolicyMode::Default);
 }
 
 #[tokio::test]

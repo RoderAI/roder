@@ -182,15 +182,15 @@ async fn thread_policy_mode_can_be_set_and_observed() {
         "thread/set_mode",
         ThreadSetModeParams {
             thread_id: None,
-            mode: PolicyMode::Plan,
+            mode: PolicyMode::Bypass,
             reason: Some("test".to_string()),
         },
     )
     .await;
-    assert_eq!(changed.mode, PolicyMode::Plan);
+    assert_eq!(changed.mode, PolicyMode::Bypass);
 
     let state: ThreadStateResult = request(&client, "thread/state", None).await;
-    assert_eq!(state.mode, PolicyMode::Plan);
+    assert_eq!(state.mode, PolicyMode::Bypass);
 
     let mut saw_mode_changed = false;
     for _ in 0..8 {
@@ -199,7 +199,7 @@ async fn thread_policy_mode_can_be_set_and_observed() {
             .unwrap()
             .unwrap();
         if let roder_api::events::RoderEvent::PolicyModeChanged(event) = envelope.event {
-            saw_mode_changed = event.new_mode == PolicyMode::Plan;
+            saw_mode_changed = event.new_mode == PolicyMode::Bypass;
             break;
         }
     }

@@ -2,7 +2,6 @@ export {
   RoderAgent,
   type ApprovalDecision,
   type ExternalToolResult,
-  type PlanExitDecision,
   type RoderAgentOptions,
   type RoderApprovals,
   type RoderExternalTool,

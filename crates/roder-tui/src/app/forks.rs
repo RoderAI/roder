@@ -74,6 +74,9 @@ where
         };
         match branch_thread(&self.client, params).await {
             Ok(branch) => {
+                if !self.prepare_thread_policy(&branch.thread.id).await {
+                    return;
+                }
                 let summary = format!(
                     "Branched into {} in the same workspace.",
                     truncate(&branch.thread.id, 12)

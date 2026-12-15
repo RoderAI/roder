@@ -99,7 +99,6 @@ pub(in crate::app) enum ProviderPopupScreen {
 #[derive(Debug, Clone)]
 pub(in crate::app) enum ProviderMenuItem {
     Section(String),
-    PlanModeToggle(bool),
     Models,
     Providers,
     AgentBackends,
@@ -155,9 +154,6 @@ impl ProviderMenuItem {
     pub(in crate::app) fn label(&self) -> String {
         match self {
             Self::Section(label) => label.clone(),
-            Self::PlanModeToggle(enabled) => {
-                format!("Plan mode: {}", if *enabled { "on" } else { "off" })
-            }
             Self::Models => "Models".to_string(),
             Self::Providers => "Providers".to_string(),
             Self::AgentBackends => "Agent backend".to_string(),

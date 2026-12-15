@@ -328,7 +328,7 @@ fn roadmap_slash_command_enters_mode_with_plan() {
 async fn provider_menu_roadmap_entry_enters_mode() {
     let mut app = test_app();
     app.show_provider_popup = true;
-    app.provider_menu_items = main_provider_menu_items(&[], false);
+    app.provider_menu_items = main_provider_menu_items();
     // Select the roadmap entry by value, not by hardcoded index: the
     // menu gains/reorders entries over time (e.g. the Settings entry)
     // and this test is about the roadmap action, not menu layout.

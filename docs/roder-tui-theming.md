@@ -204,7 +204,6 @@ Variables are the easiest way to retheme: every value below maps to a compiled-i
     --shell:              ansi(220);
     --error:              ansi(196);
     --border:             ansi(244);
-    --mode-plan:          ansi(75);
     --mode-default:       ansi(244);
     --mode-accept-all:  ansi(40);
     --mode-bypass:        ansi(196);
@@ -244,7 +243,7 @@ The set of recognized tokens is closed. Selectors that target unknown ids/classe
 
 ### Data attributes
 
-`[data-status="error|ok|pending"]`, `[data-tool="bash|file_edit|..."]`, `[data-mode="plan|default|accept_edits"]`, `[data-id="<segment-id>"]`.
+`[data-status="error|ok|pending"]`, `[data-tool="bash|file_edit|..."]`, `[data-mode="default|accept_all|bypass"]`, `[data-id="<segment-id>"]`.
 
 ### `display: none` today
 

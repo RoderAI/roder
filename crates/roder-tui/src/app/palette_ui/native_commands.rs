@@ -248,7 +248,6 @@ impl<C: AppClient> TuiApp<C> {
             NativeInput::ClosePicker => self.mention.popup = None,
             NativeInput::Models => self.open_native_model_picker("models"),
             NativeInput::Effort => self.open_native_model_picker("effort"),
-            NativeInput::Permissions => self.open_native_permissions(),
             NativeInput::Commands | NativeInput::Accounts => {
                 self.open_palette().await;
                 self.group_native_options();

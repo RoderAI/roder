@@ -1,5 +1,5 @@
 id = "minimal"
-description = "Small local Roder build with CLI, TUI, JSONL sessions, plan mode, and terminal notifications."
+description = "Small local Roder build with CLI, TUI, JSONL sessions, and terminal notifications."
 
 [distribution]
 name = "minimal-roder"
@@ -9,7 +9,6 @@ include_app_server = false
 include_cli = true
 extensions = [
   "jsonl-thread-store",
-  "plan-mode",
   "notify-terminal",
 ]
 default_thread_store = "jsonl-thread-store"

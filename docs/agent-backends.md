@@ -138,7 +138,7 @@ when to read it. Steering accepts text only and is unavailable while Claude
 is waiting for an approval or answer, or when its native composer has a draft.
 
 Roder maps `--yolo` to Claude Code's `bypassPermissions` mode. Use
-`--mode plan` for plan mode or `--mode accept_edits` for accepted edits.
+`--mode accept_all` for accepted edits.
 Claude owns its tools, login, and workspace configuration. Complete CLI
 sign-in separately when Claude has not authenticated on the host. Roder displays Claude's
 actual spinner wording and reports main-conversation input and output tokens
@@ -190,7 +190,7 @@ the app-server JSONL protocol over its private stdio stream. Codex must be
 installed and signed in. The existing Roder UI handles streamed messages,
 tool activity, command output, file edits, token usage, and approval dialogs. Roder's policy mode maps to
 Codex's approval and sandbox policy: Default uses on-request/workspace-write,
-AcceptAll uses never/workspace-write, Plan uses on-request/read-only, and
+AcceptAll uses never/workspace-write, and
 Bypass uses never/danger-full-access. Codex's own configuration still supplies
 other settings.
 
@@ -288,7 +288,7 @@ roder --backend antigravity --yolo
 ```
 
 When the thread starts in Roder's Bypass mode, its ACP process receives
-`--dangerously-skip-permissions`. Default, AcceptAll, and Plan launches do not
+`--dangerously-skip-permissions`. Default and AcceptAll launches do not
 receive that flag. A process launched with native permission bypass cannot
 later tighten its policy in place: start a new thread/session in the safer mode.
 Switching a normally launched session to Bypass uses Roder's host-side approval

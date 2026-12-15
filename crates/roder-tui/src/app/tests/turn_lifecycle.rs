@@ -413,6 +413,31 @@ async fn start_prepared_prompt_omits_model_fields_for_routeable_defaults() {
 }
 
 #[tokio::test]
+async fn flash_pins_thread_policy_and_blocks_permission_changes() {
+    let client = RecordingClient::new();
+    let server = Arc::new(AppServer::new(Arc::new(Runtime::fake().unwrap())));
+    let mut app = test_app_with_client(client.clone(), server);
+    app.flash = true;
+    app.policy_mode = PolicyMode::Bypass;
+    assert!(app.prepare_thread_policy("resumed").await);
+    app.cycle_policy_mode().await;
+    app.set_default_mode(PolicyMode::Default).await;
+    app.open_settings_submenu();
+    assert!(
+        !app.provider_menu_items
+            .iter()
+            .any(|item| matches!(item, ProviderMenuItem::DefaultMode(_)))
+    );
+    assert_eq!(app.policy_mode, PolicyMode::Bypass);
+    let requests = client.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "thread/set_mode");
+    let params = requests[0].params.as_ref().unwrap();
+    assert_eq!(params["threadId"], "resumed");
+    assert_eq!(params["mode"], "bypass");
+}
+
+#[tokio::test]
 async fn native_rendering_context_is_separate_from_user_input_and_scoped_to_roder() {
     for backend in [AgentBackendChoice::Roder, AgentBackendChoice::ClaudeCode] {
         let client = RecordingClient::new();
@@ -429,10 +454,19 @@ async fn native_rendering_context_is_separate_from_user_input_and_scoped_to_rode
         }
         let request = tokio::select! {
             result = app.run_native(&mut surface, TuiRunOptions::default()) => panic!("early exit: {result:?}"),
-            request = client.next_request() => request,
+            request = async {
+                let mode = client.next_request().await;
+                assert_eq!(mode.method, "thread/set_mode");
+                let params = mode.params.unwrap();
+                assert_eq!(params["threadId"], "thread-test");
+                assert_eq!(params["mode"], "bypass");
+                client.requests.lock().unwrap().remove(0);
+                client.next_request().await
+            } => request,
         };
         assert_eq!(request.method, "turn/start");
         let params = request.params.unwrap();
+        assert_eq!(params["policyMode"], "bypass");
         assert_eq!(params["input"][0]["text"], prompt);
         assert!(params.get("developerContext").is_none());
         assert_eq!(

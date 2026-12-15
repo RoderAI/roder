@@ -8,7 +8,7 @@ The configurator binary is `roder-configure`.
 
 What a Roder binary contains is decided at build time by Cargo features on `roder` (the CLI crate) and `roder-extension-host`. A feature that is off leaves its extension out of the build, so its tools, providers, and commands never appear.
 
-- `base` (the default) is what the released `roder` binary, npm package, and Homebrew formula ship: Anthropic, Amazon Bedrock, Claude Code, Gemini, xAI, OpenRouter, and roder.cloud, the Docker runner, and the cua desktop tools (enabled through `[cua] enabled = true`). Every build also includes OpenAI Responses and the Codex, Claude Code, and Pi agent backends, custom OpenAI-compatible providers, git, plan mode, the task ledger, verification, subagents, process tasks, process-hosted extensions, the local runner, MCP, the inference router, terminal and desktop notifications, GitHub review, fork rift, JSONL sessions, and web search through Tavily.
+- `base` (the default) is what the released `roder` binary, npm package, and Homebrew formula ship: Anthropic, Amazon Bedrock, Claude Code, Gemini, xAI, OpenRouter, and roder.cloud, the Docker runner, and the cua desktop tools (enabled through `[cua] enabled = true`). Every build also includes OpenAI Responses and the Codex, Claude Code, and Pi agent backends, custom OpenAI-compatible providers, git, the task ledger, verification, subagents, process tasks, process-hosted extensions, the local runner, MCP, the inference router, terminal and desktop notifications, GitHub review, fork rift, JSONL sessions, and web search through Tavily.
 - The base CLI also enables `images` (OpenAI and Google). Custom builds without
   `base` can enable `images` separately. Generation requires a requested or
   configured provider; see [image configuration](roder-image-generation-providers.md).
@@ -39,11 +39,11 @@ Generated distribution crates depend on `roder` with `default-features = false` 
 
 ## Built-In Profiles
 
-- `minimal`: CLI/TUI with JSONL thread storage, plan mode, and terminal notifications.
-- `openai-only`: OpenAI Responses, JSONL thread storage, plan mode, terminal notifications, CLI, TUI, and app server.
-- `anthropic-only`: Anthropic Messages, JSONL thread storage, plan mode, terminal notifications, CLI, TUI, and app server.
-- `research-headless`: no TUI; app server, OpenAI Responses, memory, subagents, process tasks, plan mode, and terminal notifications.
-- `remote-app-server`: no TUI; app server, OpenAI Responses, JSONL sessions, process tasks, plan mode, and subagents for sandbox-hosted Roder nodes.
+- `minimal`: CLI/TUI with JSONL thread storage and terminal notifications.
+- `openai-only`: OpenAI Responses, JSONL thread storage, terminal notifications, CLI, TUI, and app server.
+- `anthropic-only`: Anthropic Messages, JSONL thread storage, terminal notifications, CLI, TUI, and app server.
+- `research-headless`: no TUI; app server, OpenAI Responses, memory, subagents, process tasks, and terminal notifications.
+- `remote-app-server`: no TUI; app server, OpenAI Responses, JSONL sessions, process tasks, and subagents for sandbox-hosted Roder nodes.
 - `tavily`: OpenAI Responses plus the web-search router and Tavily-backed search enabled through `TAVILY_API_KEY`.
 - `full`: all first-party extension metadata currently declared in the workspace, including the Webwright browser-agent extension documented in `docs/roder-webwright-browser-agent.md`.
 
@@ -104,7 +104,6 @@ include_cli = true
 extensions = [
   "openai-responses",
   "jsonl-thread-store",
-  "plan-mode",
   "notify-terminal",
 ]
 default_provider = "openai-responses"
@@ -198,7 +197,6 @@ include_cli = true
 extensions = [
   "openai-responses",
   "jsonl-thread-store",
-  "plan-mode",
   "notify-terminal",
 ]
 default_provider = "openai-responses"

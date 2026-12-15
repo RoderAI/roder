@@ -73,8 +73,6 @@ for line in sys.stdin:
             update({"sessionUpdate": "agent_message_chunk",
                     "content": {"type": "text", "text": "previous answer"}})
         modes = [{"id": "default", "name": "Default"}]
-        if scenario == "supports-plan":
-            modes.append({"id": "plan", "name": "Plan"})
         result(request_id, {"sessionId": session_id, "configOptions": config,
                            "modes": {"currentModeId": "default", "availableModes": modes}})
     elif method == "session/set_mode":

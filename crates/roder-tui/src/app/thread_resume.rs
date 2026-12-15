@@ -40,6 +40,9 @@ where
         match read_thread(&self.client, &thread_id).await {
             Ok(read) => match read.thread {
                 Some(thread) => {
+                    if !self.prepare_thread_policy(&thread.id).await {
+                        return;
+                    }
                     self.apply_resumed_thread(thread, read.lifecycle, read.before);
                     if let Ok(result) =
                         super::goals::thread_goal_get(&self.client, &self.thread_id).await
@@ -78,7 +81,6 @@ where
             self.voice.cancel();
             self.confirm_dialog = None;
             self.user_input_dialog = None;
-            self.pending_plan_exit = None;
             self.current_goal = None;
             self.plan_panel = Default::default();
             self.desktop_queue = Default::default();

@@ -260,7 +260,7 @@ impl CuaTransport for LocalDesktop {
 /// that use it run one at a time, as two agents on one real desktop would.
 static LOCAL_DESKTOP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-async fn exercise(mode: PolicyMode, refuse_click: bool, backend: CuaBackend) {
+async fn exercise(refuse_click: bool, backend: CuaBackend) {
     let _local_desktop = match backend {
         CuaBackend::LocalMacos => Some(LOCAL_DESKTOP.lock().await),
         CuaBackend::Runner => None,
@@ -294,7 +294,7 @@ async fn exercise(mode: PolicyMode, refuse_click: bool, backend: CuaBackend) {
             builder.build().unwrap(),
             roder_core::RuntimeConfig {
                 default_provider: "mock".into(),
-                policy_mode: mode,
+                policy_mode: PolicyMode::Default,
                 tool_allowlist: vec![
                     "cua_get_window_state".into(),
                     "cua_click".into(),
@@ -389,69 +389,47 @@ async fn exercise(mode: PolicyMode, refuse_click: bool, backend: CuaBackend) {
         .map(|u| u["toolCallId"].as_str().unwrap())
         .collect::<std::collections::HashSet<_>>()
         .len();
-    if mode == PolicyMode::Plan {
-        assert_eq!(*peer.permission_requests.lock().await, 0);
-        assert_eq!(desktop.commands.lock().await.len(), 1);
-        assert_eq!(images, 1);
-        for index in [1, 2] {
-            assert!(
-                updates
-                    .iter()
-                    .any(|u| u["toolCallId"] == format!("cua-call-{index}")
-                        && u["status"] == "failed")
-            );
-        }
-    } else {
-        assert_eq!(*peer.permission_requests.lock().await, 2);
-        assert_eq!(desktop.commands.lock().await.len(), 5);
-        assert_eq!(images, 3);
-        if refuse_click {
-            assert!(updates.iter().any(|u| u["toolCallId"] == "cua-call-1"
-                && u["status"] == "failed"
-                && u["content"].as_array().is_some_and(|parts| {
-                    parts.iter().any(|part| part["content"]["type"] == "image")
-                })));
-            assert_eq!(
-                desktop
-                    .commands
-                    .lock()
-                    .await
-                    .iter()
-                    .filter(|command| command.args[0] == "click")
-                    .count(),
-                1
-            );
-        }
-        assert!(
-            updates
+    assert_eq!(*peer.permission_requests.lock().await, 2);
+    assert_eq!(desktop.commands.lock().await.len(), 5);
+    assert_eq!(images, 3);
+    if refuse_click {
+        assert!(updates.iter().any(|u| u["toolCallId"] == "cua-call-1"
+            && u["status"] == "failed"
+            && u["content"].as_array().is_some_and(|parts| {
+                parts.iter().any(|part| part["content"]["type"] == "image")
+            })));
+        assert_eq!(
+            desktop
+                .commands
+                .lock()
+                .await
                 .iter()
-                .any(|u| u["toolCallId"] == "cua-call-1" && u["kind"] == "execute")
+                .filter(|command| command.args[0] == "click")
+                .count(),
+            1
         );
     }
+    assert!(
+        updates
+            .iter()
+            .any(|u| u["toolCallId"] == "cua-call-1" && u["kind"] == "execute")
+    );
 }
 #[tokio::test]
 async fn cua_approval_images_and_runner_binding_through_public_acp() {
-    exercise(PolicyMode::Default, false, CuaBackend::Runner).await;
-}
-#[tokio::test]
-async fn cua_plan_observes_but_refuses_input_through_public_acp() {
-    exercise(PolicyMode::Plan, false, CuaBackend::Runner).await;
+    exercise(false, CuaBackend::Runner).await;
 }
 
 #[tokio::test]
 async fn cua_refusal_keeps_failed_status_and_partial_state_image_through_acp() {
-    exercise(PolicyMode::Default, true, CuaBackend::Runner).await;
+    exercise(true, CuaBackend::Runner).await;
 }
 
 #[tokio::test]
 async fn cua_local_approval_and_images_through_public_acp() {
-    exercise(PolicyMode::Default, false, CuaBackend::LocalMacos).await;
-}
-#[tokio::test]
-async fn cua_local_plan_refuses_input_through_public_acp() {
-    exercise(PolicyMode::Plan, false, CuaBackend::LocalMacos).await;
+    exercise(false, CuaBackend::LocalMacos).await;
 }
 #[tokio::test]
 async fn cua_local_refusal_preserves_partial_state_through_public_acp() {
-    exercise(PolicyMode::Default, true, CuaBackend::LocalMacos).await;
+    exercise(true, CuaBackend::LocalMacos).await;
 }

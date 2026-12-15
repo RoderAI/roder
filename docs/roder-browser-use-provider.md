@@ -182,11 +182,11 @@ reported after loading and stops subsequent input. Both settings are optional.
 
 ## Policy
 
-| Class | Default mode | Accept-all | Plan mode | Bypass |
-| --- | --- | --- | --- | --- |
-| read, navigate, manage | allowed | allowed | allowed | allowed |
-| act (click, type) | asks | allowed | denied | allowed |
-| agent | asks | asks | denied | allowed |
+| Class | Default mode | Accept-all | Bypass |
+| --- | --- | --- | --- |
+| read, navigate, manage | allowed | allowed | allowed |
+| act (click, type) | asks | allowed | allowed |
+| agent | asks | asks | allowed |
 
 The approval prompt for a click names the element; for typing it gives the
 number of characters, not the text. The prompt for `browser_use_agent` shows

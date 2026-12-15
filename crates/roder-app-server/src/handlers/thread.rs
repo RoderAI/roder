@@ -57,9 +57,6 @@ pub(crate) fn register(router: &mut RpcRouter) {
         .typed("thread/set_ultra_mode", |s, p| {
             Box::pin(s.handle_thread_set_ultra_mode(p))
         })
-        .typed("thread/exit_plan", |s, p| {
-            Box::pin(s.handle_thread_exit_plan(p))
-        })
         .typed("thread/resolve_approval", |s, p| {
             Box::pin(s.handle_thread_resolve_approval(p))
         })
@@ -410,29 +407,6 @@ impl AppServer {
         Ok(serde_json::to_value(ThreadSetUltraModeResult {
             enabled,
             thread_id: params.thread_id,
-        })
-        .unwrap())
-    }
-
-    async fn handle_thread_exit_plan(
-        &self,
-        params: ThreadExitPlanParams,
-    ) -> Result<serde_json::Value, JsonRpcError> {
-        let resolved = self
-            .runtime
-            .resolve_pending_plan_exit(&params.request_id, params.approved)
-            .await
-            .map_err(internal_error)?;
-        let mode = if let Some(pending) = &resolved {
-            self.runtime
-                .effective_policy_mode_for_thread(&pending.thread_id)
-                .await
-        } else {
-            self.runtime.status().await.policy_mode
-        };
-        Ok(serde_json::to_value(ThreadExitPlanResult {
-            resolved: resolved.is_some(),
-            mode,
         })
         .unwrap())
     }

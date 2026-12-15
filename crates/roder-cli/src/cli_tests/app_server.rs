@@ -99,7 +99,7 @@ fn app_server_automations_parse_scheduler_flags() {
         "--automation-store".to_string(),
         "/tmp/automations.sqlite3".to_string(),
         "--mode".to_string(),
-        "plan".to_string(),
+        "default".to_string(),
     ])
     .unwrap();
 
@@ -113,7 +113,7 @@ fn app_server_automations_parse_scheduler_flags() {
         options.automation_store,
         Some(PathBuf::from("/tmp/automations.sqlite3"))
     );
-    assert_eq!(options.cli_options.policy_mode, Some(PolicyMode::Plan));
+    assert_eq!(options.cli_options.policy_mode, Some(PolicyMode::Default));
 }
 
 #[test]

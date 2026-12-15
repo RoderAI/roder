@@ -83,8 +83,8 @@ Builtin local tools use global path scope by default, allowing edits outside
 the workspace. Explicit workspace-only tool configuration, policy denials,
 tool allowlists, and remote runner boundaries still apply. Full Access is
 execution permission; it does not authorize unrelated tasks or messages to
-other people. Starting or resuming a goal never changes permissions. Default,
-Accept All, and Plan retain their existing approval and write restrictions.
+other people. Starting or resuming a goal never changes permissions. Default
+and Accept All retain their existing approval and write restrictions.
 
 Switching to bypass resolves eligible pending approvals, including a request
 registered concurrently with the mode change. The runtime rechecks extension

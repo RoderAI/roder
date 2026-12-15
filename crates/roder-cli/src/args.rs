@@ -402,10 +402,9 @@ pub(crate) fn parse_policy_mode(mode: &str) -> anyhow::Result<PolicyMode> {
     match mode.trim() {
         "default" => Ok(PolicyMode::Default),
         "accept_all" | "accept-all" | "accept_edits" | "accept-edits" => Ok(PolicyMode::AcceptAll),
-        "plan" => Ok(PolicyMode::Plan),
         "bypass" | "yolo" => Ok(PolicyMode::Bypass),
         other => anyhow::bail!(
-            "unsupported policy mode {other:?}; expected default, accept_all, plan, or bypass"
+            "unsupported policy mode {other:?}; expected default, accept_all, or bypass"
         ),
     }
 }

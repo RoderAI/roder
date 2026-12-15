@@ -135,14 +135,9 @@ pub(in crate::app) fn provider_choice_from_descriptor(
     }
 }
 
-pub(in crate::app) fn main_provider_menu_items(
-    providers: &[ProviderChoice],
-    plan_mode_enabled: bool,
-) -> Vec<ProviderMenuItem> {
-    let _provider_count = providers.len();
+pub(in crate::app) fn main_provider_menu_items() -> Vec<ProviderMenuItem> {
     vec![
         ProviderMenuItem::Models,
-        ProviderMenuItem::PlanModeToggle(plan_mode_enabled),
         ProviderMenuItem::AgentBackends,
         ProviderMenuItem::Providers,
         ProviderMenuItem::Settings,
@@ -250,7 +245,6 @@ pub(in crate::app) fn settings_menu_items(
     [
         PolicyMode::Default,
         PolicyMode::AcceptAll,
-        PolicyMode::Plan,
         PolicyMode::Bypass,
     ]
     .into_iter()

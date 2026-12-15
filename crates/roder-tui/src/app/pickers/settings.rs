@@ -175,6 +175,9 @@ where
     }
 
     pub(in crate::app) async fn set_default_mode(&mut self, mode: PolicyMode) {
+        if self.flash {
+            return;
+        }
         let res = self
             .client
             .send_request(JsonRpcRequest {

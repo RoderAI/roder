@@ -189,27 +189,3 @@ pub struct AutomationRunSkippedNotification {
     pub run: AutomationRunSummary,
     pub reason: String,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanExitRequestedNotification {
-    pub thread_id: ThreadId,
-    pub turn_id: TurnId,
-    pub request_id: String,
-    pub target_mode: roder_api::policy_mode::PolicyMode,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan_summary: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub next_steps: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanExitResolvedNotification {
-    pub thread_id: ThreadId,
-    pub turn_id: TurnId,
-    pub request_id: String,
-    pub approved: bool,
-    pub target_mode: roder_api::policy_mode::PolicyMode,
-    pub resolved_mode: roder_api::policy_mode::PolicyMode,
-}

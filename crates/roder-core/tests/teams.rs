@@ -339,18 +339,18 @@ async fn team_policy_mode_changes_only_selected_member() {
         .unwrap();
 
     runtime
-        .set_team_member_policy_mode(&team.id, &team.members[1].id, PolicyMode::Plan)
+        .set_team_member_policy_mode(&team.id, &team.members[1].id, PolicyMode::AcceptAll)
         .await
         .unwrap();
 
     let updated = runtime.read_team(&team.id).await.unwrap();
-    assert_eq!(updated.members[1].policy_mode, PolicyMode::Plan);
+    assert_eq!(updated.members[1].policy_mode, PolicyMode::AcceptAll);
     assert_eq!(updated.members[2].policy_mode, PolicyMode::Default);
     assert_eq!(
         runtime
             .effective_policy_mode_for_thread(&updated.members[1].thread_id)
             .await,
-        PolicyMode::Plan
+        PolicyMode::AcceptAll
     );
     assert_eq!(
         runtime
@@ -358,6 +358,14 @@ async fn team_policy_mode_changes_only_selected_member() {
             .await,
         PolicyMode::Default
     );
+
+    runtime
+        .set_thread_policy_mode(&updated.members[1].thread_id, PolicyMode::Bypass)
+        .await
+        .unwrap();
+    let updated = runtime.read_team(&team.id).await.unwrap();
+    assert_eq!(updated.members[1].policy_mode, PolicyMode::Bypass);
+    assert_eq!(updated.members[2].policy_mode, PolicyMode::Default);
 }
 
 #[tokio::test]

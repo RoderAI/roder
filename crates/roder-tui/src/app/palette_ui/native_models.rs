@@ -67,13 +67,6 @@ impl<C: AppClient> TuiApp<C> {
         self.palette_state.select(None);
     }
 
-    pub(super) fn open_native_permissions(&mut self) {
-        self.start_picker("modes");
-        self.palette_entries = mode_source(self.policy_mode).entries();
-        self.group_native_options();
-        self.focus_current_option();
-    }
-
     pub(super) fn invalidate_model_catalog(&mut self) {
         self.native_models.catalog = None;
         if let Some(task) = self.native_models.request.take() {
@@ -180,15 +173,6 @@ impl<C: AppClient> TuiApp<C> {
                             .extend(option.reasoning_options.iter().map(|r| r.effort.clone()));
                     }
                 }
-                PaletteAction::SetPolicyMode(mode) => {
-                    entry.source_label = "Permissions".to_string();
-                    entry.item.title = pretty_policy_mode_label(*mode).to_string();
-                    entry.item.keywords.push("permissions".to_owned());
-                    if *mode == PolicyMode::Bypass {
-                        entry.item.subtitle =
-                            Some("Skip checks and approval prompts for tools".into());
-                    }
-                }
                 _ => {}
             }
             true
@@ -197,7 +181,6 @@ impl<C: AppClient> TuiApp<C> {
 
     pub(in crate::app) fn native_entry_active(&self, action: &PaletteAction) -> bool {
         match action {
-            PaletteAction::SetPolicyMode(mode) => *mode == self.policy_mode,
             PaletteAction::SelectModelRoute(id) => self
                 .native_models
                 .route
@@ -316,24 +299,6 @@ mod selection_tests;
 mod tests {
     use super::*;
     use crate::app::tests::{test_app, test_provider_option, test_thread_with_items};
-
-    #[tokio::test]
-    async fn native_permissions_show_the_current_mode_separately_from_focus() {
-        let mut app = test_app();
-        app.policy_mode = PolicyMode::Plan;
-        app.open_native_permissions();
-        let picker = app.native_view_state().palette.unwrap();
-        assert_eq!(picker.picker, Some("modes"));
-        assert_eq!(picker.entries.len(), 4);
-        assert_eq!(picker.entries[picker.selected].1.title, "Plan");
-        assert_eq!(picker.checked, vec![picker.selected]);
-        app.move_palette_selection(1);
-        let moved = app.native_view_state().palette.unwrap();
-        assert_ne!(moved.selected, picker.selected);
-        assert_eq!(moved.checked, picker.checked);
-        app.close_palette();
-        assert_eq!(app.policy_mode, PolicyMode::Plan);
-    }
 
     #[tokio::test]
     async fn native_effort_preview_preserves_order_and_cancel_restores_the_current_model() {

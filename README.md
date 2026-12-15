@@ -6,6 +6,8 @@ Roder is in alpha. The protocol and extension APIs can change between releases.
 
 [Roder Flash](crates/roder-gpui/README.md) is the native GPUI workspace. Run `roder flash` in your project with Roder Flash.app or `roder-flash` installed. Its app-server keeps running when you close the window.
 
+Flash always runs in **Bypass** mode. Tools can edit files and run commands without asking for approval. Use the CLI in `default` mode if you want approval prompts.
+
 ## Quick start
 
 [Choose Roder CLI, Flash, or both](https://dl.roder.sh/) on Apple Silicon Macs and Linux.
@@ -55,7 +57,7 @@ Try asking *“Where does this project handle configuration? Show me the entry p
 
 Press **Ctrl+P** to change models, select a runner, or resume a thread. **Ctrl+K** opens the command palette. [Terminal shortcuts](docs/roder-tui-keymap.md)
 
-![Roder’s terminal menu with Models selected and options for plan mode, runners, and saved threads](docs/images/roder-terminal.png)
+![Roder’s terminal menu with Models selected and options for runners and saved threads](docs/images/roder-terminal.png)
 
 ## Capabilities
 

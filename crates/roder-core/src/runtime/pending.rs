@@ -26,84 +26,6 @@ impl Runtime {
         (approvals, questions)
     }
 
-    pub async fn pending_plan_exit(&self) -> Option<PendingPlanExit> {
-        let mut pending = self.pending_plan_exit.write().await;
-        let current = pending.clone()?;
-        if !current.is_expired(OffsetDateTime::now_utc()) {
-            return Some(current);
-        }
-        *pending = None;
-        drop(pending);
-        let mode = self
-            .effective_policy_mode_for_thread(&current.thread_id)
-            .await;
-        self.emit_plan_exit_resolved(&current, false, mode).await;
-        None
-    }
-
-    pub async fn record_pending_plan_exit(&self, pending: PendingPlanExit) {
-        *self.pending_plan_exit.write().await = Some(pending.clone());
-        self.emit(RoderEvent::PolicyExitPlanRequested(
-            PolicyExitPlanRequested {
-                thread_id: pending.thread_id,
-                turn_id: pending.turn_id,
-                request_id: pending.request_id,
-                target_mode: pending.target_mode,
-                plan_summary: pending.plan_summary,
-                next_steps: pending.next_steps,
-                timestamp: OffsetDateTime::now_utc(),
-            },
-        ))
-        .await;
-    }
-
-    pub async fn resolve_pending_plan_exit(
-        &self,
-        request_id: &str,
-        approved: bool,
-    ) -> anyhow::Result<Option<PendingPlanExit>> {
-        let mut pending = self.pending_plan_exit.write().await;
-        let Some(current) = pending.clone() else {
-            return Ok(None);
-        };
-        if current.request_id != request_id {
-            anyhow::bail!("pending plan exit request {request_id:?} was not found");
-        }
-        *pending = None;
-        drop(pending);
-
-        let approved = approved && !current.is_expired(OffsetDateTime::now_utc());
-        let resolved_mode = if approved {
-            let previous_mode = self
-                .effective_policy_mode_for_thread(&current.thread_id)
-                .await;
-            if self.thread_policy_mode(&current.thread_id).await?.is_some() {
-                self.set_thread_policy_mode(&current.thread_id, current.target_mode)
-                    .await?;
-            } else {
-                self.config.write().await.policy_mode = current.target_mode;
-                self.emit(RoderEvent::PolicyModeChanged(PolicyModeChanged {
-                    thread_id: current.thread_id.clone(),
-                    turn_id: Some(current.turn_id.clone()),
-                    previous_mode,
-                    new_mode: current.target_mode,
-                    reason: Some("approved plan exit".to_string()),
-                    timestamp: OffsetDateTime::now_utc(),
-                }))
-                .await;
-                self.auto_resolve_pending_tool_approvals().await;
-            }
-            self.effective_policy_mode_for_thread(&current.thread_id)
-                .await
-        } else {
-            self.effective_policy_mode_for_thread(&current.thread_id)
-                .await
-        };
-        self.emit_plan_exit_resolved(&current, approved, resolved_mode)
-            .await;
-        Ok(Some(current))
-    }
-
     pub async fn resolve_tool_approval(
         &self,
         approval_id: &str,
@@ -210,23 +132,5 @@ impl Runtime {
         .await;
         let _ = pending.tx.send(answers);
         Ok(true)
-    }
-
-    pub(super) async fn emit_plan_exit_resolved(
-        &self,
-        current: &PendingPlanExit,
-        approved: bool,
-        resolved_mode: PolicyMode,
-    ) {
-        self.emit(RoderEvent::PolicyExitPlanResolved(PolicyExitPlanResolved {
-            thread_id: current.thread_id.clone(),
-            turn_id: current.turn_id.clone(),
-            request_id: current.request_id.clone(),
-            approved,
-            target_mode: current.target_mode,
-            resolved_mode,
-            timestamp: OffsetDateTime::now_utc(),
-        }))
-        .await;
     }
 }

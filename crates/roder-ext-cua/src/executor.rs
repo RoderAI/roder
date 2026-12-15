@@ -5,7 +5,6 @@ use crate::{
     LocalMacosTransport, RunnerCuaTransport,
 };
 use async_trait::async_trait;
-use roder_api::policy_mode::PolicyMode;
 use roder_api::tools::{
     ToolCall, ToolContributor, ToolExecutionContext, ToolExecutor, ToolRegistry, ToolResult,
     ToolSpec,
@@ -112,10 +111,6 @@ impl CuaTool {
             "Cua tool context does not match the call"
         );
         let mut arguments = crate::specs::arguments(self.name, &call.arguments)?;
-        anyhow::ensure!(
-            !(is_input(self.name) && ctx.effective_mode == PolicyMode::Plan),
-            "desktop input is disabled in Plan mode"
-        );
         if self.name == "type_text" && self.shared.config.backend == CuaBackend::Runner {
             anyhow::ensure!(
                 arguments["text"].as_str().unwrap().is_ascii(),

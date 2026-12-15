@@ -186,7 +186,7 @@ where
     pub(in crate::app) startup_warnings: Vec<String>,
     pub(in crate::app) workflows: workflows::WorkflowUiState,
     pub(in crate::app) policy_mode: PolicyMode,
-    pub(in crate::app) pending_plan_exit: Option<PendingPlanExitDescriptor>,
+    pub(in crate::app) flash: bool,
     pub(in crate::app) current_goal: Option<ThreadGoal>,
     pub(in crate::app) compaction_active: bool,
     /// Wall-clock start of the active compaction pass (provider or local).

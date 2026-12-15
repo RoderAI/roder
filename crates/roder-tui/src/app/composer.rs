@@ -32,7 +32,7 @@ impl ComposerMode {
     }
 }
 
-/// Policy + agent mode label ("Plan - Swarm"). Empty in Bypass, the default
+/// Policy + agent mode label ("Approve - Swarm"). Empty in Bypass, the default
 /// mode, unless an agent mode is active.
 pub(super) fn composer_mode_label(policy_mode: PolicyMode, agent_mode: Option<&str>) -> String {
     let policy_label = match policy_mode {
@@ -240,7 +240,6 @@ mod tests {
     #[test]
     fn alternate_modes_are_labeled() {
         assert_eq!(composer_mode_label(PolicyMode::Default, None), "Approve");
-        assert_eq!(composer_mode_label(PolicyMode::Plan, None), "Plan");
         assert_eq!(
             composer_mode_label(PolicyMode::AcceptAll, None),
             "Accept All"
@@ -250,8 +249,8 @@ mod tests {
     #[test]
     fn active_agent_mode_appends_to_policy_label() {
         assert_eq!(
-            composer_mode_label(PolicyMode::Plan, Some("Swarm")),
-            "Plan - Swarm"
+            composer_mode_label(PolicyMode::Default, Some("Swarm")),
+            "Approve - Swarm"
         );
         // In Bypass the agent mode surfaces by itself.
         assert_eq!(

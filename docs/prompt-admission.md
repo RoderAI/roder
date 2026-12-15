@@ -10,8 +10,7 @@ Queued follow-ups wait while:
 - a turn is active;
 - a start or steer request is awaiting a response;
 - a successful start receipt is awaiting its lifecycle event;
-- a provider/model/settings selection, approval, or user-input dialog is open;
-- a plan-exit decision is pending; or
+- a provider/model/settings selection, approval, or user-input dialog is open; or
 - source-copy mode is open.
 
 Closing a selection or copy mode releases its hold. Dispatch is centralized in

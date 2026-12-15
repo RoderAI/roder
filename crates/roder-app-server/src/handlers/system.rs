@@ -373,7 +373,6 @@ fn policy_mode_config_value(mode: roder_api::policy_mode::PolicyMode) -> &'stati
     match mode {
         roder_api::policy_mode::PolicyMode::Default => "default",
         roder_api::policy_mode::PolicyMode::AcceptAll => "accept_edits",
-        roder_api::policy_mode::PolicyMode::Plan => "plan",
         roder_api::policy_mode::PolicyMode::Bypass => "bypass",
     }
 }

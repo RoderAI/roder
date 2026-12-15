@@ -25,13 +25,12 @@ authentication is still required, and image support depends on the selected
 provider and model.
 
 ```json
-{"jsonrpc":"2.0","id":4,"method":"session/set_mode","params":{"sessionId":"thread-123","modeId":"plan"}}
+{"jsonrpc":"2.0","id":4,"method":"session/set_mode","params":{"sessionId":"thread-123","modeId":"default"}}
 ```
 
-Mode IDs are `default`, `accept_all`, `plan` and `bypass`. They follow Roder's
+Mode IDs are `default`, `accept_all`, and `bypass`. They follow Roder's
 [permission policies](app-server/api.md#threadset_mode). `accept_all` approves
-built-in coding tools; injected MCP calls still ask for permission. `plan`
-rejects all injected MCP calls because their side effects are unknown. `bypass`
+built-in coding tools; injected MCP calls still ask for permission. `bypass`
 executes them without an ACP permission request. Stdio server startup itself is
 authorized by the client's supplied MCP configuration and occurs during setup.
 

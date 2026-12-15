@@ -12,7 +12,7 @@ use super::{
     TimelineFocus, TuiApp, composer_text, format_working_elapsed, goals, padded_spinner_frame,
     plural_s, queue_status,
     shortcuts::{self, ComposerShortcutContext},
-    truncate, working_status_label, working_status_spans,
+    working_status_label, working_status_spans,
 };
 
 impl<C: AppClient> TuiApp<C> {
@@ -57,17 +57,6 @@ impl<C: AppClient> TuiApp<C> {
         if let Some(status) = self.backend_queue_label() {
             context.push_str("  ");
             context.push_str(&status);
-        }
-        if let Some(pending) = &self.pending_plan_exit {
-            let summary = pending
-                .plan_summary
-                .as_deref()
-                .or_else(|| pending.next_steps.first().map(String::as_str))
-                .unwrap_or("plan exit");
-            context.push_str(&format!(
-                "  exit plan? y approve / n reject: {}",
-                truncate(summary, 36)
-            ));
         }
         if let Some(hint) = self
             .voice

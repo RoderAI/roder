@@ -281,8 +281,8 @@ fn browser_use_flag_enables_the_provider_over_config() {
 
 #[test]
 fn parses_policy_mode_cli_flags() {
-    let options = parse_cli_options(&["--mode".to_string(), "plan".to_string()]).unwrap();
-    assert_eq!(options.policy_mode, Some(PolicyMode::Plan));
+    assert!(parse_cli_options(&["--mode".to_string(), "plan".to_string()]).is_err());
+    assert!(parse_cli_options(&["--mode=plan".to_string()]).is_err());
 
     let options = parse_cli_options(&["--mode=accept-all".to_string()]).unwrap();
     assert_eq!(options.policy_mode, Some(PolicyMode::AcceptAll));
@@ -365,13 +365,13 @@ fn parses_resume_menu_cli_command() {
 #[test]
 fn parses_resume_thread_cli_command() {
     let options = parse_cli_options(&[
-        "--mode=plan".to_string(),
+        "--mode=default".to_string(),
         "resume".to_string(),
         "abc".to_string(),
     ])
     .unwrap();
 
-    assert_eq!(options.policy_mode, Some(PolicyMode::Plan));
+    assert_eq!(options.policy_mode, Some(PolicyMode::Default));
     assert_eq!(options.startup, TuiStartup::ResumeThread("abc".to_string()));
 }
 

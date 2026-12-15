@@ -62,7 +62,7 @@ async fn discovers_models_and_streams_through_retries() {
     let mut session = backend.connect(start).await.unwrap();
     assert_eq!(session.thread_id(), "pi-test");
     assert_eq!(session.model(), "example/org/alternate");
-    for mode in [None, Some(PolicyMode::Plan), Some(PolicyMode::AcceptAll)] {
+    for mode in [None, Some(PolicyMode::Default), Some(PolicyMode::AcceptAll)] {
         let error = session
             .send("never forwarded".into(), mode, None, None)
             .await

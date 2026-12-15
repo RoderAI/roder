@@ -80,8 +80,8 @@ pub fn fake_status_line<'a>() -> StyledNode<'a> {
                 .class("segment")
                 .class("segment-mode")
                 .data("data-id", "mode")
-                .data("data-mode", "plan")
-                .child(StyledNode::text("mode:plan")),
+                .data("data-mode", "default")
+                .child(StyledNode::text("mode:default")),
         )
         .child(
             StyledNode::container()

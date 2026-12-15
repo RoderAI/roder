@@ -59,9 +59,6 @@ impl Runtime {
             profile.as_ref(),
         );
         let mode = self.effective_policy_mode_for_thread(thread_id).await;
-        if mode == PolicyMode::Plan {
-            instructions = apply_plan_mode(instructions);
-        }
         instructions = self
             .goals
             .apply_goal_instructions(thread_id, instructions, mode)

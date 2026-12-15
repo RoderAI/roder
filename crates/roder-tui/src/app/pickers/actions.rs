@@ -60,15 +60,6 @@ where
         };
 
         match item {
-            ProviderMenuItem::PlanModeToggle(enabled) => {
-                self.toggle_plan_mode(!enabled, "provider menu plan toggle")
-                    .await;
-                self.provider_menu_items = main_provider_menu_items(
-                    &self.provider_choices,
-                    self.policy_mode == PolicyMode::Plan,
-                );
-                self.clamp_provider_menu_selection();
-            }
             ProviderMenuItem::Models => {
                 self.open_models_submenu();
             }

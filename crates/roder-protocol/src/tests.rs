@@ -16,7 +16,7 @@ fn protocol_turn_start_params_accept_input_shape_and_controls() {
         "modelProvider": "mock",
         "model": "gpt-5.5",
         "reasoning": "high",
-        "policyMode": "plan"
+        "policyMode": "bypass"
     }))
     .unwrap();
 
@@ -32,7 +32,7 @@ fn protocol_turn_start_params_accept_input_shape_and_controls() {
     assert_eq!(params.model_provider.as_deref(), Some("mock"));
     assert_eq!(params.model.as_deref(), Some("gpt-5.5"));
     assert_eq!(params.reasoning.as_deref(), Some("high"));
-    assert_eq!(params.policy_mode, Some(PolicyMode::Plan));
+    assert_eq!(params.policy_mode, Some(PolicyMode::Bypass));
 
     let ledger: TurnStartParams = serde_json::from_value(serde_json::json!({
         "threadId": "thread-1",
@@ -311,12 +311,12 @@ fn automations_protocol_structs_deserialize_tagged_policies() {
         "prompt": "summarize status",
         "modelProvider": "codex",
         "model": "gpt-5.5",
-        "policyMode": "plan",
+        "policyMode": "accept_all",
         "catchUp": { "runLatestOnly": null },
         "concurrency": "forbid"
     }))
     .unwrap();
-    assert_eq!(create.policy_mode, Some(PolicyMode::Plan));
+    assert_eq!(create.policy_mode, Some(PolicyMode::AcceptAll));
     assert_eq!(create.catch_up, CatchUpPolicy::RunLatestOnly);
 
     let update = AutomationsUpdateParams {

@@ -176,7 +176,7 @@ where
         {
             sources.push(file_source(&root));
         }
-        if self.palette_source_enabled("modes") {
+        if !self.flash && self.palette_source_enabled("modes") {
             sources.push(mode_source(self.policy_mode));
         }
         if self.palette_source_enabled("settings")

@@ -19,7 +19,7 @@ model cannot select backends, sockets, programs or sessions.
 
 Only atomic input operations are exposed. Stale/foreign capture handles,
 unknown arguments, mismatched contexts and ungrounded input fail before native
-dispatch. Plan mode observes and denies input; default mode requests approval;
+dispatch. Default mode requests approval;
 Accept All and Bypass retain Roder's standard approval semantics. Every input
 is followed by a fresh window/desktop capture. The macOS-only `cua_launch_app`
 starts an installed app by bundle ID through the pinned driver, invalidates prior

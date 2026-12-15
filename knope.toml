@@ -506,14 +506,6 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-pi-backend/CHANGELOG.md"
 
-[packages."roder-ext-plan-mode"]
-versioned_files = [
-    "crates/roder-ext-plan-mode/Cargo.toml",
-    "Cargo.lock",
-    { path = "Cargo.toml", dependency = "roder-ext-plan-mode" },
-]
-changelog = "crates/roder-ext-plan-mode/CHANGELOG.md"
-
 [packages."roder-ext-postgres-session"]
 versioned_files = [
     "crates/roder-ext-postgres-session/Cargo.toml",

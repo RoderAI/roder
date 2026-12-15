@@ -83,11 +83,6 @@ impl Runtime {
         if interrupting {
             active_flags.push("interrupting".to_string());
         }
-        if self.pending_plan_exit().await.is_some_and(|pending| {
-            &pending.thread_id == thread_id && pending.turn_id == active_turn_id
-        }) {
-            active_flags.push("planExitRequired".to_string());
-        }
 
         ThreadActivity {
             active_turn_id: Some(active_turn_id),

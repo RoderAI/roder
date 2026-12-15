@@ -224,7 +224,6 @@ fn always_built_in(id: &str) -> bool {
             | "notify-terminal"
             | "openai-chat-completions"
             | "openai-responses"
-            | "plan-mode"
             | "process-host"
             | "subagents"
             | "task-ledger"

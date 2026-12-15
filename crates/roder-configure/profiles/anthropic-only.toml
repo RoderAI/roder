@@ -10,7 +10,6 @@ include_cli = true
 extensions = [
   "anthropic",
   "jsonl-thread-store",
-  "plan-mode",
   "notify-terminal",
 ]
 default_provider = "anthropic"

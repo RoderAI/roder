@@ -4,6 +4,10 @@ A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app i
 run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
 Hover over a toolbar icon to see its action.
 
+Flash always uses **Bypass**, including when reopening a thread or connecting
+over SSH. Tools can edit files and run commands without Roder approval prompts.
+For approval prompts, use the terminal client with `roder --mode default`.
+
 On first launch, choose **Codex**, **Claude Code**, or **Other providers**.
 If Flash can't find Claude Code, install the CLI, run `claude` to sign in,
 then select **Check again**. **Skip for now** keeps your normal startup
@@ -53,7 +57,7 @@ Use a fresh project daemon after configuration changes. Reopening a window
 can reconnect to the old daemon. Grant Accessibility and Screen Recording
 to the host identified by macOS, not a standalone driver. Ask the agent to
 list windows with `cua_list_windows` and inspect just the intended window
-with `cua_get_window_state`. Plan mode is observation-only. See the
+with `cua_get_window_state`. See the
 [macOS qualification guide](../../examples/cua-macos/README.md).
 
 Run `python3 e2e/gpui_cua.py /path/to/roder-flash` to test a fresh daemon

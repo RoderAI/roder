@@ -130,7 +130,7 @@ async def test_python_sdk_replays_developer_context_fixture() -> None:
 
 
 @pytest.mark.anyio
-async def test_python_sdk_replays_user_input_and_plan_exit_fixture() -> None:
+async def test_python_sdk_replays_user_input_fixture() -> None:
     fixture = load_fixture("user-input-flow.jsonl")
     transport = fixture_transport(fixture)
     agent = await RoderAgent.create(
@@ -139,16 +139,12 @@ async def test_python_sdk_replays_user_input_and_plan_exit_fixture() -> None:
         model={"provider": "mock", "id": "mock"},
         approvals={
             "on_user_input": lambda request: {"answers": "fixture answer"},
-            "on_plan_exit": lambda request: {"approved": True},
         },
     )
 
     await agent.send("ask me")
     await emit_notifications(transport, fixture)
-    await eventually(
-        lambda: "thread/resolve_user_input" in transport.seen_methods
-        and "thread/exit_plan" in transport.seen_methods
-    )
+    await eventually(lambda: "thread/resolve_user_input" in transport.seen_methods)
 
 
 @pytest.mark.anyio

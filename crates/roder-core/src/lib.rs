@@ -22,7 +22,6 @@ pub mod media_generation;
 pub mod model_profiles;
 #[cfg(test)]
 mod native_compaction_policy_tests;
-mod plan_review;
 pub mod policy_gate;
 mod prompt_accounting;
 mod provider_compaction;

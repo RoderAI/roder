@@ -185,7 +185,7 @@ fn subagent_env_overrides_apply_without_mutating_process_env() {
 }
 
 #[test]
-fn deserializes_policy_modes_config() {
+fn legacy_plan_config_migrates_to_default_without_inheriting_auto_approvals() {
     let config: Config = toml::from_str(
         r#"
         [policy_modes]
@@ -195,6 +195,7 @@ fn deserializes_policy_modes_config() {
         exit_plan_requires_summary = true
 
         [policy_modes.auto_approve]
+        plan = ["*"]
         accept_all = ["fs.write", "fs.edit"]
         bypass = ["*"]
         "#,
@@ -202,9 +203,9 @@ fn deserializes_policy_modes_config() {
     .unwrap();
 
     let policy_modes = config.policy_modes.unwrap();
-    assert_eq!(policy_modes.default.as_deref(), Some("plan"));
+    assert_eq!(policy_modes.default.as_deref(), Some("default"));
     assert_eq!(policy_modes.warn_on_bypass, Some(false));
-    assert_eq!(policy_modes.plan_blocks_network, Some(true));
+    assert!(policy_modes.auto_approve.default.is_empty());
     assert_eq!(
         policy_modes.auto_approve.accept_all,
         vec!["fs.write".to_string(), "fs.edit".to_string()]

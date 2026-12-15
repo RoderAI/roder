@@ -204,6 +204,9 @@ impl<C: super::AppClient> super::TuiApp<C> {
         surface: &mut NativeSurface,
         options: super::TuiRunOptions,
     ) -> anyhow::Result<()> {
+        super::modes::pin_flash_policy(&self.client, &self.thread_id).await?;
+        self.flash = true;
+        self.policy_mode = super::PolicyMode::Bypass;
         if let Some(dark) = surface.system_dark {
             self.follow_system_theme(dark);
         }

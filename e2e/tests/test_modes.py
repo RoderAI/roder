@@ -2,7 +2,7 @@
 
 The CLI starts in ``bypass`` policy mode (unlabeled ``▌`` composer bar).
 ``shift+tab`` cycles through ``default`` (``Approve``) → ``accept_all``
-(``Accept All``) → ``plan`` (``Plan``) → ``bypass``.
+(``Accept All``) → ``bypass``.
 Pressing ``!`` in an empty composer enters shell input mode, labeling the
 ``▌`` composer info bar with ``shell``.
 """
@@ -52,9 +52,9 @@ class TestPolicyMode:
     async def test_mode_cycles_back_to_bypass(
         self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
-        """Four shift+tab presses cycle default -> accept_all -> plan -> bypass."""
+        """Three shift+tab presses cycle default -> accept_all -> bypass."""
         await _ready(tui, roder_bin, roder_env)
-        for _ in range(4):
+        for _ in range(3):
             await tui.press("shift+tab")
             await tui.wait_for_stable(quiet_ms=120, timeout=2)
         await tui.wait_for_text("policy mode set to bypass", timeout=2)
@@ -67,7 +67,6 @@ class TestPolicyMode:
         for expected_mode, expected_label in (
             ("default", "Approve"),
             ("accept_all", "Accept All"),
-            ("plan", "Plan"),
             ("bypass", None),
         ):
             await tui.press("shift+tab")

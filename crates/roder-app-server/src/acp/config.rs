@@ -38,7 +38,6 @@ impl<C: AppClient> AcpAdapter<C> {
             "modes":{"currentModeId":mode,"availableModes":[
                 {"id":"default","name":"Default","description":"Ask before protected tools"},
                 {"id":"accept_all","name":"Accept edits","description":"Approve coding tools automatically"},
-                {"id":"plan","name":"Plan","description":"Read-only planning"},
                 {"id":"bypass","name":"Full access","description":"Bypass built-in tool approvals"}
             ]},
             "configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":current,"options":options}]

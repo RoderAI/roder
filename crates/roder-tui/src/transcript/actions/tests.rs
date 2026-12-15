@@ -210,7 +210,7 @@ async fn file_reference_click_handler_consumes_left_clicks() {
     let actions = TranscriptFileActions::new(
         FakeRunner::default(),
         FakeEvents::default(),
-        PolicyMode::Plan,
+        PolicyMode::Default,
         false,
         Some("nvim".to_string()),
     );

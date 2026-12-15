@@ -325,7 +325,7 @@ mod dictation {
         app.composer = composer_textarea(app.theme);
         app.voice.enabled = true;
         let (mut host, _) = NativeSurface::new();
-        app.handle_native_command(NativeInput::Permissions, &mut host)
+        app.handle_native_command(NativeInput::Models, &mut host)
             .await;
         app.handle_input_event_on(
             crossterm::event::Event::Key(space(KeyEventKind::Press)),

@@ -161,7 +161,6 @@ roder-usage-analytics = { path = "crates/roder-usage-analytics", version = "0.3.
 roder-ext-parallel-search = { path = "crates/roder-ext-parallel-search", version = "0.4.0" }
 roder-ext-perplexity-search = { path = "crates/roder-ext-perplexity-search", version = "0.4.0" }
 roder-ext-roder-cloud = { path = "crates/roder-ext-roder-cloud", version = "0.3.1" }
-roder-ext-plan-mode = { path = "crates/roder-ext-plan-mode", version = "0.3.0" }
 roder-ext-runner-blaxel = { path = "crates/roder-ext-runner-blaxel", version = "0.3.1" }
 roder-ext-runner-cloudflare = { path = "crates/roder-ext-runner-cloudflare", version = "0.3.0" }
 roder-ext-runner-daytona = { path = "crates/roder-ext-runner-daytona", version = "0.3.0" }

@@ -187,13 +187,11 @@ fn confirm_dialog_defaults_to_yes_to_preserve_enter_confirm() {
 #[test]
 fn swarm_policy_gating_classifies_modes() {
     assert!(policy_mode_gates_swarm(PolicyMode::Default));
-    assert!(policy_mode_gates_swarm(PolicyMode::Plan));
     assert!(!policy_mode_gates_swarm(PolicyMode::AcceptAll));
     assert!(!policy_mode_gates_swarm(PolicyMode::Bypass));
     // The recommended switch target is always a non-gating mode.
     for mode in [
         PolicyMode::Default,
-        PolicyMode::Plan,
         PolicyMode::AcceptAll,
         PolicyMode::Bypass,
     ] {
@@ -238,7 +236,7 @@ fn entering_swarm_from_non_gating_mode_does_not_prompt() {
 #[test]
 fn swarm_policy_prompt_does_not_clobber_an_open_dialog() {
     let mut app = test_app();
-    app.policy_mode = PolicyMode::Plan;
+    app.policy_mode = PolicyMode::Default;
     app.swarm_mode = true;
     app.confirm_dialog = Some(ConfirmDialogState::new(ConfirmDialog::Interrupt));
 
