@@ -484,9 +484,13 @@ effort or dismiss it without undoing the model change. Dots mark the available l
 on the solid blue slider. Ultra uses an animated gradient that respects
 Reduce Motion on macOS.
 
-Click the microphone to dictate into the current draft. Click its red stop
-button to transcribe, or press **Esc** to cancel. Switching tabs cancels
-dictation. Flash uses the configured Roder recorder and speech provider.
+Click the microphone to dictate into the current draft. Click the checkmark
+or press **Return** to transcribe without sending. Click **×** or press
+**Esc** to cancel. Switching tabs cancels dictation.
+On macOS, Flash uses the system microphone unless you set a custom recording
+command. Dictation uses your configured voice provider or, by default, your
+Roder ChatGPT sign-in, then a configured speech API if not signed in.
+Changing the chat model does not change the speech provider.
 An explicit microphone click works even when the Space shortcut is off.
 During a turn, the split arrow steers, the list with a plus queues a follow-up,
 and the square stops the turn.

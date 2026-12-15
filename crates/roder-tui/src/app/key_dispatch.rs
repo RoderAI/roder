@@ -51,12 +51,16 @@ where
         }
         if host.is_some()
             && self.voice.is_busy()
-            && key.code == KeyCode::Esc
+            && matches!(key.code, KeyCode::Esc | KeyCode::Enter)
             && should_handle_key_event(key)
             && !self.show_palette
             && self.native_panel().is_none()
         {
-            self.voice.cancel();
+            if key.code == KeyCode::Esc {
+                self.voice.cancel();
+            } else {
+                self.toggle_dictation();
+            }
             return false;
         }
         if key.code == KeyCode::Char(' ')

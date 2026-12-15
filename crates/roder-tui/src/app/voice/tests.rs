@@ -237,6 +237,34 @@ mod dictation {
     }
 
     #[tokio::test]
+    async fn return_confirms_once_without_sending_the_draft() {
+        let mut app = app("printf audio");
+        let (mut host, _) = NativeSurface::new();
+        app.handle_native_command(NativeInput::ToggleDictation, &mut host)
+            .await;
+        wait_for_capture(&mut app).await;
+        assert!(app.native_view_state().recording_info.is_some());
+        for _ in 0..2 {
+            app.handle_input_event_on(
+                crossterm::event::Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+                Some(&mut host),
+            )
+            .await;
+            assert_eq!(
+                app.native_view_state().dictation,
+                NativeDictation::Transcribing
+            );
+        }
+        wait_for_transcript(&mut app).await;
+        assert_eq!(app.native_view_state().composer, "Draft dictated text");
+        let requests = app.client.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "speech/transcribe");
+        let params = requests[0].params.as_ref().unwrap();
+        assert!(params["provider"].is_null() && params["model"].is_null());
+    }
+
+    #[tokio::test]
     async fn cancel_or_escape_discards_audio_without_starting_transcription() {
         let mut app = app("cat");
         let (mut host, _) = NativeSurface::new();

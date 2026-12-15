@@ -38,10 +38,14 @@ use crate::config::DefaultRegistryConfig;
 use crate::config::env_nonempty;
 
 #[cfg(feature = "speech")]
+mod chatgpt;
+
+#[cfg(feature = "speech")]
 pub(crate) fn install_speech(
     builder: &mut ExtensionRegistryBuilder,
     config: &DefaultRegistryConfig,
 ) -> anyhow::Result<()> {
+    builder.speech_transcriber(std::sync::Arc::new(chatgpt::ChatGptSpeech));
     builder.install(OpenAiSpeechExtension::new(
         config
             .openai_speech_api_key

@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod microphone;
 mod recorder;
 mod session;
 #[cfg(test)]
@@ -218,12 +220,7 @@ impl VoiceState {
         if self.recording.is_some() {
             return VoiceStartResult::AlreadyRecording;
         }
-        let Some(command) = self.record_command() else {
-            return self.unavailable_once(format!(
-                "no recorder found; set [tui.voice].record_command in config.toml or {RECORD_COMMAND_ENV} to a command that records audio to stdout"
-            ));
-        };
-        match spawn_recording_command(&command) {
+        match self.open_recorder(trigger) {
             Ok(process) => {
                 self.unavailable_reported = false;
                 self.recording = Some(VoiceRecording {
@@ -237,6 +234,25 @@ impl VoiceState {
             }
             Err(err) => self.unavailable_once(format!("failed to start voice recorder: {err}")),
         }
+    }
+
+    fn open_recorder(&self, _trigger: VoiceTrigger) -> anyhow::Result<Recorder> {
+        #[cfg(target_os = "macos")]
+        if _trigger == VoiceTrigger::Button && self.record_command.is_none() {
+            return microphone::Microphone::start().map(Recorder::Native);
+        }
+        let command = self.record_command().ok_or_else(|| anyhow::anyhow!(
+            "no recorder found; set [tui.voice].record_command in config.toml or {RECORD_COMMAND_ENV} to a command that records audio to stdout"
+        ))?;
+        spawn_recording_command(&command)
+    }
+
+    pub(in crate::app) fn recording_info(&self) -> Option<(u64, Option<[u8; 64]>)> {
+        let recording = self.recording.as_ref()?;
+        Some((
+            recording.started_at.elapsed().as_secs(),
+            recording.process.waveform(),
+        ))
     }
 
     fn take_recording(&mut self) -> Option<VoiceRecording> {

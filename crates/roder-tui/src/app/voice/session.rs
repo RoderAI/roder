@@ -115,8 +115,7 @@ where
             .voice
             .recording
             .as_mut()
-            .and_then(|r| r.process.exit_status())
-            .is_some_and(|s| !s.success())
+            .is_some_and(|r| r.process.failed())
         {
             self.stop_voice_recording();
         } else if let Some(recording) = self.voice.take_idle_hold_recording(now) {
@@ -186,6 +185,11 @@ where
         let provider = self.voice.provider.clone();
         let model = self.voice.model.clone();
         let mime_type = self.voice.mime_type.clone();
+        #[cfg(target_os = "macos")]
+        let mime_type = match &recording.process {
+            Recorder::Native(_) => DEFAULT_MIME_TYPE.into(),
+            Recorder::Command(_) => mime_type,
+        };
         let language = self.voice.language.clone();
         self.push_event(format!(
             "voice recording stopped after {:.1}s",

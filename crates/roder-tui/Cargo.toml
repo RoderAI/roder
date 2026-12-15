@@ -38,6 +38,9 @@ tokio.workspace = true
 toml.workspace = true
 tui-textarea = { version = "0.13.2", package = "tui-textarea-2" }
 
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 roder-ext-jsonl-thread-store.workspace = true
 roder-app-server.workspace = true

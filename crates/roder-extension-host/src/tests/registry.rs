@@ -19,6 +19,7 @@ fn default_registry_installs_speech_transcribers_without_keys() {
     let registry = build_default_registry(DefaultRegistryConfig::default()).unwrap();
 
     assert!(registry.speech_transcriber("openai-speech").is_some());
+    assert!(registry.speech_transcriber("chatgpt-speech").is_some());
     assert!(registry.speech_transcriber("google-speech").is_some());
 }
 
