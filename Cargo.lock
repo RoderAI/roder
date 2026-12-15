@@ -9196,7 +9196,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.66"
+version = "0.1.67"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
