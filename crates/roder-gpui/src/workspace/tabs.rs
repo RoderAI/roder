@@ -1,4 +1,5 @@
 mod appearance;
+pub(super) use appearance::Surface;
 mod jump;
 pub(super) use jump::{priority as thread_priority, status as thread_status};
 pub(super) mod menu;

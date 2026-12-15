@@ -1,5 +1,5 @@
 mod material;
-pub(crate) use material::{Material, vertical};
+pub(crate) use material::{Material, group_stops, vertical};
 
 use crate::{
     icons::{Icon, Tip},
