@@ -1,3 +1,11 @@
+## 0.1.71 (2026-12-15)
+
+### Fixes
+
+#### Scroll beyond the last message in Flash
+
+Scroll up to 60% of the pane height past the last message without moving the composer or adding permanent space to new conversations.
+
 ## 0.1.70 (2026-12-15)
 
 ### Fixes
