@@ -1,3 +1,9 @@
+## 0.1.68 (2026-12-15)
+
+### Fixes
+
+- Show the Flash composer immediately when switching projects, tabs or split panes.
+
 ## 0.1.67 (2026-12-15)
 
 ### Fixes
