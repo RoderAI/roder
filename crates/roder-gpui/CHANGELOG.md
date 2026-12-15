@@ -1,3 +1,9 @@
+## 0.1.66 (2026-12-15)
+
+### Features
+
+- Edit, pause, resume or clear a goal directly from the Flash composer without disturbing a message draft.
+
 ## 0.1.65 (2026-12-15)
 
 ### Fixes
