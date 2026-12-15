@@ -24,7 +24,7 @@ There are four layers, connected in a single chain:
                                                                             +--  TUI panel / CLI
 ```
 
-1. **MV3 extension** (`/Users/pz/w/roder-web-extention`, v0.4.0). TypeScript +
+1. **MV3 extension** (`/Users/pz/w/roder-web-extention`, v0.5.0). TypeScript +
    React. A service worker holds the WebSocket connection; content scripts do
    DOM snapshots and actions; the side panel/popup/options pages show state and
    pairing. It speaks the JSON wire envelope below.
@@ -108,6 +108,30 @@ command `type` and `params` are spread into the frame.
 All browser-origin payloads (DOM text, controls, console lines, network
 metadata) carry `untrusted: true`. The model layer treats them as **data, never
 instructions**.
+
+### Reading page structure in paired Chrome
+
+Use `chrome_dom_snapshot` with an optional CSS selector for one subtree.
+The model sees the untrusted-content warning followed by lines such as
+
+```text
+- main:
+  - heading "Local test" [level=1]
+  - textbox "Recipe"
+  - button "Apply"
+```
+
+Pass `role` and an exact accessible `name` to `chrome_click`, `chrome_type`,
+`chrome_page_text` or `chrome_highlight`. Multiple visible matches fail.
+Use a ref from `chrome_page_snapshot` for repeated names. Use `chrome_reload` to refresh a tab and read its new controls. For asynchronous
+changes, `chrome_wait_for` waits for one visible match or all matches hidden
+(default 3 seconds, maximum 10 seconds). The app-server exposes these reads
+as `chrome/page/action` with actions `domSnapshot` and `waitFor`.
+
+This is a bounded outline of the document's light DOM. It skips nested frame
+contents, shadow trees, and field values. It can differ from Chrome's full
+accessibility tree. Run the extension's `pnpm test:browser` to compare a form
+against Playwright and exercise duplicate targets, delayed updates and timeouts.
 
 ### What the model reads after a `chrome_*` call
 
@@ -418,7 +442,7 @@ not-supported error; "Not yet" = no surface yet.
 | DOM snapshot (aria/forms)          | P0   | `chrome_page_snapshot` / `chrome/page/snapshot`        | Implemented   | the tool renders controls (ref, role, label, value, state) before the text, then forms and iframes, within 18,000 characters and 150 lines; boxes are not asked for or shown (the `chrome/page/snapshot` method is unchanged); `untrusted:true` |
 | Page text                          | P1   | `chrome_page_text` / `chrome/page/getText`             | Implemented   | optional `selector`/`ref`/`text` reads one element; also via snapshot `include:["text"]`; extension only (Desktop browser: explicit "not supported", use `chrome_page_snapshot`) |
 | Screenshot                         | P0   | `chrome_screenshot`                                    | Implemented   | visible-tab PNG with optional CSS viewport crop via the bridge |
-| Click                              | P0   | `chrome_click` / `chrome/page/action`                  | Implemented   | by selector, visible text, or snapshot ref |
+| Click                              | P0   | `chrome_click` / `chrome/page/action`                  | Implemented   | by role and name, selector, visible text, or snapshot ref |
 | Type                               | P0   | `chrome_type`                                          | Implemented   | optional submit |
 | Keypress                           | P1   | `chrome_keypress`                                      | Implemented   | |
 | Scroll                             | P1   | `chrome_scroll`                                        | Implemented   | |

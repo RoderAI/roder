@@ -30,9 +30,8 @@ pub fn classify_action(kind: &str) -> ChromeActionClass {
         "page/captcha" | "page/solveCaptcha" => ChromeActionClass::Prohibited,
 
         // High-risk, control mode.
-        "bookmark/add" | "page/eval" | "page/upload" | "page/download" | "tab/navigate" => {
-            ChromeActionClass::Protected
-        }
+        "bookmark/add" | "page/eval" | "page/upload" | "page/download" | "tab/navigate"
+        | "tab/reload" => ChromeActionClass::Protected,
 
         // Interaction.
         "page/click" | "page/type" | "page/keypress" | "page/scroll" | "page/select"

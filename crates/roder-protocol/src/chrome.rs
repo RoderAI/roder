@@ -68,7 +68,7 @@ pub struct ChromePageSnapshotParams {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChromePageActionParams {
-    /// One of: click, type, keypress, scroll, select, screenshot, highlight, eval.
+    /// One of: domSnapshot, waitFor, click, type, keypress, scroll, select, screenshot, highlight, eval.
     pub action: String,
     /// Remaining action-specific parameters, forwarded verbatim.
     #[serde(flatten)]

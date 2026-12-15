@@ -61,6 +61,20 @@ pub fn result_text(kind: &str, value: &Value) -> String {
         );
     }
 
+    if kind == "page/domSnapshot"
+        && let Some(tree) = value["content"]["tree"].as_str()
+    {
+        let mut lines = tree.lines();
+        let outline = lines.by_ref().take(145).collect::<Vec<_>>().join("\n");
+        let mut text = format!(
+            "{UNTRUSTED_NOTE}\n{}",
+            outline.chars().take(17000).collect::<String>()
+        );
+        if lines.next().is_some() || outline.chars().count() > 17000 {
+            text.push_str("\n… truncated. Scope the snapshot with selector.");
+        }
+        return text;
+    }
     let body = serde_json::to_string_pretty(value)
         .unwrap_or_else(|_| "<result could not be serialized>".to_string());
     if body.len() <= MAX_RESULT_TEXT {
@@ -79,7 +93,10 @@ pub fn is_untrusted_kind(kind: &str) -> bool {
     matches!(
         kind,
         "page/snapshot"
+            | "page/domSnapshot"
+            | "page/waitFor"
             | "tab/navigate"
+            | "tab/reload"
             | "page/click"
             | "page/type"
             | "page/keypress"
@@ -160,4 +177,20 @@ mod tests {
         let labeled = label_result("tabs/list", json!({ "tabs": [] }));
         assert_eq!(labeled["untrusted"], true);
     }
+}
+
+#[test]
+fn dom_snapshot_keeps_hierarchy_and_untrusted_boundary() {
+    let tree = "- main:\n  - heading \"Results\" [level=2]\n  - button \"Next\"";
+    let data = label_result("page/domSnapshot", json!({"tree":tree}));
+    assert_eq!(
+        result_text("page/domSnapshot", &data),
+        format!("{UNTRUSTED_NOTE}\n{tree}")
+    );
+    let data = label_result(
+        "page/domSnapshot",
+        json!({"tree":"- paragraph\n".repeat(400)}),
+    );
+    let text = result_text("page/domSnapshot", &data);
+    assert!(text.lines().count() < 150 && text.contains("truncated"));
 }
