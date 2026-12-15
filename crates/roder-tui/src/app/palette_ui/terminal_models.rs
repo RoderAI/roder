@@ -29,7 +29,7 @@ impl<C: AppClient> TuiApp<C> {
                         .position(|r| r.effort.eq_ignore_ascii_case(term))
                 })
             })
-            .or_else(|| self.native_effort_index(option))
+            .or_else(|| self.model_row_effort_index(option))
     }
 
     pub(super) fn cycle_model_effort(&mut self, forward: bool) {
@@ -38,7 +38,9 @@ impl<C: AppClient> TuiApp<C> {
             return;
         };
         if let PaletteAction::SwitchModel {
-            provider, model, ..
+            provider,
+            model,
+            reasoning: None,
         } = &row.entry.action
             && let Some(option) = self.palette_model_option(provider, model)
             && let Some(index) = self.model_effort_index(option)
@@ -55,6 +57,7 @@ impl<C: AppClient> TuiApp<C> {
             model,
             reasoning,
         } = action
+            && reasoning.is_none()
             && let Some(option) = self.palette_model_option(provider, model)
             && let Some(index) = self.model_effort_index(option)
         {
@@ -74,7 +77,9 @@ impl<C: AppClient> TuiApp<C> {
         let mut detail = String::new();
         if let Some(row) = row
             && let PaletteAction::SwitchModel {
-                provider, model, ..
+                provider,
+                model,
+                reasoning,
             } = &row.entry.action
             && let Some(option) = self.palette_model_option(provider, model)
         {
@@ -83,12 +88,14 @@ impl<C: AppClient> TuiApp<C> {
                 option.provider_authenticated,
             ) {
                 detail.push_str("Sign-in required  ");
-            } else if self.native_model_active(option) {
+            } else if self.native_entry_active(&row.entry.action) {
                 detail.push_str("Current  ");
             } else {
                 detail.push_str("Ready  ");
             }
-            if let Some(index) = self.model_effort_index(option) {
+            if let Some(effort) = reasoning {
+                detail.push_str(&format!("[{effort}] "));
+            } else if let Some(index) = self.model_effort_index(option) {
                 detail.push_str("< > ");
                 for (i, level) in option.reasoning_options.iter().enumerate() {
                     if i == index {

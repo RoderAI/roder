@@ -277,7 +277,11 @@ fn model_entry(
     let (id, title, keywords) = if let Some(effort) = reasoning.as_deref() {
         (
             format!("{backend}:{provider_id}:{model_id}:{effort}"),
-            format!("{backend}/{provider_id}/{model_label} · {effort}"),
+            if super::astra_preset(provider_id, model_id, Some(effort)) {
+                format!("{backend}/{provider_id}/{}", super::ASTRA_PERSISTENT)
+            } else {
+                format!("{backend}/{provider_id}/{model_label} · {effort}")
+            },
             vec![
                 backend.to_string(),
                 provider_id.to_string(),

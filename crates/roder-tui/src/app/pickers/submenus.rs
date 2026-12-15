@@ -22,6 +22,8 @@ where
                     item,
                     ProviderMenuItem::Model(option)
                         if option.provider_id == self.provider && option.model_id == self.model
+                            && (!crate::palette::sources::astra_preset(&self.provider, &self.model, Some(&self.reasoning_effort))
+                                || option.default_reasoning.as_deref() == Some(roder_api::REASONING_PERSISTENT))
                 )
             })
             .or_else(|| first_selectable_provider_menu_index(&self.provider_menu_items));

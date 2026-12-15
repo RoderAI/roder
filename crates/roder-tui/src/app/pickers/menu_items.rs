@@ -299,6 +299,23 @@ pub(in crate::app) fn model_picker_hides_unconfigured(
     configured_picker_models(models, active_provider).len() < models.len()
 }
 
+fn model_rows(option: ProviderOption) -> impl Iterator<Item = ProviderMenuItem> {
+    use crate::palette::sources::{ASTRA_PERSISTENT, astra_preset};
+    let preset = (option.routing_option_id.is_none()
+        && option
+            .reasoning_options
+            .iter()
+            .any(|r| astra_preset(&option.provider_id, &option.model_id, Some(&r.effort))))
+    .then(|| {
+        let mut preset = option.clone();
+        preset.label = format!("{} / {ASTRA_PERSISTENT}", option.provider_name);
+        preset.default_reasoning = Some(roder_api::REASONING_PERSISTENT.into());
+        preset.reasoning_options.clear();
+        ProviderMenuItem::Model(preset)
+    });
+    std::iter::once(ProviderMenuItem::Model(option)).chain(preset)
+}
+
 pub(in crate::app) fn models_menu_items(
     models: &[ProviderOption],
     providers: &[ProviderChoice],
@@ -324,7 +341,7 @@ pub(in crate::app) fn models_menu_items(
 
         grouped_provider_ids.insert(provider.provider_id.clone());
         items.push(ProviderMenuItem::Section(provider.name.clone()));
-        items.extend(provider_models.into_iter().map(ProviderMenuItem::Model));
+        items.extend(provider_models.into_iter().flat_map(model_rows));
     }
 
     for model in models {
@@ -340,7 +357,7 @@ pub(in crate::app) fn models_menu_items(
 
         grouped_provider_ids.insert(provider_id.clone());
         items.push(ProviderMenuItem::Section(provider_id));
-        items.extend(provider_models.into_iter().map(ProviderMenuItem::Model));
+        items.extend(provider_models.into_iter().flat_map(model_rows));
     }
 
     if hid_unconfigured {

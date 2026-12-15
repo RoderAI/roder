@@ -66,11 +66,13 @@ where
             } = &mut action
             && reasoning.is_none()
             && let Some(option) = self.palette_model_option(provider, model)
-            && let Some(index) = self.native_effort_index(option)
+            && let Some(index) = self.model_row_effort_index(option)
         {
             // Selecting a model commits it. The slider only edits effort.
             if option.reasoning_options.len() > 1 {
-                if self.native_model_active(option) {
+                if self.native_model_active(option)
+                    && self.native_effort_index(option) == Some(index)
+                {
                     self.show_native_efforts(option.clone());
                     return;
                 }
