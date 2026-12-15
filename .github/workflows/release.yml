@@ -475,6 +475,13 @@ jobs:
       - uses: ./.github/actions/flash-installer
         with:
           archive: Roder-Flash-x86_64-pc-windows-msvc.zip
+      - name: Build Microsoft Store package
+        run: python scripts/windows/build-store-msix.py Roder-Flash-x86_64-pc-windows-msvc.zip Roder-Flash-Store-x64.msix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-flash-store-x86_64
+          path: Roder-Flash-Store-x64.msix
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: windows-flash-x86_64
@@ -511,6 +518,16 @@ jobs:
               gh release upload "$tag" "$archive"
             fi
           done
+
+  submit-windows-flash-to-store:
+    name: Submit Windows Flash update to the Microsoft Store
+    needs: windows-flash
+    if: vars.STORE_AUTOMATIC_UPDATES == 'true'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/microsoft-store.yml
 
   upload-windows-flash:
     name: Publish Windows Flash installer, checksum and ZIP

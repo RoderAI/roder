@@ -1,0 +1,70 @@
+name: Microsoft Store Flash update
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: GitHub Actions Release run ID for the Store MSIX
+        type: string
+      check_connection:
+        description: Verify the Partner Center connection without making changes
+        type: boolean
+        default: true
+
+concurrency:
+  group: roder-flash-microsoft-store
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+jobs:
+  submit:
+    if: github.repository == 'RoderAI/roder' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: microsoft-store
+    env:
+      STORE_TENANT_ID: ${{ vars.STORE_TENANT_ID }}
+      STORE_CLIENT_ID: ${{ vars.STORE_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the release artifact source
+        if: '!inputs.check_connection'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ inputs.release_run_id || github.run_id }}
+        run: |
+          if [[ ! "$RELEASE_RUN_ID" =~ ^[0-9]+$ ]] ||
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID" --jq .path)" != ".github/workflows/release.yml" ]]; then
+            echo "Use the run ID of the Release workflow that built the full Windows Flash package." >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        if: '!inputs.check_connection'
+        with:
+          name: windows-flash-store-x86_64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.release_run_id || github.run_id }}
+          path: store-package
+      - name: Check connection
+        if: inputs.check_connection
+        run: python scripts/windows/submit-store-update.py
+      - name: Submit for Microsoft Store certification
+        if: '!inputs.check_connection'
+        env:
+          PUBLISH_AFTER_CERTIFICATION: ${{ vars.STORE_PUBLISH_AFTER_CERTIFICATION }}
+        run: |
+          options=()
+          if [[ "$PUBLISH_AFTER_CERTIFICATION" == true ]]; then
+            options+=(--publish-after-certification)
+          fi
+          python scripts/windows/submit-store-update.py store-package/Roder-Flash-Store-x64.msix "${options[@]}"
