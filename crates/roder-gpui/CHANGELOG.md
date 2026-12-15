@@ -1,3 +1,12 @@
+## 0.1.75 (2026-12-15)
+
+### Fixes
+
+#### Rebuild Flash for Mac with restored thread scrolling
+
+This build brings the full-thread scrollbar and earlier history prefetch
+to the Mac updater after the previous Mac package was skipped.
+
 ## 0.1.74 (2026-12-15)
 
 ### Fixes
