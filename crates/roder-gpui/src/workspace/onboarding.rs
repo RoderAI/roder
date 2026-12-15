@@ -59,6 +59,7 @@ impl Workspace {
         let Some(setup) = &mut self.setup else { return };
         #[cfg(target_os = "macos")]
         setup.permissions.refresh();
+        setup.agents = None;
         let probe = self.runtime.spawn(roder::desktop_agents());
         setup.probe = Some(cx.spawn(async move |this, cx| {
             let agents = probe.await.unwrap_or_default();
@@ -186,18 +187,27 @@ impl Workspace {
                         .on_click(cx.listener(|app, _, _, cx| app.refresh_setup(cx))),
                 ),
         );
-        let (detail, button) = match setup.agents {
-            Some((true, _)) => ("Use your local Codex sign-in", "Start"),
-            Some((false, _)) => ("Sign in to Codex through Accounts", "Sign in"),
-            None => ("Checking local sign-in...", "Accounts"),
+        card = if let Some((signed_in, _)) = setup.agents {
+            let (detail, button) = if signed_in {
+                ("Use your local Codex sign-in", "Start")
+            } else {
+                ("Sign in to Codex through Accounts", "Sign in")
+            };
+            card.child(row(
+                Icon::Conversation,
+                "Codex",
+                detail,
+                button,
+                Action::Codex,
+            ))
+        } else {
+            card.child(
+                div()
+                    .p_3()
+                    .text_color(c.muted)
+                    .child("Checking local Codex sign-in..."),
+            )
         };
-        card = card.child(row(
-            Icon::Conversation,
-            "Codex",
-            detail,
-            button,
-            Action::Codex,
-        ));
         card = if matches!(setup.agents, Some((_, true))) {
             card.child(row(
                 Icon::Terminal,

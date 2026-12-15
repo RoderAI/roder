@@ -87,6 +87,7 @@ def check(root, codex_desktop, bundle):
     if codex_desktop:
         # Explorer doesn't inherit Codex Desktop's additions to PATH.
         env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
+        env.pop("RODER_FLASH_BACKGROUND", None)
     else:
         args.extend(["--model", "roder/mock/mock"])
     with log.open("wb") as stderr:
@@ -97,6 +98,12 @@ def check(root, codex_desktop, bundle):
                 raise RuntimeError(f"Flash exited early ({app.returncode})")
             window = workspace_window(app.pid)
             session = next(config.glob("desktop/*/tabs.json"), None)
+            if codex_desktop and window and not session and not (config / "desktop/flash-setup.json").exists():
+                # Escape selects "Skip for now" and exercises automatic backend
+                # selection without explicitly requesting Codex.
+                if not ctypes.windll.user32.PostMessageW(window, 0x0100, 27, 0x00010001):
+                    raise ctypes.WinError()
+                ctypes.windll.user32.PostMessageW(window, 0x0101, 27, 0xC0010001)
             if window and session and json.loads(session.read_bytes())["tabs"]:
                 if codex_desktop:
                     tab = json.loads(session.read_bytes())["tabs"][0]

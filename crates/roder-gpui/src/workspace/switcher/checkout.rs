@@ -62,11 +62,20 @@ pub(super) async fn origin(project: Option<PathBuf>) -> anyhow::Result<String> {
     let Some(dir) = project else {
         anyhow::bail!("Select a local GitHub project first")
     };
-    let out = tokio::process::Command::new("git")
+    let mut git = tokio::process::Command::new("git");
+    #[cfg(windows)]
+    git.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let out = git
         .current_dir(dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
         .args(["remote", "get-url", "origin"])
         .output()
         .await?;
+    ensure!(
+        out.status.success(),
+        "Open a GitHub checkout with an origin first"
+    );
     repository(&String::from_utf8_lossy(&out.stdout))
         .ok_or_else(|| anyhow::anyhow!("Open a GitHub checkout with an origin first"))
 }
