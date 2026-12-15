@@ -20,8 +20,10 @@ mod event_loop;
 mod native_panel;
 mod native_roadmap;
 mod surface;
+pub use goals::NativeGoalAction;
 pub use native_panel::{NativeOption, NativePanel};
 pub use plan_panel::{PlanItem, PlanStatus};
+pub use roder_api::goals::MAX_THREAD_GOAL_OBJECTIVE_CHARS;
 pub use roder_protocol::{ThreadGoal as NativeGoal, ThreadGoalStatus as NativeGoalStatus};
 pub use surface::{
     NativeAttention, NativeCompletedReply, NativeDictation, NativeInput, NativeLivePatch,

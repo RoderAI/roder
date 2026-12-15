@@ -6,6 +6,7 @@ mod boat;
 mod checkout;
 mod compute;
 mod folders;
+mod goal;
 mod input;
 mod remote;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
@@ -28,6 +29,7 @@ enum Page {
     Ssh,
     Themes(themes::Themes),
     Thread(thread::Dialog),
+    Goal(Box<goal::Dialog>),
     Canvas(usize, project_home::Edit),
 }
 
@@ -163,7 +165,7 @@ impl Workspace {
         let Some(s) = &self.switcher else {
             return Vec::new();
         };
-        if matches!(s.page, Page::Thread(_) | Page::Canvas(..)) {
+        if matches!(s.page, Page::Thread(_) | Page::Canvas(..) | Page::Goal(_)) {
             return Vec::new();
         }
         let q = s.query.trim().to_lowercase();
@@ -417,6 +419,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         let s = self.switcher.as_mut().unwrap();
+        if matches!(s.page, Page::Goal(_)) {
+            return self.goal_key(k, w, cx);
+        }
         if let Page::Canvas(id, edit) = &mut s.page {
             match k.key.as_str() {
                 "escape" => self.dismiss_switcher(w, cx),

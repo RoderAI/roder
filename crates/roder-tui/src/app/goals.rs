@@ -9,10 +9,57 @@ use super::{
     slash_command_suffix, truncate,
 };
 
+pub enum NativeGoalAction {
+    Edit(String),
+    Pause,
+    Resume,
+    Clear,
+}
+
 impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    pub(super) async fn apply_goal_action(
+        &mut self,
+        expected: &ThreadGoal,
+        action: NativeGoalAction,
+    ) {
+        if expected.thread_id != self.thread_id {
+            return;
+        }
+        match thread_goal_get(&self.client, &self.thread_id).await {
+            Ok(result) => self.current_goal = result.goal,
+            Err(err) => {
+                self.record_error(format!("thread/goal/get failed: {err}"));
+                return;
+            }
+        }
+        // Token and time counters can advance while the editor is open.
+        if !self.current_goal.as_ref().is_some_and(|goal| {
+            goal.thread_id == expected.thread_id
+                && goal.created_at == expected.created_at
+                && goal.status == expected.status
+                && goal.objective == expected.objective
+        }) {
+            self.record_error("Goal changed. Reopen it to make changes.".into());
+            return;
+        }
+        match action {
+            NativeGoalAction::Edit(text) => {
+                if let Err(err) = roder_api::goals::validate_thread_goal_objective(text.trim()) {
+                    self.record_error(err.to_string());
+                    return;
+                }
+                self.update_goal_objective(&text, edited_goal_status(expected.status))
+                    .await;
+            }
+            NativeGoalAction::Pause => self.run_goal_slash_command("pause").await,
+            NativeGoalAction::Resume => self.run_goal_slash_command("resume").await,
+            NativeGoalAction::Clear => self.run_goal_slash_command("clear").await,
+        }
+    }
+
     pub(super) async fn run_goal_slash_command(&mut self, args: &str) {
         let args = args.trim();
         if args.is_empty() {

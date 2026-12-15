@@ -5,7 +5,7 @@ pub(crate) mod compaction;
 mod composer_motion;
 mod history;
 mod mentions;
-mod objectives;
+pub(crate) mod objectives;
 pub(crate) mod progress;
 mod queue;
 mod rows;
@@ -196,7 +196,7 @@ pub(crate) fn conversation(
     if !viewport.active
         && let Some(goal) = &s.goal
     {
-        footer = footer.child(objectives::goal(goal, colors, false));
+        footer = footer.child(objectives::goal(goal, colors, false, tab, cx));
     }
     for widget in &s.widgets {
         footer = footer.child(widget.clone());
@@ -267,7 +267,7 @@ pub(crate) fn conversation(
         if viewport.active
             && let Some(goal) = &s.goal
         {
-            input = input.child(objectives::goal(goal, colors, true));
+            input = input.child(objectives::goal(goal, colors, true, tab, cx));
         }
         let tools = toolbar::actions(s, editor, colors, &viewport, cx);
         if !s.attachments.is_empty() {
