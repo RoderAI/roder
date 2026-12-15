@@ -1,3 +1,9 @@
+## 0.1.64 (2026-12-15)
+
+### Fixes
+
+- Build an x64 Microsoft Store package for Roder Flash
+
 ## 0.1.63 (2026-12-15)
 
 ### Fixes
