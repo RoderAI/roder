@@ -1,3 +1,10 @@
+## 0.1.63 (2026-12-15)
+
+### Fixes
+
+- Inspect an indented Chrome page outline, target controls by role and accessible name, reload a tab, and wait for visible or hidden elements in Flash.
+- Match the bookmark picker to the active Flash theme and tab highlights.
+
 ## 0.1.62 (2026-12-14)
 
 ### Features

@@ -7536,7 +7536,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.37"
+version = "0.7.38"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7661,7 +7661,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -8066,7 +8066,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-chrome"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9196,7 +9196,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.62"
+version = "0.1.63"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -9243,7 +9243,7 @@ dependencies = [
 
 [[package]]
 name = "roder-protocol"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -9364,7 +9364,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.14"
+version = "0.5.15"
 dependencies = [
  "anyhow",
  "async-trait",

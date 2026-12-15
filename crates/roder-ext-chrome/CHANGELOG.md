@@ -1,3 +1,9 @@
+## 0.3.7 (2026-12-15)
+
+### Features
+
+- Inspect an indented Chrome page outline, target controls by role and accessible name, reload a tab, and wait for visible or hidden elements in Flash.
+
 ## 0.3.6 (2026-12-14)
 
 ### Features
