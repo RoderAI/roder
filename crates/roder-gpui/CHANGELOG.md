@@ -1,3 +1,11 @@
+## 0.1.65 (2026-12-15)
+
+### Fixes
+
+#### Open Windows projects in File Explorer or PowerShell, copy PowerShell resume commands for local threads and keep Git origin checks from opening a console.
+
+Wait for the local Codex sign-in check before offering sign-in options during setup.
+
 ## 0.1.64 (2026-12-15)
 
 ### Fixes
