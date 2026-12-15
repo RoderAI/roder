@@ -173,6 +173,8 @@ impl Workspace {
             - px(if fps { 76. } else { 0. })
             - self.titlebar.group_padding() * 4.;
         let available = available - px(28.);
+        let plan = self.plan_button(available, c, cx);
+        let available = available - plan.as_ref().map_or(px(0.), |(width, _)| *width);
         let splits = available >= px(385.)
             && !self
                 .projects
@@ -270,7 +272,8 @@ impl Workspace {
                     )
                     .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::Commands))),
                 )
-            });
+            })
+            .when_some(plan, |bar, (_, button)| bar.child(button));
         let controls = div()
             .flex()
             .flex_none()

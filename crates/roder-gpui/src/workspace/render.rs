@@ -34,6 +34,15 @@ impl Render for Workspace {
         self.watch_git(show_git.then_some(project_id), cx);
         let current = self.projects.iter().find(|p| p.id == project_id);
         let tab = self.tabs.iter().find(|t| t.id == self.active);
+        if self.switcher.is_some()
+            || modal_threads
+            || self.project_menu.is_some()
+            || tab
+                .and_then(|t| t.frame.as_ref())
+                .is_none_or(|f| f.plan_steps.is_empty() || f.panel.is_some() || f.palette.is_some())
+        {
+            self.plan_open = false;
+        }
         // A new controller has no frame yet. Borrow only the appearance of a
         // sibling, never its composer, focus or transcript.
         let appearance = tab.and_then(|t| t.frame.as_deref()).or_else(|| {
@@ -130,6 +139,14 @@ impl Render for Workspace {
                 )
             })
             .children(picker.filter(|_| !modal_threads))
+            .when(self.plan_open, |body| {
+                body.child(crate::conversation::objectives::plan(
+                    self.active_plan().expect("open plan"),
+                    colors,
+                    window.viewport_size(),
+                    cx,
+                ))
+            })
             .when_some(current.zip(peek), |body, (project, progress)| {
                 self.with_thread_peek(body, project, colors, progress, cx)
             })
