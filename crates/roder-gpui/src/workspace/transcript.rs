@@ -3,10 +3,14 @@ use super::*;
 use crate::conversation::progress::{self, Row};
 use std::{cell::Cell, rc::Rc};
 
+mod extent;
 mod tail;
+pub(crate) use extent::Extent;
 
 // Start the next fetch well before the reader reaches the first measured row.
 const PREFETCH_ROWS: usize = 36;
+// Keep a larger runway during an upward fling, not on idle restored tabs.
+const SCROLL_AHEAD_ROWS: usize = 180;
 
 // List rows are built lazily in prepaint. Bind all row state to their
 // original thread, even if another pane owns the keyboard at that point.
@@ -41,6 +45,7 @@ enum Seek {
 
 #[derive(Default)]
 pub(crate) struct History {
+    pub extent: Rc<Extent>,
     pub tail_room: Rc<tail::TailRoom>,
     pub fold: Option<progress::fold::Fold>,
     pub last_scroll: Rc<Cell<Option<std::time::Instant>>>,
@@ -93,11 +98,13 @@ impl History {
             let seek = self.seek.clone();
             let target = self.target.clone();
             let last_scroll = self.last_scroll.clone();
+            let extent = self.extent.clone();
             // This callback runs inside ListState's mutable borrow. Don't
             // query the list again until the following render.
             list.set_scroll_handler(move |_, _, _| {
                 last_scroll.set(Some(std::time::Instant::now()));
                 seek.set(Seek::None);
+                extent.cancel();
                 target.set(None);
             });
         }
@@ -133,6 +140,7 @@ impl History {
             }
         }
         if new.history_error.is_some() && !self.pending(new.history_revision) {
+            self.extent.cancel();
             self.seek.set(Seek::None);
         }
     }
@@ -185,11 +193,13 @@ impl History {
             || self
                 .partial_reply
                 .is_some_and(|reply| top <= reply || self.turns.is_empty())
-            || (!following && top <= PREFETCH_ROWS)
+            || (!following
+                && (top <= PREFETCH_ROWS
+                    || (top <= SCROLL_AHEAD_ROWS && self.extent.scrolling_back())))
     }
 
     pub(crate) fn seeking(&self) -> bool {
-        self.seek.get() != Seek::None
+        self.seek.get() != Seek::None || self.extent.pending().is_some()
     }
 
     pub(crate) fn loading(&self, f: &NativeViewState) -> bool {
@@ -223,6 +233,9 @@ impl Tab {
             }
         }
         self.history.frame(&self.chat_scroll, old, next, prepended);
+        self.history
+            .extent
+            .update(next, self.saved.as_ref().and_then(|s| s.transcript_size));
     }
 
     fn request_older(&mut self, retry: bool) {
@@ -243,6 +256,7 @@ impl Tab {
     }
 
     fn jump_to(&self, index: usize) {
+        self.history.extent.cancel();
         self.history.tail_room.reset();
         self.history
             .last_scroll
@@ -256,6 +270,7 @@ impl Tab {
     }
 
     pub(super) fn latest(&self) {
+        self.history.extent.cancel();
         self.history.tail_room.reset();
         self.history
             .last_scroll
@@ -336,6 +351,13 @@ impl Workspace {
             return;
         }
         let scroll = &tab.chat_scroll;
+        if let Some(position) = tab.history.extent.pending() {
+            tab.history.extent.scroll_to(scroll, position);
+            if tab.history.extent.pending().is_some() {
+                tab.request_older(false);
+            }
+            return;
+        }
         let top = scroll.logical_scroll_top().item_ix;
         if tab.history.seek.get() == Seek::PreviousTurn
             && let Some(index) = previous(&tab.history.turns, top)
@@ -361,6 +383,7 @@ impl Workspace {
 
     pub(crate) fn cancel_history_jump(&self) {
         if let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) {
+            tab.history.extent.cancel();
             tab.history.seek.set(Seek::None);
             tab.history.target.set(None);
         }
@@ -387,6 +410,7 @@ impl Workspace {
                 .filter(|_| tab.chat_scroll.is_following_tail())
         });
         tab.history.seek.set(Seek::None);
+        tab.history.extent.cancel();
         match jump {
             Jump::Latest => tab.latest(),
             Jump::Beginning if !f.older_history => tab.jump_to(0),
@@ -470,6 +494,12 @@ mod tests {
         assert!(h.pending(5));
         assert!(!h.pending(6));
         assert!(!h.needs_page(0, true, false));
+        assert!(!h.needs_page(95, false, false));
+        h.extent.wheel(-gpui::px(40.));
+        assert!(h.needs_page(95, false, false));
+        assert!(!h.needs_page(250, false, false));
+        assert!(!h.needs_page(95, true, false));
+        h.extent.wheel(gpui::px(40.));
         assert!(!h.needs_page(95, false, false));
         assert!(h.needs_page(30, false, false));
         assert!(h.needs_page(0, true, true));

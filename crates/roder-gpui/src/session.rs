@@ -66,8 +66,18 @@ pub enum Completion {
     Unread(String),
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptSize {
+    pub width: u32,
+    pub height: u32,
+    pub messages: usize,
+    pub partial: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedTab {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_size: Option<TranscriptSize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -13,6 +13,7 @@ impl Render for Workspace {
             };
             for id in ids {
                 self.prepare_transcript(id, window, cx.reduce_motion());
+                self.cache_transcript_size(id, cx);
             }
         }
         let sidebar = self.sidebar_layout(window, cx);

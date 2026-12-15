@@ -22,6 +22,7 @@ pub(super) fn viewport(
     cx: &mut Context<Workspace>,
 ) -> Div {
     let tail = viewport.history.tail_room.clone();
+    let extent = viewport.history.extent.clone();
     let scroll = viewport.scroll.clone();
     div()
         .relative()
@@ -38,7 +39,9 @@ pub(super) fn viewport(
                 .min_h_0()
                 .w_full()
                 .on_scroll(move |event, _, _| {
-                    tail.wheel(&scroll, -event.delta.pixel_delta(px(20.)).y);
+                    let distance = -event.delta.pixel_delta(px(20.)).y;
+                    extent.wheel(distance);
+                    tail.wheel(&scroll, distance);
                 })
                 .child(list),
         )

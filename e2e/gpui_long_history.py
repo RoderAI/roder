@@ -81,6 +81,11 @@ def seed(root, cli, count, batch, pictures=None, tool_gallery=False):
                               turnId=turn, timestamp=(start + timedelta(microseconds=seq)).isoformat(),
                               event=dict(type="itemCompleted", item=item))
                 events.write(json.dumps(record) + "\n")
+    # Direct event appends bypass the normal metadata checkpoint.
+    path = thread / "metadata.json"
+    metadata = json.loads(path.read_text())
+    metadata["message_count"] += 2 * count - int(tool_gallery)
+    path.write_text(json.dumps(metadata))
     return thread
 
 
@@ -279,6 +284,18 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
         endpoint = next((root/"config").glob("desktop/*/*/endpoint.json"))
         daemon = json.loads(endpoint.read_text())
         check_history(win, root, count, last, hd, tool_gallery)
+        if count >= 512:
+            session = next((root / "config").glob("desktop/*/tabs.json"))
+
+            def cached_size():
+                tabs = json.loads(session.read_text())["tabs"]
+                size = next(t.get("transcript_size") for t in tabs if t["thread"] == thread.name)
+                return size if size and not size["partial"] else None
+
+            size = until(cached_size, "full thread extent saved before restart")
+            assert size["messages"] >= 2 * count - int(tool_gallery), size
+            assert size["height"] > count * 30 and size["width"] > 0, size
+            print(f"Cached transcript: {size}", flush=True)
         edit = time.monotonic()
         act(win, "Message", "type_text", text="long-session editing", delay_ms=1)
         until(lambda: "long-session editing" in tree(win), "editor after paging")
@@ -290,6 +307,21 @@ def run(binary, cli, root, count, batch, finder, hd, tool_gallery, evidence):
         until(lambda: last in tree(win), "latest turn after restart")
         assert json.loads(endpoint.read_text()) == daemon
         until(lambda: "long-session editing" in tree(win), "long-session draft after restart")
+        if count >= 512 and not finder:
+            bar, _, point = history_controls(win, root)
+            x, y = point(bar, bar["h"] * 0.25)
+            call("click", **win, x=x, y=y)
+
+            def reached_quarter():
+                view = tree(win)
+                if 'AXButton "Cancel jump"' in view:
+                    return False
+                return any(abs(int(i) / count - 0.25) < 0.12
+                           for i in re.findall(r"(?:user|agent)Message-(\d+)", view))
+
+            until(reached_quarter, "scrollbar seek into unloaded history after restart")
+            key(win, "super+End")
+            until(lambda: last in tree(win), "return to latest after cold seek")
         if finder:
             until(lambda: "fixture-00.png" in tree(win), "restored draft images")
             log = thread/"item_events.jsonl"
