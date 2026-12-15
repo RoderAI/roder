@@ -1,3 +1,9 @@
+## 0.5.15 (2026-12-15)
+
+### Fixes
+
+- Inspect an indented Chrome page outline, target controls by role and accessible name, reload a tab, and wait for visible or hidden elements in Flash.
+
 ## 0.5.14 (2026-12-14)
 
 ### Fixes
