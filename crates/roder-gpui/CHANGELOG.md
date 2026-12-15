@@ -1,3 +1,9 @@
+## 0.1.67 (2026-12-15)
+
+### Fixes
+
+- Dock plan progress in the Flash toolbar and show steps only on request.
+
 ## 0.1.66 (2026-12-15)
 
 ### Features
