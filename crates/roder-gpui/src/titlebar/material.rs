@@ -145,7 +145,7 @@ fn bar_stops(panel: Rgba) -> [Rgba; 2] {
     ]
 }
 
-fn group_stops(panel: Rgba) -> [Rgba; 2] {
+pub(crate) fn group_stops(panel: Rgba) -> [Rgba; 2] {
     let light = luminance(panel) > 0.179;
     [
         panel

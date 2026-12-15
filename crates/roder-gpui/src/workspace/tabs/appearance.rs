@@ -14,7 +14,7 @@ pub(super) fn track(c: ChromeColors) -> Rgba {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Surface {
+pub(in crate::workspace) struct Surface {
     rim: [Rgba; 2],
     face: [Rgba; 2],
     pub ink: Rgba,

@@ -1,5 +1,6 @@
 use super::*;
-use crate::theme::{ChromeColors, luminance};
+use crate::theme::{ChromeColors, luminance, readable_ink};
+use crate::titlebar::{group_stops, vertical};
 use crate::typography;
 
 const QUERY: f32 = 44.;
@@ -7,35 +8,24 @@ const ROW: f32 = 36.;
 const INSET: f32 = 8.;
 const GAP: f32 = 5.;
 
-// Opaque stops keep the transcript from bleeding through the picker.
-fn frost(light: bool) -> (ChromeColors, Rgba, Rgba) {
-    if light {
-        (
-            ChromeColors {
-                panel: rgb(0xf4effb),
-                border: rgb(0xc6bed9),
-                ink: rgb(0x242034),
-                muted: rgb(0x524c68),
-                selected: rgb(0xdcd5f1),
-                selected_ink: rgb(0x242034),
-            },
-            rgb(0xeaf0fc),
-            rgb(0x68469a),
-        )
+// Composite the toolbar finish over the panel instead of the transcript.
+fn frost(c: ChromeColors) -> (ChromeColors, Rgba) {
+    let top = c.panel.blend(group_stops(c.panel)[0]);
+    let edge = if luminance(c.panel) > 0.179 {
+        c.panel
     } else {
-        (
-            ChromeColors {
-                panel: rgb(0x392e48),
-                border: rgb(0x665f78),
-                ink: rgb(0xfbf9ff),
-                muted: rgb(0xddd9eb),
-                selected: rgb(0x50485f),
-                selected_ink: rgb(0xfbf9ff),
-            },
-            rgb(0x292e44),
-            rgb(0xeed8ff),
-        )
-    }
+        top
+    };
+    let hover = edge.blend(c.ink.opacity(0.09));
+    (
+        ChromeColors {
+            panel: top,
+            ink: readable_ink(hover, c.ink, c.ink),
+            muted: readable_ink(hover, c.muted, c.muted),
+            ..c
+        },
+        c.panel,
+    )
 }
 
 impl Workspace {
@@ -115,11 +105,8 @@ impl Workspace {
             Page::All => "Search projects, threads, commands, SSH hosts or paste a folder path",
         };
         let bookmarks = matches!(s.page, Page::Bookmarks);
-        let (c, end, accent) = if bookmarks {
-            frost(luminance(c.panel) > 0.5)
-        } else {
-            (c, c.panel, c.ink)
-        };
+        let selected = bookmarks.then(|| tabs::Surface::new(c, None));
+        let (c, end) = if bookmarks { frost(c) } else { (c, c.panel) };
         let row_height = if bookmarks { 42. } else { ROW };
         let mut list = div()
             .id("switch-results")
@@ -190,6 +177,12 @@ impl Workspace {
                 _ => None,
             };
             let enabled = choice.enabled();
+            let selection = selected.filter(|_| i == s.selected);
+            let c = selection.map_or(c, |surface| ChromeColors {
+                ink: surface.ink,
+                muted: readable_ink(surface.badge_backdrop(), c.muted, c.muted),
+                ..c
+            });
             list = list.child(
                 div()
                     .id(("switch", i))
@@ -207,14 +200,14 @@ impl Workspace {
                     .justify_between()
                     .rounded_md()
                     .when(bookmarks, |d| {
-                        d.rounded(px(14.))
+                        d.relative()
+                            .rounded_full()
                             .gap(px(11.))
                             .pr_2()
-                            .text_size(px(14.))
-                            .when(i == s.selected, |d| {
-                                d.bg(c.selected)
-                                    .border_color(c.ink.opacity(0.12))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(typography::PRIMARY))
+                            .text_color(c.ink)
+                            .when_some(selection, |d, surface| {
+                                d.font_weight(FontWeight::SEMIBOLD).child(surface.pill())
                             })
                     })
                     .when(!bookmarks && i == s.selected, |d| {
@@ -238,9 +231,7 @@ impl Workspace {
                         })
                     })
                     .when(!enabled, |d| d.opacity(0.6))
-                    .child(icon.draw(if bookmarks {
-                        accent
-                    } else if current {
+                    .child(icon.draw(if current || selection.is_some() {
                         c.ink
                     } else {
                         c.muted
@@ -256,7 +247,8 @@ impl Workspace {
                                     .truncate()
                                     .text_size(px(typography::SMALL))
                                     .when(bookmarks, |d| {
-                                        d.text_size(px(13.)).font_weight(FontWeight::NORMAL)
+                                        d.text_size(px(typography::UI))
+                                            .font_weight(FontWeight::NORMAL)
                                     })
                                     .text_color(c.muted)
                                     .child(host),
@@ -311,11 +303,9 @@ impl Workspace {
                 .bg(c.panel)
                 .shadow_lg()
                 .when(bookmarks, |d| {
-                    d.rounded(px(22.)).text_color(c.ink).bg(linear_gradient(
-                        75.,
-                        linear_color_stop(c.panel, 0.),
-                        linear_color_stop(end, 1.),
-                    ))
+                    d.rounded(px(22.))
+                        .text_color(c.ink)
+                        .bg(vertical(c.panel, end))
                 })
                 .child(
                     self.switcher_field(s, placeholder, true, c, cx)
@@ -323,7 +313,9 @@ impl Workspace {
                         .px_3()
                         .gap_2()
                         .when(!bookmarks, |d| d.border_b_1().border_color(c.border))
-                        .when(bookmarks, |d| d.text_size(px(16.)).gap(px(11.))),
+                        .when(bookmarks, |d| {
+                            d.text_size(px(typography::TITLE)).gap(px(11.))
+                        }),
                 )
                 .child(list),
         )
@@ -357,20 +349,35 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::frost;
-    use crate::theme::{contrast, luminance};
+    use crate::theme::{ChromeColors, contrast, luminance};
+    use gpui::rgb;
 
     #[test]
-    fn frost_has_readable_text_and_icons_on_both_themes() {
-        for light in [true, false] {
-            let (c, end, accent) = frost(light);
+    fn frost_follows_the_active_palette_and_keeps_paths_readable() {
+        let dark = ChromeColors::new(None);
+        for theme in [
+            dark,
+            ChromeColors {
+                panel: rgb(0xf5f2ea),
+                ink: rgb(0x252422),
+                ..dark
+            },
+            ChromeColors {
+                panel: rgb(0x123532),
+                ..dark
+            },
+        ] {
+            let (c, end) = frost(theme);
+            assert_eq!(end, theme.panel);
+            assert_eq!(c.selected, theme.selected);
+            assert_eq!(c.border, theme.border);
             for bg in [
                 c.panel,
                 end,
-                c.selected,
                 c.panel.blend(c.ink.opacity(0.09)),
                 end.blend(c.ink.opacity(0.09)),
             ] {
-                for fg in [c.ink, c.muted, accent] {
+                for fg in [c.ink, c.muted] {
                     assert!(contrast(luminance(bg), luminance(fg)) >= 4.5);
                 }
             }
