@@ -1,3 +1,12 @@
+## 0.1.72 (2026-12-15)
+
+### Fixes
+
+#### Refresh the Roder Flash Mac build with persistent projects
+
+Open the pinned project in a local folder to track issues, review worker
+threads, and configure the model and automatic review budget.
+
 ## 0.1.71 (2026-12-15)
 
 ### Fixes
