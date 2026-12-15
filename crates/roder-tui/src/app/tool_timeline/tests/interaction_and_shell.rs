@@ -1,6 +1,108 @@
 use super::*;
 
 #[test]
+fn entering_timeline_on_a_long_reply_keeps_offscreen_tools_out_of_focus() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "old", "glob", r#"{"pattern":"*.rs"}"#);
+    timeline.record_tool_completed("old", false, None);
+    timeline.push_user("recent prompt");
+    for i in 0..35 {
+        timeline.push_system(format!("recent line {i}"));
+    }
+    timeline.follow_latest();
+    let area = Rect::new(0, 0, 80, 12);
+    timeline.render(dark_theme(), area);
+    let tail = timeline.scroll_offset();
+    timeline.focus_latest();
+    timeline.render(dark_theme(), area);
+    assert_eq!(timeline.scroll_offset(), tail);
+    assert_eq!(timeline.selected, None);
+    timeline.handle_key(key(KeyCode::Up));
+    assert_eq!(timeline.selected, Some(0));
+}
+
+#[test]
+fn manual_scroll_can_place_the_tail_halfway_up_without_changing_end() {
+    let mut timeline = TimelineState::default();
+    for index in 0..40 {
+        timeline.push_system(format!("event {index}"));
+    }
+    let bottom = render_at(&mut timeline, 100, 20).scroll;
+    assert!(timeline.saved_scroll().is_none());
+    timeline.focus_latest();
+    timeline.handle_key(key(KeyCode::PageDown));
+    let past_end = render_at(&mut timeline, 100, 20).scroll;
+    assert_eq!(past_end, bottom + 10 - BOTTOM_PADDING_ROWS);
+    timeline.handle_key(key(KeyCode::PageDown));
+    assert_eq!(render_at(&mut timeline, 100, 20).scroll, past_end);
+    timeline.handle_key(key(KeyCode::End));
+    assert_eq!(render_at(&mut timeline, 100, 20).scroll, bottom);
+    assert!(timeline.saved_scroll().is_none());
+}
+
+#[test]
+fn reader_stays_on_same_item_across_reflow_prepend_and_streaming() {
+    let mut timeline = TimelineState::default();
+    timeline.push_user("wrap these words across several lines on a narrow display");
+    timeline.push_system("reading here");
+    for index in 0..20 {
+        timeline.push_system(format!("event {index}"));
+    }
+    render_at(&mut timeline, 100, 8);
+    let target = timeline.render_cache.as_ref().unwrap().items[1]
+        .last_row
+        .unwrap();
+    timeline.focus_latest();
+    timeline.scroll_to(target);
+    render_at(&mut timeline, 100, 8);
+    let narrow = render_at(&mut timeline, 22, 10);
+    assert!(narrow.scroll > target);
+    assert_eq!(timeline.hit_rows.first(), Some(&(0, 1)));
+    timeline.prepend_history(vec![
+        roder_protocol::Item::UserMessage {
+            id: "older".into(),
+            text: "older history".into(),
+            images: Vec::new(),
+            status: None,
+        }
+        .into(),
+    ]);
+    timeline.push_assistant_delta_immediate("live update", None);
+    render_at(&mut timeline, 100, 8);
+    assert_eq!(timeline.hit_rows.first(), Some(&(0, 2)));
+    let distance = timeline.saved_scroll().unwrap();
+    let expected = timeline.scroll_offset();
+    timeline.follow_latest();
+    render_at(&mut timeline, 100, 8);
+    timeline.restore_scroll(distance);
+    assert_eq!(render_at(&mut timeline, 100, 8).scroll, expected);
+}
+
+#[test]
+fn timeline_brackets_jump_to_prompts_and_completed_replies() {
+    let mut timeline = TimelineState::default();
+    for index in 0..5 {
+        timeline.push_user(format!("question {index}"));
+        timeline.restore_assistant(
+            "answer".into(),
+            None,
+            Some(NativeCompletedReply {
+                saved_turn: None,
+                elapsed: None,
+            }),
+        );
+    }
+    timeline.focus_latest();
+    timeline.handle_key(key(KeyCode::Home));
+    render_at(&mut timeline, 100, 5);
+    for (ch, index) in [(']', 2), ('{', 1), ('}', 3), ('[', 2)] {
+        assert!(timeline.handle_key(key(KeyCode::Char(ch))));
+        render_at(&mut timeline, 100, 5);
+        assert_eq!(timeline.hit_rows.first(), Some(&(0, index)));
+    }
+}
+
+#[test]
 fn space_is_not_consumed_by_timeline_focus() {
     let mut timeline = TimelineState::default();
     record_tool(

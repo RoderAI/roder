@@ -161,9 +161,14 @@ impl TimelineItem {
                     push_fold_notice(lines, folded.hidden_lines, theme, message_folding);
                 }
             }
-            TimelineItemKind::System(text)
-            | TimelineItemKind::Compaction { text, .. }
-            | TimelineItemKind::TerminalNotice(text) => {
+            TimelineItemKind::Compaction { text, .. } => {
+                let label = format!("  ── {} ──", text.lines().next().unwrap_or_default());
+                lines.push(Line::from(Span::styled(
+                    truncate_end(&label, usize::from(width)),
+                    theme.muted(),
+                )));
+            }
+            TimelineItemKind::System(text) | TimelineItemKind::TerminalNotice(text) => {
                 let folded = fold_message_body(text, expanded || !message_folding);
                 if !push_entrypoint_hint_lines(lines, &folded.body, selected, theme, width) {
                     push_body_lines(
@@ -289,6 +294,33 @@ fn push_fold_notice(
         label,
         theme.muted().add_modifier(Modifier::ITALIC),
     )));
+}
+
+pub(super) fn work_line(
+    summary: &super::layout::WorkSummary,
+    selected: bool,
+    theme: Theme,
+    width: u16,
+) -> Line<'static> {
+    let marker = if summary.expanded { "▾" } else { "▸" };
+    let mut label = format!("  {marker} Worked");
+    if let Some(duration) = summary.elapsed {
+        label.push_str(&format!(" for {}", format_duration(duration)));
+    }
+    for (count, noun) in [
+        (summary.commands, "command"),
+        (summary.edits, "edit"),
+        (summary.others, "tool call"),
+    ] {
+        if count > 0 {
+            let plural = if count == 1 { "" } else { "s" };
+            label.push_str(&format!(" · {count} {noun}{plural}"));
+        }
+    }
+    Line::from(Span::styled(
+        truncate_end(&label, usize::from(width)),
+        item_style(theme.muted(), selected, theme),
+    ))
 }
 
 pub(super) fn push_tool_overflow_line(

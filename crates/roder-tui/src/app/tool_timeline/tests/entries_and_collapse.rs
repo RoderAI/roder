@@ -1,6 +1,139 @@
 use super::*;
 
 #[test]
+fn completed_work_folds_only_successes_and_keeps_tool_details_accessible() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "one", "shell", r#"{"command":"echo one"}"#);
+    timeline.record_tool_completed("one", false, Some("output".into()));
+    timeline.push_assistant_delta_immediate("Checking.", Some("commentary".into()));
+    record_tool(&mut timeline, "two", "edit", r#"{"path":"example.rs"}"#);
+    timeline.record_tool_completed("two", false, None);
+    record_tool(
+        &mut timeline,
+        "bad",
+        "read_file",
+        r#"{"path":"missing.rs"}"#,
+    );
+    timeline.record_tool_completed("bad", true, None);
+    timeline.push_assistant_delta_immediate("Finished.", Some("final_answer".into()));
+    assert!(!rendered_lines(&mut timeline).join("\n").contains("Worked"));
+    timeline.focus_latest();
+    timeline.handle_key(key(KeyCode::Up));
+    assert_eq!(timeline.selected, Some(2));
+    timeline.push_turn_completed(TurnCompletedSummary {
+        wall_elapsed: Some(Duration::from_secs(125)),
+        elapsed: Duration::from_secs(80),
+        input_tokens: 0,
+        output_tokens: 0,
+        reasoning_tokens: None,
+        thread_tokens: 0,
+    });
+
+    let text = rendered_lines(&mut timeline).join("\n");
+    assert!(text.contains("▸ Worked for 2 min 5 sec · 1 command · 1 edit"));
+    assert!(text.contains("Checking.") && text.contains("Finished."));
+    assert!(text.contains("missing.rs"));
+    assert_eq!(timeline.selectable_indices(), vec![work_row(0), 3]);
+    assert_eq!(timeline.selected, Some(work_row(0)));
+    timeline.handle_key(key(KeyCode::Enter));
+    assert!(
+        rendered_lines(&mut timeline)
+            .join("\n")
+            .contains("▾ Worked")
+    );
+    assert_eq!(timeline.selectable_indices(), vec![work_row(0), 0, 2, 3]);
+    timeline.handle_key(key(KeyCode::Down));
+    timeline.handle_key(key(KeyCode::Enter));
+    assert_eq!(
+        timeline.take_requested_detail().unwrap().tool_id.as_deref(),
+        Some("one")
+    );
+}
+
+#[test]
+fn restored_work_expands_one_turn_at_a_time_and_survives_prepend() {
+    let mut timeline = TimelineState::default();
+    for turn in ["first", "second"] {
+        timeline.push_user(turn);
+        record_read_files(&mut timeline, turn, turn, 8);
+        for index in 0..8 {
+            timeline.record_tool_completed(&format!("{turn}_{index}"), false, None);
+        }
+        timeline.restore_assistant(
+            "Done".into(),
+            None,
+            Some(NativeCompletedReply {
+                saved_turn: Some(Arc::from(turn)),
+                elapsed: None,
+            }),
+        );
+    }
+    let text = rendered_lines_at(&mut timeline, 100, 50).join("\n");
+    assert_eq!(text.matches("▸ Worked · 8 tool calls").count(), 2);
+    let row = timeline
+        .hit_rows
+        .iter()
+        .find(|(_, index)| *index == work_row(1))
+        .unwrap()
+        .0;
+    assert!(timeline.handle_mouse(left_click(2, row)));
+    let text = rendered_lines_at(&mut timeline, 100, 50).join("\n");
+    assert!(text.contains("first-0.rs") && text.contains("first-7.rs"));
+    assert!(!text.contains("second-7.rs"));
+    timeline.prepend_history(vec![
+        roder_protocol::Item::Reasoning {
+            id: "older".into(),
+            content: vec!["Earlier heading".into()],
+            summary: Vec::new(),
+            status: None,
+        }
+        .into(),
+    ]);
+    assert_eq!(timeline.selected, Some(work_row(2)));
+    timeline.handle_key(key(KeyCode::Enter));
+    assert_eq!(
+        rendered_lines_at(&mut timeline, 100, 50)
+            .join("\n")
+            .matches("▸ Worked")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn live_overflow_cannot_hide_a_late_failure() {
+    let mut timeline = TimelineState::default();
+    record_read_files(&mut timeline, "tool", "read", 10);
+    assert!(
+        !rendered_lines(&mut timeline)
+            .join("\n")
+            .contains("read-0.rs")
+    );
+    timeline.record_tool_completed("tool_0", true, None);
+    assert!(
+        rendered_lines(&mut timeline)
+            .join("\n")
+            .contains("read-0.rs")
+    );
+}
+
+#[test]
+fn compaction_updates_a_single_narrow_divider() {
+    let mut timeline = TimelineState::default();
+    timeline.start_compaction("Compacting context...".into());
+    rendered_lines_at(&mut timeline, 30, 20);
+    timeline.finish_compaction("Context compacted: 80K to 20K tokens.".into());
+    let lines = rendered_lines_at(&mut timeline, 30, 20);
+    let rows: Vec<_> = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].contains("── Context compacted"));
+    assert_eq!(rows[0].chars().count(), 30);
+}
+
+#[test]
 fn native_transcript_skips_terminal_notices_but_keeps_warnings_and_errors() {
     let mut timeline = TimelineState::default();
     timeline.push_terminal_notice("resumed thread abc with 3 saved items.");

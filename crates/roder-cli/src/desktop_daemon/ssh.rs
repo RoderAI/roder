@@ -143,7 +143,7 @@ pub(super) async fn current_branch(project: &Path) -> Option<String> {
 pub(crate) async fn serve(args: &[String]) -> Result<()> {
     let cwd = std::env::current_dir()?;
     let (_, _, dir) = config(args, &cwd)?;
-    let (client, info) = ensure_server(args, &dir, &cwd, None).await?;
+    let (client, info) = ensure_server(args, &dir, &cwd, None, Frontend::Flash).await?;
     remote_client_stdio::serve(
         client,
         serde_json::json!({"endpoint":info,"cwd":cwd, "branch":current_branch(&cwd).await}),

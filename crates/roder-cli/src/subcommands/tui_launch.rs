@@ -5,7 +5,7 @@ use roder_api_transcript::{
     ApiTranscriptHeader, ApiTranscriptRecord, RecordedTerminalSize, SUPPORTED_SCHEMA_VERSION,
 };
 use roder_app_server::{
-    AppServer, LocalAppClient,
+    AppClient, AppServer, LocalAppClient,
     transcript::{RecordingAppClient, TranscriptRecorder},
 };
 use roder_protocol::{
@@ -35,18 +35,26 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
     let mut cli_options = parse_cli_options(&args)?;
     let cfg = roder_config::load_config()?;
     resolve_effective_backend_and_model(&mut cli_options, &cfg)?;
-    let cli_backend = cli_options.backend;
     #[cfg(feature = "antigravity")]
-    if cli_backend == Backend::Antigravity && !antigravity_setup::prepare_tui().await? {
+    if cli_options.backend == Backend::Antigravity && !antigravity_setup::prepare_tui().await? {
         return Ok(());
     }
-    let selected_backend = selected_agent_backend(cli_options.backend)?;
-    let model_ref = cli_options.model_ref.clone();
-    let mut startup = cli_options.startup.clone();
-    let record_api_transcript = cli_options.record_api_transcript.clone();
-    let record_ui_frames = cli_options.record_ui_frames;
     let enable_chrome = args.iter().any(|arg| arg == "--chrome");
-    let (runtime, default_model) = build_runtime_with_config(cli_options, cfg).await?;
+    if cli_options.persistent {
+        let (client, model, resume) =
+            crate::desktop_daemon::terminal::attach(&cli_options, &cfg).await?;
+        return run_client(
+            client,
+            cli_options,
+            model,
+            enable_chrome,
+            None,
+            Some(resume),
+        )
+        .await;
+    }
+    let selected_backend = selected_agent_backend(cli_options.backend)?;
+    let (runtime, default_model) = build_runtime_with_config(cli_options.clone(), cfg).await?;
     let mut server =
         AppServer::with_feature_config(runtime, resolve_local_app_server_feature_config()?)
             .with_user_config_persistence();
@@ -54,8 +62,31 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
         server = server.with_agent_backend(backend);
     }
     let app_server = Arc::new(server);
-    let default_model = startup_model(cli_backend, model_ref.as_ref(), default_model);
     let client = LocalAppClient::new(app_server.clone());
+    run_client(
+        client,
+        cli_options,
+        default_model,
+        enable_chrome,
+        Some(app_server),
+        None,
+    )
+    .await
+}
+
+async fn run_client<C: AppClient>(
+    client: C,
+    options: crate::CliOptions,
+    default_model: String,
+    enable_chrome: bool,
+    app_server: Option<Arc<AppServer>>,
+    resume: Option<String>,
+) -> anyhow::Result<()> {
+    let cli_backend = options.backend;
+    let default_model = startup_model(cli_backend, options.model_ref.as_ref(), default_model);
+    let mut startup = options.startup;
+    let record_api_transcript = options.record_api_transcript;
+    let record_ui_frames = options.record_ui_frames;
 
     if enable_chrome {
         // `--chrome` enables Chrome tools for the session; the browser extension
@@ -78,9 +109,8 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
         startup = TuiStartup::ResumeThread(thread_id);
     }
 
-    let tui_shutdown_drain_timeout = tui_shutdown_drain_timeout();
     let tui_backend = roder_tui::AgentBackendChoice::from_id(cli_backend.id()).unwrap_or_default();
-    let (drain_outcome, requested_backend) = if let Some(path) = record_api_transcript {
+    let requested_backend = if let Some(path) = record_api_transcript {
         let recorder = TranscriptRecorder::default();
         push_transcript_header(&recorder, "tui")?;
         let recording_client = RecordingAppClient::new(client, recorder.clone(), "tui");
@@ -88,7 +118,7 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
             recording_client,
             default_model,
             startup,
-            Some(app_server.clone()),
+            app_server.clone().map(|server| server as _),
         )
         .await?
         .with_agent_backend(tui_backend)
@@ -97,38 +127,36 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
             .run_with_options(TuiRunOptions {
                 transcript_recorder: Some(recorder.clone()),
                 record_ui_frames,
+                detach_on_exit: options.persistent,
             })
             .await;
-        app_server.shutdown_terminal_backends().await?;
-        run?;
-        let outcome = app_server.drain_runtime(tui_shutdown_drain_timeout).await;
-        print_tui_exit_summary(&tui);
+        finish_tui(app_server, run).await?;
+        print_session_summary(&tui, resume.as_deref());
         write_transcript(&path, &recorder)?;
         println!("Transcript: {}", path.display());
-        (outcome, tui.requested_backend_switch().cloned())
+        tui.requested_backend_switch().cloned()
     } else {
-        let mut tui = TuiApp::new_with_startup(client, default_model, startup)
-            .await?
-            .with_agent_backend(tui_backend)
-            .with_available_agent_backends(built_in_agent_backends());
-        let run = tui.run().await;
-        app_server.shutdown_terminal_backends().await?;
-        run?;
-        let outcome = app_server.drain_runtime(tui_shutdown_drain_timeout).await;
+        let mut tui = TuiApp::new_with_startup_and_remote(
+            client,
+            default_model,
+            startup,
+            app_server.clone().map(|server| server as _),
+        )
+        .await?
+        .with_agent_backend(tui_backend)
+        .with_available_agent_backends(built_in_agent_backends());
+        let run = tui
+            .run_with_options(TuiRunOptions {
+                detach_on_exit: options.persistent,
+                ..Default::default()
+            })
+            .await;
+        finish_tui(app_server, run).await?;
         if tui.requested_agent_backend().is_none() {
-            print_tui_exit_summary(&tui);
+            print_session_summary(&tui, resume.as_deref());
         }
-        (outcome, tui.requested_backend_switch().cloned())
+        tui.requested_backend_switch().cloned()
     };
-
-    if drain_outcome.status != RuntimeDrainStatus::Clean {
-        eprintln!(
-            "warning: shutdown cleanup ended as {:?}: {} turn(s) and {} process(es) remain; resume affected threads or inspect /ps",
-            drain_outcome.status,
-            drain_outcome.remaining_turn_ids.len(),
-            drain_outcome.remaining_process_ids.len(),
-        );
-    }
 
     // The TUI has returned and the local runtime has had a bounded opportunity
     // to interrupt and drain owned turn tasks. Keep this hard exit as a final
@@ -152,7 +180,24 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
     std::process::exit(0);
 }
 
-async fn list_threads(client: &LocalAppClient) -> anyhow::Result<Vec<Thread>> {
+async fn finish_tui(server: Option<Arc<AppServer>>, run: anyhow::Result<()>) -> anyhow::Result<()> {
+    // A persistent terminal owns only its client connection, never the server.
+    let Some(server) = server else { return run };
+    server.shutdown_terminal_backends().await?;
+    run?;
+    let drain = server.drain_runtime(tui_shutdown_drain_timeout()).await;
+    if drain.status != RuntimeDrainStatus::Clean {
+        eprintln!(
+            "warning: shutdown cleanup ended as {:?}: {} turn(s) and {} process(es) remain; resume affected threads or inspect /ps",
+            drain.status,
+            drain.remaining_turn_ids.len(),
+            drain.remaining_process_ids.len(),
+        );
+    }
+    Ok(())
+}
+
+async fn list_threads(client: &impl AppClient) -> anyhow::Result<Vec<Thread>> {
     let res = client
         .send_request(JsonRpcRequest {
             jsonrpc: "2.0".to_string(),
@@ -214,6 +259,10 @@ pub(crate) fn print_tui_exit_summary<C>(tui: &TuiApp<C>)
 where
     C: roder_app_server::AppClient,
 {
+    print_session_summary(tui, None);
+}
+
+fn print_session_summary<C: AppClient>(tui: &TuiApp<C>, resume: Option<&str>) {
     let summary = tui.exit_summary();
     println!("Thread: {}", summary.title);
     println!(
@@ -223,5 +272,9 @@ where
         summary.message_count,
         if summary.message_count == 1 { "" } else { "s" }
     );
-    println!("Resume: {}", summary.resume_command);
+    if let Some(command) = resume {
+        println!("Detached. Reattach: {command} resume {}", summary.thread_id);
+    } else {
+        println!("Resume: {}", summary.resume_command);
+    }
 }

@@ -9,6 +9,72 @@ use roder_api::lifecycle::{TurnCleanupState, TurnLifecycleRecord, TurnLifecycleS
 use roder_protocol::Item;
 use time::OffsetDateTime;
 
+#[tokio::test]
+async fn auth_failure_holds_followups_until_explicit_retry() {
+    use crate::app::tests::{RecordingClient, rendered_timeline_text, test_app_with_client};
+
+    let client = RecordingClient::new();
+    let mut app = test_app_with_client(
+        client.clone(),
+        Arc::new(AppServer::new(Arc::new(
+            roder_core::Runtime::fake().unwrap(),
+        ))),
+    );
+    app.active_turn_id = Some("expired".into());
+    app.provider = "codex".into();
+    app.last_user_prompt = Some(PendingPrompt::with_images("task", "original", vec![]));
+    app.queue_prepared_prompt(PendingPrompt::with_images("later", "later", vec![]));
+    app.handle_server_event(
+        RoderEvent::TurnFailed(TurnFailed {
+            thread_id: app.thread_id.clone(),
+            turn_id: "expired".into(),
+            error_kind: Some("authentication".into()),
+            error: "sensitive-provider-detail".into(),
+            usage: None,
+            timestamp: OffsetDateTime::now_utc(),
+        }),
+        Instant::now(),
+    )
+    .await;
+    let text = rendered_timeline_text(&mut app);
+    assert!(text.contains("/auth") && text.contains("/retry") && text.contains("/model"));
+    assert!(!text.contains("sensitive-provider-detail"));
+    assert!(!app.submit_next_queued_prompt().await);
+    assert!(client.requests.lock().unwrap().is_empty());
+    app.run_slash_command_invocation("auth".into(), String::new())
+        .await;
+    assert_eq!(client.next_request().await.method, "auth/codex/login");
+    assert!(!app.submit_next_queued_prompt().await);
+    client.requests.lock().unwrap().clear();
+    app.run_slash_command_invocation("retry".into(), String::new())
+        .await;
+    let retry = client.next_request().await;
+    assert_eq!(retry.method, "turn/start");
+    assert!(retry.params.unwrap().to_string().contains("original"));
+    assert_eq!(app.queued_prompt_count(), 1);
+}
+
+#[tokio::test]
+async fn auth_recovery_respects_typed_errors_and_external_logins() {
+    let mut app = test_app();
+    let expired = "Failed to authenticate. OAuth access token has expired.";
+    assert!(TuiApp::<LocalAppClient>::provider_auth_failed(
+        None, expired
+    ));
+    assert!(!TuiApp::<LocalAppClient>::provider_auth_failed(
+        Some("rate_limit"),
+        expired
+    ));
+    assert!(!TuiApp::<LocalAppClient>::provider_auth_failed(
+        None,
+        "Failed to authenticate to GitHub"
+    ));
+    app.agent_backend = AgentBackendChoice::ClaudeCode;
+    app.run_auth_slash_command("").await;
+    assert!(crate::app::tests::rendered_timeline_text(&mut app).contains("claude auth login"));
+    assert!(app.native_models.login.is_none());
+}
+
 fn assert_status(app: &TuiApp<impl AppClient>, label: &str, running: bool) {
     let frame = app.native_view_state();
     assert_eq!(frame.status, label);

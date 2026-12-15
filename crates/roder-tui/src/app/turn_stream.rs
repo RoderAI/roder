@@ -192,13 +192,20 @@ where
             RoderEvent::TurnFailed(ev) => {
                 self.clear_prompts_for_turn(&ev.turn_id);
                 self.flush_streaming_animation_for_thread(&ev.thread_id);
-                if self.active_turn_id.as_deref() == Some(&ev.turn_id) {
+                let active = self.active_turn_id.as_deref() == Some(&ev.turn_id);
+                let recover_auth =
+                    active && !self.flash && self.focused_thread_id() == ev.thread_id;
+                if active {
                     self.active_turn_id = None;
                     self.active_turn_timer.reset();
                     self.progress.set(TerminalProgress::Error);
                     self.reset_active_turn_counters();
                 }
-                self.timeline.push_error(ev.error);
+                if recover_auth && Self::provider_auth_failed(ev.error_kind.as_deref(), &ev.error) {
+                    self.offer_auth_recovery(ev.thread_id);
+                } else {
+                    self.timeline.push_error(ev.error);
+                }
             }
             RoderEvent::ToolCallRequested(ev) => {
                 self.record_tool_requested_with_id(

@@ -26,6 +26,11 @@ where
             return;
         }
         match name.as_str() {
+            "threads" if !self.flash => self.open_thread_switcher().await,
+            "workers" if !self.flash => self.open_project_dashboard().await,
+            "patches" if !self.flash => self.open_live_diff(),
+            "models" if !self.flash => self.open_model_search().await,
+            "auth" if !self.flash => self.run_auth_slash_command(&args).await,
             "clear" => {
                 self.timeline = TimelineState::new(self.scroll_settings, self.timeline_settings);
                 self.timeline.push_system("Conversation display cleared.");
@@ -171,6 +176,9 @@ where
                 claude_menu::add_commands(&mut self.command_catalog);
             } else if self.agent_backend == AgentBackendChoice::Pi {
                 commands::add_pi_commands(&mut self.command_catalog);
+            }
+            if !self.flash {
+                commands::add_terminal_commands(&mut self.command_catalog);
             }
         }
     }

@@ -116,6 +116,7 @@ where
     pub(in crate::app) supports_a2ui: bool,
     pub(in crate::app) native_models: palette_ui::NativeModelPicker,
     pub(in crate::app) palette_entries: Vec<PaletteEntry>,
+    pub(in crate::app) switcher: super::palette_ui::ThreadSwitcher,
     pub(in crate::app) palette_query: String,
     pub(in crate::app) palette_source_filter: Option<String>,
     pub(in crate::app) palette_state: ListState,
@@ -167,6 +168,7 @@ where
     pub(in crate::app) hovered_queued_prompt_button: Option<(usize, QueuedPromptAction)>,
     pub(in crate::app) desktop_queue: super::desktop_queue::DesktopQueue,
     pub(in crate::app) queued_prompts: PromptQueue,
+    pub(in crate::app) drafts: super::drafts::DraftStore,
     pub(in crate::app) agent_backend: AgentBackendChoice,
     /// Backends this binary can relaunch into; build features decide the set.
     pub(in crate::app) available_agent_backends: Vec<AgentBackendChoice>,
@@ -188,6 +190,7 @@ where
     pub(in crate::app) policy_mode: PolicyMode,
     pub(in crate::app) flash: bool,
     pub(in crate::app) current_goal: Option<ThreadGoal>,
+    pub(in crate::app) goal_editor: Option<goals::GoalEditor>,
     pub(in crate::app) compaction_active: bool,
     /// Wall-clock start of the active compaction pass (provider or local).
     pub(in crate::app) compaction_started_at: Option<Instant>,

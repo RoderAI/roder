@@ -281,7 +281,14 @@ where
         let mut lines = Vec::new();
         lines.push(Line::from(vec![
             Span::styled("Queued follow-up inputs", self.theme.strong()),
-            Span::styled("  enter queues while running", self.theme.subtle()),
+            Span::styled(
+                if self.queue_paused() {
+                    "  paused: empty Enter resumes"
+                } else {
+                    "  Up edits, Alt+Up/Down reorders"
+                },
+                self.theme.subtle(),
+            ),
         ]));
         lines.extend(
             self.visible_queued_prompts()

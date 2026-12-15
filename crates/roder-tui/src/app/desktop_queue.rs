@@ -146,10 +146,11 @@ impl<C: AppClient> TuiApp<C> {
                     .thread_id
                     .as_deref()
                     .unwrap_or_else(|| self.focused_thread_id());
-                !self
-                    .pending_turn_requests
-                    .iter()
-                    .any(|r| r.thread_id == thread)
+                !self.drafts.paused(thread)
+                    && !self
+                        .pending_turn_requests
+                        .iter()
+                        .any(|r| r.thread_id == thread)
             }) else {
                 break;
             };

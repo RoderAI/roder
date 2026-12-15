@@ -80,7 +80,7 @@ impl<C: AppClient> TuiApp<C> {
         self.palette_entries.extend(entries);
     }
 
-    pub(super) fn start_sign_in(&mut self, id: &str) {
+    pub(in crate::app) fn start_sign_in(&mut self, id: &str) {
         let Some(flow) = ProviderAuthFlow::for_provider(id) else {
             return;
         };
@@ -117,9 +117,15 @@ impl<C: AppClient> TuiApp<C> {
         match task.await.map_err(anyhow::Error::from).and_then(|r| r) {
             Ok(reply) if reply.signed_in => {
                 self.invalidate_model_catalog();
-                if !self.show_palette && self.native_panel().is_none() {
+                if !self.flash {
+                    self.timeline
+                        .push_system("Signed in. Use /retry to resubmit the last prompt.");
+                } else if !self.show_palette && self.native_panel().is_none() {
                     self.open_native_model_picker("models");
                 }
+            }
+            Ok(_) if !self.flash => {
+                self.record_error("Sign-in cancelled. Use /auth to try again.".into())
             }
             Ok(_) => self.record_error("Sign-in was cancelled. Try again from Accounts.".into()),
             Err(error) => self.record_error(format!("Sign-in failed: {error}")),

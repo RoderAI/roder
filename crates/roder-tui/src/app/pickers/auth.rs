@@ -4,6 +4,110 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    pub(in crate::app) fn provider_auth_failed(kind: Option<&str>, message: &str) -> bool {
+        if let Some(kind) = kind {
+            return kind
+                == roder_api::provider_error::ProviderFailureKind::Authentication.retry_cause();
+        }
+        // External backends can still send untyped turn failures.
+        let message = message.to_ascii_lowercase();
+        [
+            "oauth access token has expired",
+            "oauth session expired",
+            "sign in with claude auth login",
+            "login reached its time limit",
+            "refresh_token_expired",
+            "refresh_token_reused",
+            "invalid_api_key",
+            "authentication_error",
+            "api error: 401",
+        ]
+        .iter()
+        .any(|marker| message.contains(marker))
+    }
+
+    fn auth_target(&self) -> &str {
+        match self.agent_backend {
+            AgentBackendChoice::ClaudeCode => "claude-code",
+            AgentBackendChoice::Codex => "codex",
+            _ => &self.provider,
+        }
+    }
+
+    fn external_login(&self, target: &str) -> Option<&'static str> {
+        match target {
+            "claude-code" => Some("claude auth login"),
+            "codex" if self.agent_backend == AgentBackendChoice::Codex => Some("codex login"),
+            _ => None,
+        }
+    }
+
+    pub(in crate::app) fn offer_auth_recovery(&mut self, thread_id: String) {
+        let target = self.auth_target();
+        let login = match self.external_login(target) {
+            Some(command) => format!("Run `{command}` in another terminal on the backend host"),
+            None if target == "auto" => "Use /auth <provider> to sign in".to_string(),
+            None => "Use /auth to sign in".to_string(),
+        };
+        let mut notice = format!("Authentication failed ({target}). {login} or /model to switch.");
+        if let Some(mut prompt) = self
+            .last_user_prompt
+            .clone()
+            .filter(|p| p.thread_id.as_deref().is_none_or(|id| id == thread_id))
+        {
+            // A started turn consumed the old request ID. Hold follow-ups behind
+            // the failed input until the user explicitly retries or discards it.
+            prompt.renew_client_id();
+            self.prompt_admission.retain_recovery(thread_id, prompt);
+            notice.push_str(
+                " Review prior actions, then /retry to resend or /retry discard to skip.",
+            );
+        }
+        self.timeline.push_error(notice);
+    }
+
+    pub(in crate::app) async fn run_auth_slash_command(&mut self, args: &str) {
+        let target = match args.trim() {
+            "" => self.auth_target().to_owned(),
+            id => id.to_ascii_lowercase(),
+        };
+        if let Some(command) = self.external_login(&target) {
+            self.timeline.push_system(format!(
+                "Run `{command}` in another terminal on the backend host, then use /retry here."
+            ));
+        } else if let Some(flow) = ProviderAuthFlow::for_provider(&target) {
+            if self.native_models.login.is_some() {
+                self.timeline.push_system("Sign-in already in progress.");
+                return;
+            }
+            self.timeline.push_system(format!(
+                "Opening browser for {} sign-in.",
+                flow.display_name
+            ));
+            self.start_sign_in(&target);
+        } else {
+            let list = match self.providers_list().await {
+                Ok(list) => list,
+                Err(err) => {
+                    self.record_error(format!("providers/list failed: {err}"));
+                    return;
+                }
+            };
+            if let Some(provider) = list
+                .providers
+                .iter()
+                .find(|p| p.id == target && p.auth_type == ProviderAuthType::ApiKey)
+            {
+                self.show_provider_popup = true;
+                self.open_provider_api_key_prompt(provider_choice_from_descriptor(provider));
+            } else {
+                self.record_error(
+                    "Choose a provider with /auth <provider> or switch with /model.".into(),
+                );
+            }
+        }
+    }
+
     pub(in crate::app) async fn clear_or_logout_provider(&mut self, provider: ProviderChoice) {
         if provider.auth_type == ProviderAuthType::OAuth {
             if let Some(auth_flow) = ProviderAuthFlow::for_provider(&provider.provider_id) {

@@ -22,9 +22,16 @@ where
     ) {
         let matches = self.palette_matches();
         let selected = self.palette_state.selected().unwrap_or(0);
-        let action = matches
-            .get(selected)
-            .map(|matched| matched.entry.action.clone());
+        let action = matches.get(selected).map(|matched| {
+            let mut action = matched.entry.action.clone();
+            if host.is_none() && self.native_models.picker == Some("models") {
+                self.apply_model_effort(&mut action);
+            }
+            action
+        });
+        let recent = matches.get(selected).and_then(|matched| {
+            (self.native_models.picker == Some("models")).then(|| matched.entry.item.id.clone())
+        });
         drop(matches);
 
         let Some(action) = action else {
@@ -33,7 +40,16 @@ where
             }
             return;
         };
-        self.accept_palette_action(action, host).await;
+        if let Some(id) = recent {
+            self.accept_palette_action(action.clone(), host).await;
+            if self.native_entry_active(&action) {
+                self.native_models.recent.retain(|item| item != &id);
+                self.native_models.recent.insert(0, id);
+                self.native_models.recent.truncate(8);
+            }
+        } else {
+            self.accept_palette_action(action, host).await;
+        }
     }
 
     pub(super) async fn accept_palette_action(
@@ -63,7 +79,15 @@ where
             *reasoning = Some(option.reasoning_options[index].effort.clone());
         }
         let switching = self.native_model_picker_open();
+        let switch_project =
+            !self.flash && self.palette_source_filter.as_deref() == Some("projects");
         self.close_palette();
+        if switch_project && let PaletteAction::SwitchThread(thread_id) = action {
+            if thread_id != self.focused_thread_id() {
+                self.resume_in_project(thread_id, true).await;
+            }
+            return;
+        }
         if switching && let Some(host) = host {
             self.publish_switching_model(host);
         }
@@ -99,6 +123,7 @@ where
             PaletteAction::SwitchThread(thread_id) => {
                 self.load_thread(thread_id).await;
             }
+            PaletteAction::WorkerDetails(text) => self.timeline.push_terminal_notice(text),
             PaletteAction::BranchPiThread {
                 thread_id,
                 from_turn_id,

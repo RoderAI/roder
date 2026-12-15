@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_PROMPT_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct PendingPrompt {
+    #[serde(skip)]
     pub client_id: u64,
     pub thread_id: Option<String>,
     pub display: String,
@@ -89,7 +90,7 @@ impl PromptQueue {
         self.items.len()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &PendingPrompt> {
+    pub fn iter(&self) -> impl Iterator<Item = &PendingPrompt> + Clone {
         self.items.iter()
     }
 }

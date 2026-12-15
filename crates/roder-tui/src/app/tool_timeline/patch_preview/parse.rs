@@ -30,10 +30,6 @@ fn push_removed_lines(file: &mut FileDiffPreview, text: &str) {
 }
 
 pub(super) fn push_added_lines(file: &mut FileDiffPreview, text: &str) {
-    if text.is_empty() {
-        file.push(DiffPreviewLineKind::Added, String::new());
-        return;
-    }
     for line in text.lines() {
         file.push(DiffPreviewLineKind::Added, line);
     }

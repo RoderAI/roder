@@ -7,11 +7,20 @@ The TUI keeps keyboard actions aligned with mouse interactions so clickable regi
 | Action | Default keys |
 | --- | --- |
 | Open command palette | `ctrl+k` |
+| Switch between threads without clearing the draft | `ctrl+o` or `/threads` |
+| Pin a thread for this session | `ctrl+p` in the thread switcher |
+| Edit the thread goal | `ctrl+g`, `enter` saves, `esc` cancels |
+| Search models and preview reasoning effort | `/models`, then `left` or `right` |
+| Inspect this turn's file edits | `/patches`, then `enter` on a file |
+| Inspect the local project board | `/workers`, `ctrl+r` refreshes |
+| Jump between prompts or completed replies | `[` / `]` or `{` / `}` with timeline focus |
 | Open model, provider, backend, and settings menu | `ctrl+p` |
 | Cycle policy mode (`default` -> `accept_all` -> `bypass`) | `shift+tab` |
 | Focus next region | `tab` |
 | Focus previous region | `shift+tab` |
 | Queue a prompt while a turn is running | `tab` (composer has content) |
+| Rotate the local queue | `alt+up`, `alt+down` |
+| Resume a recovered queue | `enter` with an empty composer |
 | Steer the running turn | `enter` (while a turn is active) |
 | Expand or collapse a tool call | `enter` |
 | Open a focused URL or file reference | `enter`, `o` |

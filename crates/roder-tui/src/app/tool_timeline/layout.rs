@@ -1,5 +1,33 @@
 use super::*;
 
+/// Anchor the viewport to a real item, not to transient group headers.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ScrollAnchor {
+    pub(super) item: usize,
+    pub(super) offset: isize,
+}
+
+impl TimelineRenderCache {
+    fn item_rows(&self, index: usize) -> Option<(usize, usize)> {
+        let last = self.items.get(index)?.last_row?;
+        let end = self.row_items.partition_point(|(row, _)| *row <= last);
+        let start = self.row_items[..end].partition_point(|(_, item)| *item != index);
+        Some((self.row_items.get(start)?.0, last))
+    }
+
+    fn anchor_at(&self, scroll: usize) -> Option<ScrollAnchor> {
+        let start = self.row_items.partition_point(|(row, _)| *row < scroll);
+        let (_, item) = self.row_items[start..]
+            .iter()
+            .find(|(_, item)| *item < self.items.len())?;
+        let (first, _) = self.item_rows(*item)?;
+        Some(ScrollAnchor {
+            item: *item,
+            offset: scroll as isize - first as isize,
+        })
+    }
+}
+
 impl TimelineState {
     #[cfg(test)]
     pub fn render(&mut self, theme: Theme, area: Rect) -> TimelineRender {
@@ -31,9 +59,30 @@ impl TimelineState {
             .as_ref()
             .expect("render cache is populated before rendering");
         let max_scroll = max_scroll(cached_render.visual_height, area.height);
-        if !self.auto_follow && self.scroll_offset >= max_scroll {
+        self.last_visual_height = cached_render.visual_height;
+        if let Some(distance) = self.pending_scroll_from_end.take() {
+            self.scroll_offset = cached_render.visual_height.saturating_sub(distance);
+        }
+        if !self.auto_follow
+            && let Some(anchor) = self.scroll_anchor
+            && let Some((first, last)) = cached_render.item_rows(anchor.item)
+        {
+            self.scroll_offset = first.saturating_add_signed(anchor.offset).min(last);
+        }
+        if !self.auto_follow && self.scroll_anchor.is_none() && self.scroll_offset == max_scroll {
             self.auto_follow = true;
         }
+        // Auto-follow retains the normal three-row margin. Explicit scrolling
+        // may place the last message halfway up the viewport.
+        let limit = if self.auto_follow || self.selected.is_some() {
+            max_scroll
+        } else {
+            max_scroll.max(
+                cached_render
+                    .visual_height
+                    .saturating_sub(BOTTOM_PADDING_ROWS + usize::from(area.height).div_ceil(2)),
+            )
+        };
         let scroll = scroll_for_state(
             self.focus,
             self.selected,
@@ -41,8 +90,11 @@ impl TimelineState {
             self.scroll_offset,
             area.height,
             &cached_render.row_items,
-            max_scroll,
+            limit,
         );
+        if area.height > 0 {
+            self.scroll_anchor = cached_render.anchor_at(scroll);
+        }
         self.hit_rows = visible_hit_rows(area, scroll, area.height, &cached_render.row_items);
         self.scroll_offset = scroll;
         let window = render_window_lines(
@@ -194,8 +246,17 @@ impl TimelineState {
                 );
                 cache.index_new_lines(Some(TOOL_OVERFLOW_INDEX));
             }
+            if let Some(work) = cache.tool_visibility.summaries.get(&index) {
+                let row = work_row(index);
+                cache.lines.push(render::work_line(
+                    work,
+                    self.focus == TimelineFocus::Timeline && self.selected == Some(row),
+                    theme,
+                    width,
+                ));
+                cache.index_new_lines(Some(row));
+            }
             if matches!(item.kind, TimelineItemKind::Tool(_))
-                && !self.show_all_tools
                 && cache.tool_visibility.visible.binary_search(&index).is_err()
             {
                 continue;
@@ -253,34 +314,96 @@ impl TimelineState {
     }
 
     pub(super) fn tool_visibility(&self) -> ToolVisibility {
-        if self.show_all_tools {
-            let visible = self
-                .items
-                .iter()
-                .enumerate()
-                .filter_map(|(index, item)| {
-                    matches!(item.kind, TimelineItemKind::Tool(_)).then_some(index)
-                })
-                .collect();
-            return ToolVisibility {
-                visible,
-                overflow_insertions: Vec::new(),
-            };
-        }
-
         let mut visibility = ToolVisibility::default();
-        let mut group = Vec::new();
+        let mut start = 0;
         for (index, item) in self.items.iter().enumerate() {
-            if matches!(item.kind, TimelineItemKind::Assistant(_)) {
-                push_collapsed_tool_group(&mut visibility, &group);
-                group.clear();
-            }
-            if matches!(item.kind, TimelineItemKind::Tool(_)) {
-                group.push(index);
+            let elapsed = match &item.kind {
+                TimelineItemKind::User(..) => {
+                    self.live_tools(start..index, &mut visibility);
+                    start = index + 1;
+                    continue;
+                }
+                TimelineItemKind::TurnCompleted(turn) => {
+                    Some(turn.wall_elapsed.unwrap_or(turn.elapsed))
+                }
+                TimelineItemKind::Assistant(AssistantMessage {
+                    completed_reply: Some(reply),
+                    ..
+                }) => reply.elapsed,
+                _ => continue,
+            };
+            self.completed_tools(start..index, elapsed, &mut visibility);
+            start = index + 1;
+        }
+        self.live_tools(start..self.items.len(), &mut visibility);
+        visibility
+    }
+
+    fn live_tools(&self, range: std::ops::Range<usize>, visibility: &mut ToolVisibility) {
+        let mut group = Vec::new();
+        for index in range {
+            match &self.items[index].kind {
+                TimelineItemKind::Tool(tool)
+                    if self.show_all_tools || tool.status == ToolTimelineStatus::Failed =>
+                {
+                    push_collapsed_tool_group(visibility, &group);
+                    group.clear();
+                    visibility.visible.push(index);
+                }
+                TimelineItemKind::Tool(_) => group.push(index),
+                TimelineItemKind::Assistant(_) => {
+                    push_collapsed_tool_group(visibility, &group);
+                    group.clear();
+                }
+                _ => {}
             }
         }
-        push_collapsed_tool_group(&mut visibility, &group);
-        visibility
+        push_collapsed_tool_group(visibility, &group);
+    }
+
+    fn completed_tools(
+        &self,
+        range: std::ops::Range<usize>,
+        elapsed: Option<Duration>,
+        visibility: &mut ToolVisibility,
+    ) {
+        let mut summary = WorkSummary {
+            elapsed,
+            ..Default::default()
+        };
+        let mut first = None;
+        for index in range.clone() {
+            let TimelineItemKind::Tool(tool) = &self.items[index].kind else {
+                continue;
+            };
+            if tool.status != ToolTimelineStatus::Completed {
+                continue;
+            }
+            first.get_or_insert(index);
+            match tool.entry.name.as_str() {
+                "apply_patch" | "edit" | "multi_edit" | "write_file" => summary.edits += 1,
+                name if is_shell_like_tool(name) => summary.commands += 1,
+                _ => summary.others += 1,
+            }
+        }
+        // A single tool already fits on one row and has a more useful title.
+        let mut expanded = true;
+        if let Some(anchor) = first
+            && summary.commands + summary.edits + summary.others > 1
+        {
+            expanded = self
+                .fold_key_for_index(work_row(anchor))
+                .is_some_and(|key| self.fold_state.is_expanded(&key));
+            summary.expanded = expanded;
+            visibility.summaries.insert(anchor, summary);
+        }
+        for index in range {
+            if let TimelineItemKind::Tool(tool) = &self.items[index].kind
+                && (expanded || tool.status != ToolTimelineStatus::Completed)
+            {
+                visibility.visible.push(index);
+            }
+        }
     }
 
     pub(super) fn visible_tool_indices(&self) -> Vec<usize> {
@@ -332,7 +455,6 @@ impl TimelineState {
             .skip(index + 1)
             .find_map(|(candidate, item)| {
                 if matches!(item.kind, TimelineItemKind::Tool(_))
-                    && !self.show_all_tools
                     && visible_tools.binary_search(&candidate).is_err()
                 {
                     return None;
@@ -372,8 +494,18 @@ pub(super) fn scroll_for_state(
 
 #[derive(Debug, Default, Clone, Eq, PartialEq)]
 pub(super) struct ToolVisibility {
+    pub(super) summaries: HashMap<usize, WorkSummary>,
     pub(super) visible: Vec<usize>,
     pub(super) overflow_insertions: Vec<(usize, usize)>,
+}
+
+#[derive(Debug, Default, Clone, Eq, PartialEq)]
+pub(super) struct WorkSummary {
+    pub elapsed: Option<Duration>,
+    pub commands: usize,
+    pub edits: usize,
+    pub others: usize,
+    pub expanded: bool,
 }
 
 pub(super) fn push_collapsed_tool_group(visibility: &mut ToolVisibility, group: &[usize]) {

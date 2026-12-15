@@ -58,6 +58,13 @@ impl AppClient for HistoryClient {
         };
         let params = request.params.unwrap();
         response.result = match request.method.as_str() {
+            "thread/list" if params["cursor"].is_null() => Some(serde_json::json!({
+                "data": [self.older], "nextCursor": "more"
+            })),
+            "thread/list" => {
+                assert_eq!(params["cursor"], "more");
+                Some(serde_json::json!({"data": [self.latest]}))
+            }
             "thread/state" => Some(serde_json::json!({"mode":"default"})),
             "thread/goal/get" => {
                 assert_eq!(params["threadId"], self.latest.id);
@@ -137,6 +144,90 @@ async fn finish_history(app: &mut TuiApp<HistoryClient>, terminal: bool) {
     })
     .await
     .expect("page should settle");
+}
+
+#[tokio::test]
+async fn detached_turn_finished_during_resume_refreshes_history_without_restarting_hooks() {
+    let thread = test_thread_with_items("thread-test", vec![user(1, "detached")]);
+    let client = HistoryClient::new(thread.clone(), thread);
+    let server = Arc::new(AppServer::new(Arc::new(
+        roder_core::Runtime::fake().unwrap(),
+    )));
+    let mut app = test_app_with_client(client.clone(), server);
+    app.active_turn_id = Some("completed-during-resume".into());
+    app.reconcile_detached_turn().await.unwrap();
+    assert!(app.active_turn_id.is_none());
+    assert_eq!(app.resume_history.loaded_messages, 1);
+    assert_eq!(client.methods(), ["thread/read", "thread/history/read"]);
+}
+
+#[tokio::test]
+async fn switcher_searches_across_pages_and_resumes_selected_project() {
+    use crossterm::event::KeyEvent;
+    let mut first = test_thread_with_items("thread-test", vec![]);
+    first.cwd = "/work/web".into();
+    first.preview = "Client".into();
+    let mut second = test_thread_with_items("other", vec![]);
+    second.preview = "Fix\nsecurity".into();
+    second.cwd = "/work/api".into();
+    second.workspace_id = Some("api-workspace".into());
+    second.root_id = Some("api-root".into());
+    second.status.active_turn_id = Some("live".into());
+    second.status.active_flags = vec!["userInputRequired".into()];
+    let client = HistoryClient::new(second, first.clone());
+    let server = Arc::new(AppServer::new(Arc::new(
+        roder_core::Runtime::fake().expect("fake runtime"),
+    )));
+    let mut app = test_app_with_client(client.clone(), server);
+    app.project = crate::app::state::ProjectRoot::Local("/work/web".into());
+    let drafts = tempfile::tempdir().unwrap();
+    app.enable_drafts(drafts.path().into());
+    app.composer.insert_str("web draft");
+    app.timeline.restore_scroll(45);
+    app.open_thread_switcher().await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !app.poll_thread_switcher().await {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("thread list");
+    assert_eq!(client.methods(), ["thread/list", "thread/list"]);
+    assert_eq!(app.palette_matches().len(), 2);
+    for c in "api".chars() {
+        app.handle_palette_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE), None)
+            .await;
+    }
+    let matches = app.palette_matches();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].entry.item.title, "Fix security");
+    assert!(
+        matches[0]
+            .entry
+            .item
+            .subtitle
+            .as_deref()
+            .unwrap()
+            .contains("Waiting: input")
+    );
+    app.handle_palette_key(
+        KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
+        None,
+    )
+    .await;
+    app.palette_query.clear();
+    assert_eq!(app.palette_matches()[0].entry.item.icon, Some('*'));
+    app.handle_palette_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), None)
+        .await;
+    assert_eq!(app.thread_id, "other");
+    assert_eq!(app.project_cwd(), Some("/work/api"));
+    assert_eq!(app.workspace_id.as_deref(), Some("api-workspace"));
+    assert_eq!(app.root_id.as_deref(), Some("api-root"));
+    assert!(!app.show_palette);
+    assert!(app.composer.is_empty());
+    app.apply_thread(first);
+    assert_eq!(app.composer.lines(), &["web draft"]);
+    assert_eq!(app.timeline.saved_scroll(), Some(45));
 }
 
 #[tokio::test]

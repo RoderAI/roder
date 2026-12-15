@@ -12,6 +12,18 @@ pub(in crate::app) async fn threads_list(
     client: &impl AppClient,
     project: Option<&str>,
 ) -> anyhow::Result<Vec<Thread>> {
+    list_pages(client, project, project.is_some()).await
+}
+
+pub(in crate::app) async fn all_threads(client: &impl AppClient) -> anyhow::Result<Vec<Thread>> {
+    list_pages(client, None, true).await
+}
+
+async fn list_pages(
+    client: &impl AppClient,
+    project: Option<&str>,
+    paginate: bool,
+) -> anyhow::Result<Vec<Thread>> {
     let mut cursor = None;
     let mut seen = HashSet::new();
     let mut threads = Vec::new();
@@ -34,7 +46,7 @@ pub(in crate::app) async fn threads_list(
                 .filter(|thread| visible(thread, project)),
         );
         // The terminal's unscoped recent-thread picker uses one page.
-        let Some(next) = page.next_cursor.filter(|_| project.is_some()) else {
+        let Some(next) = page.next_cursor.filter(|_| paginate) else {
             break;
         };
         anyhow::ensure!(seen.insert(next.clone()), "thread/list repeated its cursor");

@@ -5,6 +5,7 @@ mod pairing;
 mod queue;
 pub(crate) mod recording;
 pub mod ssh;
+pub(crate) mod terminal;
 mod upgrade;
 use crate::args::{
     built_in_agent_backends, parse_cli_options, resolve_effective_backend_and_model,
@@ -118,8 +119,18 @@ fn config(
     Ok((options, cfg, path))
 }
 
-pub(crate) async fn serve(args: &[String]) -> Result<()> {
-    let (options, cfg, dir) = config(args, &std::env::current_dir()?)?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Frontend {
+    Flash,
+    Terminal,
+}
+
+pub(crate) async fn serve(args: &[String], frontend: Frontend) -> Result<()> {
+    let project = std::env::current_dir()?;
+    let (options, cfg, dir) = match frontend {
+        Frontend::Flash => config(args, &project)?,
+        Frontend::Terminal => terminal::config(args, &project)?,
+    };
     let owner = lock(&dir.join("daemon.lock"))?;
     owner
         .try_lock()
@@ -137,29 +148,41 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
         server = server.with_agent_backend(backend);
     }
     let server = Arc::new(server);
-    let identity =
-        agent_node::load_or_generate_identity(&dir.join("client"), "Roder Flash client")?;
-    let pairing = pairing::DaemonPairing::new(server.clone(), &dir).await?;
+    let identity = agent_node::load_or_generate_identity(&dir.join("client"), "Local client")?;
+    let pairing = match frontend {
+        Frontend::Flash => Some(pairing::DaemonPairing::new(server.clone(), &dir).await?),
+        Frontend::Terminal => None,
+    };
+    let node_name = match frontend {
+        Frontend::Flash => "Roder Flash",
+        Frontend::Terminal => "Roder Terminal",
+    };
     let controller = agent_node::server::serve_agent_node_with_control(
         server.clone(),
         AgentNodeOptions {
             listen: "127.0.0.1:0".into(),
-            node_name: "Roder Flash".into(),
+            node_name: node_name.into(),
             state_dir: dir.join("server"),
             workspace: Some(std::env::current_dir()?.display().to_string()),
         },
-        Some(agent_node::server::PinnedLocalControl {
-            fingerprint: identity.fingerprint.clone(),
-            handler: pairing.clone(),
-        }),
+        pairing
+            .as_ref()
+            .map(|pairing| agent_node::server::PinnedLocalControl {
+                fingerprint: identity.fingerprint.clone(),
+                handler: pairing.clone(),
+            }),
     )
     .await?;
     controller
         .handle
         .trust
-        .enroll(&identity.fingerprint, "Local desktop")?;
+        .enroll(&identity.fingerprint, node_name)?;
     let info = Endpoint {
-        build: upgrade::managed_build(),
+        build: if frontend == Frontend::Flash {
+            upgrade::managed_build()
+        } else {
+            None
+        },
         port: controller.handle.listen_addr.port(),
         fingerprint: controller.handle.fingerprint.clone(),
         model: startup_model(options.backend, options.model_ref.as_ref(), model),
@@ -172,16 +195,21 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
     file.persist(dir.join("endpoint.json"))?;
     // Admit queued turns only while the daemon is serving. Never start another
     // follow-up during shutdown or after releasing the workspace lock.
-    let replacement = tokio::select! {
-        result = upgrade::wait(&dir, info.build.as_deref(), &server, &controller, &pairing) => result?,
-        result = pairing.queue.run(resume_backend) => { result?; None }
+    let (replacement, _gate) = if let Some(pairing) = pairing {
+        let replacement = tokio::select! {
+            result = upgrade::wait(&dir, info.build.as_deref(), &server, &controller, &pairing) => result?,
+            result = pairing.queue.run(resume_backend) => { result?; None }
+        };
+        (replacement, None)
+    } else {
+        (None, terminal::wait(&dir, &server, &controller).await?)
     };
     controller.stop().await?;
     server.shutdown_terminal_backends().await?;
     server.drain_runtime(Duration::from_secs(10)).await;
     fs::remove_file(dir.join("endpoint.json"))?;
+    drop(owner);
     if let Some(replacement) = replacement {
-        drop(owner);
         return replacement.restart(args);
     }
     Ok(())
@@ -189,8 +217,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<()> {
 
 async fn connect(dir: &Path) -> Result<(RemoteAppClient, Endpoint)> {
     let info: Endpoint = serde_json::from_slice(&fs::read(dir.join("endpoint.json"))?)?;
-    let identity =
-        agent_node::load_or_generate_identity(&dir.join("client"), "Roder Flash client")?;
+    let identity = agent_node::load_or_generate_identity(&dir.join("client"), "Local client")?;
     let client = RemoteAppClient::connect(RemoteNodeConnection {
         address: format!("127.0.0.1:{}", info.port),
         server_fingerprint: info.fingerprint.clone(),
@@ -206,8 +233,11 @@ async fn ensure_server(
     dir: &Path,
     project: &Path,
     codex_dir: Option<&Path>,
+    frontend: Frontend,
 ) -> Result<(RemoteAppClient, Endpoint)> {
-    if let Some(build) = upgrade::managed_build() {
+    if frontend == Frontend::Flash
+        && let Some(build) = upgrade::managed_build()
+    {
         upgrade::request(dir, &build).await?;
     }
     let gate = lock(&dir.join("launch.lock"))?;
@@ -223,7 +253,13 @@ async fn ensure_server(
     }
     command
         .current_dir(project)
-        .args(["app-server", "--daemon"])
+        .args([
+            "app-server",
+            match frontend {
+                Frontend::Flash => "--daemon",
+                Frontend::Terminal => "--tui-daemon",
+            },
+        ])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -333,7 +369,8 @@ pub async fn attach_desktop_tab(
             (client, info, Some(cwd))
         } else {
             let codex_dir = local_codex.as_ref().map(|login| login.directory.as_path());
-            let (client, info) = ensure_server(&args, &dir, &project, codex_dir).await?;
+            let (client, info) =
+                ensure_server(&args, &dir, &project, codex_dir, Frontend::Flash).await?;
             surface.branch = ssh::current_branch(&project).await;
             (client, info, None)
         };
@@ -428,7 +465,8 @@ async fn run_tab<C: roder_app_server::AppClient>(
         surface,
         TuiRunOptions {
             transcript_recorder: recorder,
-            record_ui_frames: false,
+            detach_on_exit: true,
+            ..Default::default()
         },
     )
     .await?;

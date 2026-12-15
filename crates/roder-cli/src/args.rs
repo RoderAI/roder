@@ -41,6 +41,7 @@ pub(crate) struct CliOptions {
     pub(crate) startup: TuiStartup,
     pub(crate) record_api_transcript: Option<PathBuf>,
     pub(crate) record_ui_frames: bool,
+    pub(crate) persistent: bool,
     /// `--browser-use`: enable the browser-use provider for this session.
     pub(crate) browser_use: bool,
 }
@@ -389,6 +390,7 @@ pub(crate) fn parse_cli_options(args: &[String]) -> anyhow::Result<CliOptions> {
                     Some(PathBuf::from(&arg["--record-api-transcript=".len()..]));
             }
             "--record-ui-frames" => options.record_ui_frames = true,
+            "--persistent" => options.persistent = true,
             "--browser-use" => options.browser_use = true,
             _ => {}
         }

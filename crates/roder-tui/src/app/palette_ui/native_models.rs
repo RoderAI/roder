@@ -10,6 +10,8 @@ pub(in crate::app) struct NativeModelPicker {
     pub(in crate::app) picker: Option<&'static str>,
     pub(in crate::app) login: Option<tokio::task::JoinHandle<anyhow::Result<ProviderAuthResult>>>,
     pub(super) preview: Option<ProviderOption>,
+    pub(super) effort_override: Option<usize>,
+    pub(super) recent: Vec<String>,
     route: Option<(String, String)>,
     pub(in crate::app) query_selected: bool,
     pub(in crate::app) loading: bool,
@@ -58,6 +60,7 @@ impl<C: AppClient> TuiApp<C> {
         self.show_provider_popup = false;
         self.show_palette = true;
         self.native_models.picker = Some(source);
+        self.native_models.effort_override = None;
         self.native_models.preview = None;
         self.native_models.load_failed = false;
         self.native_models.query_selected = false;

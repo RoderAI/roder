@@ -83,10 +83,16 @@ where
     }
 
     pub async fn run_with_options(&mut self, options: TuiRunOptions) -> anyhow::Result<()> {
+        if options.detach_on_exit {
+            self.reconcile_detached_turn().await?;
+        }
         let mut session = TerminalSession::enter()?;
+        commands::add_terminal_commands(&mut self.command_catalog);
+        self.enable_drafts(roder_config::config_dir().join("tui-drafts-v1"));
         let result = self
             .run_surface(surface::Surface::Terminal(&mut session), options)
             .await;
+        self.save_draft(true);
         session.restore()?;
         result
     }
@@ -125,6 +131,7 @@ where
                 break;
             }
             let now = clock.now();
+            self.save_draft(false);
             // Capture animated/active state before the per-iteration mutations
             // so a transition that *ends* an animation (e.g. voice transcription
             // finishing, or the watchdog clearing a stuck turn) still triggers
@@ -139,6 +146,7 @@ where
             needs_redraw |= self.poll_older_resume_history(terminal).await;
             needs_redraw |= self.poll_sign_in().await;
             needs_redraw |= self.poll_native_models().await;
+            needs_redraw |= self.poll_thread_switcher().await;
             needs_redraw |= self.poll_claude_menu(now).await;
             if self.claude_menu.is_none() || self.remote_panel.is_attached() {
                 needs_redraw |= self.submit_next_queued_prompt().await;
@@ -257,7 +265,7 @@ where
         // cancel the inference stream and drop the child's reader task. The
         // local CLI invokes `runtime/drain` after terminal restoration, where a
         // bounded wait cannot leave the terminal in raw mode.
-        if matches!(surface, surface::Surface::Terminal(_)) {
+        if terminal && !options.detach_on_exit {
             self.shutdown_active_turn().await;
         }
 
@@ -355,6 +363,7 @@ where
             return;
         }
         self.load_focused_team_timeline();
+        self.sync_draft_focus();
         if let Some(label) = self.team_ui.focused_label() {
             self.push_event(format!("focused {label}"));
         }

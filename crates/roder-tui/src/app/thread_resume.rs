@@ -1,6 +1,6 @@
 mod history;
 mod list;
-pub(super) use list::threads_list;
+pub(super) use list::{all_threads, threads_list};
 #[cfg(test)]
 mod pagination_tests;
 #[cfg(test)]
@@ -44,12 +44,60 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    /// A detached turn can finish between the history read and subscription.
+    /// Recheck it with the event receiver live before admitting queued input.
+    pub(super) async fn reconcile_detached_turn(&mut self) -> anyhow::Result<()> {
+        let Some(active) = self.active_turn_id.as_deref() else {
+            return Ok(());
+        };
+        let read = history::read_thread_snapshot(&self.client, &self.thread_id, false).await?;
+        let Some(thread) = read.thread else {
+            return Ok(());
+        };
+        if thread.status.active_turn_id.as_deref() == Some(active) {
+            return Ok(());
+        }
+        // Reload the bounded tail, not the whole transcript. Resume hooks
+        // have already fired and must not start a second goal continuation.
+        let page = history::request_history_page(&self.client, &self.thread_id, None).await;
+        if let Ok(page) = decode_response::<ThreadHistoryReadResult>(page)
+            && let Some(latest) = page.thread
+            && latest.id == self.thread_id
+        {
+            let before = history::page_cursor(page.has_more, page.before)?;
+            self.apply_resumed_thread(latest, read.lifecycle, before);
+        } else {
+            self.active_turn_id = thread.status.active_turn_id;
+            self.active_turn_timer.reset();
+        }
+        Ok(())
+    }
+
     pub(super) async fn load_thread(&mut self, thread_id: String) {
+        self.resume_in_project(thread_id, false).await;
+    }
+
+    pub(super) async fn resume_in_project(&mut self, thread_id: String, switch_project: bool) {
         match read_thread(&self.client, &thread_id).await {
             Ok(read) => match read.thread {
                 Some(thread) => {
                     if !self.prepare_thread_policy(&thread.id).await {
                         return;
+                    }
+                    if switch_project {
+                        if self.project.ssh_path().is_none() {
+                            let Some(path) = super::surface::checkout(&thread)
+                                .and_then(|path| path.into_os_string().into_string().ok())
+                            else {
+                                self.record_error("Thread has no local checkout. Use its original runner to resume.".into());
+                                return;
+                            };
+                            // Do not change the process cwd: other turns can be running.
+                            self.project = super::state::ProjectRoot::Local(path);
+                        }
+                        self.team_ui = Default::default();
+                        self.team_timelines.clear();
+                        self.roadmap_mode = None;
                     }
                     self.apply_resumed_thread(thread, read.lifecycle, read.before);
                     if let Ok(result) =
@@ -86,6 +134,11 @@ where
         let thread_id = thread.id.clone();
         let active_turn_id = thread.status.active_turn_id.clone();
         if self.thread_id != thread_id {
+            if let Some(position) = self.timeline.saved_scroll() {
+                self.switcher
+                    .scroll
+                    .insert(self.thread_id.clone(), position);
+            }
             self.voice.cancel();
             self.confirm_dialog = None;
             self.user_input_dialog = None;
@@ -123,7 +176,11 @@ where
         self.hidden_stdin_tools.clear();
         self.prompt_admission.reset_rendered_thread(&thread_id);
         self.last_user_prompt = None;
-        self.image_attachments.clear();
+        if self.drafts.enabled() {
+            self.sync_draft_focus();
+        } else {
+            self.image_attachments.clear();
+        }
         self.timeline = TimelineState::default();
         if self.project_cwd().is_some() {
             self.mention = Default::default();
@@ -231,6 +288,9 @@ where
             self.timeline.push_system(warning);
         }
         self.timeline.follow_latest();
+        if let Some(position) = self.switcher.scroll.remove(&thread_id) {
+            self.timeline.restore_scroll(position);
+        }
         self.push_event(format!("resumed thread {}", short_id(&thread_id)));
     }
 
@@ -340,36 +400,18 @@ where
         if batch.is_empty() {
             return;
         }
-        // GPUI maintains its own variable-height list. Only measure terminal cells
-        // when a terminal viewport has actually laid out this timeline.
-        let before_height =
-            (self.timeline.last_viewport_height() > 0).then(|| self.timeline_rendered_height());
-        let before_scroll = self.timeline.scroll_offset();
+        // Home or a wheel event can request a page before the next frame.
+        self.timeline.refresh_scroll_anchor(self.theme);
         self.resume_history.loaded_items += batch.len();
         self.resume_history.loaded_messages += saved_messages(&batch);
         self.timeline.prepend_history(batch);
-        if let Some(before_height) = before_height {
-            let after_height = self.timeline_rendered_height();
-            self.timeline.preserve_scroll_after_prepend(
-                before_scroll,
-                after_height.saturating_sub(before_height),
-            );
-        }
+        self.timeline.refresh_scroll_anchor(self.theme);
     }
 
     fn replay_resume_items(&mut self, items: &[ResumeItem]) {
         for saved in items {
             self.push_item(saved);
         }
-    }
-
-    fn timeline_rendered_height(&mut self) -> usize {
-        let width = self.last_frame_width.max(1);
-        let height = self.timeline.last_viewport_height().max(1);
-        let _ = self
-            .timeline
-            .render_with_frame(self.theme, Rect::new(0, 0, width, height), 0);
-        self.timeline.visual_height()
     }
 
     fn push_item(&mut self, saved: &ResumeItem) {

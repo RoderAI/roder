@@ -227,6 +227,7 @@ impl<C: AppClient> TuiApp<C> {
     }
 
     async fn dispatch_prepared_start(&mut self, mut pending: PendingPrompt) {
+        self.save_draft(true);
         let thread_id = self.focused_thread_id().to_owned();
         pending.thread_id.get_or_insert(thread_id.clone());
         self.render_submitted_prompt(&pending, false);
@@ -287,6 +288,7 @@ impl<C: AppClient> TuiApp<C> {
             self.queue_prepared_prompt(pending);
             return;
         }
+        self.save_draft(true);
         self.render_submitted_prompt(&pending, true);
         let params = TurnSteerParams {
             thread_id: thread_id.clone(),
@@ -423,6 +425,9 @@ impl<C: AppClient> TuiApp<C> {
     }
 
     pub(super) async fn submit_next_queued_prompt(&mut self) -> bool {
+        if self.queue_paused() {
+            return false;
+        }
         if self.remote_panel.is_attached() {
             return self.sync_desktop_queue().await;
         }

@@ -25,13 +25,16 @@ pub fn palette_list<'a>(
 ) -> List<'static> {
     let items = if matches.is_empty() {
         vec![ListItem::new(Line::from(Span::styled(
-            "No matches",
+            if source_filter == Some("loading threads") {
+                "Loading threads..."
+            } else {
+                "No matches"
+            },
             Style::default().fg(theme.muted),
         )))]
     } else {
         matches
             .iter()
-            .take(12)
             .map(|matched| {
                 let icon = matched.entry.item.icon.unwrap_or(' ');
                 let mut spans = vec![
@@ -47,6 +50,15 @@ pub fn palette_list<'a>(
                     ),
                 ];
                 if let Some(subtitle) = &matched.entry.item.subtitle {
+                    if source_filter == Some("projects") {
+                        return ListItem::new(vec![
+                            Line::from(spans),
+                            Line::from(Span::styled(
+                                format!("  {subtitle}"),
+                                Style::default().fg(theme.muted),
+                            )),
+                        ]);
+                    }
                     spans.push(Span::styled(
                         format!("  {}", truncate(subtitle, 64)),
                         Style::default().fg(theme.muted),
@@ -62,6 +74,12 @@ pub fn palette_list<'a>(
     };
 
     let title = match (query.is_empty(), source_filter) {
+        (true, Some("projects")) => {
+            " Threads | type to search | Ctrl+P pin | Enter switch ".to_string()
+        }
+        (false, Some("projects")) => format!(" Threads /{query} "),
+        (true, Some("workers")) => " Project workers | Enter open | Ctrl+R refresh ".to_string(),
+        (false, Some("workers")) => format!(" Project workers /{query} "),
         (true, None) => " Command palette ".to_string(),
         (false, None) => format!(" Command palette /{query} "),
         (true, Some(filter)) => format!(" Command palette [{filter}] "),

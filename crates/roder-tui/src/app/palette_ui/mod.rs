@@ -2,6 +2,10 @@ mod accounts;
 mod actions;
 mod native_commands;
 mod native_models;
+mod switcher;
+pub(super) use switcher::ThreadSwitcher;
+mod terminal_models;
+mod workers;
 pub(super) use native_models::NativeModelPicker;
 
 use super::thread_resume::threads_list;
@@ -43,6 +47,7 @@ where
     C: AppClient,
 {
     pub(super) fn close_palette(&mut self) {
+        self.switcher.cancel();
         self.show_palette = false;
         self.native_models.query_selected = false;
         self.native_models.picker = None;
@@ -261,6 +266,20 @@ where
             _ if is_palette_close_key(key) => {
                 self.close_palette();
             }
+            KeyCode::Char('p')
+                if self.palette_source_filter.as_deref() == Some("projects")
+                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                self.toggle_thread_pin();
+            }
+            KeyCode::Tab if self.palette_source_filter.as_deref() == Some("projects") => {}
+            KeyCode::Enter if self.switcher.loading() => {}
+            KeyCode::Char('r')
+                if self.palette_source_filter.as_deref() == Some("workers")
+                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                self.open_project_dashboard().await;
+            }
             KeyCode::Char(_) | KeyCode::Backspace
                 if self.native_models.picker == Some("effort") => {}
             KeyCode::Up => {
@@ -271,6 +290,11 @@ where
             }
             KeyCode::Down => {
                 self.move_palette_selection(1);
+            }
+            KeyCode::Left | KeyCode::Right
+                if self.native_models.picker == Some("models") && host.is_none() =>
+            {
+                self.cycle_model_effort(key.code == KeyCode::Right);
             }
             KeyCode::Char('j') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.move_palette_selection(1);
@@ -306,17 +330,20 @@ where
 
     pub(super) fn render_palette_popup(&mut self, f: &mut Frame<'_>, area: Rect) {
         let matches = self.palette_matches();
-        let list = palette_list(
-            &matches,
-            &self.palette_query,
-            self.palette_source_filter.as_deref(),
-            self.theme.palette(),
-        );
+        let filter = if self.switcher.loading() {
+            Some("loading threads")
+        } else {
+            self.palette_source_filter.as_deref()
+        };
+        let mut list = palette_list(&matches, &self.palette_query, filter, self.theme.palette());
         let selected = self
             .palette_state
             .selected()
             .unwrap_or(0)
             .min(matches.len().saturating_sub(1));
+        if self.native_models.picker == Some("models") {
+            list = list.block(self.model_search_block(matches.get(selected)));
+        }
         if matches.is_empty() {
             self.palette_state.select(None);
         } else {
@@ -328,6 +355,9 @@ where
     }
 
     pub(super) fn palette_matches(&self) -> Vec<PaletteMatch<'_>> {
+        if self.native_models.picker == Some("models") && self.palette_query.trim().is_empty() {
+            return self.recent_model_matches();
+        }
         if self.palette_source_filter.as_deref() == Some("models")
             && !self.palette_query.trim().is_empty()
         {
@@ -340,7 +370,7 @@ where
         if self.native_models.picker == Some("effort")
             || (matches!(
                 self.palette_source_filter.as_deref(),
-                Some("threads" | "accounts")
+                Some("threads" | "accounts" | "workers" | "projects")
             ) && self.palette_query.trim().is_empty())
         {
             return self
@@ -358,6 +388,7 @@ where
     }
 
     fn move_palette_selection(&mut self, delta: isize) {
+        self.native_models.effort_override = None;
         let count = self.palette_matches().len();
         if count == 0 {
             self.palette_state.select(None);
@@ -386,6 +417,7 @@ where
     }
 
     fn focus_palette_query(&mut self) {
+        self.native_models.effort_override = None;
         if self.native_models.picker.is_some() && self.palette_query.is_empty() {
             self.focus_current_option();
         } else {

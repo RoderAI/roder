@@ -25,6 +25,7 @@ pub enum PaletteAction {
     SignIn(String),
     SendCommand(String),
     SwitchThread(ThreadId),
+    WorkerDetails(String),
     BranchPiThread {
         thread_id: ThreadId,
         from_turn_id: Option<String>,
