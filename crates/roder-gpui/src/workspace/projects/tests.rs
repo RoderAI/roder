@@ -26,6 +26,7 @@ fn attached(id: usize, project: &Project) -> Tab {
         effort: Default::default(),
         restoring_draft: false,
         saved: Some(SavedTab {
+            transcript_size: None,
             host,
             folder: None,
             selected: false,

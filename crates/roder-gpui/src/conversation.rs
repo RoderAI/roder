@@ -327,7 +327,7 @@ pub(crate) fn conversation(
             d.child(history::scrollbar::view(
                 &s.thread_id,
                 scroll,
-                &history.last_scroll,
+                history,
                 colors,
                 window,
                 cx,

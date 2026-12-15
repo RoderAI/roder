@@ -32,7 +32,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
-pub(crate) use transcript::{History, Jump, RowContext};
+pub(crate) use transcript::{Extent, History, Jump, RowContext};
 
 enum Content {
     Chat {
@@ -411,6 +411,13 @@ impl Workspace {
                                 }
                             }
                             let save = frame.as_ref().map(|f| SavedTab {
+                                transcript_size: tab
+                                    .saved
+                                    .as_ref()
+                                    .filter(|s| {
+                                        s.thread == f.session_thread_id && s.backend == f.backend
+                                    })
+                                    .and_then(|s| s.transcript_size),
                                 host: tab.host.clone(),
                                 folder: None,
                                 selected: false,

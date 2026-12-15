@@ -98,6 +98,9 @@ pub struct NativeViewState {
     pub queued_previews: std::collections::HashMap<u64, PathBuf>,
     pub older_history: bool,
     pub loaded_history_items: usize,
+    /// Persisted user and assistant messages, independent of tool rows and folding.
+    pub history_messages: usize,
+    pub loaded_history_messages: usize,
     /// Cumulative new display rows at the head, after filtering and grouping.
     pub prepended_rows: usize,
     pub history_loading: bool,
@@ -359,6 +362,8 @@ impl<C: super::AppClient> super::TuiApp<C> {
             recording_info: self.voice.recording_info(),
             older_history: history.is_some_and(|history| history.has_older_items()),
             loaded_history_items: history.map_or(0, |history| history.loaded_items),
+            history_messages: history.map_or(0, |_| self.thread_message_count),
+            loaded_history_messages: history.map_or(0, |h| h.loaded_messages),
             history_loading: history.is_some_and(|history| history.pending.is_some()),
             history_error: history.and_then(|history| history.error.clone()),
             history_revision: self.resume_history.revision,

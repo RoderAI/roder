@@ -14,6 +14,14 @@ use roder_protocol::{
 
 use super::*;
 
+// Match ThreadMetadata.message_count, not the item budget (which includes tools).
+fn saved_messages(items: &[ResumeItem]) -> usize {
+    items
+        .iter()
+        .filter(|i| matches!(i.item, Item::UserMessage { .. } | Item::AgentMessage { .. }))
+        .count()
+}
+
 pub(super) async fn commands_list<C>(
     client: &C,
     thread_id: &str,
@@ -194,6 +202,7 @@ where
         self.resume_history = ResumeHistoryState {
             older_items,
             loaded_items: visible_items.len(),
+            loaded_messages: saved_messages(&visible_items),
             total_items: item_count,
             before,
             seen,
@@ -337,6 +346,7 @@ where
             (self.timeline.last_viewport_height() > 0).then(|| self.timeline_rendered_height());
         let before_scroll = self.timeline.scroll_offset();
         self.resume_history.loaded_items += batch.len();
+        self.resume_history.loaded_messages += saved_messages(&batch);
         self.timeline.prepend_history(batch);
         if let Some(before_height) = before_height {
             let after_height = self.timeline_rendered_height();

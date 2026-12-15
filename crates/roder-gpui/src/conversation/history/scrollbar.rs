@@ -1,7 +1,7 @@
 //! A narrow thumb with a wider hit target. The list owns all scroll offsets.
 use crate::theme::{ChromeColors, readable_ink};
 use crate::typography;
-use crate::workspace::Workspace;
+use crate::workspace::{Extent, History, Workspace};
 use gpui::{prelude::*, *};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -59,11 +59,11 @@ impl Track {
         Some(Self { length, thumb, max })
     }
 
-    fn read(list: &ListState, bounds: Bounds<Pixels>) -> Option<Self> {
+    fn read(list: &ListState, bounds: Bounds<Pixels>, extent: &Extent) -> Option<Self> {
         Self::new(
             bounds.size.height,
             list.viewport_bounds().size.height,
-            list.max_offset_for_scrollbar().y,
+            extent.max_offset(list),
         )
     }
 
@@ -71,7 +71,9 @@ impl Track {
         if list.is_following_tail() {
             1.
         } else {
-            (-list.scroll_px_offset_for_scrollbar().y / self.max).clamp(0., 1.)
+            let remaining =
+                list.max_offset_for_scrollbar().y + list.scroll_px_offset_for_scrollbar().y;
+            (1. - remaining / self.max).clamp(0., 1.)
         }
     }
 
@@ -105,6 +107,7 @@ struct State {
 
 struct Drag {
     list: ListState,
+    extent: Rc<Extent>,
     grab: f32,
     position: f32,
 }
@@ -118,10 +121,9 @@ impl Drop for Drag {
 
 impl Drag {
     fn seek(&mut self, y: Pixels, bounds: Bounds<Pixels>) {
-        if let Some(track) = Track::read(&self.list, bounds) {
+        if let Some(track) = Track::read(&self.list, bounds, &self.extent) {
             self.position = track.seek(y - bounds.top(), self.grab);
-            self.list
-                .set_offset_from_scrollbar(point(px(0.), -track.max * self.position));
+            self.extent.scroll_to(&self.list, self.position);
         }
     }
 }
@@ -129,11 +131,13 @@ impl Drag {
 pub(in crate::conversation) fn view(
     thread_id: &str,
     scroll: &ListState,
-    last_scroll: &Rc<Cell<Option<Instant>>>,
+    history: &History,
     colors: ChromeColors,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let last_scroll = &history.last_scroll;
+    let extent = history.extent.clone();
     let key = SharedString::from(format!("history-scrollbar-{thread_id}"));
     let state = window.use_keyed_state(key, cx, |_, _| State::default());
     let model = state.read(cx);
@@ -161,8 +165,10 @@ pub(in crate::conversation) fn view(
     }
     let previous_width = scroll.viewport_bounds().size.width;
     let bounds = model.bounds.get();
-    let track = Track::read(scroll, bounds);
-    let position = dragging.unwrap_or_else(|| track.map_or(0., |t| t.position(scroll)));
+    let track = Track::read(scroll, bounds, &extent);
+    let position = dragging
+        .or(extent.pending())
+        .unwrap_or_else(|| track.map_or(0., |t| t.position(scroll)));
     let percent = (position * 100.).round();
     let list = scroll.clone();
     let measured = state.clone();
@@ -179,13 +185,18 @@ pub(in crate::conversation) fn view(
         }
     };
     let paint_list = scroll.clone();
+    let paint_extent = extent.clone();
+    let drag_extent = extent.clone();
     let adjust = |direction: f32| {
         let list = scroll.clone();
+        let extent = extent.clone();
         let last_scroll = last_scroll.clone();
         move |_: Option<&gpui::accesskit::ActionData>, window: &mut Window, _: &mut App| {
-            if let Some(track) = Track::read(&list, bounds) {
-                let next = (track.position(&list) + direction * 0.01).clamp(0., 1.);
-                list.set_offset_from_scrollbar(point(px(0.), -track.max * next));
+            if let Some(track) = Track::read(&list, bounds, &extent) {
+                let next = (extent.pending().unwrap_or_else(|| track.position(&list))
+                    + direction * 0.01)
+                    .clamp(0., 1.);
+                extent.scroll_to(&list, next);
                 last_scroll.set(Some(Instant::now()));
                 window.refresh();
             }
@@ -227,7 +238,7 @@ pub(in crate::conversation) fn view(
                         start.update(cx, |s, cx| {
                             s.drag = None;
                             let bounds = s.bounds.get();
-                            let Some(t) = Track::read(&list, bounds) else {
+                            let Some(t) = Track::read(&list, bounds, &drag_extent) else {
                                 return;
                             };
                             let y = e.position.y - bounds.top();
@@ -235,6 +246,7 @@ pub(in crate::conversation) fn view(
                             list.scrollbar_drag_started();
                             let mut drag = Drag {
                                 list: list.clone(),
+                                extent: drag_extent.clone(),
                                 grab: t.grab(y, position),
                                 position,
                             };
@@ -300,7 +312,7 @@ pub(in crate::conversation) fn view(
                     });
                     // The list has finished prepainting and released its layout borrow.
                     let resized = restore_height_hints(&paint_list, previous_width);
-                    let actual = Track::read(&paint_list, bounds);
+                    let actual = Track::read(&paint_list, bounds, &paint_extent);
                     if resized || actual.is_some() != track.is_some() {
                         window.request_animation_frame();
                     }
@@ -308,7 +320,9 @@ pub(in crate::conversation) fn view(
                     if alpha == 0. {
                         return;
                     }
-                    let position = dragging.unwrap_or_else(|| actual.position(&paint_list));
+                    let position = dragging
+                        .or(paint_extent.pending())
+                        .unwrap_or_else(|| actual.position(&paint_list));
                     let width = px(if highlighted { 7. } else { 5. });
                     let origin = point(
                         bounds.left() + (bounds.size.width - width) / 2.,

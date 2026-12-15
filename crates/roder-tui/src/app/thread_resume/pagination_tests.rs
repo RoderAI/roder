@@ -314,6 +314,8 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
         "Resume this project"
     );
     assert_eq!(app.thread_message_count, 100);
+    assert_eq!(app.native_view_state().history_messages, 100);
+    assert_eq!(app.native_view_state().loaded_history_messages, 20);
     assert_eq!(app.active_turn_id.as_deref(), Some("live-turn"));
     assert!(app.resume_history.older_items.is_empty());
 
@@ -348,6 +350,7 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
     );
     assert!(!app.resume_history.has_older_items());
     assert_eq!(app.resume_history.loaded_items, 22);
+    assert_eq!(app.native_view_state().loaded_history_messages, 21);
     let render = app.timeline.render(app.theme, Rect::new(0, 0, 100, 250));
     let text = render.text.to_string();
     assert!(text.contains("older prompt"));

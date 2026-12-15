@@ -229,6 +229,7 @@ impl Workspace {
         };
         let saved = projects::take_draft(&mut self.drafts, &target, &thread.backend, &thread.id)
             .unwrap_or_else(|| SavedTab {
+                transcript_size: None,
                 thread: thread.id.clone(),
                 backend: thread.backend.clone(),
                 completion: Default::default(),
