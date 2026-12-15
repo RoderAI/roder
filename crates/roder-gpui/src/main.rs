@@ -39,6 +39,8 @@ fn main() -> anyhow::Result<()> {
     ) {
         windows_console::prepare();
     }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let reload = updates::reload::receive(&mut raw)?;
     let explicit_project = raw.first().is_some_and(|arg| !arg.starts_with('-'));
     match raw.first().map(String::as_str) {
         Some("app-server") => return roder::run(),
@@ -136,7 +138,7 @@ Flash always runs in Bypass mode. Tools run without Roder approval prompts.
     let handle = runtime.handle().clone();
     run_workspace(move |cx: &mut App| {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        updates::start(handle.clone(), cx);
+        updates::start(handle.clone(), raw, cx);
         path_picker::init(cx);
         app_menu::install(cx);
         shutdown::install(cx);
@@ -144,10 +146,13 @@ Flash always runs in Bypass mode. Tools run without Roder approval prompts.
         // taking keyboard focus from another application.
         let focus = std::env::var_os("RODER_FLASH_BACKGROUND").is_none();
         let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
+        let bounds = WindowBounds::Windowed(bounds);
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let (focus, bounds) = reload.as_ref().map_or((focus, bounds), |r| r.window());
         let opening = cx.open_window(
             WindowOptions {
                 focus,
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
                 titlebar: Some(titlebar::options()),
                 ..Default::default()
             },
@@ -155,8 +160,15 @@ Flash always runs in Bypass mode. Tools run without Roder approval prompts.
                 cx.new(|cx| Workspace::new(args, handle, dir, saved, recording, window, cx))
             },
         );
-        cx.spawn(async move |cx| {
-            if let Err(err) = opening.await {
+        cx.spawn(async move |cx| match opening.await {
+            Ok(_) =>
+            {
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                if let Some(reload) = reload {
+                    reload.ready();
+                }
+            }
+            Err(err) => {
                 eprintln!("Could not open the Flash workspace: {err}");
                 cx.update(|cx| cx.quit());
             }

@@ -2,6 +2,7 @@
 mod feed;
 mod install;
 mod progress;
+pub(super) mod reload;
 use progress::Progress;
 pub(crate) use progress::panel;
 use tokio::sync::watch;
@@ -11,7 +12,7 @@ use anyhow::{Context, Result};
 use gpui::{App, Global, MenuItem, PromptButton, PromptLevel, actions};
 use semver::Version;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::runtime::Handle;
 
@@ -55,7 +56,7 @@ impl Installation {
     async fn check(self, manual: bool, progress: watch::Sender<Progress>) -> Result<Status> {
         fs::create_dir_all(&self.state)?;
         // Each project has its own process. Serialize downloads, and use the
-        // installed version so other open windows can offer a restart too.
+        // installed version so other open windows can reload too.
         let lock = fs::File::options()
             .write(true)
             .create(true)
@@ -67,6 +68,14 @@ impl Installation {
                 fs::TryLockError::Error(err) => Err(err.into()),
             };
         }
+        let result = self.check_locked(manual, progress).await;
+        // A concurrently spawning process can briefly inherit the descriptor
+        // before exec. Release the lock before announcing the update.
+        lock.unlock()?;
+        result
+    }
+
+    async fn check_locked(self, manual: bool, progress: watch::Sender<Progress>) -> Result<Status> {
         let running = Version::parse(VERSION)?;
         let installed = install::version(&self.bundle)?;
         if installed > running {
@@ -110,6 +119,8 @@ struct Updater {
     installation: Installation,
     runtime: Handle,
     phase: Phase,
+    args: Vec<String>,
+    last_key: std::time::Instant,
 }
 
 impl Global for Updater {}
@@ -132,7 +143,7 @@ impl Phase {
                 Self::Idle => "Check for Updates…".into(),
                 Self::Working(Progress::Downloading(_)) => "Downloading Flash…".into(),
                 Self::Working(stage) => stage.label(),
-                Self::Ready(version) => format!("Restart to Use Flash {version}…"),
+                Self::Ready(version) => format!("Reload Flash {version}"),
             },
             enabled: !matches!(self, Self::Working(_)),
         }
@@ -151,7 +162,9 @@ pub(crate) fn run_command(cx: &mut App) {
     match cx.try_global::<Updater>().map(|updater| &updater.phase) {
         Some(Phase::Idle) => check(true, cx),
         Some(Phase::Working(_)) => {}
-        Some(Phase::Ready(_)) => cx.defer(restart),
+        Some(Phase::Ready(_)) => cx.defer(|cx| {
+            reload::attempt(true, cx);
+        }),
         None => cx.defer(|cx| {
             notice(
                 cx,
@@ -163,7 +176,7 @@ pub(crate) fn run_command(cx: &mut App) {
     }
 }
 
-pub(super) fn start(runtime: Handle, cx: &mut App) {
+pub(super) fn start(runtime: Handle, args: Vec<String>, cx: &mut App) {
     let (Some(home), Ok(exe)) = (std::env::home_dir(), std::env::current_exe()) else {
         return;
     };
@@ -177,7 +190,21 @@ pub(super) fn start(runtime: Handle, cx: &mut App) {
         },
         runtime,
         phase: Phase::Idle,
+        args,
+        last_key: std::time::Instant::now(),
     });
+    cx.intercept_keystrokes(|event, window, cx| {
+        if matches!(
+            cx.global::<Updater>().phase,
+            Phase::Working(Progress::Reloading)
+        ) && !(event.keystroke.modifiers.platform && event.keystroke.key == "q")
+        {
+            window.prevent_default();
+            cx.stop_propagation();
+        }
+        cx.global_mut::<Updater>().last_key = std::time::Instant::now();
+    })
+    .detach();
     cx.on_action(|_: &UpdateFlash, cx| run_command(cx));
     cx.on_action(|_: &AutomaticUpdates, cx| {
         let install = &cx.global::<Updater>().installation;
@@ -263,9 +290,7 @@ fn check(manual: bool, cx: &mut App) {
             match result {
                 Ok(Status::Ready(version)) => {
                     cx.global_mut::<Updater>().phase = Phase::Ready(version);
-                    if manual {
-                        restart(cx);
-                    }
+                    reload::schedule(manual, cx);
                 }
                 Ok(Status::Pending(version)) if manual => notice(
                     cx, PromptLevel::Info, "Flash update isn’t available yet",
@@ -307,30 +332,9 @@ fn notice(cx: &mut App, level: PromptLevel, title: &str, message: &str) {
     }
 }
 
-fn restart(cx: &mut App) {
-    let updater = cx.global::<Updater>();
-    let Phase::Ready(version) = &updater.phase else {
-        return;
-    };
-    let title = format!("Restart to use Roder Flash {version}?");
-    let bundle = updater.installation.bundle.clone();
-    if let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) {
-        let _ = window.update(cx, |_, window, cx| {
-            let answer = window.prompt(PromptLevel::Info, &title,
-                Some("This workspace will reopen. Active turns keep running. You can also use the update next time you open Flash."),
-                &[PromptButton::ok("Restart Now"), PromptButton::cancel("Later")], cx);
-            cx.spawn(async move |cx| {
-                if let Ok(0) = answer.await {
-                    cx.update(|cx| reopen(&bundle, cx));
-                }
-            }).detach();
-        });
-    }
-}
-
 // An explicit CLI resume ignores saved tabs, and reusing a recording
-// path would truncate the transcript on restart.
-fn restart_args(args: impl Iterator<Item = String>) -> Vec<String> {
+// path would truncate the transcript on reload.
+fn reload_args(args: impl Iterator<Item = String>) -> Vec<String> {
     let mut original = args.peekable();
     let mut keep = Vec::new();
     while let Some(arg) = original.next() {
@@ -351,23 +355,6 @@ fn restart_args(args: impl Iterator<Item = String>) -> Vec<String> {
         }
     }
     keep
-}
-
-fn reopen(bundle: &Path, cx: &mut App) {
-    // Launch Services can route an open request to another workspace. Start
-    // the new client in this directory with this window's launch arguments.
-    match std::process::Command::new(bundle.join(install::EXECUTABLE))
-        .args(restart_args(std::env::args().skip(1)))
-        .spawn()
-    {
-        Ok(_) => crate::shutdown::quit(cx),
-        Err(error) => notice(
-            cx,
-            PromptLevel::Warning,
-            "Could not restart Flash",
-            &error.to_string(),
-        ),
-    }
 }
 
 #[cfg(test)]

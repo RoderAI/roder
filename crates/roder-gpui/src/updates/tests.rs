@@ -1,7 +1,8 @@
 use super::*;
+use std::path::Path;
 
 #[test]
-fn update_command_tracks_the_current_check_and_restart_state() {
+fn update_command_tracks_the_current_check_and_reload_state() {
     let idle = Phase::Idle.command();
     assert_eq!(idle.title, "Check for Updates…");
     assert!(idle.enabled);
@@ -22,7 +23,7 @@ fn update_command_tracks_the_current_check_and_restart_state() {
     assert_eq!(Progress::Downloading(42).label(), "Downloading Flash · 42%");
 
     let ready = Phase::Ready(Version::new(1, 2, 3)).command();
-    assert_eq!(ready.title, "Restart to Use Flash 1.2.3…");
+    assert_eq!(ready.title, "Reload Flash 1.2.3");
     assert!(ready.enabled);
 }
 
@@ -134,7 +135,7 @@ fn failed_install_leaves_existing_bundle_intact() {
 }
 
 #[test]
-fn restart_keeps_configuration_and_does_not_replay_resume_or_recording() {
+fn reload_keeps_configuration_and_does_not_replay_resume_or_recording() {
     let args = [
         "--config-dir",
         "resume",
@@ -150,7 +151,7 @@ fn restart_keeps_configuration_and_does_not_replay_resume_or_recording() {
         "--mode=bypass",
     ];
     assert_eq!(
-        restart_args(args.into_iter().map(str::to_owned)),
+        reload_args(args.into_iter().map(str::to_owned)),
         [
             "--config-dir",
             "resume",

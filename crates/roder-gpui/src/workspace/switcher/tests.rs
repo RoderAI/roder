@@ -41,12 +41,12 @@ fn update_search_prioritizes_the_command_and_keeps_real_host_matches() {
 }
 
 #[test]
-fn update_search_tracks_checking_and_restart_and_respects_explicit_ssh() {
+fn update_search_tracks_checking_and_reload_and_respects_explicit_ssh() {
     let mut switcher = Switcher::default();
     switcher.replace(None, "update");
     for (title, enabled) in [
         ("Checking for Updates…", false),
-        ("Restart to Use Flash 1.2.3…", true),
+        ("Reload Flash 1.2.3", true),
     ] {
         let mut rows = Vec::new();
         switcher.add_actions("update", &mut rows, Some(update(title, enabled)));

@@ -146,15 +146,22 @@ share the preference and download one copy. Press **⌘K**, type `update` and
 choose **Check for Updates…** to check immediately, even when automatic
 updates are off. A progress bar shows the check, download percentage,
 verification and installation. If a newer release has no Mac archive yet,
-Flash says so and you can check again later. When a new version is ready the same search offers to restart.
+Flash says so and you can check again later.
 
 Flash checks the archive size and SHA-256, then verifies the app's version,
 Developer ID, bundle identity and notarization before swapping it into place.
 If installation fails, check that your account can write to the Applications
-folder. A failed check leaves the running workspace open. Updates take effect
-on the next launch. **Restart to Use Flash…** reopens just the current workspace
-and leaves the daemon running. Restarting ends any API transcript recording
-so the existing file is preserved.
+folder. A failed check leaves the running workspace open.
+
+After installation Flash reloads the workspace automatically. The old window
+stays open until the updated window opens in its place. Tabs, split panes and
+drafts come back from the saved session. Active turns and queued messages
+stay with the same background daemon, including when you quit with **⌘Q**.
+
+Flash waits while you type, edit a queued message or have an integrated
+terminal open. API transcript recordings keep the current client running
+until you quit. If the updated window fails to open, retry with **Reload Flash**
+in the app menu.
 
 Automatic and manual updates are available for the Apple silicon app.
 Source builds outside the Applications folders, Intel clients and background
