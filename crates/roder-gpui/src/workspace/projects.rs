@@ -130,12 +130,42 @@ impl Workspace {
     }
 
     pub(super) fn persist(&self) {
+        if let Err(e) = self.save_session() {
+            eprintln!("Save Flash session: {e}");
+        }
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(crate) fn prepare_reload(&self) -> anyhow::Result<bool> {
+        // PTYs and recordings belong to this client. A partial snapshot
+        // would also drop tabs still attaching or edits not yet committed.
+        if self.recording.is_some()
+            || self.setup.is_some()
+            || self.switcher.is_some()
+            || self.composition.is_some()
+            || self.resizing.is_some()
+            || self.moving_pane.is_some()
+            || self.tabs.is_empty()
+            || self.tabs.iter().any(|tab| {
+                matches!(tab.content, super::Content::Terminal { .. })
+                    || tab.saved.is_none()
+                    || tab.restoring_draft
+                    || tab.frame.as_ref().is_none_or(|f| f.queue_edit.is_some())
+            })
+        {
+            return Ok(false);
+        }
+        self.save_session()?;
+        Ok(true)
+    }
+
+    fn save_session(&self) -> anyhow::Result<()> {
         // Preserve the last snapshot on window close. Reopening reattaches to
         // the daemon with its original selection and any unsent drafts.
         let (tabs, active, panes) =
             Project::ordered_snapshot(&self.projects, &self.tabs, self.active_project_id());
         if tabs.is_empty() {
-            return;
+            return Ok(());
         }
         let session = SavedSession {
             tabs,
@@ -146,9 +176,7 @@ impl Workspace {
             closed: self.closed.clone(),
             drafts: self.drafts.clone(),
         };
-        if let Err(e) = session.save(&self.dir) {
-            eprintln!("Save Flash session: {e}");
-        }
+        session.save(&self.dir)
     }
 
     pub(super) fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
