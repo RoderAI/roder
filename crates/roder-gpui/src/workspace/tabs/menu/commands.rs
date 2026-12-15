@@ -27,13 +27,24 @@ pub(super) enum Command {
     Destination(usize),
     ChooseFolder,
     Flash,
-    Finder,
+    FileManager,
     Terminal,
 }
 
 use Command::*;
 
 impl Command {
+    pub(super) fn external_app(self) -> &'static str {
+        match self {
+            FileManager if cfg!(windows) => "File Explorer",
+            FileManager if cfg!(target_os = "macos") => "Finder",
+            FileManager => "File manager",
+            Terminal if cfg!(windows) => "PowerShell",
+            Terminal => "Terminal",
+            _ => unreachable!(),
+        }
+    }
+
     pub(super) fn available(count: usize, thread: bool) -> &'static [Self] {
         if thread {
             &[
@@ -140,8 +151,8 @@ impl Command {
             }
             ChooseFolder => ("Choose folder…", Some(Icon::Folder), ""),
             Flash => ("Roder Flash", Some(Icon::Conversation), ""),
-            Finder => ("Finder", Some(Icon::Folder), ""),
-            Terminal => ("Terminal", Some(Icon::Terminal), ""),
+            FileManager => (self.external_app(), Some(Icon::Folder), ""),
+            Terminal => (self.external_app(), Some(Icon::Terminal), ""),
         };
         (name.into(), icon, shortcut)
     }
@@ -164,7 +175,7 @@ impl Open {
                 .chain((0..self.destinations.len()).map(Destination))
                 .chain([ChooseFolder])
                 .collect(),
-            Some(OpenIn) if local => vec![Back, Flash, Finder, Terminal],
+            Some(OpenIn) if local => vec![Back, Flash, FileManager, Terminal],
             Some(OpenIn) => vec![Back, Flash],
             _ => Command::available(count, true)
                 .iter()

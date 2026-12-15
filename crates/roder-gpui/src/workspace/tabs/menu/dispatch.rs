@@ -128,14 +128,9 @@ impl Workspace {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
             Command::Flash => self.open_history_thread(id, &thread.thread(), w, cx),
-            Command::Finder | Command::Terminal => {
+            Command::FileManager | Command::Terminal => {
                 if let Target::Local(path) = target {
-                    let app = if command == Command::Finder {
-                        "Finder"
-                    } else {
-                        "Terminal"
-                    };
-                    self.open_project_in(app, path, w, cx);
+                    self.open_project_in(command, path, w, cx);
                 }
             }
             Command::Destination(i) => {
@@ -172,20 +167,23 @@ impl Workspace {
 
     fn open_project_in(
         &self,
-        app: &'static str,
+        command: Command,
         path: std::path::PathBuf,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let app = command.external_app();
         let task = cx.background_executor().spawn(async move {
-            std::process::Command::new("/usr/bin/open")
-                .arg("-a")
-                .arg(app)
-                .arg(path)
-                .status()
+            let mut launcher = project_launcher(command, &path);
+            // Explorer may return a nonzero status after forwarding to an existing
+            // window. A terminal can stay open for the entire desktop session.
+            #[cfg(windows)]
+            return launcher.spawn().is_ok();
+            #[cfg(not(windows))]
+            launcher.status().is_ok_and(|status| status.success())
         });
         cx.spawn_in(w, async move |this, cx| {
-            if !task.await.is_ok_and(|status| status.success()) {
+            if !task.await {
                 let _ = this.update_in(cx, |_, w, cx| {
                     Self::action_error(&format!("Could not open this folder in {app}."), w, cx)
                 });
@@ -195,7 +193,51 @@ impl Workspace {
     }
 }
 
+fn project_launcher(command: Command, path: &std::path::Path) -> std::process::Command {
+    use std::process::Command as Process;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let path = dunce::simplified(path);
+        let root = std::path::PathBuf::from(
+            std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()),
+        );
+        if command == Command::FileManager {
+            let mut explorer = Process::new(root.join("explorer.exe"));
+            explorer.arg(path);
+            return explorer;
+        }
+        let mut shell = Process::new(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
+        shell
+            .current_dir(path)
+            .arg("-NoProfile")
+            .creation_flags(0x10); // CREATE_NEW_CONSOLE
+        shell
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut open = Process::new("/usr/bin/open");
+        open.arg("-a").arg(command.external_app()).arg(path);
+        open
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        if command == Command::FileManager {
+            let mut open = Process::new("xdg-open");
+            open.arg(path);
+            return open;
+        }
+        let mut terminal = Process::new("x-terminal-emulator");
+        terminal.current_dir(path);
+        terminal
+    }
+}
+
 fn resume_command(target: &Target, backend: &str, id: &str) -> String {
+    #[cfg(windows)]
+    if let Target::Local(path) = target {
+        return powershell_resume(&dunce::simplified(path).to_string_lossy(), backend, id);
+    }
     fn quote(s: &str) -> String {
         format!("'{}'", s.replace('\'', "'\\''"))
     }
@@ -204,6 +246,27 @@ fn resume_command(target: &Target, backend: &str, id: &str) -> String {
         Target::Local(path) => format!("cd -- {} && {command}", quote(&path.to_string_lossy())),
         Target::Ssh(_) => command,
     }
+}
+
+#[cfg(any(test, windows))]
+fn powershell_resume(path: &str, backend: &str, id: &str) -> String {
+    fn quote(value: &str) -> String {
+        let mut literal = String::from("'");
+        for ch in value.chars() {
+            if matches!(ch, '\'' | '‘' | '’' | '‚' | '‛') {
+                literal.push('\'');
+            }
+            literal.push(ch);
+        }
+        literal.push('\'');
+        literal
+    }
+    format!(
+        "Set-Location -LiteralPath {} -ErrorAction Stop; roder --backend {} resume {}",
+        quote(path),
+        quote(backend),
+        quote(id)
+    )
 }
 
 #[cfg(test)]
@@ -227,6 +290,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn powershell_resume_preserves_literal_arguments() {
+        assert_eq!(
+            super::powershell_resume(r"C:\dev's folder\[test]", "roder", "one '$two"),
+            r"Set-Location -LiteralPath 'C:\dev''s folder\[test]' -ErrorAction Stop; roder --backend 'roder' resume 'one ''$two'"
+        );
+        assert_eq!(
+            resume_command(&Target::Ssh("host".into()), "roder", "one two"),
+            "roder --backend 'roder' resume 'one two'"
+        );
+    }
+
+    #[cfg(not(windows))]
     #[test]
     fn resume_quotes_ids_and_directories_as_literal_arguments() {
         let path = Target::Local("/Users/user/dev's folder".into());
