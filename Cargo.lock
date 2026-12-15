@@ -9370,6 +9370,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
+ "cc",
  "crossterm",
  "dirs 7.0.0",
  "futures",

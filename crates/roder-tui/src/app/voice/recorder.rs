@@ -43,7 +43,14 @@ fn find_recorder(command: &str) -> Option<String> {
 }
 
 #[derive(Debug)]
-pub(super) struct Recorder {
+pub(super) enum Recorder {
+    Command(CommandRecorder),
+    #[cfg(target_os = "macos")]
+    Native(super::microphone::Microphone),
+}
+
+#[derive(Debug)]
+pub(super) struct CommandRecorder {
     child: Child,
     stdout: JoinHandle<std::io::Result<Vec<u8>>>,
     stderr: JoinHandle<std::io::Result<Vec<u8>>>,
@@ -51,7 +58,27 @@ pub(super) struct Recorder {
 
 impl Recorder {
     pub(super) fn exit_status(&mut self) -> Option<std::process::ExitStatus> {
-        self.child.try_wait().ok().flatten()
+        match self {
+            Self::Command(recorder) => recorder.child.try_wait().ok().flatten(),
+            #[cfg(target_os = "macos")]
+            Self::Native(_) => None,
+        }
+    }
+
+    pub(super) fn failed(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Self::Native(mic) = self {
+            return mic.sample().is_err();
+        }
+        self.exit_status().is_some_and(|s| !s.success())
+    }
+
+    pub(super) fn waveform(&self) -> Option<[u8; 64]> {
+        match self {
+            Self::Command(_) => None,
+            #[cfg(target_os = "macos")]
+            Self::Native(mic) => Some(mic.waveform),
+        }
     }
 }
 
@@ -85,15 +112,20 @@ pub(super) fn spawn_recording_command(command: &str) -> anyhow::Result<Recorder>
         stderr.read_to_end(&mut bytes).await.map(|_| bytes)
     });
 
-    Ok(Recorder {
+    Ok(Recorder::Command(CommandRecorder {
         child,
         stdout: stdout_task,
         stderr: stderr_task,
-    })
+    }))
 }
 
 pub(super) async fn finish_recording(mut recorder: Recorder) -> anyhow::Result<Vec<u8>> {
     let failed_before_stop = recorder.exit_status().is_some_and(|s| !s.success());
+    let mut recorder = match recorder {
+        Recorder::Command(command) => command,
+        #[cfg(target_os = "macos")]
+        Recorder::Native(mic) => return mic.finish(),
+    };
     drop(recorder.child.stdin.take());
     request_recorder_stop(&mut recorder.child).await?;
     let status = wait_for_recorder_exit(&mut recorder.child).await?;

@@ -352,6 +352,7 @@ jobs:
           tar -xzf "$signing_dir/$archive" -C "$signing_dir"
           bundle="$RUNNER_TEMP/Roder Flash.app"
           "$signing_dir/${archive%.tar.gz}/rcodesign" sign --for-notarization \
+            --entitlements .github/flash-entitlements.plist \
             --p12-file "$signing_dir/cert.p12" --p12-password-file "$signing_dir/password" "$bundle"
           codesign --verify --deep --strict "$bundle"
           ditto -c -k --keepParent "$bundle" "$signing_dir/submission.zip"

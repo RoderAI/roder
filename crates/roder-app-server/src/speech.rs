@@ -85,31 +85,48 @@ impl AppServer {
         &self,
         params: SpeechTranscribeParams,
     ) -> Result<serde_json::Value, JsonRpcError> {
-        let transcriber = match params.provider.as_deref() {
-            Some(provider) => self
-                .runtime
-                .registry()
-                .speech_transcriber(provider)
-                .ok_or_else(|| speech_not_found(format!("unknown speech provider {provider:?}")))?,
-            None => self
-                .runtime
-                .registry()
-                .speech_transcribers
-                .first()
-                .cloned()
-                .ok_or_else(|| speech_not_found("no speech providers are installed"))?,
-        };
+        let mut selected = None;
+        for candidate in &self.runtime.registry().speech_transcribers {
+            let id = candidate.id();
+            if let Some(provider) = params.provider.as_deref() {
+                if provider != id {
+                    continue;
+                }
+            } else if candidate.metadata().auth_configured == Some(false) {
+                continue;
+            }
+            let models = candidate
+                .list_models(SpeechProviderContext { provider_id: &id })
+                .await;
+            let models = match models {
+                Err(_) if params.provider.is_none() => continue,
+                other => other.map_err(internal_error)?,
+            };
+            let model = match &params.model {
+                Some(model)
+                    if params.provider.is_some() || models.iter().any(|m| &m.id == model) =>
+                {
+                    model.clone()
+                }
+                Some(_) => continue,
+                None => match models.first() {
+                    Some(model) => model.id.clone(),
+                    None => continue,
+                },
+            };
+            selected = Some((candidate.clone(), model));
+            break;
+        }
+        let (transcriber, model) = selected.ok_or_else(|| {
+            speech_not_found(match params.provider {
+                Some(id) => format!("Unknown or unavailable speech provider: {id}"),
+                None => {
+                    "No configured speech model. In Accounts & providers, sign in to Codex with ChatGPT, or configure a speech provider."
+                        .to_owned()
+                }
+            })
+        })?;
         let provider_id = transcriber.id();
-        let ctx = SpeechProviderContext {
-            provider_id: &provider_id,
-        };
-        let models = transcriber.list_models(ctx).await.map_err(internal_error)?;
-        let model = params
-            .model
-            .or_else(|| models.first().map(|model| model.id.clone()))
-            .ok_or_else(|| {
-                speech_not_found(format!("speech provider {provider_id:?} has no models"))
-            })?;
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(params.audio.bytes_base64.as_bytes())
             .map_err(|err| speech_invalid_params(format!("invalid audio.bytesBase64: {err}")))?;
@@ -271,12 +288,12 @@ mod tests {
 
     /// Offline fake transcriber that "recognizes" the submitted bytes so the
     /// JSON-RPC success path can be tested without provider credentials.
-    struct FakeSpeechTranscriber;
+    struct FakeSpeechTranscriber(bool);
 
     #[async_trait::async_trait]
     impl SpeechTranscriber for FakeSpeechTranscriber {
         fn id(&self) -> SpeechTranscriberId {
-            "fake-speech".to_string()
+            if self.0 { "fake-speech" } else { "missing-key" }.to_string()
         }
 
         fn capabilities(&self) -> SpeechCapabilities {
@@ -287,7 +304,10 @@ mod tests {
         }
 
         fn metadata(&self) -> SpeechProviderMetadata {
-            SpeechProviderMetadata::local("Fake Speech")
+            SpeechProviderMetadata {
+                auth_configured: Some(self.0),
+                ..SpeechProviderMetadata::local("Fake Speech")
+            }
         }
 
         async fn list_models(
@@ -330,10 +350,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn speech_transcribe_succeeds_through_json_rpc_with_fake_provider() {
+    async fn speech_transcribe_skips_unconfigured_first_provider() {
         let mut builder = ExtensionRegistryBuilder::new();
         builder.inference_engine(Arc::new(roder_core::fake_provider::FakeInferenceEngine));
-        builder.speech_transcriber(Arc::new(FakeSpeechTranscriber));
+        builder.speech_transcriber(Arc::new(FakeSpeechTranscriber(false)));
+        builder.speech_transcriber(Arc::new(FakeSpeechTranscriber(true)));
         let registry = builder.build().unwrap();
         let runtime = Arc::new(Runtime::new(registry, RuntimeConfig::default()).unwrap());
         let server = AppServer::new(runtime);
@@ -345,7 +366,6 @@ mod tests {
                 id: Some(serde_json::json!(1)),
                 method: "speech/transcribe".to_string(),
                 params: Some(serde_json::json!({
-                    "provider": "fake-speech",
                     "audio": {
                         "bytesBase64": audio_base64,
                         "mimeType": "audio/wav",
@@ -376,7 +396,7 @@ mod tests {
     async fn speech_transcribe_rejects_invalid_base64_audio() {
         let mut builder = ExtensionRegistryBuilder::new();
         builder.inference_engine(Arc::new(roder_core::fake_provider::FakeInferenceEngine));
-        builder.speech_transcriber(Arc::new(FakeSpeechTranscriber));
+        builder.speech_transcriber(Arc::new(FakeSpeechTranscriber(true)));
         let registry = builder.build().unwrap();
         let runtime = Arc::new(Runtime::new(registry, RuntimeConfig::default()).unwrap());
         let server = AppServer::new(runtime);

@@ -1,43 +1,77 @@
 use super::*;
-use crate::icons::{Icon, Tip, button};
+use crate::icons::{Icon, button};
 use crate::theme::ChromeColors;
 use crate::typography;
 use roder_tui::NativeDictation;
 
-fn microphone(state: NativeDictation, colors: ChromeColors, cx: &Context<Workspace>) -> AnyElement {
-    match state {
-        NativeDictation::Idle => button("mic", Icon::Mic, "Dictate", "Start dictation", colors)
-            .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::ToggleDictation)))
-            .into_any_element(),
-        NativeDictation::Recording => {
-            let red = rgb(0xd33d38);
+fn dictation(s: &NativeViewState, colors: ChromeColors, cx: &Context<Workspace>) -> Div {
+    let ink = colors.ink;
+    let row = div()
+        .flex_none()
+        .h(px(30.))
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_size(px(typography::UI))
+        .text_color(ink);
+    let cancel = button(
+        "cancel-dictation",
+        Icon::Close,
+        "Cancel dictation",
+        "Cancel dictation · Esc",
+        colors,
+    )
+    .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::CancelDictation)));
+    let Some((seconds, levels)) = s.recording_info else {
+        return row
+            .child(Icon::Wave.draw(colors.muted))
+            .child(div().flex_1().truncate().child("Transcribing…"))
+            .child(cancel);
+    };
+    let mut wave = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .overflow_hidden();
+    if let Some(levels) = levels {
+        if levels[63] == 0 {
+            return row
+                .child(wave.child("Waiting for microphone…"))
+                .child(cancel);
+        }
+        for level in levels {
+            wave = wave.child(
+                div()
+                    .flex_1()
+                    .max_w(px(4.))
+                    .rounded_full()
+                    .h(px(2. + f32::from(level) * 0.36))
+                    .bg(if level <= 1 { colors.muted } else { ink }),
+            );
+        }
+    } else {
+        wave = wave.child(Icon::Wave.draw(ink)).child("Recording");
+    }
+    row.child(wave)
+        .child(format!("{}:{:02}", seconds / 60, seconds % 60))
+        .child(cancel)
+        .child(
             button(
-                "mic",
-                Icon::Stop,
-                "Stop dictation",
-                "Stop and transcribe · Esc to cancel",
+                "confirm-dictation",
+                Icon::Check,
+                "Transcribe",
+                "Transcribe into draft · Return",
                 ChromeColors {
-                    ink: rgb(0xffffff),
+                    ink: colors.selected,
                     ..colors
                 },
             )
-            .bg(red)
-            .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::ToggleDictation)))
-            .into_any_element()
-        }
-        NativeDictation::Transcribing => div()
-            .id("mic")
-            .role(Role::Label)
-            .aria_label("Transcribing")
-            .tooltip(move |_, cx| cx.new(|_| Tip("Transcribing…".into(), colors)).into())
-            .flex_none()
-            .size(px(30.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(Icon::Wave.draw(colors.muted))
-            .into_any_element(),
-    }
+            .size(px(28.))
+            .bg(ink)
+            .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::ToggleDictation))),
+        )
 }
 
 pub(super) fn actions(
@@ -55,6 +89,9 @@ pub(super) fn actions(
     let model_label = label_space >= px(350.);
     let ink = colors.selected_ink;
     let on_surface = ChromeColors { ink, ..colors };
+    if s.dictation != NativeDictation::Idle {
+        return dictation(s, on_surface, cx);
+    }
     let primary = ChromeColors {
         ink: colors.selected,
         ..colors
@@ -118,7 +155,10 @@ pub(super) fn actions(
     } else {
         row = row.child(editor.model_trigger(s, viewport, model_label, cx));
     }
-    row = row.child(microphone(s.dictation, on_surface, cx));
+    row = row.child(
+        button("mic", Icon::Mic, "Dictate", "Start dictation", on_surface)
+            .on_click(cx.listener(|app, _, _, _| app.send(NativeInput::ToggleDictation))),
+    );
     if let Some(turn) = s.active_turn.clone() {
         row = row.child(
             button(

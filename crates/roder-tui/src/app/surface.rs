@@ -107,6 +107,7 @@ pub struct NativeViewState {
     /// Insertion text and a two-line label (name, then detail).
     pub mentions: Vec<(String, String)>,
     pub dictation: NativeDictation,
+    pub recording_info: Option<(u64, Option<[u8; 64]>)>,
     pub goal: Option<super::NativeGoal>,
     pub team: Vec<(String, String, bool)>,
     pub events: Vec<String>,
@@ -352,6 +353,7 @@ impl<C: super::AppClient> super::TuiApp<C> {
             },
             team: self.team_ui.native_members(),
             dictation: self.voice.dictation(),
+            recording_info: self.voice.recording_info(),
             older_history: history.is_some_and(|history| history.has_older_items()),
             loaded_history_items: history.map_or(0, |history| history.loaded_items),
             history_loading: history.is_some_and(|history| history.pending.is_some()),
