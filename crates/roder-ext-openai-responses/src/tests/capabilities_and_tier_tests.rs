@@ -191,7 +191,11 @@ fn openai_default_service_tier_yields_to_request_override() {
 
 #[tokio::test]
 async fn configured_tier_reaches_http_request_and_runtime_hint_wins() {
-    for override_tier in [None, Some("default")] {
+    for (override_tier, persistent) in [
+        (None, false),
+        (Some("default"), false),
+        (Some("priority"), true),
+    ] {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -234,6 +238,10 @@ async fn configured_tier_reaches_http_request_and_runtime_hint_wins() {
         .with_service_tier(Some("ultrafast".into()));
         let mut request = super::request();
         request.runtime.service_tier = override_tier.map(str::to_string);
+        if persistent {
+            request.model.model = "gpt-6.3-astra".into();
+            request.reasoning.level = Some("persistent".into());
+        }
         let _ = engine
             .stream_turn(
                 InferenceTurnContext {
@@ -245,6 +253,20 @@ async fn configured_tier_reaches_http_request_and_runtime_hint_wins() {
             )
             .await;
         let body = server.await.unwrap();
-        assert_eq!(body["service_tier"], override_tier.unwrap_or("ultrafast"));
+        if persistent {
+            assert!(body.get("service_tier").is_none());
+            assert_eq!(
+                body["reasoning"],
+                json!({"experimental":{"persistent":{"deadline":"24h"}}})
+            );
+            assert!(
+                body["tools"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"type":"clock"}))
+            );
+        } else {
+            assert_eq!(body["service_tier"], override_tier.unwrap_or("ultrafast"));
+        }
     }
 }

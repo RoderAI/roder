@@ -257,6 +257,16 @@ impl Runtime {
             instructions = apply_codex_multi_agent_mode(instructions, proactive_multi_agent);
         }
         let compaction_instructions = instructions.clone();
+        if state.provider == roder_api::PROVIDER_CODEX
+            && request_reasoning.level.as_deref() == Some(roder_api::REASONING_PERSISTENT)
+            && let Some(deadline) = state.turn_deadline
+        {
+            let context = instructions.developer_context.get_or_insert_default();
+            context.push_str(&format!(
+                "\n<persistent_mode>Keep working toward the user's goal, testing and improving the result before finishing. The task deadline is {deadline}.</persistent_mode>\n<current_time_reminder>{}</current_time_reminder>",
+                OffsetDateTime::now_utc()
+            ));
+        }
         instructions = self
             .goals
             .apply_goal_instructions(&state.req.thread_id, instructions, effective_policy_mode)

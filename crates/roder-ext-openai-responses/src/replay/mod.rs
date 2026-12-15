@@ -31,6 +31,8 @@ pub(crate) fn response_input_items(
     supports_images: bool,
 ) -> Vec<Value> {
     let mut items = Vec::new();
+    let persistent = request.model.provider == roder_api::PROVIDER_OPENAI
+        && crate::request_mapping::persistent_enabled(request, dialect);
     let mut explicit_boundary_end = 0;
     let mut provider_output_call_ids = HashSet::new();
     let completed_tool_call_ids = completed_tool_call_ids(&request.transcript);
@@ -183,6 +185,7 @@ pub(crate) fn response_input_items(
                         tool_name_map,
                         dialect,
                         completed_search_ids: &search_ids,
+                        persistent,
                     },
                 );
                 None
@@ -224,6 +227,7 @@ pub(crate) fn response_input_items(
 }
 
 struct ReplayFilter<'a> {
+    persistent: bool,
     completed_tool_call_ids: &'a HashSet<String>,
     tool_name_map: &'a ToolNameMapper,
     dialect: &'a dyn ResponsesDialect,
@@ -238,6 +242,7 @@ fn append_provider_output_items(
     filter: ReplayFilter<'_>,
 ) {
     let ReplayFilter {
+        persistent,
         completed_tool_call_ids,
         tool_name_map,
         dialect,
@@ -313,6 +318,13 @@ fn append_provider_output_items(
                 items.push(item.clone())
             }
             Some("reasoning") => items.push(replay_provider_output_item(item, dialect)),
+            Some(
+                "reasoning_deadline"
+                | "current_time_reminder"
+                | "clock_call"
+                | "clock_call_output"
+                | "web_search_call",
+            ) if persistent => items.push(item.clone()),
             Some(kind) if is_compaction_type(kind) => {
                 items.push(replay_provider_output_item(item, dialect))
             }

@@ -177,6 +177,8 @@ impl OpenAiResponsesEngine {
 
     pub(crate) fn apply_service_tier(&self, body: &mut Value) {
         if body.get("service_tier").is_none()
+            && body.pointer("/reasoning/experimental/persistent").is_none()
+            && body.pointer("/reasoning/effort").and_then(Value::as_str) != Some("disabled")
             && let Some(tier) = &self.service_tier
         {
             body["service_tier"] = json!(tier);

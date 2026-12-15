@@ -84,7 +84,12 @@ impl Runtime {
         error_msg: &str,
         round_index: u32,
     ) -> anyhow::Result<bool> {
-        if !state.turn_inference_router.is_active() || state.deadline_finalization_requested {
+        // The budget belongs to the task. Changing providers would silently
+        // restart it, including after a late tool result rejected with HTTP 400.
+        if !state.turn_inference_router.is_active()
+            || state.deadline_finalization_requested
+            || error_msg.contains("reasoning_deadline_exceeded")
+        {
             return Ok(false);
         }
         let trigger = classify_provider_error_for_fallback(error_msg);

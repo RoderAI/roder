@@ -94,6 +94,7 @@ pub const REASONING_HIGH: &str = "high";
 pub const REASONING_XHIGH: &str = "xhigh";
 pub const REASONING_MAX: &str = "max";
 pub const REASONING_ULTRA: &str = "ultra";
+pub const REASONING_PERSISTENT: &str = "persistent";
 
 pub const DEFAULT_MODEL_ID: &str = "gpt-6.1-sol";
 pub const EDIT_TOOL_PATCH: &str = "patch";

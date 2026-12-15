@@ -155,8 +155,15 @@ fn validate_edit_tool_name(value: &str) -> anyhow::Result<()> {
 
 fn validate_reasoning_name(value: &str) -> anyhow::Result<()> {
     match value {
-        REASONING_NONE | REASONING_MINIMAL | REASONING_LOW | REASONING_MEDIUM | REASONING_HIGH
-        | REASONING_XHIGH | REASONING_MAX | REASONING_ULTRA => Ok(()),
+        REASONING_NONE
+        | REASONING_MINIMAL
+        | REASONING_LOW
+        | REASONING_MEDIUM
+        | REASONING_HIGH
+        | REASONING_XHIGH
+        | REASONING_MAX
+        | REASONING_ULTRA
+        | roder_api::REASONING_PERSISTENT => Ok(()),
         other => anyhow::bail!("unsupported model profile reasoning effort {other:?}"),
     }
 }

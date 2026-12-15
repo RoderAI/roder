@@ -1,11 +1,11 @@
 use super::{
     EDIT_TOOL_PATCH, ModelCatalogEntry, PROVIDER_OPENAI, REASONING_HIGH, REASONING_LOW,
-    REASONING_MAX, REASONING_MEDIUM, REASONING_NONE, REASONING_ULTRA, REASONING_XHIGH,
-    ReasoningOption, STANDARD_REASONING,
+    REASONING_MAX, REASONING_MEDIUM, REASONING_NONE, REASONING_PERSISTENT, REASONING_ULTRA,
+    REASONING_XHIGH, ReasoningOption, STANDARD_REASONING,
 };
 use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
-const GPT_56_REASONING: &[ReasoningOption] = &[
+const GPT_63_REASONING: &[ReasoningOption] = &[
     ReasoningOption {
         effort: REASONING_LOW,
         description: "Fast responses with lighter reasoning",
@@ -30,7 +30,13 @@ const GPT_56_REASONING: &[ReasoningOption] = &[
         effort: REASONING_ULTRA,
         description: "Maximum reasoning with automatic task delegation",
     },
+    ReasoningOption {
+        effort: REASONING_PERSISTENT,
+        description: "Work across tool calls for up to 24 hours (beta)",
+    },
 ];
+
+const GPT_56_REASONING: &[ReasoningOption] = GPT_63_REASONING.split_last().unwrap().1;
 
 const GPT_56_LUNA_REASONING: &[ReasoningOption] = &[
     ReasoningOption {
@@ -87,7 +93,7 @@ pub(super) const GPT_63_ASTRA: ModelCatalogEntry = openai_codex_model(
     "GPT-6.3 Astra",
     "OpenAI's most capable model for complex reasoning and coding.",
     REASONING_MEDIUM,
-    GPT_56_REASONING,
+    GPT_63_REASONING,
     500_000,
     872_000,
 );
@@ -231,20 +237,24 @@ mod tests {
                 assert_eq!(model.context_window, 500_000);
                 assert_eq!(model.max_context_window, 872_000);
                 assert_eq!(model.auto_compact_token_limit, 450_000);
+                let mut expected = vec![
+                    REASONING_LOW,
+                    REASONING_MEDIUM,
+                    REASONING_HIGH,
+                    REASONING_XHIGH,
+                    REASONING_MAX,
+                    REASONING_ULTRA,
+                ];
+                if id == GPT_63_ASTRA.id {
+                    expected.push(REASONING_PERSISTENT);
+                }
                 assert_eq!(
                     model
                         .supported_reasoning
                         .iter()
                         .map(|option| option.effort)
                         .collect::<Vec<_>>(),
-                    [
-                        REASONING_LOW,
-                        REASONING_MEDIUM,
-                        REASONING_HIGH,
-                        REASONING_XHIGH,
-                        REASONING_MAX,
-                        REASONING_ULTRA,
-                    ]
+                    expected
                 );
                 assert!(model.supports_tools);
                 assert!(model.supports_images);

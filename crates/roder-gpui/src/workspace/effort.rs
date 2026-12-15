@@ -27,6 +27,14 @@ fn effort_name(raw: &str) -> String {
     }
 }
 
+fn picker_effort_name(raw: &str) -> String {
+    if raw == "persistent" {
+        "Persistent · up to 24h".into()
+    } else {
+        effort_name(raw)
+    }
+}
+
 fn selected_index(f: &NativeViewState, state: &EffortState) -> usize {
     state
         .preview
@@ -270,7 +278,7 @@ impl Workspace {
                             .left_0(),
                     )
                     .child(
-                        crate::conversation::label("effort-name", effort_name(current))
+                        crate::conversation::label("effort-name", picker_effort_name(current))
                             .text_size(px(typography::BODY))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(accent),
@@ -315,6 +323,16 @@ impl Workspace {
 mod tests {
     use super::stop_at;
     use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn persistent_budget_is_visible_before_selection() {
+        assert_eq!(
+            super::picker_effort_name("persistent"),
+            "Persistent · up to 24h"
+        );
+        assert_eq!(super::effort_name("persistent"), "Persistent");
+        assert_eq!(super::picker_effort_name("ultra"), "Ultra");
+    }
 
     #[test]
     fn effort_stops_snap_and_clamp_even_on_release_outside_the_track() {

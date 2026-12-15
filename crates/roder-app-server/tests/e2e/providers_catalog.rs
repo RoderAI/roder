@@ -65,6 +65,26 @@ async fn providers_list_exposes_current_codex_subscription_roster_and_ultra_sele
         ]
     );
 
+    assert!(
+        codex.models[0]
+            .supported_reasoning
+            .iter()
+            .any(|option| option.effort == "persistent")
+    );
+    let persistent: ProviderSelectResult = rpc_expect_ok(
+        &client,
+        "providers/select",
+        ProviderSelectParams {
+            backend: None,
+            provider: PROVIDER_CODEX.to_string(),
+            model: Some("gpt-6.3-astra".into()),
+            reasoning: Some("persistent".into()),
+            thread_id: None,
+        },
+    )
+    .await;
+    assert_eq!(persistent.reasoning, "persistent");
+
     let terra = codex
         .models
         .iter()

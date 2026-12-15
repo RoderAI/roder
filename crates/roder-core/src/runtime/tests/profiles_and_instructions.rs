@@ -50,6 +50,34 @@ async fn model_profile_routes_request_knobs_to_next_inference() {
 }
 
 #[tokio::test]
+async fn persistent_codex_budget_respects_shorter_limits_without_enabling_ultra() {
+    for (limit, expected) in [(None, 86400), (Some(600), 600)] {
+        let request = captured_profile_request(RuntimeConfig {
+            default_provider: roder_api::PROVIDER_CODEX.into(),
+            default_model: "gpt-6.3-astra".into(),
+            reasoning: Some(roder_api::REASONING_PERSISTENT.into()),
+            turn_deadline_seconds: limit,
+            ..RuntimeConfig::default()
+        })
+        .await;
+        assert_eq!(request.reasoning.level.as_deref(), Some("persistent"));
+        let remaining = request.runtime.deadline_remaining_seconds.unwrap();
+        assert!((expected - 5..=expected).contains(&remaining));
+        let context = request.instructions.developer_context.unwrap();
+        assert!(
+            context.contains("<persistent_mode>") && context.contains("<current_time_reminder>")
+        );
+        assert!(
+            !request
+                .instructions
+                .developer
+                .unwrap()
+                .contains("Proactive multi-agent delegation is active")
+        );
+    }
+}
+
+#[tokio::test]
 async fn ultra_reasoning_reaches_transport_state_and_enables_proactive_delegation() {
     let request = captured_profile_request(RuntimeConfig {
         default_provider: roder_api::catalog::PROVIDER_OPENAI.to_string(),

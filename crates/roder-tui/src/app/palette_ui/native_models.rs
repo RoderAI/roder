@@ -368,6 +368,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn native_astra_picker_exposes_persistent_as_a_distinct_selection() {
+        let mut app = test_app();
+        let mut option = test_provider_option("codex", "Codex", "gpt-6.3-astra");
+        let model = roder_api::models_for_codex(false)
+            .into_iter()
+            .find(|model| model.id == option.model_id)
+            .unwrap();
+        option.reasoning_options = model.supported_reasoning;
+        option.default_reasoning = model.default_reasoning;
+        app.provider.clone_from(&option.provider_id);
+        app.model.clone_from(&option.model_id);
+        app.reasoning_effort = "persistent".into();
+        app.show_native_efforts(option);
+        let frame = app.native_view_state();
+        let picker = frame.palette.unwrap();
+        assert_eq!(frame.reasoning, "persistent");
+        assert_eq!(frame.reasoning_options[picker.selected], "persistent");
+        assert_eq!(picker.entries[picker.selected].1.id, "persistent");
+        assert_eq!(picker.checked, vec![picker.selected]);
+    }
+
+    #[tokio::test]
     async fn native_effort_with_no_advertised_options_does_not_apply_a_model() {
         let mut app = test_app();
         let (mut host, _) = NativeSurface::new();
