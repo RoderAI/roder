@@ -2,6 +2,52 @@ use super::*;
 use crate::app::tests::{start_test_thread, test_app};
 
 #[tokio::test]
+async fn astra_persistent_is_a_direct_model_choice_only_when_advertised() {
+    let mut app = test_app();
+    let mut list = request_provider_list(&app.client).await.unwrap();
+    list.providers.truncate(1);
+    list.routing_options.clear();
+    let model = roder_api::models_for_codex(false)
+        .into_iter()
+        .find(|m| m.id == "gpt-6.3-astra")
+        .unwrap();
+    for provider in ["codex", "openai"] {
+        list.active_provider = provider.into();
+        list.providers[0].id = provider.into();
+        list.providers[0].models = vec![model.clone(), model.clone()];
+        app.provider = provider.into();
+        app.model = model.id.clone();
+        app.reasoning_effort = "persistent".into();
+        app.start_picker("models");
+        app.set_native_model_entries(&list);
+        assert_eq!(app.palette_entries.len(), 2);
+        assert_eq!(app.native_view_state().palette.unwrap().checked.len(), 1);
+        app.paste_palette_query("gpt 6.3 astra persistent");
+        let matches = app.palette_matches();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].entry.item.title, ASTRA_PERSISTENT);
+        let mut action = matches[0].entry.action.clone();
+        app.apply_model_effort(&mut action);
+        assert!(
+            matches!(action, PaletteAction::SwitchModel { model, reasoning: Some(reasoning), .. }
+            if model == "gpt-6.3-astra" && reasoning == "persistent")
+        );
+        app.palette_query.clear();
+        let mut base = app.palette_entries[0].action.clone();
+        app.apply_model_effort(&mut base);
+        assert!(
+            matches!(base, PaletteAction::SwitchModel { reasoning: Some(r), .. } if r == "medium")
+        );
+        list.providers[0].models.truncate(1);
+        list.providers[0].models[0]
+            .supported_reasoning
+            .retain(|r| r.effort != "persistent");
+        app.set_native_model_entries(&list);
+        assert_eq!(app.palette_entries.len(), 1);
+    }
+}
+
+#[tokio::test]
 async fn terminal_model_search_previews_effort_then_commits_once() {
     let mut app = test_app();
     app.thread_id = start_test_thread(&app).await.thread.id;

@@ -11,6 +11,16 @@ mod workspace;
 use roder_api::inference::HostedWebSearchMode;
 use roder_api::policy_mode::PolicyMode;
 
+pub(crate) const ASTRA_PERSISTENT: &str = "GPT-6.3 Astra Persistent";
+
+pub(crate) fn astra_preset(provider: &str, model: &str, effort: Option<&str>) -> bool {
+    matches!(
+        provider,
+        roder_api::PROVIDER_OPENAI | roder_api::PROVIDER_CODEX
+    ) && model == "gpt-6.3-astra"
+        && effort == Some(roder_api::REASONING_PERSISTENT)
+}
+
 pub use commands::{command_source, marketplace_source, workflow_import_source};
 pub use features::{
     chrome_source, knowledge_source, media_source, memories_source, remote_source, roadmap_source,

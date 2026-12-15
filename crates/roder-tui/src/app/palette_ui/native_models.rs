@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::palette::sources::{ASTRA_PERSISTENT, astra_preset};
 use crate::palette::{PaletteEntry, PaletteItem};
 
 const CATALOG_TTL: Duration = Duration::from_secs(30);
@@ -146,12 +147,15 @@ impl<C: AppClient> TuiApp<C> {
         self.palette_entries.retain_mut(|entry| {
             match &entry.action {
                 PaletteAction::SwitchModel {
-                    reasoning: Some(_), ..
-                } => return false,
-                PaletteAction::SwitchModel {
-                    provider, model, ..
+                    provider,
+                    model,
+                    reasoning,
                 } => {
-                    if !seen.insert((provider.clone(), model.clone())) {
+                    let persistent = astra_preset(provider, model, reasoning.as_deref());
+                    if reasoning.is_some() && !persistent {
+                        return false;
+                    }
+                    if !seen.insert((provider.clone(), model.clone(), persistent)) {
                         return false;
                     }
                     if let Some(option) = self.model_options.iter().find(|o| {
@@ -159,7 +163,12 @@ impl<C: AppClient> TuiApp<C> {
                             && o.provider_id == *provider
                             && o.model_id == *model
                     }) {
-                        entry.item.title = option_name(option).to_owned();
+                        entry.item.title = if persistent {
+                            ASTRA_PERSISTENT
+                        } else {
+                            option_name(option)
+                        }
+                        .to_owned();
                         let mut subtitle = if option.provider_name.is_empty() {
                             provider.clone()
                         } else {
@@ -170,10 +179,15 @@ impl<C: AppClient> TuiApp<C> {
                             subtitle.push_str(model);
                         }
                         entry.item.subtitle = Some(subtitle);
-                        entry
-                            .item
-                            .keywords
-                            .extend(option.reasoning_options.iter().map(|r| r.effort.clone()));
+                        if !persistent {
+                            entry.item.keywords.extend(
+                                option
+                                    .reasoning_options
+                                    .iter()
+                                    .filter(|r| !astra_preset(provider, model, Some(&r.effort)))
+                                    .map(|r| r.effort.clone()),
+                            );
+                        }
                     }
                 }
                 _ => {}
@@ -197,9 +211,10 @@ impl<C: AppClient> TuiApp<C> {
                 self.native_models.route.is_none()
                     && provider == &self.provider
                     && model == &self.model
-                    && reasoning
-                        .as_ref()
-                        .is_none_or(|r| r == &self.reasoning_effort)
+                    && reasoning.as_ref().map_or_else(
+                        || !astra_preset(provider, model, Some(&self.reasoning_effort)),
+                        |r| r == &self.reasoning_effort,
+                    )
             }
             PaletteAction::SwitchThread(id) => id == &self.thread_id,
             _ => false,
@@ -234,6 +249,29 @@ impl<C: AppClient> TuiApp<C> {
                     .position(|r| Some(&r.effort) == option.default_reasoning.as_ref())
             })
             .or_else(|| (!option.reasoning_options.is_empty()).then_some(0))
+    }
+
+    // The plain Astra row must let users leave the Persistent preset.
+    pub(super) fn model_row_effort_index(&self, option: &ProviderOption) -> Option<usize> {
+        if self.native_model_active(option)
+            && astra_preset(
+                &option.provider_id,
+                &option.model_id,
+                Some(&self.reasoning_effort),
+            )
+        {
+            return option
+                .reasoning_options
+                .iter()
+                .position(|r| Some(&r.effort) == option.default_reasoning.as_ref())
+                .or_else(|| {
+                    option
+                        .reasoning_options
+                        .iter()
+                        .position(|r| r.effort != roder_api::REASONING_PERSISTENT)
+                });
+        }
+        self.native_effort_index(option)
     }
 
     pub(super) fn show_native_efforts(&mut self, option: ProviderOption) {
@@ -281,6 +319,8 @@ impl<C: AppClient> TuiApp<C> {
         }
         let label = if let Some((_, label)) = &self.native_models.route {
             label.clone()
+        } else if astra_preset(&self.provider, &self.model, Some(&self.reasoning_effort)) {
+            ASTRA_PERSISTENT.to_owned()
         } else {
             self.palette_model_option(&self.provider, &self.model)
                 .map(option_name)
