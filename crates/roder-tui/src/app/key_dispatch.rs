@@ -15,6 +15,12 @@ where
         event: Event,
         host: Option<&mut NativeSurface>,
     ) -> bool {
+        if self.goal_editor.is_some()
+            && matches!(event, Event::Key(_) | Event::Paste(_) | Event::Mouse(_))
+        {
+            self.handle_goal_editor(event).await;
+            return false;
+        }
         match event {
             Event::Key(key) if self.command_key.observe(key) => {}
             Event::FocusLost | Event::FocusGained => {
@@ -64,9 +70,8 @@ where
             return false;
         }
         if key.code == KeyCode::Char(' ')
-            && (host.is_none()
-                || self.voice.is_busy()
-                || (!self.show_palette && self.native_panel().is_none()))
+            && (self.voice.is_busy()
+                || (!self.show_palette && (host.is_none() || self.native_panel().is_none())))
             && self.handle_voice_key(key)
         {
             return false;
@@ -95,6 +100,8 @@ where
             if self.handle_confirm_key(key, host.is_some()).await {
                 return true;
             }
+        } else if self.timeline.patches_open() {
+            self.timeline.patch_key(key.code);
         } else if self.handle_source_copy_key(key) {
             // Copy mode owns navigation until explicitly dismissed.
         } else if self.agent_activity.is_open() {
@@ -137,6 +144,17 @@ where
             && let Some(id) = self.desktop_queue.editing()
         {
             self.edit_queue_key(id, key).await;
+        } else if host.is_none()
+            && !self.show_provider_popup
+            && key.modifiers == KeyModifiers::CONTROL
+            && matches!(key.code, KeyCode::Char('g' | 'o'))
+            && !palette_ui::is_palette_open_key_in(&self.keymap, key)
+        {
+            if key.code == KeyCode::Char('g') {
+                self.open_goal_editor();
+            } else {
+                self.open_thread_switcher().await;
+            }
         } else if palette_ui::is_palette_open_key_in(&self.keymap, key) {
             if let Some(host) = host {
                 self.handle_native_command(NativeInput::Commands, host)
@@ -326,6 +344,13 @@ where
             }
             return;
         }
+        if !native
+            && key.modifiers == KeyModifiers::ALT
+            && matches!(key.code, KeyCode::Up | KeyCode::Down)
+            && self.rotate_queue(key.code == KeyCode::Up)
+        {
+            return;
+        }
         if key.code == KeyCode::Up && self.can_edit_queued_prompt() {
             self.edit_latest_queued_prompt();
             return;
@@ -337,7 +362,7 @@ where
         if self.timeline.is_focused() && self.timeline.handle_key(key) {
             if matches!(
                 key.code,
-                KeyCode::PageUp | KeyCode::Home | KeyCode::Up | KeyCode::Char('k')
+                KeyCode::PageUp | KeyCode::Home | KeyCode::Up | KeyCode::Char('k' | '[' | '{')
             ) {
                 self.load_older_resume_history_if_needed();
             }

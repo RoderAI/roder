@@ -34,6 +34,14 @@ const CYCLE_POLICY: Shortcut = Shortcut {
 
 const GLOBAL_SHORTCUTS: &[Shortcut] = &[
     Shortcut {
+        keys: "ctrl+o",
+        action: "switch threads",
+    },
+    Shortcut {
+        keys: "ctrl+g",
+        action: "edit thread goal",
+    },
+    Shortcut {
         keys: "?",
         action: "show shortcuts",
     },
@@ -130,6 +138,10 @@ const QUEUE_SHORTCUTS: &[Shortcut] = &[
 ];
 
 const TIMELINE_SHORTCUTS: &[Shortcut] = &[
+    Shortcut {
+        keys: "[ ] / { }",
+        action: "jump prompts / replies",
+    },
     Shortcut {
         keys: "j/k or arrows",
         action: "navigate tools",
@@ -310,7 +322,8 @@ pub(super) fn native_help_text() -> String {
                 g.title,
                 g.shortcuts
                     .iter()
-                    .filter(|s| **s != CYCLE_POLICY)
+                    .filter(|s| **s != CYCLE_POLICY
+                        && !matches!(s.keys, "ctrl+o" | "ctrl+g" | "[ ] / { }"))
                     .map(|s| format!("{}    {}", s.keys, s.action))
                     .collect::<Vec<_>>()
                     .join(

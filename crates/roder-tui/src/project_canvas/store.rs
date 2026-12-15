@@ -66,7 +66,41 @@ impl Store {
 
     pub fn board(root: &Path) -> Result<Board> {
         let canvas = read(root)?;
-        let store = Self::open(root)?;
+        Self::open(root)?.snapshot(canvas)
+    }
+
+    // Viewing workers must not initialize a project, create a canvas or
+    // migrate the database as opening the Flash editor would.
+    pub(crate) fn worker_board(root: &Path) -> Result<Option<Board>> {
+        let mut db = root.canonicalize()?;
+        for component in [".roder", "project", "project.sqlite3"] {
+            db.push(component);
+            let meta = match db.symlink_metadata() {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            };
+            ensure!(
+                if component == "project.sqlite3" {
+                    meta.is_file()
+                } else {
+                    meta.is_dir()
+                },
+                "Invalid project path: {}",
+                db.display()
+            );
+        }
+        let conn = Connection::open_with_flags(
+            db,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_millis(500))?;
+        conn.execute_batch("PRAGMA trusted_schema=OFF; BEGIN")?;
+        Self(conn).snapshot(Canvas::default()).map(Some)
+    }
+
+    fn snapshot(&self, canvas: Canvas) -> Result<Board> {
+        let store = self;
         let mut stmt = store.0.prepare(
             "SELECT id,revision,title,detail,status,thread,updated FROM issues ORDER BY id DESC",
         )?;

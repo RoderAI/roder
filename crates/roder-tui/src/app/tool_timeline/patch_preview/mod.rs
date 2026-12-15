@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 
+mod inspector;
 mod parse;
+pub(super) use inspector::TurnPatches;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -177,11 +179,15 @@ enum DiffPreviewLineKind {
 }
 
 pub(super) fn tool_diff_preview(entry: &ToolTimelineEntry) -> Option<ToolDiffPreview> {
-    match entry.name.as_str() {
-        "apply_patch" | "functions.apply_patch" => apply_patch_preview(&entry.arguments),
-        "edit" => edit_preview(&entry.arguments),
-        "multi_edit" => multi_edit_preview(&entry.arguments),
-        "write_file" => write_file_preview(&entry.arguments),
+    preview_parser(&entry.name)?(&entry.arguments)
+}
+
+fn preview_parser(name: &str) -> Option<fn(&str) -> Option<ToolDiffPreview>> {
+    match name.strip_prefix("functions.").unwrap_or(name) {
+        "apply_patch" => Some(apply_patch_preview),
+        "edit" => Some(edit_preview),
+        "multi_edit" => Some(multi_edit_preview),
+        "write_file" => Some(write_file_preview),
         _ => None,
     }
 }

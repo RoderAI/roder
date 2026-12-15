@@ -214,6 +214,14 @@ where
     C: AppClient,
 {
     pub(in crate::app) fn handle_mouse(&mut self, mouse: MouseEvent) {
+        if self.timeline.patches_open() {
+            match mouse.kind {
+                MouseEventKind::ScrollUp => self.timeline.patch_key(KeyCode::Up),
+                MouseEventKind::ScrollDown => self.timeline.patch_key(KeyCode::Down),
+                _ => {}
+            }
+            return;
+        }
         if self.agent_activity.is_open() {
             return;
         }

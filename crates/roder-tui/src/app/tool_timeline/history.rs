@@ -142,14 +142,12 @@ impl TimelineState {
             }
         }
         self.items.splice(..0, items);
+        self.patches.invalidate();
+        if let Some(anchor) = &mut self.scroll_anchor {
+            anchor.item += count;
+        }
         self.streaming_item = self.streaming_item.map(|index| index + count);
-        self.selected = self.selected.map(|index| {
-            if index == TOOL_OVERFLOW_INDEX {
-                index
-            } else {
-                index + count
-            }
-        });
+        self.selected = self.selected.map(|index| shifted_item_index(index, count));
         self.image_previews.prepend(count);
         for (index, paths) in previews {
             self.image_previews.attach(index, paths);

@@ -1,4 +1,6 @@
 use roder_app_client::AppClient;
+mod editor;
+pub(super) use editor::GoalEditor;
 use roder_protocol::{
     JsonRpcRequest, ThreadGoal, ThreadGoalClearParams, ThreadGoalClearResult, ThreadGoalGetParams,
     ThreadGoalGetResult, ThreadGoalSetParams, ThreadGoalSetResult, ThreadGoalStatus,

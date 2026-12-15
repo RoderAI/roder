@@ -75,6 +75,8 @@ pub(in crate::app) const COPIED_HELPER_DURATION: Duration = Duration::from_secs(
 pub struct TuiRunOptions {
     pub transcript_recorder: Option<TranscriptRecorder>,
     pub record_ui_frames: bool,
+    /// A workspace daemon owns the active turn beyond this client's lifetime.
+    pub detach_on_exit: bool,
 }
 
 #[derive(Clone)]
@@ -100,7 +102,7 @@ pub(in crate::app) fn should_handle_key_event(key: KeyEvent) -> bool {
     matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(in crate::app) enum PromptAttachment {
     File(PathBuf),
     Inline(InputImage),

@@ -2,6 +2,56 @@ use super::*;
 use crate::app::tests::{start_test_thread, test_app};
 
 #[tokio::test]
+async fn terminal_model_search_previews_effort_then_commits_once() {
+    let mut app = test_app();
+    app.thread_id = start_test_thread(&app).await.thread.id;
+    app.composer.insert_str("Draft");
+    let mut list = request_provider_list(&app.client).await.unwrap();
+    list.providers.retain(|p| p.id == list.active_provider);
+    list.routing_options.clear();
+    let mut model = roder_api::inference::ModelDescriptor {
+        id: "thoughtful".into(),
+        name: "Thoughtful".into(),
+        context_window: None,
+        default_reasoning: Some("medium".into()),
+        supported_reasoning: ["low", "medium", "xhigh"]
+            .into_iter()
+            .map(|effort| ReasoningEffortDescriptor {
+                effort: effort.into(),
+                description: String::new(),
+            })
+            .collect(),
+    };
+    list.providers[0].models = vec![model.clone()];
+    model.id = "alpha".into();
+    model.name = "Alpha".into();
+    list.providers[0].models.push(model);
+    app.native_models.catalog = Some((Instant::now(), Arc::new(list)));
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    let original = app.model.clone();
+    app.open_model_search().await;
+    app.paste_palette_query("MOCK thoughtful XHIGH");
+    assert_eq!(app.palette_matches().len(), 1);
+    app.handle_palette_key(key(KeyCode::Right), None).await;
+    assert_eq!(app.native_models.effort_override, Some(0));
+    app.handle_palette_key(key(KeyCode::Esc), None).await;
+    assert_eq!(app.model, original);
+    assert!(!app.show_palette);
+
+    app.open_model_search().await;
+    app.paste_palette_query("thoughtful");
+    app.handle_palette_key(key(KeyCode::Right), None).await;
+    app.handle_palette_key(key(KeyCode::Enter), None).await;
+    assert!(!app.show_palette);
+    assert!(!app.show_provider_popup);
+    assert_eq!(app.model, "thoughtful");
+    assert_eq!(app.reasoning_effort, "xhigh");
+    assert_eq!(composer_text(&app.composer), "Draft");
+    app.open_model_search().await;
+    assert_eq!(app.palette_matches()[0].entry.item.title, "Thoughtful");
+}
+
+#[tokio::test]
 async fn native_model_choice_survives_slider_dismissal_and_preserves_the_draft() {
     let mut app = test_app();
     app.thread_id = start_test_thread(&app).await.thread.id;

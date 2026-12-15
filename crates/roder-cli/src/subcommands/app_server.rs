@@ -184,7 +184,12 @@ async fn run_app_server(args: &[String]) -> anyhow::Result<()> {
         return crate::desktop_daemon::ssh::serve(&args[1..]).await;
     }
     if args.first().is_some_and(|arg| arg == "--daemon") {
-        return crate::desktop_daemon::serve(&args[1..]).await;
+        return crate::desktop_daemon::serve(&args[1..], crate::desktop_daemon::Frontend::Flash)
+            .await;
+    }
+    if args.first().is_some_and(|arg| arg == "--tui-daemon") {
+        return crate::desktop_daemon::serve(&args[1..], crate::desktop_daemon::Frontend::Terminal)
+            .await;
     }
     let mut options = parse_app_server_options(args)?;
     if options.listen != "stdio://" && !options.remote {

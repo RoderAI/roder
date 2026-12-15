@@ -29,9 +29,18 @@ impl TimelineState {
     pub fn focus_latest(&mut self) {
         self.focus = TimelineFocus::Timeline;
         self.selected = self.selectable_indices().last().copied();
+        // Focusing a long reply must not jump to a tool several screens back.
+        // Up can still select that tool explicitly.
+        if self.auto_follow
+            && !self.hit_rows.is_empty()
+            && let Some(selected) = self.selected
+            && !self.hit_rows.iter().any(|(_, index)| *index == selected)
+        {
+            self.selected = None;
+        }
         self.auto_follow = self
             .selected
-            .is_none_or(|index| index + 1 == self.items.len());
+            .is_none_or(|index| index.checked_add(1) == Some(self.items.len()));
         self.invalidate_terminal_cache();
     }
 
@@ -50,25 +59,30 @@ impl TimelineState {
         self.scroll_offset
     }
 
-    pub fn preserve_scroll_after_prepend(
-        &mut self,
-        before_scroll: usize,
-        added_visual_rows: usize,
-    ) {
-        if !self.auto_follow {
-            self.scroll_offset = before_scroll.saturating_add(added_visual_rows);
+    // A resumed thread may have fewer history pages loaded than before.
+    pub(in crate::app) fn saved_scroll(&self) -> Option<usize> {
+        if self.auto_follow {
+            return None;
         }
+        self.pending_scroll_from_end.or_else(|| {
+            (self.last_visual_height > 0)
+                .then(|| self.last_visual_height.saturating_sub(self.scroll_offset))
+        })
     }
 
-    pub fn last_viewport_height(&self) -> u16 {
-        self.last_viewport_height
+    pub(in crate::app) fn restore_scroll(&mut self, from_end: usize) {
+        self.focus = TimelineFocus::Timeline;
+        self.scroll_to(0);
+        self.pending_scroll_from_end = Some(from_end);
     }
 
-    pub fn visual_height(&self) -> usize {
-        self.render_cache
-            .as_ref()
-            .map(|cache| cache.visual_height)
-            .unwrap_or_default()
+    pub(in crate::app) fn refresh_scroll_anchor(&mut self, theme: Theme) {
+        if let Some(area) = self.last_area
+            && area.height > 0
+            && !self.auto_follow
+        {
+            let _ = self.render_with_links(theme, area, 0);
+        }
     }
 
     pub fn push_user(&mut self, text: impl Into<String>) {
@@ -326,6 +340,28 @@ impl TimelineState {
             elapsed: Some(summary.wall_elapsed.unwrap_or(summary.elapsed)),
         });
         self.push_item(TimelineItemKind::TurnCompleted(summary));
+        if let Some(selected) = self.selected
+            && matches!(
+                self.items.get(selected).map(|item| &item.kind),
+                Some(TimelineItemKind::Tool(_))
+            )
+        {
+            let visibility = self.tool_visibility();
+            if visibility.visible.binary_search(&selected).is_err()
+                && let Some(anchor) = (0..=selected)
+                    .rev()
+                    .take_while(|&index| {
+                        !matches!(
+                            self.items[index].kind,
+                            TimelineItemKind::User(..) | TimelineItemKind::TurnCompleted(_)
+                        )
+                    })
+                    .find(|index| visibility.summaries.contains_key(index))
+            {
+                self.selected = Some(work_row(anchor));
+                self.auto_follow = false;
+            }
+        }
     }
 
     fn complete_reply(&mut self, reply: NativeCompletedReply) {
@@ -392,6 +428,7 @@ impl TimelineState {
     }
 
     pub(super) fn invalidate_render_cache(&mut self) {
+        self.patches.invalidate();
         // Retain the source boundary and pending prepend offset even if an
         // image change or item removal requires rebuilding every native row.
         if let Some(snapshot) = self.native_cache.get_mut().unwrap() {
@@ -406,6 +443,9 @@ impl TimelineState {
     }
 
     pub(super) fn mutate_item(&mut self, index: usize) {
+        if let Some(item) = self.items.get(index) {
+            self.patches.observe(&item.kind);
+        }
         if let Some(snapshot) = self.native_cache.get_mut().unwrap() {
             snapshot.invalidate_from(index);
         }

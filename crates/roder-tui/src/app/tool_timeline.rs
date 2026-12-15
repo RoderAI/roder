@@ -66,6 +66,24 @@ const TOOL_COLLAPSE_LIMIT: usize = 6;
 
 const TOOL_OVERFLOW_INDEX: usize = usize::MAX;
 
+// Virtual rows count down below the overflow sentinel. Their anchor is the
+// first successful tool, so expanding never changes real item or tool IDs.
+fn work_row(anchor: usize) -> usize {
+    TOOL_OVERFLOW_INDEX - 1 - anchor
+}
+
+fn work_anchor(index: usize) -> Option<usize> {
+    (index > usize::MAX / 2 && index != TOOL_OVERFLOW_INDEX).then(|| work_row(index))
+}
+
+fn shifted_item_index(index: usize, count: usize) -> usize {
+    match index {
+        TOOL_OVERFLOW_INDEX => index,
+        _ if work_anchor(index).is_some() => index - count,
+        _ => index + count,
+    }
+}
+
 const MIN_PAGE_SCROLL_ROWS: isize = 12;
 
 const TIMELINE_OVERSCAN_ROWS: usize = 4;
@@ -359,6 +377,7 @@ pub(super) struct ToolDetail {
 pub(super) struct TimelineState {
     items: Vec<TimelineItem>,
     stored_images: stored_images::StoredImages,
+    patches: patch_preview::TurnPatches,
     image_previews: ImagePreviews,
     image_origin: ImageOrigin,
     tool_indices: HashMap<String, usize>,
@@ -373,6 +392,9 @@ pub(super) struct TimelineState {
     focus: TimelineFocus,
     auto_follow: bool,
     scroll_offset: usize,
+    scroll_anchor: Option<layout::ScrollAnchor>,
+    last_visual_height: usize,
+    pending_scroll_from_end: Option<usize>,
     last_viewport_height: u16,
     hit_rows: Vec<(u16, usize)>,
     last_area: Option<Rect>,

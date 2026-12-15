@@ -334,6 +334,13 @@ mod dictation {
         .await;
         assert_eq!(app.native_view_state().dictation, NativeDictation::Idle);
         assert_eq!(app.native_view_state().palette.unwrap().query, " ");
+        app.handle_input_event_on(
+            crossterm::event::Event::Key(space(KeyEventKind::Press)),
+            None,
+        )
+        .await;
+        assert_eq!(app.native_view_state().dictation, NativeDictation::Idle);
+        assert_eq!(app.native_view_state().palette.unwrap().query, "  ");
     }
 
     #[tokio::test]

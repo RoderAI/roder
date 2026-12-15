@@ -122,6 +122,10 @@ where
     C: AppClient,
 {
     pub(in crate::app) async fn submit_prompt(&mut self) {
+        if self.queue_paused() && !self.has_prepared_prompt() {
+            self.resume_local_queue();
+            return;
+        }
         if self.maybe_plan_workflow_from_composer().await {
             return;
         }
@@ -272,8 +276,24 @@ where
 
     pub(in crate::app) fn can_edit_queued_prompt(&self) -> bool {
         self.timeline.focus() == TimelineFocus::Composer
-            && composer_text(&self.composer).trim().is_empty()
+            && !self.has_prepared_prompt()
             && self.queued_prompt_count() > 0
+    }
+
+    pub(super) fn rotate_queue(&mut self, up: bool) -> bool {
+        let mut ids = self.visible_queued_prompts().map(|(_, p)| p.client_id);
+        let Some(first) = ids.next() else {
+            return false;
+        };
+        let Some(last) = ids.last() else { return false };
+        let (id, target_id) = if up { (first, last) } else { (last, first) };
+        self.change_local_queue(
+            id,
+            NativeQueueAction::Move {
+                target_id,
+                after: up,
+            },
+        )
     }
 
     pub(in crate::app) fn edit_latest_queued_prompt(&mut self) -> bool {
@@ -295,17 +315,22 @@ where
         pending: PendingPrompt,
         restore_index: Option<usize>,
     ) -> bool {
-        if !pending.images.is_empty() {
+        if self.has_prepared_prompt() {
             if let Some(index) = restore_index {
                 self.queued_prompts.insert(index, pending);
             } else {
                 self.queued_prompts.push(pending);
             }
-            self.record_error("queued image prompts cannot be edited in place yet.".to_string());
+            self.record_error("Clear the composer before editing a queued prompt.".to_string());
             return false;
         }
         self.composer = composer_textarea(self.theme);
         self.composer.insert_str(pending.message);
+        self.image_attachments = pending
+            .images
+            .into_iter()
+            .map(PromptAttachment::Inline)
+            .collect();
         self.slash_command_selection = 0;
         self.timeline.focus_composer();
         self.push_event(queue_status(self.queued_prompt_count()));
@@ -339,7 +364,7 @@ where
         if self.agent_activity.is_open() {
             return;
         }
-        if self.tool_detail_modal.is_some() {
+        if self.tool_detail_modal.is_some() || self.timeline.patches_open() {
             return;
         }
         if self.confirm_dialog.is_some() {

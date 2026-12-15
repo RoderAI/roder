@@ -50,6 +50,9 @@ impl<C: AppClient> TuiApp<C> {
         };
 
         let mut context = String::new();
+        if let Some(summary) = self.timeline.patch_summary() {
+            context.push_str(&format!("  /patches {summary}"));
+        }
         if active && queued > 0 {
             context.push_str("  ");
             context.push_str(&queue_status(queued));

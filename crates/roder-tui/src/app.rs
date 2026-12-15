@@ -32,6 +32,7 @@ pub use surface::{
     NativeThreadRefresh, NativeToolCall, NativeViewState, NativeWindowPort,
 };
 pub use tool_timeline::ToolTimelineStatus;
+mod drafts;
 mod file_context;
 mod forks;
 mod goals;

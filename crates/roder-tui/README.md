@@ -6,6 +6,38 @@
 
 It renders the interactive Roder TUI, including transcript timelines, tools, palettes, forks, knowledge, remote nodes, composer state, and dialogs.
 
+## Terminal workspaces
+
+Start `roder --persistent` to keep active turns running after you close the
+terminal. Press Ctrl+C and confirm Exit to detach. Run the printed reattach
+command from the same project. The terminal daemon uses your terminal policy,
+not Flash's Bypass setting. It exits after 30 idle minutes without clients.
+Without `--persistent`, exiting still stops active work.
+
+The terminal saves drafts, cursor positions, attachments and local queued
+prompts under `tui-drafts-v1` in your Roder config directory. These files
+are local, not encrypted. Recovered follow-ups wait for you: review them
+before pressing Enter in an empty composer. Up edits the last queued prompt;
+Alt+Up and Alt+Down rotate the queue. Only the active turn runs while detached.
+
+- Ctrl+O or `/threads` searches saved threads across projects. Ctrl+P pins
+  the selected entry for this session. Enter switches; Esc cancels.
+- Ctrl+G edits the current goal separately from the draft. Ctrl+J adds a
+  line, Enter saves and Esc cancels.
+- `/patches` groups successful edits from the latest turn by file. The
+  counts sum the tool previews, not the Git diff. Enter inspects, Esc goes
+  back and `q` closes the view.
+- `/workers` reads the local Flash project board. Ctrl+R refreshes it;
+  Enter opens a linked worker. This does not start a coordinator.
+- `/models` searches providers, models and reasoning levels. Left and Right
+  preview supported effort levels. Enter applies, Esc cancels.
+- `/auth [provider]` shows sign-in instructions or opens the provider prompt.
+  Check earlier tool effects before using `/retry` to resend a failed prompt.
+
+With timeline focus, use `[` and `]` for prompts, `{` and `}` for completed
+replies, and Enter on a work summary to expand or collapse its tools.
+End returns to the live tail.
+
 ## Rex terminal integration
 
 Run Roder directly in a Rex pane (not inside tmux). Roder supplies a short title

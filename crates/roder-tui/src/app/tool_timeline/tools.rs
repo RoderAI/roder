@@ -16,11 +16,17 @@ impl TimelineState {
                 kind: TimelineItemKind::Tool(tool),
             }) = self.items.get_mut(index)
             {
+                // ToolCallRequested follows the inference arguments with a
+                // display-only payload (e.g. path without write_file content).
+                // Never replace a usable live diff with that summary.
+                if !entry.arguments.trim().is_empty()
+                    && (patch_preview::tool_diff_preview(&entry).is_some()
+                        || patch_preview::tool_diff_preview(&tool.entry).is_none())
+                {
+                    tool.entry.arguments = entry.arguments;
+                }
                 if !entry.name.trim().is_empty() {
                     tool.entry.name = entry.name;
-                }
-                if !entry.arguments.trim().is_empty() {
-                    tool.entry.arguments = entry.arguments;
                 }
                 self.mutate_item(index);
             }
@@ -60,6 +66,11 @@ impl TimelineState {
         shift_indices_after_removal(&mut self.subagent_trace_indices, index);
         shift_indices_after_removal(&mut self.plan_review_indices, index);
         self.selected = match self.selected {
+            Some(TOOL_OVERFLOW_INDEX) => self.selected,
+            Some(selected) if selected > usize::MAX / 2 => {
+                let anchor = work_row(selected);
+                (anchor != index).then(|| work_row(anchor - usize::from(anchor > index)))
+            }
             Some(selected) if selected == index => None,
             Some(selected) if selected > index => Some(selected - 1),
             selected => selected,
@@ -117,6 +128,9 @@ impl TimelineState {
             {
                 append_tool_output(&mut tool.output, delta);
             }
+            if failed {
+                self.invalidate_terminal_cache();
+            }
             self.mutate_item(index);
             self.follow_live_updates_from_composer();
         }
@@ -159,7 +173,9 @@ impl TimelineState {
             };
             tool.mark_finished_if_terminal();
             tool.output = output.filter(|text| !text.trim().is_empty());
-            if !failed {
+            if failed {
+                self.invalidate_terminal_cache();
+            } else {
                 let paths = tool_image_paths(
                     &self.image_origin,
                     &tool.entry.name,

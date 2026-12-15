@@ -342,6 +342,7 @@ where
 
     pub(in crate::app) fn render_overlays(&mut self, f: &mut Frame<'_>, area: Rect) {
         self.render_source_copy(f, area);
+        self.timeline.render_patches(f, area, self.theme);
         if self.agent_activity.is_open() {
             self.agent_activity
                 .render(f, area, self.theme, self.animation_frame);
@@ -382,6 +383,7 @@ where
                 render_context_window_popup(f, area, counter, self.context_breakdown, self.theme);
             }
         }
+        self.render_goal_editor(f, area);
     }
 
     pub(in crate::app) fn render_copied_helper(

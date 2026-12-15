@@ -17,6 +17,7 @@ impl<C: AppClient> TuiApp<C> {
             && self.confirm_dialog.is_none()
             && self.user_input_dialog.is_none()
             && self.tool_detail_modal.is_none()
+            && !self.timeline.patches_open()
             && !self.context_counter_hovered
             && !self.source_copy_active()
     }

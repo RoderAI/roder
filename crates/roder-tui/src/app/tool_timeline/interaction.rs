@@ -2,6 +2,12 @@ use super::*;
 
 impl TimelineState {
     pub fn handle_key(&mut self, key: KeyEvent) -> bool {
+        if let KeyCode::Char(ch @ ('[' | ']' | '{' | '}')) = key.code
+            && (key.modifiers - KeyModifiers::SHIFT).is_empty()
+        {
+            self.jump_message(matches!(ch, ']' | '}'), matches!(ch, '{' | '}'));
+            return true;
+        }
         if key.modifiers.contains(KeyModifiers::SHIFT) {
             return false;
         }
@@ -84,6 +90,13 @@ impl TimelineState {
         }
         if matches!(event.kind, MouseEventKind::Down(MouseButton::Right)) {
             return self.open_context_menu(index, event.column, event.row);
+        }
+        if work_anchor(index).is_some() {
+            self.focus = TimelineFocus::Timeline;
+            self.selected = Some(index);
+            self.auto_follow = false;
+            self.toggle_expansion(index);
+            return true;
         }
         if self
             .items
@@ -229,11 +242,22 @@ impl TimelineState {
     }
 
     pub(super) fn selectable_indices(&self) -> Vec<usize> {
-        self.items
-            .iter()
-            .enumerate()
-            .filter_map(|(index, item)| self.item_is_selectable(item).then_some(index))
-            .collect()
+        let visibility = self.tool_visibility();
+        let mut indices = Vec::new();
+        for (index, item) in self.items.iter().enumerate() {
+            if visibility.summaries.contains_key(&index) {
+                indices.push(work_row(index));
+            }
+            if matches!(item.kind, TimelineItemKind::Tool(_))
+                && visibility.visible.binary_search(&index).is_err()
+            {
+                continue;
+            }
+            if self.item_is_selectable(item) {
+                indices.push(index);
+            }
+        }
+        indices
     }
 
     pub(super) fn item_is_selectable(&self, item: &TimelineItem) -> bool {
@@ -290,12 +314,37 @@ impl TimelineState {
         self.auto_follow = false;
     }
 
+    fn jump_message(&mut self, forward: bool, reply: bool) {
+        let anchor = self.scroll_anchor;
+        let mut candidates = self.items.iter().enumerate().filter_map(|(index, item)| {
+            let matches = match &item.kind {
+                TimelineItemKind::User(..) => !reply,
+                TimelineItemKind::Assistant(message) => reply && message.completed_reply.is_some(),
+                _ => false,
+            };
+            let ahead = anchor.is_some_and(|a| index > a.item || (index == a.item && a.offset < 0));
+            let behind = anchor.is_none_or(|a| index < a.item || (index == a.item && a.offset > 0));
+            (matches && if forward { ahead } else { behind }).then_some(index)
+        });
+        let target = if forward {
+            candidates.next()
+        } else {
+            candidates.next_back()
+        };
+        if let Some(item) = target {
+            self.selected = None;
+            self.auto_follow = false;
+            self.scroll_anchor = Some(layout::ScrollAnchor { item, offset: 0 });
+        } else if forward {
+            self.follow_latest();
+        } else {
+            self.scroll_to(0);
+        }
+    }
+
     pub(super) fn scroll_by(&mut self, amount: isize) {
         self.scroll_accel.reset();
-        let current = self.scroll_offset as isize;
-        self.scroll_offset = current.saturating_add(amount).max(0) as usize;
-        self.selected = None;
-        self.auto_follow = false;
+        self.scroll_to(self.scroll_offset.saturating_add_signed(amount));
     }
 
     pub(super) fn scroll_by_wheel(&mut self, direction: ScrollDirection) {
@@ -304,10 +353,7 @@ impl TimelineState {
             ScrollDirection::Down => rows,
             ScrollDirection::Up => -rows,
         };
-        let current = self.scroll_offset as isize;
-        self.scroll_offset = current.saturating_add(signed_rows).max(0) as usize;
-        self.selected = None;
-        self.auto_follow = false;
+        self.scroll_to(self.scroll_offset.saturating_add_signed(signed_rows));
     }
 
     pub(super) fn page_scroll_rows(&self) -> isize {
@@ -317,6 +363,8 @@ impl TimelineState {
     }
 
     pub(super) fn scroll_to(&mut self, offset: usize) {
+        self.pending_scroll_from_end = None;
+        self.scroll_anchor = None;
         self.scroll_offset = offset;
         self.selected = None;
         self.auto_follow = false;
@@ -326,6 +374,11 @@ impl TimelineState {
         let Some(index) = self.selected else {
             return;
         };
+        if work_anchor(index).is_some() {
+            self.auto_follow = false;
+            self.toggle_expansion(index);
+            return;
+        }
         if let Some(detail) = self.detail_for_index(index) {
             self.requested_detail = Some(detail);
             return;
@@ -343,6 +396,11 @@ impl TimelineState {
     }
 
     pub(super) fn fold_key_for_index(&self, index: usize) -> Option<String> {
+        if let Some(anchor) = work_anchor(index) {
+            return self
+                .fold_key_for_index(anchor)
+                .map(|key| format!("work:{key}"));
+        }
         match self.items.get(index)? {
             TimelineItem {
                 kind: TimelineItemKind::Tool(tool),

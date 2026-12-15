@@ -163,6 +163,7 @@ impl<C: AppClient> TuiApp<C> {
             supports_a2ui: false,
             native_models: Default::default(),
             palette_entries: Vec::new(),
+            switcher: Default::default(),
             palette_query: String::new(),
             palette_source_filter: None,
             palette_state: ListState::default(),
@@ -237,6 +238,7 @@ impl<C: AppClient> TuiApp<C> {
             hovered_queued_prompt_button: None,
             desktop_queue: Default::default(),
             queued_prompts: PromptQueue::default(),
+            drafts: Default::default(),
             agent_backend,
             available_agent_backends: AgentBackendChoice::ALL.to_vec(),
             requested_agent_backend: None,
@@ -258,6 +260,7 @@ impl<C: AppClient> TuiApp<C> {
                 .map(|state| state.mode)
                 .unwrap_or_default(),
             current_goal,
+            goal_editor: None,
             compaction_active: false,
             compaction_started_at: None,
             compaction_tokens_before: None,

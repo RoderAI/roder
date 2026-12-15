@@ -3,6 +3,32 @@ mod tests;
 
 use roder_protocol::CommandDescriptor;
 
+pub(super) fn add_terminal_commands(commands: &mut Vec<CommandDescriptor>) {
+    for (name, description) in [
+        ("threads", "Switch threads across projects."),
+        ("workers", "Inspect project workers and checkpoints."),
+        ("models", "Search providers, models and reasoning effort."),
+        (
+            "patches",
+            "Inspect changes from the current or latest turn.",
+        ),
+        ("auth", "Sign in again or replace a provider API key."),
+    ] {
+        commands.retain(|command| command.name != name);
+        commands.push(CommandDescriptor {
+            name: name.into(),
+            description: Some(description.into()),
+            argument_hint: (name == "auth").then(|| "[provider]".into()),
+            source: "built-in".into(),
+            model: None,
+            agent: None,
+            has_shell_includes: false,
+            has_url_includes: false,
+        });
+    }
+    commands.sort_by(|a, b| a.name.cmp(&b.name));
+}
+
 pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
     [
         (

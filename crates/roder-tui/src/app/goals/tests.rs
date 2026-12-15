@@ -24,6 +24,32 @@ async fn paused_app() -> (TuiApp<LocalAppClient>, Arc<Runtime>) {
 }
 
 #[tokio::test]
+async fn terminal_editor_isolates_paste_cancel_and_save_from_the_draft() {
+    use crossterm::event::Event;
+    let (mut app, _) = paused_app().await;
+    app.run_goal_slash_command("").await;
+    app.composer.insert_str("unfinished prompt");
+    let open = Event::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
+    app.handle_input_event(open.clone()).await;
+    app.handle_input_event(Event::Paste(" discarded".into()))
+        .await;
+    app.handle_input_event(Event::Key(KeyCode::Esc.into()))
+        .await;
+    assert!(app.goal_editor.is_none());
+    app.handle_input_event(open).await;
+    app.handle_input_event(Event::Paste("\nadditional work".into()))
+        .await;
+    app.handle_input_event(Event::Key(KeyCode::Enter.into()))
+        .await;
+    assert!(app.goal_editor.is_none());
+    let goal = app.current_goal.as_ref().unwrap();
+    assert_eq!(goal.objective, "Original work\nadditional work");
+    assert_eq!(goal.status, ThreadGoalStatus::Paused);
+    assert_eq!(goal.token_budget, Some(100));
+    assert_eq!(app.native_view_state().composer, "unfinished prompt");
+}
+
+#[tokio::test]
 async fn native_controls_preserve_draft_and_ignore_stale_actions() {
     use NativeGoalAction::*;
     let (mut app, _) = paused_app().await;
