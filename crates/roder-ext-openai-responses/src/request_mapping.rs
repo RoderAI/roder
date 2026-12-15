@@ -36,12 +36,29 @@ pub(crate) fn replay_api_name(mapper: &ToolNameMapper, tool_name: &str) -> Strin
     }
 }
 
+pub(crate) fn persistent_enabled(
+    request: &AgentInferenceRequest,
+    dialect: &dyn ResponsesDialect,
+) -> bool {
+    request.reasoning.enabled
+        && request.reasoning.level.as_deref() == Some(roder_api::REASONING_PERSISTENT)
+        && dialect.name() == OpenAiDialect.name()
+        && matches!(
+            request.model.provider.as_str(),
+            roder_api::PROVIDER_OPENAI | roder_api::PROVIDER_CODEX
+        )
+        && roder_api::model_supports_reasoning_effort(
+            &request.model.model_ref(),
+            roder_api::REASONING_PERSISTENT,
+        )
+}
+
 pub(crate) fn map_request_with_options(
     request: &AgentInferenceRequest,
     options: RequestMappingOptions<'_>,
 ) -> (Value, ToolNameMapper) {
     let dialect = options.dialect;
-    let (tools, tool_name_map) = responses_tools(request, dialect);
+    let (mut tools, tool_name_map) = responses_tools(request, dialect);
     let supports_images = dialect.supports_images(&request.model.provider, &request.model.model);
     let input =
         response_input_items_with_options(request, &tool_name_map, dialect, supports_images);
@@ -68,11 +85,23 @@ pub(crate) fn map_request_with_options(
     if let Some(format) = request.output.response_format.as_ref() {
         body["text"] = json!({ "format": format });
     }
-    if request.reasoning.enabled {
+    // Persistent is a picker mode, not a literal wire effort.
+    let persistent = persistent_enabled(request, dialect);
+    let clock = persistent && request.model.provider == roder_api::PROVIDER_OPENAI;
+    if clock {
+        body["reasoning"] = json!({"experimental":{"persistent":{"deadline":"24h"}}});
+        tools.push(json!({"type":"clock"}));
+    } else if persistent {
+        // Codex uses client-owned timing and calls this effort "disabled".
+        body["reasoning"] = json!({"effort":"disabled","summary":"auto"});
+    } else if request.reasoning.enabled
+        && request.reasoning.level.as_deref() != Some(roder_api::REASONING_PERSISTENT)
+    {
         dialect.apply_reasoning(request, &mut body);
     }
     dialect.apply_response_includes(request, &mut body);
-    if dialect.supports_request_service_tier()
+    if !persistent
+        && dialect.supports_request_service_tier()
         && let Some(service_tier) = request
             .runtime
             .service_tier
@@ -85,7 +114,8 @@ pub(crate) fn map_request_with_options(
         body["tools"] = json!(tools);
         body["tool_choice"] = match &request.tool_choice {
             roder_api::tools::ToolChoice::None
-                if request.tools.is_empty() && request.runtime.hosted_web_search.is_enabled() =>
+                if request.tools.is_empty()
+                    && (clock || request.runtime.hosted_web_search.is_enabled()) =>
             {
                 json!("auto")
             }

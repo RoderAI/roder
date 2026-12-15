@@ -83,6 +83,14 @@ impl Runtime {
                     reasoning_for_model(&state.cfg, &state.provider, &state.model)
                 }),
             );
+            // Unlike the public Responses API, the Codex backend relies on
+            // the client to own one budget across samples and compactions.
+            if state.provider == roder_api::PROVIDER_CODEX
+                && request_reasoning.level.as_deref() == Some(roder_api::REASONING_PERSISTENT)
+            {
+                let cutoff = OffsetDateTime::now_utc() + Duration::hours(24);
+                state.turn_deadline = Some(state.turn_deadline.map_or(cutoff, |d| d.min(cutoff)));
+            }
             self.active_turn_selections.write().await.insert(
                 state.turn_id.clone(),
                 ModelSelectionMode::manual(

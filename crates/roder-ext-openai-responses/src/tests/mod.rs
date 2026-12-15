@@ -9,6 +9,7 @@ mod mapping_tests;
 mod model_cache_tests;
 mod native_compaction_transaction_tests;
 mod patch_stream_tests;
+mod persistent_tests;
 mod replay_tests;
 mod stream_events_tests;
 mod stream_fuzz_tests;

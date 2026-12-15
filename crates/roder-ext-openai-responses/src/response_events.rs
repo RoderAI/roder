@@ -283,6 +283,20 @@ pub(crate) fn events_from_sse_event(
             }
             events
         }
+        "response.completed" | "response.done" | "response.incomplete"
+            if event
+                .data
+                .get("response")
+                .unwrap_or(&event.data)
+                .pointer("/incomplete_details/reason")
+                .and_then(Value::as_str)
+                == Some("reasoning_deadline_exceeded") =>
+        {
+            state.terminal = true;
+            vec![InferenceEvent::Failed(InferenceFailure {
+                message: "Persistent reasoning deadline expired (reasoning_deadline_exceeded). Review completed work before starting a new turn.".into(),
+            })]
+        }
         "response.completed" | "response.done" => {
             let response = event.data.get("response").unwrap_or(&event.data);
             finalize_successful_response(response, state, None)
