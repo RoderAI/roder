@@ -2,7 +2,6 @@ mod activity;
 pub(crate) mod attachments;
 mod claude_login;
 pub(crate) mod compaction;
-mod composer_motion;
 mod history;
 mod mentions;
 pub(crate) mod objectives;
@@ -217,8 +216,7 @@ pub(crate) fn conversation(
                 .when(login, |d| d.child(claude_login::button(tab, colors, cx))),
         );
     }
-    let reveal = composer_motion::Reveal::for_pane(&viewport, window, cx);
-    if viewport.active || reveal.amount > 0. {
+    if viewport.active {
         let drop_ink = if s.custom_theme() {
             theme::readable_ink(colors.selected, accent, accent)
         } else {
@@ -240,10 +238,9 @@ pub(crate) fn conversation(
             .on_drop(cx.listener(move |app, path: &std::path::PathBuf, _, _| {
                 app.send_to(tab, NativeInput::AttachFiles(vec![path.clone()]));
             }))
-            .when(
-                viewport.active && s.palette.is_none() && s.panel.is_none(),
-                |d| d.track_focus(focus),
-            )
+            .when(s.palette.is_none() && s.panel.is_none(), |d| {
+                d.track_focus(focus)
+            })
             .role(Role::TextInput)
             .aria_label("Message")
             .on_click(cx.listener(move |app, _, w, cx| app.focus_composer(tab, w, cx)))
@@ -261,9 +258,7 @@ pub(crate) fn conversation(
             .gap_2()
             .when(short, |d| d.py(px(6.)).gap_1().rounded(px(16.)));
 
-        if viewport.active
-            && let Some(goal) = &s.goal
-        {
+        if let Some(goal) = &s.goal {
             input = input.child(objectives::goal(goal, colors, true, tab, cx));
         }
         let tools = toolbar::actions(s, editor, colors, &viewport, cx);
@@ -285,10 +280,7 @@ pub(crate) fn conversation(
                 ])
             }))
             .when(
-                viewport.active
-                    && !s.mentions.is_empty()
-                    && editor.composition.is_none()
-                    && editor.switcher.is_none(),
+                !s.mentions.is_empty() && editor.composition.is_none() && editor.switcher.is_none(),
                 |d| {
                     d.child(mentions::popup(
                         frame.clone(),
@@ -301,7 +293,7 @@ pub(crate) fn conversation(
             );
         let composer = queue::stack(frame.clone(), composer, colors, &viewport, window, cx);
 
-        footer = footer.child(reveal.wrap(composer, viewport.active));
+        footer = footer.child(composer.flex_none());
     }
 
     div()
