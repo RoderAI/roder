@@ -1,3 +1,11 @@
+## 0.5.19 (2026-12-15)
+
+### Features
+
+#### Flash always runs tools in Bypass mode, including in resumed threads. Use `roder --mode default` in the terminal for approval prompts.
+
+Removed the Plan permission mode, its exit tool and RPC, and the corresponding SDK APIs. Saved Plan settings fall back to Default outside Flash. Task plans and plan reviews remain available.
+
 ## 0.5.18 (2026-12-15)
 
 ### Fixes
