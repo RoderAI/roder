@@ -1,3 +1,11 @@
+## 0.9.4 (2026-12-15)
+
+### Fixes
+
+#### Dictate into Flash with your ChatGPT sign-in
+
+Use a configured speech provider independently of the chat model. Flash now records directly on macOS, shows microphone levels, and lets you confirm or cancel before transcribing into the draft.
+
 ## 0.9.3 (2026-12-14)
 
 ### Fixes
