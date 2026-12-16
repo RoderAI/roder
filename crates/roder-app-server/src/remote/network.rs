@@ -34,6 +34,21 @@ fn discover_interface_hosts() -> Vec<IpAddr> {
     }
 }
 
+/// Explicit mobile binds use the same preference order as `/remote`, but a
+/// phone cannot use a loopback address or an IPv6 link-local scope.
+pub fn mobile_addresses() -> Vec<Ipv4Addr> {
+    let mut hosts: Vec<_> = discover_interface_hosts()
+        .into_iter()
+        .filter_map(|ip| match ip {
+            IpAddr::V4(addr) if is_tailscale(ip) || addr.is_private() => Some(addr),
+            _ => None,
+        })
+        .collect();
+    hosts.sort_unstable_by_key(|ip| (host_rank(IpAddr::V4(*ip)), *ip));
+    hosts.dedup();
+    hosts
+}
+
 fn connect_urls_for_hosts(port: u16, hosts: Vec<IpAddr>) -> Vec<String> {
     let mut hosts = hosts
         .into_iter()

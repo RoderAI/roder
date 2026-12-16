@@ -22,6 +22,7 @@ impl Render for Tip {
 #[derive(Clone, Copy)]
 pub(crate) enum Icon {
     Account,
+    Phone,
     Minimize,
     Maximize,
     RestoreWindow,
@@ -187,6 +188,9 @@ impl Icon {
             }
             Self::Play => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M6 5Q6 3 8 4L20 11Q21.5 12 20 13L8 20Q6 21 6 19Z"/></svg>"#
+            }
+            Self::Phone => {
+                line!("M8 2H16Q18 2 18 4V20Q18 22 16 22H8Q6 22 6 20V4Q6 2 8 2ZM11 18.5H13")
             }
             Self::Stop => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>"#

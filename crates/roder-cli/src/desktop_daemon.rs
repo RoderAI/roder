@@ -1,6 +1,7 @@
 //! One persistent app-server per workspace and backend. Clients use the same
 //! pinned mTLS RPC transport as remote agent nodes, bound to loopback.
 mod codex;
+pub mod mobile;
 mod pairing;
 mod queue;
 pub(crate) mod recording;

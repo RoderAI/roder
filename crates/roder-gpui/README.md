@@ -42,6 +42,22 @@ the window detaches the client. Reopen from the same directory to restore the
 project order, selected threads, drafts and sidebar visibility. When opened
 from Finder, the packaged app uses the last launch directory.
 
+## Connect Roder Mobile
+
+Open a local chat, press **Cmd+K** (**Ctrl+K** on Windows/Linux) and choose
+**Quick Connect Mobile**. Join the same Tailscale network or trusted Wi-Fi
+on both devices, then start sharing on the matching address. Prefer Tailscale:
+the local `ws://` connection is not encrypted.
+
+In Roder Mobile, tap **Scan QR Code**, scan the code and verify the displayed
+address before connecting. Alternatively, copy the private pairing link and
+paste it into the app. The code grants access to the project server; do not
+share it or include it in screenshots.
+
+Closing the dialog does not stop sharing. Reopen it to refresh the connection
+count or **Stop sharing** to disconnect clients and revoke the link. After a
+daemon restart or network change, start sharing again and scan a fresh code.
+
 ## Built-in computer use on macOS
 
 Choose **Use Roder** for a local workspace. To opt into native desktop

@@ -4,6 +4,7 @@ mod network;
 mod tests;
 
 pub use auth::RemoteAuth;
+pub use network::mobile_addresses;
 pub use roder_app_client::remote::*;
 
 use std::net::SocketAddr;
@@ -109,6 +110,9 @@ async fn spawn_remote_websocket(
     let auth_backoff = Arc::new(RemoteAuthBackoff::default());
     let stop_events = app_server.clone();
     let task = tokio::spawn(async move {
+        // Closing a listener must revoke existing sessions as well as new
+        // handshakes. Dropping the sender wakes every connection.
+        let (lifetime, _) = tokio::sync::watch::channel(());
         loop {
             let accepted = if let Some(shutdown) = shutdown.as_mut() {
                 tokio::select! {
@@ -126,10 +130,12 @@ async fn spawn_remote_websocket(
             let app_server = app_server.clone();
             let remote_initialize_metadata = remote_initialize_metadata.clone();
             let auth_backoff = auth_backoff.clone();
+            let mut stopped = lifetime.subscribe();
             tokio::spawn(async move {
                 let mut stream = stream;
-                if respond_to_health_probe(&mut stream).await {
-                    return;
+                tokio::select! {
+                    _ = stopped.changed() => return,
+                    probe = respond_to_health_probe(&mut stream) => if probe { return; },
                 }
                 let remote_addr = peer_addr.to_string();
                 let auth_events = app_server.clone();
@@ -164,9 +170,12 @@ async fn spawn_remote_websocket(
                         Err(response)
                     }
                 };
-                let Ok(websocket) = tokio_tungstenite::accept_hdr_async(stream, callback).await
-                else {
-                    return;
+                let websocket = tokio::select! {
+                    _ = stopped.changed() => return,
+                    result = tokio_tungstenite::accept_hdr_async(stream, callback) => {
+                        let Ok(websocket) = result else { return };
+                        websocket
+                    }
                 };
                 clients.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 app_server
@@ -218,7 +227,15 @@ async fn spawn_remote_websocket(
                 let chrome_bridge = roder_api::chrome::bridge();
                 let mut chrome_client: Option<u64> = None;
 
-                while let Some(message) = ws_read.next().await {
+                loop {
+                    let message = tokio::select! {
+                        biased;
+                        _ = stopped.changed() => break,
+                        message = ws_read.next() => match message {
+                            Some(message) => message,
+                            None => break,
+                        },
+                    };
                     let Ok(Message::Text(text)) = message else {
                         continue;
                     };
@@ -289,6 +306,9 @@ async fn spawn_remote_websocket(
                 }
                 notification_forwarder.abort();
                 drop(outbound_tx);
+                if stopped.has_changed().is_err() {
+                    writer.abort();
+                }
                 let _ = writer.await;
                 clients.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                 app_server

@@ -6,11 +6,13 @@ use tokio::sync::Mutex;
 
 pub(super) struct DaemonPairing {
     panel: Mutex<RemotePanelController>,
+    mobile: Mutex<super::mobile::Listener>,
     pub(super) queue: super::queue::Queue,
 }
 impl DaemonPairing {
     pub async fn can_restart(&self) -> bool {
         self.queue.is_empty().await
+            && !self.mobile.lock().await.connected()
             && self
                 .panel
                 .lock()
@@ -32,6 +34,7 @@ impl DaemonPairing {
         }
         Ok(Arc::new(Self {
             panel: Mutex::new(panel),
+            mobile: Mutex::new(super::mobile::Listener::new(server.clone())),
             queue: super::queue::Queue::open(server, &dir.join("queue.sqlite3"))?,
         }))
     }
@@ -39,8 +42,13 @@ impl DaemonPairing {
 #[async_trait::async_trait]
 impl NodeLocalControl for DaemonPairing {
     async fn request(&self, req: JsonRpcRequest) -> JsonRpcResponse {
-        if req.method == "desktop/queue" {
-            let result = self.queue.request(req.params.unwrap_or_default()).await;
+        if matches!(req.method.as_str(), "desktop/queue" | "desktop/mobile") {
+            let params = req.params.unwrap_or_default();
+            let result = if req.method == "desktop/mobile" {
+                self.mobile.lock().await.request(params).await
+            } else {
+                self.queue.request(params).await
+            };
             return JsonRpcResponse {
                 jsonrpc: "2.0".into(),
                 id: req.id,
