@@ -1,7 +1,7 @@
 //! Application-level menu and shortcuts that must work regardless of focus.
 use gpui::{App, Global, KeyBinding, Menu, MenuItem, actions};
 
-actions!(flash, [OpenFolder, Quit, ToggleFps]);
+actions!(flash, [OpenFolder, OpenSettings, Quit, ToggleFps]);
 
 pub(crate) struct ShowFps;
 impl Global for ShowFps {}
@@ -22,6 +22,7 @@ pub(crate) fn install(cx: &mut App) {
     if cfg!(target_os = "macos") {
         cx.bind_keys([
             KeyBinding::new("cmd-o", OpenFolder, None),
+            KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-shift-f", ToggleFps, None),
         ]);
@@ -29,6 +30,7 @@ pub(crate) fn install(cx: &mut App) {
         cx.bind_keys([
             KeyBinding::new("ctrl-q", Quit, None),
             KeyBinding::new("ctrl-o", OpenFolder, None),
+            KeyBinding::new("ctrl-,", OpenSettings, None),
             KeyBinding::new("ctrl-shift-f", ToggleFps, None),
         ]);
     }
@@ -37,16 +39,13 @@ pub(crate) fn install(cx: &mut App) {
 
 // Bindings must exist first: the menu reads its key equivalents from them.
 pub(crate) fn refresh(cx: &App) {
-    let quit = MenuItem::action("Quit Roder Flash", Quit);
+    let mut items = vec![
+        MenuItem::action("Settings…", OpenSettings),
+        MenuItem::separator(),
+    ];
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let items = {
-        let mut items = Vec::new();
-        crate::updates::menu(&mut items, cx);
-        items.push(quit);
-        items
-    };
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    let items = [quit];
+    crate::updates::menu(&mut items, cx);
+    items.push(MenuItem::action("Quit Roder Flash", Quit));
     cx.set_menus([
         Menu::new("Roder Flash").items(items),
         Menu::new("File").items([MenuItem::action("Open Folder…", OpenFolder)]),

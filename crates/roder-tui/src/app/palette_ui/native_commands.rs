@@ -97,6 +97,7 @@ impl<C: AppClient> TuiApp<C> {
                     | NativeInput::TeamMember(_)
                     | NativeInput::Threads
                     | NativeInput::Commands
+                    | NativeInput::Settings
                     | NativeInput::ToggleDictation
                     | NativeInput::Suggestion(_)
             )
@@ -248,19 +249,18 @@ impl<C: AppClient> TuiApp<C> {
             NativeInput::ClosePicker => self.mention.popup = None,
             NativeInput::Models => self.open_native_model_picker("models"),
             NativeInput::Effort => self.open_native_model_picker("effort"),
-            NativeInput::Commands | NativeInput::Accounts => {
+            NativeInput::Commands | NativeInput::Accounts | NativeInput::Settings => {
                 self.open_palette().await;
                 self.group_native_options();
                 self.add_accounts(host);
-                if matches!(command, NativeInput::Accounts) {
-                    self.palette_source_filter = Some(
-                        if host.local_project().is_some() {
-                            "accounts"
-                        } else {
-                            "models"
-                        }
-                        .into(),
-                    );
+                let source = match command {
+                    NativeInput::Settings => Some("settings"),
+                    NativeInput::Accounts if host.local_project().is_some() => Some("accounts"),
+                    NativeInput::Accounts => Some("models"),
+                    _ => None,
+                };
+                if let Some(source) = source {
+                    self.palette_source_filter = Some(source.into());
                     self.focus_palette_query();
                 }
             }

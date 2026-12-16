@@ -24,6 +24,9 @@ pub fn panel(
     let model_list = palette.filter.as_deref() == Some("models");
     let (placeholder, dismiss) = match picker {
         None if model_list => ("Search models", "Close commands"),
+        None if palette.filter.as_deref() == Some("settings") => {
+            ("Search settings", "Close settings")
+        }
         None if palette.filter.as_deref() == Some("accounts") => {
             ("Search accounts", "Close commands")
         }

@@ -106,6 +106,15 @@ def run(binary, root, pi=False):
     try:
         proc, window = open_client()
         wait_label(window, 'AXTextField "Message"')
+        if "RODER_FLASH_BACKGROUND" not in os.environ:
+            for from_switcher in (False, True):
+                if from_switcher:
+                    key(window, "super+k")
+                    wait_label(window, 'AXTextField "Search projects, threads')
+                key(window, "super+,")
+                wait_label(window, 'AXTextField "Search settings"')
+                key(window, "Escape")
+                wait_label(window, 'AXTextField "Message"')
         snapshot = call("get_window_state", **window, include_screenshot=False)["tree_markdown"]
         assert not re.search(r'AXButton "(?:Bypass|Approve|Accept All|Plan|Change permissions[^"]*)"',
                              snapshot), snapshot
