@@ -121,6 +121,7 @@ fn context_compaction_transcript_item_completes_same_item() {
         item_index: Some(7),
         item: Some(TranscriptItem::ContextCompaction(ContextCompactionRecord {
             summary: "Previous transcript was compacted.".to_string(),
+            retained_transcript: vec![],
         })),
         timestamp: OffsetDateTime::UNIX_EPOCH,
     };

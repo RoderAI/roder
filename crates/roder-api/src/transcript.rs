@@ -211,6 +211,9 @@ pub struct FileChangeRecord {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ContextCompactionRecord {
     pub summary: String,
+    /// Stored atomically with a local summary, then moved into inference history on replay.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retained_transcript: Vec<TranscriptItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

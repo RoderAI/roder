@@ -13,16 +13,14 @@ use prune_summary::PRUNED_TOOL_OUTPUT_NOTICE;
 pub(crate) use prune_summary::truncate;
 pub(crate) use prune_summary::{
     accept_llm_compaction_summary, build_compaction_summary_prompt, build_compaction_verify_prompt,
-    format_llm_compaction_summary, head_items_for_summary_prompt, prune_avoids_full_compaction,
-    prune_tool_outputs_in_transcript, reduce_native_compaction_tool_outputs,
-    select_compaction_suffix, split_transcript_for_summarization, strip_last_message_before_error,
-    summarize_transcript,
+    format_llm_compaction_summary, prune_avoids_full_compaction, prune_tool_outputs_in_transcript,
+    reduce_native_compaction_tool_outputs, reduce_overflow_history,
+    split_transcript_for_summarization, summarize_transcript,
 };
 
 pub(crate) const TOOL_OUTPUT_PROTECT_TOKENS: u32 = 40_000;
 pub(crate) const TOOL_OUTPUT_PRUNE_MIN_SAVINGS_TOKENS: u32 = 20_000;
 pub(crate) const COMPACTION_HYSTERESIS_TOKENS: u32 = 5_000;
-pub(crate) const COMPACTION_HEAD_RATIO: f32 = 0.70;
 pub(crate) const COMPACTION_SUMMARY_PROMPT_MARKER: &str = "RODER_COMPACTION_STATE_SNAPSHOT";
 
 #[derive(Debug, Clone, Default)]
@@ -31,6 +29,8 @@ pub(crate) struct CompactionOptions {
     pub allow_repeat: bool,
     /// Manual `/compact` or emergency paths bypass threshold and hysteresis guards.
     pub force: bool,
+    /// Manual and idle compaction have no pending user input.
+    pub completed: bool,
     pub cache_expiry: Option<tokio::time::Instant>,
     /// Token estimate at the last compaction trigger for hysteresis coalescing.
     pub hysteresis_baseline: Option<u32>,
@@ -40,6 +40,7 @@ pub(crate) struct CompactionOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompactionSkipReason {
+    NoHistory,
     BelowThreshold,
     PruneSufficient,
     Hysteresis,
@@ -50,6 +51,7 @@ impl CompactionSkipReason {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::BelowThreshold => "below_threshold",
+            Self::NoHistory => "no_history",
             Self::PruneSufficient => "prune_sufficient",
             Self::Hysteresis => "hysteresis",
             Self::AlreadyCompactedThisTurn => "already_compacted_this_turn",
@@ -65,9 +67,9 @@ pub(crate) struct ToolOutputPruneResult {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct CompactionSplit {
-    pub head: Vec<TranscriptItem>,
-    pub tail: Vec<TranscriptItem>,
+pub(crate) struct CompactionSplit<'a> {
+    pub head: &'a [TranscriptItem],
+    pub tail: &'a [TranscriptItem],
 }
 
 pub(crate) fn estimate_prompt_tokens(items: &[TranscriptItem], images: ToolImages) -> u32 {
@@ -80,10 +82,20 @@ pub(crate) fn estimate_prompt_tokens(items: &[TranscriptItem], images: ToolImage
         .saturating_add(crate::prompt_accounting::extra_prompt_tokens(items, images))
 }
 
-pub(crate) fn trim_to_last_compaction_boundary(items: Vec<TranscriptItem>) -> Vec<TranscriptItem> {
+pub(crate) fn trim_to_last_compaction_boundary(
+    mut items: Vec<TranscriptItem>,
+) -> Vec<TranscriptItem> {
     let Some(idx) = items.iter().rposition(is_compaction_boundary) else {
         return items;
     };
+    if let TranscriptItem::ContextCompaction(record) = &mut items[idx] {
+        let retained = std::mem::take(&mut record.retained_transcript);
+        items.drain(..idx);
+        if !retained.iter().any(is_compaction_boundary) {
+            items.splice(1..1, retained);
+        }
+        return items;
+    }
     crate::runtime::turn_compaction::committed_replay(items, idx)
 }
 
@@ -295,5 +307,8 @@ pub(crate) fn model_entry_for_compaction(
 }
 
 pub(crate) fn build_compaction_record(summary: String) -> TranscriptItem {
-    TranscriptItem::ContextCompaction(ContextCompactionRecord { summary })
+    TranscriptItem::ContextCompaction(ContextCompactionRecord {
+        summary,
+        retained_transcript: vec![],
+    })
 }

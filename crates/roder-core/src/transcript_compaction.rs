@@ -4,9 +4,8 @@ use time::OffsetDateTime;
 
 use crate::compaction::{
     CompactionOptions, CompactionSkipReason, build_compaction_record, compaction_skip_reason,
-    estimate_prompt_tokens, head_items_for_summary_prompt, model_entry_for_compaction,
-    prune_avoids_full_compaction, prune_tool_outputs_in_transcript, select_compaction_suffix,
-    split_transcript_for_summarization,
+    estimate_prompt_tokens, model_entry_for_compaction, prune_avoids_full_compaction,
+    prune_tool_outputs_in_transcript, split_transcript_for_summarization,
 };
 use crate::compaction_summary::CompactionSummaryContext;
 use crate::runtime::Runtime;
@@ -87,46 +86,32 @@ impl Runtime {
             return Ok(transcript);
         }
 
-        let mut working = transcript;
         // Give the native provider the full window on the first attempt.
         let prune_result = if requires_native_compaction || options.cache_expiry.is_some() {
             crate::compaction::ToolOutputPruneResult {
-                items: working.clone(),
+                items: transcript,
                 pruned_tool_count: 0,
                 tokens_saved: 0,
             }
         } else {
-            prune_tool_outputs_in_transcript(&working)
+            prune_tool_outputs_in_transcript(transcript)
         };
         let pruned_tool_count = prune_result.pruned_tool_count;
-        if pruned_tool_count > 0 {
-            let tokens_saved = prune_result.tokens_saved;
-            working = prune_result.items;
-            if !options.force
-                && tokens_saved >= crate::compaction::TOOL_OUTPUT_PRUNE_MIN_SAVINGS_TOKENS
-                && prune_avoids_full_compaction(
-                    &crate::compaction::ToolOutputPruneResult {
-                        items: working.clone(),
-                        pruned_tool_count,
-                        tokens_saved,
-                    },
-                    model_entry,
-                    threshold,
-                    images,
-                )
-            {
-                self.emit_compaction_skipped(
-                    thread_id,
-                    turn_id,
-                    CompactionSkipReason::PruneSufficient,
-                    estimate_prompt_tokens(&working, images),
-                    threshold,
-                    Some(pruned_tool_count),
-                )
-                .await;
-                return Ok(working);
-            }
+        if !options.force
+            && prune_avoids_full_compaction(&prune_result, model_entry, threshold, images)
+        {
+            self.emit_compaction_skipped(
+                thread_id,
+                turn_id,
+                CompactionSkipReason::PruneSufficient,
+                estimate_prompt_tokens(&prune_result.items, images),
+                threshold,
+                Some(pruned_tool_count),
+            )
+            .await;
+            return Ok(prune_result.items);
         }
+        let mut working = prune_result.items;
 
         if let Some(reason) =
             compaction_skip_reason(&working, model_entry, threshold, &options, images)
@@ -192,13 +177,46 @@ impl Runtime {
             crate::provider_compaction::NativeCompactionOutcome::Unsupported => {}
         }
 
-        let split = split_transcript_for_summarization(&working);
-        let suffix = if split.tail.is_empty() {
-            select_compaction_suffix(&working)
+        let (prefix_len, oversized_tail) = if options.completed {
+            (working.len(), false)
         } else {
-            split.tail
+            let split = split_transcript_for_summarization(&working);
+            (
+                split.head.len(),
+                !split.tail.is_empty()
+                    && crate::compaction::meets_compaction_threshold(
+                        estimate_prompt_tokens(split.tail, images),
+                        model_entry,
+                        threshold,
+                    ),
+            )
         };
-        let summary_head = head_items_for_summary_prompt(&split.head, images);
+        // Summarizing the prefix cannot help if the active turn alone is too big.
+        let pruned_tool_count = if oversized_tail {
+            pruned_tool_count
+                + crate::compaction::reduce_native_compaction_tool_outputs(
+                    &mut working[prefix_len..],
+                )
+        } else {
+            pruned_tool_count
+        };
+        if prefix_len == 0
+            || matches!(
+                &working[..prefix_len],
+                [TranscriptItem::ContextCompaction(_)]
+            )
+        {
+            self.emit_compaction_skipped(
+                thread_id,
+                turn_id,
+                CompactionSkipReason::NoHistory,
+                estimate_prompt_tokens(&working, images),
+                threshold,
+                Some(pruned_tool_count),
+            )
+            .await;
+            return Ok(working);
+        }
         let (summary, strategy) = self
             .build_compaction_summary(
                 CompactionSummaryContext {
@@ -208,19 +226,26 @@ impl Runtime {
                     model,
                     cache_expiry: options.cache_expiry,
                 },
-                &summary_head,
+                &working[..prefix_len],
                 &working,
                 options.preserve_hint.as_deref(),
                 cfg.file_backed_dynamic_context,
             )
             .await?;
-        let compaction = build_compaction_record(summary);
+        let mut compaction = build_compaction_record(summary);
+        if let TranscriptItem::ContextCompaction(record) = &mut compaction {
+            record.retained_transcript = working.split_off(prefix_len);
+            // The failure stays in the event log but must not trigger another
+            // forced compaction on every subsequent request.
+            record.retained_transcript.retain(|item| !matches!(item,
+                TranscriptItem::Error(error) if crate::compaction::is_context_limit_failure_message(&error.message)
+            ));
+        }
         self.persist_turn_item(thread_id, turn_id, &compaction)
             .await?;
-        let mut compacted = vec![compaction];
-        compacted.extend(suffix);
-        self.record_compaction_hysteresis(thread_id, estimate_prompt_tokens(&compacted, images));
+        let compacted = crate::compaction::trim_to_last_compaction_boundary(vec![compaction]);
         let compacted_estimated_tokens = estimate_prompt_tokens(&compacted, images);
+        self.record_compaction_hysteresis(thread_id, compacted_estimated_tokens);
         let duration_ms = u64::try_from(compaction_started_at.elapsed().as_millis()).ok();
         self.emit(RoderEvent::ContextCompactionRecorded(
             ContextCompactionRecorded {

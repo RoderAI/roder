@@ -128,7 +128,7 @@ impl Runtime {
     }
 
     /// On provider context/prompt-length failures, force-compact (and if needed
-    /// strip the last bulky item) then retry the current tool round instead of
+    /// reduce bulky output) then retry the current tool round instead of
     /// failing the turn. Bounded so a permanently oversized suffix still stops.
     pub(super) async fn try_recover_from_context_limit(
         &self,
@@ -153,18 +153,15 @@ impl Runtime {
             .await?;
         state.transcript.push(error_item);
 
-        // After the first failed recovery, drop the item ahead of the latest
-        // user/error so a second compact can succeed when the suffix itself is
-        // still oversized (e.g. a huge tool result right before the prompt).
+        // Keep the active request and provider call/result pairs intact.
         if state.context_limit_recovery_attempts > 1 {
-            state.transcript = crate::compaction::strip_last_message_before_error(std::mem::take(
-                &mut state.transcript,
-            ));
+            crate::compaction::reduce_overflow_history(&mut state.transcript);
         }
 
         let force_options = crate::compaction::CompactionOptions {
             allow_repeat: true,
             force: true,
+            completed: false,
             cache_expiry: None,
             hysteresis_baseline: None,
             preserve_hint: Some(
@@ -221,9 +218,7 @@ impl Runtime {
         if after_tokens >= before_tokens
             && state.context_limit_recovery_attempts < MAX_CONTEXT_LIMIT_RECOVERY_ATTEMPTS
         {
-            state.transcript = crate::compaction::strip_last_message_before_error(std::mem::take(
-                &mut state.transcript,
-            ));
+            crate::compaction::reduce_overflow_history(&mut state.transcript);
         }
         Ok(true)
     }

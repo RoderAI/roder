@@ -94,6 +94,9 @@ async fn claude_code_models_compact_locally_on_the_fly() {
             text: "current prompt".to_string(),
             images: Vec::new(),
         }),
+        TranscriptItem::Error(ErrorRecord {
+            message: "maximum prompt length".into(),
+        }),
     ];
 
     let compacted = runtime
@@ -117,6 +120,16 @@ async fn claude_code_models_compact_locally_on_the_fly() {
         item,
         TranscriptItem::UserMessage(message) if message.text == "current prompt"
     )));
+    assert!(!transcript_contains_context_limit_failure(&compacted));
+    let replayed = runtime
+        .prior_transcript(&thread_id, &"next".into())
+        .await
+        .unwrap();
+    assert_eq!(replayed, compacted);
+    assert_eq!(
+        crate::compaction::trim_to_last_compaction_boundary(replayed),
+        compacted
+    );
     let _ = std::fs::remove_dir_all(thread_root);
 }
 
