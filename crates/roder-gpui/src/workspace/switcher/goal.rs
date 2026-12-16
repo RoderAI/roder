@@ -1,6 +1,11 @@
 use super::*;
-use crate::{composer, conversation::objectives::goal_label, theme::ChromeColors, typography};
-use roder_tui::{MAX_THREAD_GOAL_OBJECTIVE_CHARS, NativeGoal, NativeGoalAction, NativeGoalStatus};
+use crate::{
+    composer,
+    conversation::objectives::{goal_label, goal_toggle as toggle},
+    theme::ChromeColors,
+    typography,
+};
+use roder_tui::{MAX_THREAD_GOAL_OBJECTIVE_CHARS, NativeGoal, NativeGoalAction};
 
 pub(super) struct Dialog {
     tab: usize,
@@ -18,15 +23,6 @@ enum Action {
     Cancel,
     Toggle,
     Clear,
-}
-
-fn toggle(status: NativeGoalStatus) -> Option<(&'static str, NativeGoalAction)> {
-    use NativeGoalStatus::*;
-    match status {
-        Active => Some(("Pause", NativeGoalAction::Pause)),
-        Paused | Blocked | UsageLimited => Some(("Resume", NativeGoalAction::Resume)),
-        Complete | BudgetLimited => None,
-    }
 }
 
 fn valid(text: &str) -> bool {
@@ -384,7 +380,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_THREAD_GOAL_OBJECTIVE_CHARS, NativeGoalStatus::*, toggle, valid};
+    use super::{MAX_THREAD_GOAL_OBJECTIVE_CHARS, valid};
 
     #[test]
     fn validation_counts_characters_and_retains_line_breaks() {
@@ -392,15 +388,5 @@ mod tests {
         assert!(valid("first\nsecond"));
         assert!(valid(&"é".repeat(MAX_THREAD_GOAL_OBJECTIVE_CHARS)));
         assert!(!valid(&"x".repeat(MAX_THREAD_GOAL_OBJECTIVE_CHARS + 1)));
-    }
-
-    #[test]
-    fn available_actions_follow_goal_state() {
-        assert_eq!(toggle(Active).unwrap().0, "Pause");
-        for status in [Paused, Blocked, UsageLimited] {
-            assert_eq!(toggle(status).unwrap().0, "Resume");
-        }
-        assert!(toggle(Complete).is_none());
-        assert!(toggle(BudgetLimited).is_none());
     }
 }

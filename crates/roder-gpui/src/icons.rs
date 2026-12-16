@@ -54,6 +54,8 @@ pub(crate) enum Icon {
     Shield,
     Question,
     Mic,
+    Pause,
+    Play,
     Stop,
     Send,
     Queue,
@@ -180,6 +182,12 @@ impl Icon {
             Self::Mic => line!(
                 "M8 6A4 4 0 0 1 16 6V12A4 4 0 0 1 8 12ZM4.5 12A7.5 7.5 0 0 0 19.5 12M12 20V22"
             ),
+            Self::Pause => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg>"#
+            }
+            Self::Play => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M6 5Q6 3 8 4L20 11Q21.5 12 20 13L8 20Q6 21 6 19Z"/></svg>"#
+            }
             Self::Stop => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>"#
             }
