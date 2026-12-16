@@ -4,6 +4,7 @@ use std::ops::Range;
 mod active;
 mod boat;
 mod checkout;
+mod chrome;
 mod compute;
 mod folders;
 mod goal;
@@ -32,6 +33,7 @@ enum Page {
     Thread(thread::Dialog),
     Goal(Box<goal::Dialog>),
     Mobile(Box<mobile::Dialog>),
+    Chrome(Box<chrome::Dialog>),
     Canvas(usize, project_home::Edit),
 }
 
@@ -57,6 +59,7 @@ enum Choice {
     Bookmarks,
     Accounts,
     Mobile,
+    Chrome,
     Setup,
     Commands,
     Split(panes::Split),
@@ -194,7 +197,7 @@ impl Workspace {
         };
         if matches!(
             s.page,
-            Page::Thread(_) | Page::Canvas(..) | Page::Goal(_) | Page::Mobile(_)
+            Page::Thread(_) | Page::Canvas(..) | Page::Goal(_) | Page::Mobile(_) | Page::Chrome(_)
         ) {
             return Vec::new();
         }
@@ -326,7 +329,10 @@ impl Workspace {
             .any(|p| p.id == self.active_project_id() && matches!(p.target, Target::Ssh(_)))
         {
             rows.retain(|(choice, _, _)| {
-                !matches!(choice, Choice::Accounts | Choice::Setup | Choice::Mobile)
+                !matches!(
+                    choice,
+                    Choice::Accounts | Choice::Setup | Choice::Mobile | Choice::Chrome
+                )
             });
         }
         if matches!(s.page, Page::All)
@@ -350,6 +356,7 @@ impl Workspace {
         match choice {
             Choice::Status => unreachable!("Disabled status row"),
             Choice::Mobile => self.open_mobile(picker, w, cx),
+            Choice::Chrome => self.open_chrome_setup(self.active, false, w, cx),
             Choice::CloneSsh(host) => self.setup_ssh(picker, host, w, cx),
             Choice::Boat(action) => self.boat(picker, action, w, cx),
             Choice::Compute(command) => self.compute(picker, command, cx),
@@ -452,6 +459,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         let s = self.switcher.as_mut().unwrap();
+        if matches!(s.page, Page::Chrome(_)) {
+            return self.chrome_key(k, w, cx);
+        }
         if matches!(s.page, Page::Mobile(_)) {
             return self.mobile_key(k, w, cx);
         }
@@ -533,6 +543,26 @@ impl Switcher {
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
+            }
+            if [
+                "set up chrome extension",
+                "pair browser",
+                "install chrome",
+                "connect chrome",
+            ]
+            .iter()
+            .any(|s| s.contains(q))
+            {
+                let index = if q.len() >= 2 { 0 } else { rows.len() };
+                rows.insert(
+                    index,
+                    (
+                        Choice::Chrome,
+                        "Set up Chrome".into(),
+                        "Install or pair the Roder extension".into(),
+                    ),
+                );
+                suggest_host = false;
             }
             if mobile::matches(q) {
                 let index = if q.len() >= 2 { 0 } else { rows.len() };

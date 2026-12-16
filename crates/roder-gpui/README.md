@@ -43,6 +43,22 @@ the window detaches the client. Reopen from the same directory to restore the
 project order, selected threads, drafts and sidebar visibility. When opened
 from Finder, the packaged app uses the last launch directory.
 
+## Connect Chrome
+
+In a local chat, click **Set up Chrome** on a disconnected browser card or
+choose **Cmd+K → Set up Chrome**. Flash checks this project's connection.
+If the extension is already installed, choose **Already installed? Pair**.
+Otherwise:
+
+1. Click **Set up Chrome** to download and verify the official extension.
+2. In Chrome 116 or newer, open `chrome://extensions`, enable **Developer mode**,
+   click **Load unpacked** and select the folder Flash revealed. Keep it in place.
+3. Click **Pair Chrome** in Flash. The extension reads the local pairing page;
+   no token needs to be pasted. Wait for the connected status before retrying.
+
+Only pair a trusted profile. The extension can access signed-in tabs and the
+project server. On Windows and Linux, use Chrome as the default browser for pairing.
+
 ## Connect Roder Mobile
 
 Open a local chat, press **Cmd+K** (**Ctrl+K** on Windows/Linux) and choose

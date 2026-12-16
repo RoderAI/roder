@@ -55,6 +55,7 @@ impl Workspace {
     ) -> Div {
         let s = self.switcher.as_ref().unwrap();
         let placeholder = match &s.page {
+            Page::Chrome(dialog) => return self.chrome_view(dialog, c, cx),
             Page::Mobile(dialog) => return self.mobile_view(dialog, c, cx),
             Page::Goal(dialog) => return self.goal_view(s, dialog, c, cx),
             Page::Canvas(_, edit) => {
@@ -160,7 +161,7 @@ impl Workspace {
                 Choice::Bookmarks => Icon::Bookmarks,
                 Choice::Accounts | Choice::Setup => Icon::Account,
                 Choice::Mobile => Icon::Phone,
-                Choice::Commands => Icon::Commands,
+                Choice::Commands | Choice::Chrome => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
                 Choice::Terminal => Icon::Terminal,
                 Choice::Split(panes::Split::Down) => Icon::SplitDown,

@@ -40,7 +40,29 @@ fn browser_mark() -> Div {
         )
 }
 
-pub(super) fn card(message: &NativeMessage, colors: ChromeColors) -> Div {
+fn needs_setup(output: &str) -> bool {
+    let text = output.to_ascii_lowercase();
+    [
+        "no chrome extension",
+        "chrome tools are not enabled",
+        "needs paired chrome",
+        "pair the chrome extension",
+        "only the paired chrome extension",
+        "could not create a desktop browser tab",
+        "\"extensionconnected\":false",
+        "\"extensionconnected\": false",
+        "chrome extension is not connected",
+    ]
+    .iter()
+    .any(|s| text.contains(s))
+}
+
+pub(super) fn card(
+    message: &NativeMessage,
+    colors: ChromeColors,
+    tab: Option<usize>,
+    cx: &Context<Workspace>,
+) -> Div {
     use ToolTimelineStatus::*;
     let call = message
         .tools
@@ -87,6 +109,29 @@ pub(super) fn card(message: &NativeMessage, colors: ChromeColors) -> Div {
         .flex_col()
         .gap_2()
         .child(heading)
+        .when_some(
+            tab.filter(|_| message.tools.iter().any(|t| needs_setup(&t.output))),
+            |card, id| {
+                card.child(
+                    div()
+                        .text_color(colors.muted)
+                        .text_size(px(typography::SMALL))
+                        .child("Need your Chrome tabs? Install or reconnect the Roder extension."),
+                )
+                .child(
+                    crate::workspace::control(
+                        SharedString::from(format!("chrome-setup/{}", call.id)),
+                        "Set up Chrome",
+                    )
+                    .bg(colors.selected)
+                    .text_color(colors.selected_ink)
+                    .text_center()
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.open_chrome_setup(id, true, w, cx)),
+                    ),
+                )
+            },
+        )
         .when_some(message.images.last().cloned(), |card, path| {
             card.child(
                 div()
@@ -106,4 +151,23 @@ pub(super) fn card(message: &NativeMessage, colors: ChromeColors) -> Div {
                     .on_click(move |_, window, cx| crate::images::open(&path, window, cx)),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::needs_setup;
+    #[test]
+    fn detects_missing_bridge_and_desktop_fallback_but_not_normal_tool_failures() {
+        assert!(needs_setup(
+            "Could not create a Desktop browser tab: CDP target creation failed"
+        ));
+        assert!(needs_setup(
+            "No Chrome extension or Roder Desktop integrated browser is connected."
+        ));
+        assert!(needs_setup(
+            r#"{"extensionConnected":false,"backend":"desktop-cdp"}"#
+        ));
+        assert!(!needs_setup("No matching element"));
+        assert!(!needs_setup(r#"{"extensionConnected":true}"#));
+    }
 }

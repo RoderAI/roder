@@ -18,6 +18,11 @@ pub(crate) struct RowContext<'a> {
     pub(super) tab: &'a mut Tab,
     pub selection: &'a crate::selection::Selection,
 }
+impl RowContext<'_> {
+    pub(crate) fn local_chat_id(&self) -> Option<usize> {
+        self.tab.host.is_none().then_some(self.tab.id)
+    }
+}
 impl Workspace {
     pub(crate) fn row_context<'a>(
         &'a mut self,
