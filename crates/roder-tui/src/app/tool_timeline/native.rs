@@ -108,6 +108,7 @@ impl TimelineState {
     ) {
         use TimelineItemKind::*;
         let mut group: Option<NativeMessage> = None;
+        let mut viewing_images = false;
         for index in range {
             let item = &self.items[index];
             let (role, text, detail) = match &item.kind {
@@ -202,14 +203,19 @@ impl TimelineState {
                 detail,
                 images,
             };
+            let viewed = !message.images.is_empty()
+                && matches!(&item.kind, Tool(t) if matches!(t.entry.name.as_str(), "view_image" | "functions.view_image"));
             if !message.tools.is_empty()
                 && let Some(previous) = group.as_mut()
                 && !previous.tools.is_empty()
                 && previous.tools[0].is_chrome() == message.tools[0].is_chrome()
                 && (message.tools[0].is_chrome()
+                    || (viewed && viewing_images)
                     || (message.images.is_empty() && previous.images.is_empty()))
             {
-                if !message.images.is_empty() {
+                if viewed {
+                    previous.images.append(&mut message.images);
+                } else if !message.images.is_empty() {
                     previous.images = message.images;
                 }
                 previous.tools.append(&mut message.tools);
@@ -219,6 +225,7 @@ impl TimelineState {
                 }
                 starts.push(index);
             }
+            viewing_images = viewed;
         }
         if let Some(complete) = group {
             rows.push(Arc::new(complete));

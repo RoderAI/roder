@@ -69,6 +69,7 @@ pub(super) fn group(calls: &[NativeToolCall]) -> String {
     let mut listings = 0;
     let mut commands = 0;
     let mut changes = 0;
+    let mut views = 0;
     let mut other = 0;
     // The disclosure has a separate failure badge. Never count an unsuccessful
     // operation towards a claim like "Made 2 edits".
@@ -83,6 +84,7 @@ pub(super) fn group(calls: &[NativeToolCall]) -> String {
             continue;
         }
         match call.title.as_str() {
+            "Viewed image" => views += 1,
             "Read" => reads += 1,
             "Read skill" => skills += 1,
             "Search" => searches += 1,
@@ -93,6 +95,7 @@ pub(super) fn group(calls: &[NativeToolCall]) -> String {
         }
     }
     for (count, verb, noun) in [
+        (views, "Viewed", "image"),
         (commands, "Ran", "command"),
         (reads, "Read", "file"),
         (skills, "Read", "skill"),
@@ -129,6 +132,14 @@ mod tests {
             shell: matches!(title, "Read" | "Search" | "Run"),
             diff: Vec::new(),
         }
+    }
+
+    #[test]
+    fn counts_viewed_images() {
+        assert_eq!(
+            group(&[call("Viewed image", ""), call("Viewed image", "")]),
+            "Viewed 2 images"
+        );
     }
 
     #[test]
