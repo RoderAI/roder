@@ -93,9 +93,7 @@ pub(crate) fn conversation(
     } else {
         colors.ink
     };
-    let bg = rgb(s
-        .background
-        .map_or(theme::GROUND, |c| theme::color(c, theme::GROUND)));
+    let bg = background(s);
     let ink = colors.ink;
     let show_status = s.status_running || s.status != "Ready";
     let history_notice = history::notice(s, history, colors, cx);
@@ -333,6 +331,12 @@ pub(crate) fn conversation(
                 cx,
             ))
         })
+}
+
+fn background(frame: &NativeViewState) -> Rgba {
+    rgb(frame
+        .background
+        .map_or(theme::GROUND, |c| theme::color(c, theme::GROUND)))
 }
 
 fn scrollbar(scroll: UniformListScrollHandle, viewport: Pixels, ink: Rgba) -> impl IntoElement {
