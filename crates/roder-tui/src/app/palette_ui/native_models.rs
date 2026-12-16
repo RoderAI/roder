@@ -145,52 +145,50 @@ impl<C: AppClient> TuiApp<C> {
     pub(super) fn group_native_options(&mut self) {
         let mut seen = std::collections::HashSet::new();
         self.palette_entries.retain_mut(|entry| {
-            match &entry.action {
-                PaletteAction::SwitchModel {
-                    provider,
-                    model,
-                    reasoning,
-                } => {
-                    let persistent = astra_preset(provider, model, reasoning.as_deref());
-                    if reasoning.is_some() && !persistent {
-                        return false;
+            if let PaletteAction::SwitchModel {
+                provider,
+                model,
+                reasoning,
+            } = &entry.action
+            {
+                let persistent = astra_preset(provider, model, reasoning.as_deref());
+                if reasoning.is_some() && !persistent {
+                    return false;
+                }
+                if !seen.insert((provider.clone(), model.clone(), persistent)) {
+                    return false;
+                }
+                if let Some(option) = self.model_options.iter().find(|o| {
+                    o.routing_option_id.is_none()
+                        && o.provider_id == *provider
+                        && o.model_id == *model
+                }) {
+                    entry.item.title = if persistent {
+                        ASTRA_PERSISTENT
+                    } else {
+                        option_name(option)
                     }
-                    if !seen.insert((provider.clone(), model.clone(), persistent)) {
-                        return false;
+                    .to_owned();
+                    let mut subtitle = if option.provider_name.is_empty() {
+                        provider.clone()
+                    } else {
+                        option.provider_name.clone()
+                    };
+                    if entry.item.title != *model {
+                        subtitle.push_str(" · ");
+                        subtitle.push_str(model);
                     }
-                    if let Some(option) = self.model_options.iter().find(|o| {
-                        o.routing_option_id.is_none()
-                            && o.provider_id == *provider
-                            && o.model_id == *model
-                    }) {
-                        entry.item.title = if persistent {
-                            ASTRA_PERSISTENT
-                        } else {
-                            option_name(option)
-                        }
-                        .to_owned();
-                        let mut subtitle = if option.provider_name.is_empty() {
-                            provider.clone()
-                        } else {
-                            option.provider_name.clone()
-                        };
-                        if entry.item.title != *model {
-                            subtitle.push_str(" · ");
-                            subtitle.push_str(model);
-                        }
-                        entry.item.subtitle = Some(subtitle);
-                        if !persistent {
-                            entry.item.keywords.extend(
-                                option
-                                    .reasoning_options
-                                    .iter()
-                                    .filter(|r| !astra_preset(provider, model, Some(&r.effort)))
-                                    .map(|r| r.effort.clone()),
-                            );
-                        }
+                    entry.item.subtitle = Some(subtitle);
+                    if !persistent {
+                        entry.item.keywords.extend(
+                            option
+                                .reasoning_options
+                                .iter()
+                                .filter(|r| !astra_preset(provider, model, Some(&r.effort)))
+                                .map(|r| r.effort.clone()),
+                        );
                     }
                 }
-                _ => {}
             }
             true
         });
