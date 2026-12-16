@@ -207,6 +207,38 @@ fn native_cursor_counts_only_visible_prepends_across_changed_tail_and_coalesced_
 }
 
 #[test]
+fn consecutive_image_views_share_an_ordered_gallery_across_live_updates() {
+    let mut timeline = TimelineState::default();
+    timeline.set_image_origin(ImageOrigin::local("/project".into()));
+    record_tool(&mut timeline, "a", "view_image", r#"{"path":"check.png"}"#);
+    timeline.record_tool_completed("a", false, None);
+    let single = timeline.native_messages(dark_theme());
+    record_tool(
+        &mut timeline,
+        "b",
+        "functions.view_image",
+        r#"{"path":"mobile.png"}"#,
+    );
+    assert_eq!(timeline.native_messages(dark_theme()).len(), 2);
+    timeline.record_tool_completed("b", false, None);
+    let rows = timeline.native_messages(dark_theme());
+    assert_eq!(single[0].images.len(), 1);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].tools.len(), 2);
+    assert_eq!(
+        rows[0].images,
+        ["check.png", "mobile.png"].map(|p| std::path::Path::new("/project").join(p))
+    );
+    record_tool(&mut timeline, "read", "read_file", "{}");
+    record_tool(&mut timeline, "c", "view_image", r#"{"path":"third.png"}"#);
+    timeline.record_tool_completed("c", false, None);
+    let rows = timeline.native_messages(dark_theme());
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].images.len(), 2);
+    assert_eq!(rows[2].images.len(), 1);
+}
+
+#[test]
 fn native_chrome_activity_keeps_the_latest_preview_in_its_own_group() {
     let mut timeline = TimelineState::default();
     record_tool(&mut timeline, "before", "read", "");
