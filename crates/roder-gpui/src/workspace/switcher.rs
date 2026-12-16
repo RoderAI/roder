@@ -92,6 +92,30 @@ impl Choice {
 }
 
 impl Workspace {
+    pub(super) fn open_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .tabs
+            .iter()
+            .any(|t| t.id == self.active && t.is_terminal())
+        {
+            let project = self.active_project_id();
+            if let Some(tab) = self
+                .tabs
+                .iter()
+                .find(|t| t.project_id == project && !t.is_terminal())
+            {
+                self.activate(tab.id, w, cx);
+            } else {
+                self.new_tab(w, cx);
+            }
+        }
+        self.prefix = None;
+        self.project_menu = None;
+        self.hide_compact_sidebar(w, cx);
+        self.dismiss_switcher(w, cx);
+        self.send(NativeInput::Settings);
+    }
+
     fn dismiss_switcher(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.switcher = None;
         self.composition = None;

@@ -172,6 +172,12 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(|app, e: &KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 let m = k.modifiers;
+                if m.secondary(cx) && !m.shift && !m.alt && !(m.platform && m.control) && k.key == "," {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    app.open_settings(window, cx);
+                    return;
+                }
                 let rename = if cfg!(target_os = "macos") {
                     m.platform && !m.control && !m.shift
                 } else {
@@ -205,6 +211,9 @@ impl Render for Workspace {
                     app.open_folder(window, cx);
                 }),
             )
+            .on_action(cx.listener(|app, _: &crate::app_menu::OpenSettings, window, cx| {
+                app.open_settings(window, cx);
+            }))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(|app, e: &KeyUpEvent, _, _| {
                 if app.switcher.is_none()

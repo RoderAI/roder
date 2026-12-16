@@ -3,6 +3,7 @@
 A native GPUI workspace for [Roder](https://roder.sh). Install Roder Flash.app in Applications and run `roder flash` from your project. From a source checkout,
 run `cargo run -p roder-gpui`. The **⌘** button opens the command palette.
 Hover over a toolbar icon to see its action.
+Press **Cmd+,** (**Ctrl+,** on Windows/Linux) in a chat to search Roder settings.
 
 Flash always uses **Bypass**, including when reopening a thread or connecting
 over SSH. Tools can edit files and run commands without Roder approval prompts.
