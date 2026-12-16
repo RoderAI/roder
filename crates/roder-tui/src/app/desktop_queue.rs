@@ -165,6 +165,7 @@ impl<C: AppClient> TuiApp<C> {
                 .to_owned();
             let params = serde_json::json!({
                 "action":"add", "threadId":thread, "display":prompt.display,
+                "afterTurnId": self.active_turn_id.as_deref().filter(|_| thread == self.focused_thread_id()),
                 "input":pending_turn_input(prompt.message.clone(),prompt.images.clone()),
             });
             match self.desktop_queue_call(params).await {

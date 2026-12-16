@@ -110,6 +110,9 @@ impl UserInputDialogState {
     pub(in crate::app) fn commit_current(&mut self) -> bool {
         let question = &self.questions[self.current];
         if let Some(editor) = &self.editor {
+            if question.text_input.is_none() && composer_text(editor).trim().is_empty() {
+                return false;
+            }
             self.answers
                 .insert(question.id.clone(), Value::String(composer_text(editor)));
         } else if let Some(option) = question.options.get(self.selected) {

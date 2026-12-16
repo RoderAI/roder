@@ -210,9 +210,6 @@ pub(crate) fn gallery(
                 .w_full()
                 .min_w_0()
                 .rounded_md()
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.panel)
                 .overflow_hidden()
                 .track_focus(focus)
                 .on_key_down(move |event, window, cx| {
@@ -232,8 +229,8 @@ pub(crate) fn gallery(
                     window.prevent_default();
                     cx.stop_propagation();
                 })
-                .focus(|style| style.border_color(colors.ink))
-                .hover(|style| style.border_color(colors.muted));
+                .focus(|style| style.border_1().border_color(colors.ink))
+                .hover(|style| style.opacity(0.9));
             let caption = div()
                 .flex()
                 .items_center()

@@ -158,6 +158,7 @@ fn row(
             })
             .child(div().min_w_0().truncate().child(compact(text, false)));
     }
+    let paused = text.strip_prefix("Paused · Edit and save to retry · ");
     let multiple = frame.queued.len() > 1;
     let hint = if multiple {
         "Click to edit · Drag to reorder"
@@ -165,7 +166,7 @@ fn row(
         "Click to edit"
     };
     let path = frame.queued_previews.get(&id);
-    let display = compact(text, path.is_some());
+    let display = compact(paused.unwrap_or(text), path.is_some());
     let tip = if display.len() > 48 || path.is_some() {
         format!("{}\n\n{hint}", compact(text, false))
     } else {
@@ -240,6 +241,16 @@ fn row(
             }
         }))
         .child(preview)
+        .when(paused.is_some(), |d| {
+            d.child(
+                crate::workspace::control(("review-queued", id), "Review & retry")
+                    .bg(colors.selected)
+                    .text_color(colors.selected_ink)
+                    .on_click(cx.listener(move |app, _, _, _| {
+                        app.send(NativeInput::Queue(id, Action::Edit))
+                    })),
+            )
+        })
         .when(steer, |d| {
             d.child(
                 action(("steer-queued", id), "Steer", Icon::TurnRight, colors)

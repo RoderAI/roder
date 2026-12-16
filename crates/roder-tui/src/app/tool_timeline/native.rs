@@ -33,7 +33,11 @@ impl Snapshot {
 
     fn reusable(&self) -> Range<usize> {
         let start = usize::from(
-            self.prepended > 0 && self.rows.first().is_some_and(|r| !r.tools.is_empty()),
+            self.prepended > 0
+                && self
+                    .rows
+                    .first()
+                    .is_some_and(|r| !r.tools.is_empty() || r.role == "Error"),
         );
         let end = self.dirty_from.map_or(self.rows.len(), |dirty| {
             self.starts
@@ -117,9 +121,29 @@ impl TimelineState {
                 // Flash displays these in its controls and status line.
                 // Skip them before grouping tools and indexing messages.
                 Reasoning(_) | TerminalNotice(_) => continue,
-                Error(t) => ("Error", t.clone(), None),
+                Error(t) => {
+                    if let Some(previous) = group.as_mut()
+                        && previous.role == "Error"
+                        && previous.text == *t
+                    {
+                        let count = previous
+                            .detail
+                            .as_deref()
+                            .and_then(|n| n.parse::<usize>().ok())
+                            .unwrap_or(1);
+                        previous.detail = Some((count + 1).to_string());
+                        continue;
+                    }
+                    ("Error", t.clone(), None)
+                }
                 Shell(t) => ("Shell", t.clone(), None),
                 ShellOutput(t) => ("Output", t.clone(), None),
+                System(t)
+                    if t.starts_with("user input requested: ")
+                        || t.starts_with("user input resolved: ") =>
+                {
+                    continue;
+                }
                 System(t) => ("System", t.clone(), None),
                 Compaction { text, running } => (
                     if *running { "Compacting" } else { "Compaction" },
@@ -208,6 +232,8 @@ impl TimelineState {
             if !message.tools.is_empty()
                 && let Some(previous) = group.as_mut()
                 && !previous.tools.is_empty()
+                && previous.tools[0].title != "Questions"
+                && message.tools[0].title != "Questions"
                 && previous.tools[0].is_chrome() == message.tools[0].is_chrome()
                 && (message.tools[0].is_chrome()
                     || (viewed && viewing_images)
@@ -243,6 +269,10 @@ impl super::ToolTimelineTool {
             .next()
             .unwrap_or(&self.entry.name);
         let title = match name {
+            "request_user_input" => {
+                subject.clear();
+                "Questions".into()
+            }
             "update_plan" | "task_ledger_update" => {
                 subject.clear();
                 "Update plan".into()

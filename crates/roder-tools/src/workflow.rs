@@ -124,7 +124,7 @@ impl ToolExecutor for RequestUserInputTool {
         ToolSpec {
             name: "request_user_input".to_string(),
             description:
-                "Request user input for one to three short questions and wait for the response."
+                "Ask one short question when possible, up to three, and wait for the response."
                     .to_string(),
             parameters: json!({
                 "type": "object",
@@ -136,16 +136,19 @@ impl ToolExecutor for RequestUserInputTool {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "header": { "type": "string" },
-                                "id": { "type": "string" },
-                                "question": { "type": "string" },
+                                "header": { "type": "string", "description": "Short heading, at most 12 characters." },
+                                "id": { "type": "string", "description": "Stable snake_case answer key." },
+                                "question": { "type": "string", "description": "One sentence asking for a decision." },
                                 "options": {
                                     "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 3,
+                                    "description": "Mutually exclusive choices. Put the recommended choice first and end its label with (Recommended). Omit Other; the client offers custom input.",
                                     "items": {
                                         "type": "object",
                                         "properties": {
-                                            "label": { "type": "string" },
-                                            "description": { "type": "string" }
+                                            "label": { "type": "string", "description": "One to five words." },
+                                            "description": { "type": "string", "description": "One short sentence explaining the tradeoff." }
                                         },
                                         "required": ["label", "description"],
                                         "additionalProperties": false

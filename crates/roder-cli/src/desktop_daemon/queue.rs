@@ -119,6 +119,7 @@ impl Queue {
         } else {
             HashSet::new()
         };
+        let mut retries = HashMap::<String, (Instant, u32)>::new();
         loop {
             let next = self.changed.notified();
             let threads = self.state.lock().await.store.ready_threads();
@@ -129,8 +130,21 @@ impl Queue {
                 }
                 Ok(threads) => {
                     for thread in threads {
+                        if retries
+                            .get(&thread)
+                            .is_some_and(|(until, _)| *until > Instant::now())
+                        {
+                            continue;
+                        }
                         if let Err(err) = self.dispatch(&thread, &mut recovered).await {
-                            eprintln!("Could not dispatch Flash follow-up: {err}");
+                            let retry = retries.entry(thread).or_insert((Instant::now(), 0));
+                            if retry.1 == 0 {
+                                eprintln!("Flash queue unavailable; retrying: {err}");
+                            }
+                            retry.0 = Instant::now() + Duration::from_secs(1 << retry.1);
+                            retry.1 = (retry.1 + 1).min(5);
+                        } else {
+                            retries.remove(&thread);
                         }
                     }
                 }
@@ -164,25 +178,48 @@ impl Queue {
                 .await?;
             recovered.remove(thread);
         }
+        let pending = self.state.lock().await.store.pending_turns(thread)?;
         let result = self
             .rpc(
                 "thread/read",
                 json!({"threadId":thread,"includeTurns":false}),
             )
             .await?;
-        let status = serde_json::from_value::<ThreadReadResult>(result)?
-            .thread
-            .context("Thread unavailable")?
-            .status;
-        Ok(status.active_turn_id.is_none() && status.kind == "idle")
+        let read = serde_json::from_value::<ThreadReadResult>(result)?;
+        let snapshot = read.thread.context("Thread unavailable")?;
+        let status = snapshot.status;
+        if status.active_turn_id.is_some() || status.kind != "idle" {
+            return Ok(false);
+        }
+        let mut state = self.state.lock().await;
+        for turn in pending {
+            // Native threads journal their lifecycle. Backend sessions report
+            // the outcome on the turn itself. Unknown outcomes require review.
+            let completed = read
+                .lifecycle
+                .records
+                .iter()
+                .rev()
+                .find(|record| record.turn_id == turn && record.thread_id == thread)
+                .map(|record| record.state == roder_api::lifecycle::TurnLifecycleState::Completed)
+                .unwrap_or_else(|| {
+                    snapshot
+                        .turns
+                        .iter()
+                        .flatten()
+                        .any(|t| t.id == turn && t.status == "completed" && t.error.is_none())
+                });
+            state.store.settle(thread, &turn, completed)?;
+        }
+        Ok(state.store.pending_turns(thread)?.is_empty())
     }
 
     async fn dispatch(&self, thread: &str, recovered: &mut HashSet<String>) -> Result<()> {
         if self.state.lock().await.editing(thread).is_some() {
             return Ok(());
         }
-        let idle = self.idle(thread, recovered).await;
-        if matches!(idle, Ok(false)) {
+        // A failed read is safe to retry: no admission has taken place.
+        if !self.idle(thread, recovered).await? {
             return Ok(());
         }
         // Keep mutation and admission ordered. An edit racing admission either
@@ -194,18 +231,14 @@ impl Queue {
         let Some(entry) = state.store.head(thread)?.filter(|e| e.error.is_none()) else {
             return Ok(());
         };
-        let result = match idle {
-            Ok(_) => {
-                state.store.set_error(thread, entry.id, Some(INTERRUPTED))?;
-                self.rpc("turn/start", json!({"threadId":thread,"input":entry.input}))
-                    .await
-            }
-            Err(err) => Err(err),
-        };
+        state.store.set_error(thread, entry.id, Some(INTERRUPTED))?;
+        let result = self
+            .rpc("turn/start", json!({"threadId":thread,"input":entry.input}))
+            .await;
         match result {
             Ok(receipt) => {
-                state.store.remove(thread, entry.id)?;
                 if let Some(turn) = receipt["turnId"].as_str() {
+                    state.store.admitted(thread, entry.id, turn)?;
                     state.record_delivery(thread, turn, entry);
                 }
             }
@@ -285,7 +318,9 @@ impl Queue {
                     .filter(|v| !v.is_empty())
                     .context("Missing input")?;
                 let display = params["display"].as_str().context("Missing display")?;
-                state.store.add(thread, display, input)?;
+                state
+                    .store
+                    .add(thread, display, input, params["afterTurnId"].as_str())?;
                 self.changed.notify_one();
             }
             Some("previews") => {
@@ -325,8 +360,10 @@ impl Queue {
                         json!({"threadId":thread,"expectedTurnId":turn,"input":item.input}),
                     )
                     .await?;
+                    state.store.admitted(thread, id, turn)?;
+                } else {
+                    state.store.remove(thread, id)?;
                 }
-                state.store.remove(thread, id)?;
                 self.changed.notify_one();
                 return Ok(item.input);
             }

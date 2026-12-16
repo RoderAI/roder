@@ -32,7 +32,15 @@ impl Store {
                  id INTEGER PRIMARY KEY REFERENCES queued(id) ON DELETE CASCADE,
                  input TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS queue_order ON queued(thread, position);",
+             CREATE INDEX IF NOT EXISTS queue_order ON queued(thread, position);
+             CREATE TABLE IF NOT EXISTS in_flight (
+                 id INTEGER PRIMARY KEY REFERENCES queued(id) ON DELETE CASCADE,
+                 turn TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS queue_wait (
+                 thread TEXT PRIMARY KEY,
+                 turn TEXT NOT NULL
+             );",
         )?;
         Ok(Self(db))
     }
@@ -59,15 +67,60 @@ impl Store {
                 "SELECT thread FROM queued q WHERE error IS NULL AND NOT EXISTS (
                 SELECT 1 FROM queued earlier
                 WHERE earlier.thread = q.thread AND earlier.position < q.position
-             )",
+             ) UNION SELECT thread FROM queued JOIN in_flight USING(id)",
             )?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn add(&mut self, thread: &str, display: &str, input: &[Value]) -> Result<()> {
+    pub fn admitted(&self, thread: &str, id: i64, turn: &str) -> Result<()> {
+        let count = self.0.execute(
+            "INSERT INTO in_flight(id,turn) SELECT id,?3 FROM queued WHERE thread=?1 AND id=?2",
+            params![thread, id, turn],
+        )?;
+        anyhow::ensure!(count == 1, "Missing admitted prompt");
+        Ok(())
+    }
+
+    pub fn pending_turns(&self, thread: &str) -> Result<Vec<String>> {
+        Ok(self.0.prepare("SELECT turn FROM queued JOIN in_flight USING(id) WHERE thread=?1 UNION SELECT turn FROM queue_wait WHERE thread=?1")?
+            .query_map([thread], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn settle(&mut self, thread: &str, turn: &str, completed: bool) -> Result<()> {
+        let tx = self.0.transaction()?;
+        let waiting = tx.execute(
+            "DELETE FROM queue_wait WHERE thread=?1 AND turn=?2",
+            params![thread, turn],
+        )?;
+        if waiting != 0 && !completed {
+            tx.execute("UPDATE queued SET error='Paused · Edit and save to retry' WHERE error IS NULL AND id=(SELECT id FROM queued WHERE thread=?1 ORDER BY position LIMIT 1)", [thread])?;
+        }
+        if completed {
+            tx.execute("DELETE FROM queued WHERE thread=?1 AND id IN (SELECT id FROM in_flight WHERE turn=?2)", params![thread,turn])?;
+        } else {
+            // A steered prompt can be behind other waiting work. Restore all
+            // affected prompts at the front, preserving their relative order.
+            tx.execute("UPDATE queued SET error='Paused · Edit and save to retry', position=position-(SELECT MAX(position)-MIN(position)+1 FROM queued WHERE thread=?1)
+                WHERE thread=?1 AND id IN (SELECT id FROM in_flight WHERE turn=?2)", params![thread,turn])?;
+            tx.execute("DELETE FROM in_flight WHERE turn=?2 AND id IN (SELECT id FROM queued WHERE thread=?1)",params![thread,turn])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn add(
+        &mut self,
+        thread: &str,
+        display: &str,
+        input: &[Value],
+        after: Option<&str>,
+    ) -> Result<()> {
         let input = serde_json::to_string(input)?;
         let tx = self.0.transaction()?;
+        if let Some(turn) = after {
+            tx.execute("INSERT OR REPLACE INTO queue_wait(thread,turn) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM queued WHERE thread=?1)",params![thread,turn])?;
+        }
         tx.execute(
             "INSERT INTO queued(thread, position, display)
              SELECT ?1, COALESCE(MAX(position) + 1, 0), ?2 FROM queued WHERE thread = ?1",
@@ -106,7 +159,7 @@ impl Store {
     pub fn rows(&self, thread: &str) -> Result<Vec<(i64, String)>> {
         Ok(self
             .0
-            .prepare("SELECT id, display, error FROM queued WHERE thread = ?1 ORDER BY position")?
+            .prepare("SELECT id, display, error FROM queued WHERE thread = ?1 AND id NOT IN (SELECT id FROM in_flight) ORDER BY position")?
             .query_map([thread], |r| {
                 let display: String = r.get(1)?;
                 let error: Option<String> = r.get(2)?;
@@ -138,7 +191,7 @@ impl Store {
             .0
             .query_row(
                 "SELECT display, error, input FROM queued JOIN queued_inputs USING (id)
-                 WHERE thread = ?1 AND id = ?2",
+                 WHERE thread = ?1 AND id = ?2 AND id NOT IN (SELECT id FROM in_flight)",
                 params![thread, id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -155,7 +208,7 @@ impl Store {
     pub fn move_prompt(&mut self, thread: &str, id: i64, target: i64, after: bool) -> Result<()> {
         let tx = self.0.transaction()?;
         let mut ids = tx
-            .prepare("SELECT id FROM queued WHERE thread = ?1 ORDER BY position")?
+            .prepare("SELECT id FROM queued WHERE thread = ?1 AND id NOT IN (SELECT id FROM in_flight) ORDER BY position")?
             .query_map([thread], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<i64>>>()?;
         let index = ids
@@ -173,8 +226,9 @@ impl Store {
                 id,
             );
             let mut update = tx.prepare("UPDATE queued SET position = ?1 WHERE id = ?2")?;
+            let first: i64 = tx.query_row("SELECT COALESCE(MAX(position)+1,0) FROM queued JOIN in_flight USING(id) WHERE thread=?1", [thread], |row| row.get(0))?;
             for (position, id) in ids.into_iter().enumerate() {
-                update.execute(params![i64::try_from(position)?, id])?;
+                update.execute(params![first + i64::try_from(position)?, id])?;
             }
         }
         tx.commit()?;
@@ -186,6 +240,7 @@ impl Store {
             "DELETE FROM queued WHERE thread = ?1 AND id = ?2",
             params![thread, id],
         )?;
+        self.0.execute("DELETE FROM queue_wait WHERE thread=?1 AND NOT EXISTS(SELECT 1 FROM queued WHERE thread=?1)",[thread])?;
         Ok(())
     }
 
