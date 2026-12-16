@@ -83,9 +83,25 @@ fn call_row(
     let nested = message.tools.len() > 1;
     let key = format!("call/{}", call.id);
     let open = app.disclosure(&key);
+    let questions = (call.title == "Questions")
+        .then(|| question_answers(&call.input, &call.output))
+        .flatten();
     let header = trigger(
         key,
-        summary::single(call, nested),
+        questions
+            .as_ref()
+            .map(|items| {
+                format!(
+                    "{} {}",
+                    items.len(),
+                    if items.len() == 1 {
+                        "question"
+                    } else {
+                        "questions"
+                    }
+                )
+            })
+            .unwrap_or_else(|| summary::single(call, nested)),
         open,
         row,
         std::slice::from_ref(call),
@@ -93,6 +109,23 @@ fn call_row(
         cx,
     );
     let mut body = div().w_full().min_w_0().child(header);
+    if let Some(items) = questions {
+        return body.when(open, |d| {
+            d.children(items.into_iter().map(|(prompt, answer)| {
+                div()
+                    .ml_4()
+                    .py_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .text_color(colors.muted)
+                    .child(prompt)
+                    .when_some(answer, |row, answer| {
+                        row.child(div().text_color(colors.ink).child(answer))
+                    })
+            }))
+        });
+    }
     if let Some(patch) = &call.live_patch {
         return body.when(open, |body| body.child(patch::ticker(patch, colors)));
     }
@@ -147,6 +180,32 @@ fn call_row(
     body
 }
 
+fn question_answers(input: &str, output: &str) -> Option<Vec<(String, Option<String>)>> {
+    let args: serde_json::Value = serde_json::from_str(input).ok()?;
+    let answers = output
+        .strip_prefix("User input received:")
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    if !output.is_empty() && answers.is_none() {
+        return None;
+    }
+    let questions = args["questions"].as_array()?;
+    if questions.is_empty() {
+        return None;
+    }
+    questions
+        .iter()
+        .map(|q| {
+            let key = q["id"].as_str()?;
+            Some((
+                q["question"].as_str()?.to_owned(),
+                answers
+                    .as_ref()
+                    .map(|a| a[key].as_str().unwrap_or("Skipped").to_owned()),
+            ))
+        })
+        .collect()
+}
+
 fn trigger(
     key: String,
     label: String,
@@ -174,13 +233,19 @@ fn trigger(
         .iter()
         .filter_map(|c| c.live_patch.as_ref())
         .map(|p| (p.additions, p.removals))
-        .reduce(|(a, b), (c, d)| (a + c, b + d));
+        .reduce(|(a, b), (c, d)| (a + c, b + d))
+        .filter(|&counts| counts != (0, 0));
     let mut full = match &status {
         Some((state, _)) => format!("{label} {state}"),
         None => label.clone(),
     };
     if let Some((added, removed)) = totals {
-        full.push_str(&format!(", {added} added, {removed} removed"));
+        if added > 0 {
+            full.push_str(&format!(", {added} added"));
+        }
+        if removed > 0 {
+            full.push_str(&format!(", {removed} removed"));
+        }
     }
     div()
         .id(SharedString::from(key.clone()))

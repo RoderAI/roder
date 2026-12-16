@@ -13,6 +13,7 @@ pub struct NativePanel {
 
 pub struct NativeOption {
     pub label: String,
+    pub description: String,
     pub enabled: bool,
     key: Option<KeyCode>,
 }
@@ -26,6 +27,7 @@ impl NativePanel {
         self.options
             .extend(actions.iter().map(|(label, key)| NativeOption {
                 label: (*label).into(),
+                description: String::new(),
                 enabled: true,
                 key: Some(*key),
             }));
@@ -48,6 +50,7 @@ impl NativePanel {
                 .into_iter()
                 .map(|label| NativeOption {
                     label,
+                    description: String::new(),
                     enabled: true,
                     key: None,
                 })
@@ -67,20 +70,30 @@ impl<C: AppClient> TuiApp<C> {
         }
         if let Some(dialog) = &self.user_input_dialog {
             let q = dialog.questions.get(dialog.current)?;
-            let mut body = q.question.clone();
-            for o in &q.options {
-                if !o.description.is_empty() {
-                    body.push_str(&format!("\n{} · {}", o.label, o.description));
-                }
-            }
             let mut panel = NativePanel::new(
                 q.header.clone(),
-                body,
+                q.question.clone(),
                 q.options.iter().map(|o| o.label.clone()),
                 dialog.selected,
             )
             .for_request(format!("{}:{}", dialog.request_id, q.id));
             panel.question_progress = Some((dialog.current + 1, dialog.questions.len()));
+            for (option, source) in panel.options.iter_mut().zip(&q.options) {
+                option.description.clone_from(&source.description);
+            }
+            if q.text_input.is_none() {
+                if let Some(editor) = &dialog.editor {
+                    panel.field = Some(("Type your answer…".into(), editor.lines().join("\n")));
+                    panel = panel.keys(&[("Submit answer", KeyCode::Enter)]);
+                } else {
+                    panel.options.push(NativeOption {
+                        label: "Write my own answer…".into(),
+                        description: String::new(),
+                        enabled: true,
+                        key: None,
+                    });
+                }
+            }
             if let (Some(editor), Some(input)) = (&dialog.editor, &q.text_input) {
                 panel.field = Some((
                     if input.placeholder.is_empty() {
@@ -190,6 +203,7 @@ impl<C: AppClient> TuiApp<C> {
                     .iter()
                     .map(|item| NativeOption {
                         label: item.label(),
+                        description: String::new(),
                         enabled: item.is_selectable(),
                         key: None,
                     })
@@ -231,6 +245,14 @@ impl<C: AppClient> TuiApp<C> {
                 .await;
         }
         if let Some(dialog) = &mut self.user_input_dialog {
+            if dialog.current_question().text_input.is_none() {
+                if index == dialog.current_question().options.len() {
+                    dialog.editor = Some(TextArea::default());
+                    dialog.selected = index;
+                    return false;
+                }
+                dialog.editor = None;
+            }
             dialog.selected = index;
         } else if let Some(dialog) = &mut self.confirm_dialog {
             dialog.selected = Some(if index == 0 {
@@ -296,6 +318,34 @@ mod tests {
             confirm_action_for_key(KeyCode::Char('y'), ConfirmChoice::No),
             ConfirmKeyAction::Confirm
         ));
+    }
+
+    #[tokio::test]
+    async fn flash_custom_answer_preserves_choices_and_advances() {
+        let mut app = super::super::tests::test_app();
+        let mut host = NativeSurface::new().0;
+        let questions = super::super::tests::sample_user_input_questions();
+        app.user_input_dialog =
+            UserInputDialogState::from_event("req".into(), "turn".into(), &questions);
+        let p = app.native_panel().unwrap();
+        let last = p.options.len() - 1;
+        assert_eq!(p.options[last].label, "Write my own answer…");
+        app.run_native_panel_action(
+            &mut host,
+            p.title,
+            p.request_id,
+            last,
+            p.options[last].label.clone(),
+        )
+        .await;
+        let dialog = app.user_input_dialog.as_mut().unwrap();
+        assert!(!dialog.commit_current());
+        assert_eq!(dialog.current, 0);
+        dialog.editor.as_mut().unwrap().insert_str("custom");
+        assert!(!dialog.commit_current());
+        assert_eq!(dialog.answers[&dialog.questions[0].id], "custom");
+        dialog.previous();
+        assert_eq!(app.native_panel().unwrap().field.unwrap().1, "custom");
     }
 
     #[tokio::test]

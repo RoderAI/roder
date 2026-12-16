@@ -214,10 +214,11 @@ pub(super) fn user_input_editor(question: &UserInputQuestion) -> Option<TextArea
 }
 
 pub(super) fn paste_user_input(state: &mut UserInputDialogState, text: &str) {
-    let Some(input) = state.current_question().text_input.as_ref() else {
-        return;
-    };
-    let multiline = input.multiline;
+    let multiline = state
+        .current_question()
+        .text_input
+        .as_ref()
+        .is_some_and(|i| i.multiline);
     if let Some(editor) = state.editor.as_mut() {
         if multiline {
             editor.insert_str(text);

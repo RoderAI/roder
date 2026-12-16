@@ -13,16 +13,26 @@ fn option(p: &NativePanel, i: usize, cx: &Context<Workspace>) -> Stateful<Div> {
     let request_id = p.request_id.clone();
     let title = p.title.clone();
     let name = opt.label.clone();
-    control(("option", i), name.clone()).when(opt.enabled, |d| {
-        d.on_click(cx.listener(move |app, _, _, _| {
-            app.send(NativeInput::PanelAction {
-                request_id: request_id.clone(),
-                title: title.clone(),
-                index: i,
-                label: name.clone(),
-            })
-        }))
-    })
+    control(("option", i), name.clone())
+        .when(!opt.description.is_empty(), |d| {
+            d.flex().flex_col().gap_1().items_start().child(
+                div()
+                    .text_size(px(typography::UI))
+                    .font_weight(FontWeight::NORMAL)
+                    .opacity(0.75)
+                    .child(opt.description.clone()),
+            )
+        })
+        .when(opt.enabled, |d| {
+            d.on_click(cx.listener(move |app, _, _, _| {
+                app.send(NativeInput::PanelAction {
+                    request_id: request_id.clone(),
+                    title: title.clone(),
+                    index: i,
+                    label: name.clone(),
+                })
+            }))
+        })
 }
 
 pub fn confirmation(s: &NativeViewState, cx: &Context<Workspace>) -> Div {
@@ -105,8 +115,8 @@ pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) 
     let mut body = div()
         .id("panel")
         .overflow_y_scroll()
-        .flex_1()
-        .p_5()
+        .when(p.question_progress.is_none(), |d| d.flex_1().p_5())
+        .when(p.question_progress.is_some(), |d| d.max_h(px(318.)).p_3())
         .flex()
         .flex_col()
         .gap_2()
@@ -117,7 +127,11 @@ pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) 
                 .child(
                     label("panel-title", p.title.clone())
                         .flex_1()
-                        .text_size(px(typography::TITLE))
+                        .text_size(px(if p.question_progress.is_some() {
+                            typography::PRIMARY
+                        } else {
+                            typography::TITLE
+                        }))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .when(p.question_progress.is_none(), |d| {
@@ -208,7 +222,10 @@ pub fn panel(s: &NativeViewState, focus: &FocusHandle, cx: &Context<Workspace>) 
     div()
         .flex()
         .flex_col()
-        .flex_1()
+        .when(p.question_progress.is_none(), |d| d.flex_1())
+        .when(p.question_progress.is_some(), |d| {
+            d.w_full().rounded(px(16.)).overflow_hidden()
+        })
         .min_h_0()
         .bg(colors.panel)
         .text_color(colors.ink)

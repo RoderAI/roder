@@ -9,8 +9,15 @@ fn input(n: u64) -> Value {
 }
 
 fn server(dir: Option<&Path>) -> Result<Arc<AppServer>> {
+    server_with(dir, Arc::new(FakeInferenceEngine))
+}
+
+fn server_with(
+    dir: Option<&Path>,
+    engine: Arc<dyn roder_api::inference::InferenceEngine>,
+) -> Result<Arc<AppServer>> {
     let mut registry = ExtensionRegistryBuilder::new();
-    registry.inference_engine(Arc::new(FakeInferenceEngine));
+    registry.inference_engine(engine);
     if let Some(dir) = dir {
         registry.thread_store_factory(Arc::new(JsonlThreadStoreFactory {
             base_path: dir.join("threads"),
@@ -237,7 +244,12 @@ async fn interrupted_admission_is_never_automatically_replayed_or_skipped() -> R
     let db = dir.path().join("queue.sqlite3");
     let mut store = Store::open(&db)?;
     for thread in ["a", "a", "b"] {
-        store.add(thread, "queued", &[json!({"type":"text","text":"hello"})])?;
+        store.add(
+            thread,
+            "queued",
+            &[json!({"type":"text","text":"hello"})],
+            None,
+        )?;
     }
     store.set_error("a", 1, Some(INTERRUPTED))?;
     drop(store);
@@ -304,6 +316,142 @@ async fn delivery_returns_all_embedded_images_only_to_the_matching_turn() -> Res
             expected
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_turn_restores_attachments_and_blocks_followups_after_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("queue.sqlite3");
+    let mut store = Store::open(&path)?;
+    for n in 1..=3 {
+        store.add(
+            "thread",
+            &format!("message {n}"),
+            input(n).as_array().unwrap(),
+            None,
+        )?;
+    }
+    for id in [1, 3] {
+        store.set_error("thread", id, Some(INTERRUPTED))?;
+        store.admitted("thread", id, "failed")?;
+        assert!(store.prompt("thread", id).is_err());
+    }
+    assert_eq!(store.rows("thread")?, vec![(2, "message 2".into())]);
+    drop(store);
+    let mut store = Store::open(&path)?;
+    assert_eq!(store.pending_turns("thread")?, ["failed"]);
+    store.settle("thread", "failed", false)?;
+    assert!(store.ready_threads()?.is_empty());
+    let rows = store.rows("thread")?;
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 3, 2]);
+    for id in [1, 3] {
+        assert_eq!(store.prompt("thread", id)?.input, input(id as u64));
+        store.replace("thread", id, "retry", input(id as u64).as_array().unwrap())?;
+        assert_eq!(store.ready_threads()?, ["thread"]);
+        store.admitted("thread", id, "ok")?;
+        store.settle("thread", "ok", true)?;
+    }
+    assert_eq!(store.rows("thread")?, vec![(2, "message 2".into())]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn preceding_failure_pauses_before_any_followup_is_admitted() -> Result<()> {
+    let mut store = Store::open(Path::new(":memory:"))?;
+    for n in 1..=8 {
+        store.add(
+            "thread",
+            "queued",
+            input(n).as_array().unwrap(),
+            Some("previous"),
+        )?;
+    }
+    assert_eq!(store.pending_turns("thread")?, ["previous"]);
+    store.settle("thread", "previous", false)?;
+    assert!(store.ready_threads()?.is_empty());
+    assert_eq!(store.rows("thread")?.len(), 8);
+    assert!(store.head("thread")?.unwrap().error.is_some());
+    assert_eq!(store.prompt("thread", 8)?.input, input(8));
+    Ok(())
+}
+
+#[tokio::test]
+async fn provider_outage_does_not_drain_the_rest_of_the_queue() -> Result<()> {
+    use roder_api::inference::*;
+    struct Offline;
+    #[async_trait::async_trait]
+    impl InferenceEngine for Offline {
+        fn id(&self) -> String {
+            FakeInferenceEngine.id()
+        }
+        fn capabilities(&self) -> InferenceCapabilities {
+            FakeInferenceEngine.capabilities()
+        }
+        async fn list_models(
+            &self,
+            ctx: InferenceProviderContext<'_>,
+        ) -> Result<Vec<ModelDescriptor>> {
+            FakeInferenceEngine.list_models(ctx).await
+        }
+        async fn stream_turn(
+            &self,
+            _: InferenceTurnContext<'_>,
+            _: AgentInferenceRequest,
+        ) -> Result<InferenceEventStream> {
+            anyhow::bail!("error sending request for url (https://provider.invalid)")
+        }
+    }
+    let root = tempfile::tempdir()?;
+    let path = root.path();
+    let db = path.join("queue.sqlite3");
+    let queue = Queue::open(server_with(Some(path), Arc::new(Offline))?, &db)?;
+    let workspace = queue
+        .rpc(
+            "workspace/create",
+            json!({"roots":[{"path":path}],"defaultRootPath":path}),
+        )
+        .await?;
+    let start = queue
+        .rpc(
+            "thread/start",
+            json!({"workspaceId":workspace["workspace"]["id"],"model":"mock"}),
+        )
+        .await?;
+    let thread = start["thread"]["id"].as_str().unwrap();
+    for n in 1..=8 {
+        queue
+            .request(
+                json!({"action":"add","threadId":thread,"display":format!("message {n}"),
+            "input":[{"type":"text","text":format!("message {n}")}]}),
+            )
+            .await?;
+    }
+    let mut recovered = HashSet::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            queue.dispatch(thread, &mut recovered).await?;
+            if queue.state.lock().await.store.ready_threads()?.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        Result::<()>::Ok(())
+    })
+    .await??;
+    assert_eq!(queue.state.lock().await.delivered.len(), 1);
+    drop(queue);
+    let store = Store::open(&db)?;
+    assert_eq!(store.rows(thread)?.len(), 8);
+    assert!(
+        store
+            .head(thread)?
+            .unwrap()
+            .error
+            .unwrap()
+            .starts_with("Paused")
+    );
+    assert!(store.ready_threads()?.is_empty());
     Ok(())
 }
 

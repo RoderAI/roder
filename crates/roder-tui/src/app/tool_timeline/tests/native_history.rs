@@ -2,6 +2,22 @@ use super::*;
 use roder_protocol::{Item, ThreadItemStatus};
 use std::sync::Arc;
 
+#[test]
+fn repeated_errors_coalesce_across_frames_but_not_across_messages() {
+    let mut timeline = TimelineState::default();
+    for _ in 0..8 {
+        timeline.push_error("offline");
+        assert_eq!(timeline.native_messages(dark_theme()).len(), 1);
+    }
+    assert_eq!(
+        timeline.native_messages(dark_theme())[0].detail.as_deref(),
+        Some("8")
+    );
+    timeline.push_user("try again".to_owned());
+    timeline.push_error("offline");
+    assert_eq!(timeline.native_messages(dark_theme()).len(), 3);
+}
+
 fn user(index: usize) -> Item {
     Item::UserMessage {
         id: index.to_string(),

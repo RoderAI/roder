@@ -43,6 +43,8 @@ pub(super) fn transcript(
                 let (body, names) = crate::images::message_parts(m);
                 let s = frame.as_ref();
                 let user = m.role == "You";
+                let error = m.role == "Error";
+                let network = error && (body.contains("error sending request for url") || body.contains("error trying to connect") || body.contains("request timed out"));
                 let inset_x = px(if user { 16. } else { 12. });
                 let row = if matches!(m.role, "Compacting" | "Compaction") {
                     compaction::row(i, m, row_state.selection, colors, accent, cx)
@@ -54,7 +56,8 @@ pub(super) fn transcript(
                         .line_height(px(16.))
                         .text_color(if user { accent } else { muted })
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(m.role);
+                        .child(if network { "Connection interrupted" } else { m.role })
+                        .when_some(m.detail.clone().filter(|_| error), |d, count| d.child(format!(" · {count} occurrences")));
                     div()
                         .flex_none()
                         .flex()
@@ -68,6 +71,7 @@ pub(super) fn transcript(
                         .when(!user, |d| d.w_full())
                         .px(inset_x)
                         .py(px(if user { 10. } else { 5. }))
+                        .when(error, |d| d.bg(colors.ink.opacity(0.045)).text_color(colors.ink).py(px(10.)))
                         .when(user, |d| {
                             d.bg(if s.custom_theme() {
                                 rgb(theme::color(s.user_background, 0x28252d))
@@ -88,6 +92,12 @@ pub(super) fn transcript(
                                 cx,
                             )
                             .into_any_element()
+                        } else if network {
+                            let diagnostic = body.to_owned();
+                            div().id(("network-error",i))
+                                .tooltip(move |_,cx| cx.new(|_| crate::icons::Tip(diagnostic.clone(),colors)).into())
+                                .child("Could not reach the provider. Check your connection, then retry.")
+                                .into_any_element()
                         } else if body.is_empty() {
                             div().hidden().h_0().into_any_element()
                         } else {
@@ -108,7 +118,7 @@ pub(super) fn transcript(
                             .text_color(rgb(theme::color(m.color, theme::color(s.text, 0xe2e3e7))))
                             .into_any_element()
                         })
-                        .when_some(m.detail.as_ref(), |d, detail| {
+                        .when_some(m.detail.as_ref().filter(|_| !error), |d, detail| {
                             d.child(
                                 label(("detail", i), detail.clone())
                                     .font_family(crate::markdown::MONO)

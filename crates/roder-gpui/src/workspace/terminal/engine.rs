@@ -135,16 +135,33 @@ fn options(target: &Target, program: Program) -> anyhow::Result<tty::Options> {
                 "Sign in to Claude on the remote host"
             );
             let (remote, path) = roder::remote_shell(destination)?;
-            let RemoteShell::OpenSsh(mut args) = remote else {
-                anyhow::bail!("Interactive terminals require a local or OpenSSH project");
+            let (exe, mut args) = match remote {
+                RemoteShell::OpenSsh(mut args) => {
+                    args.retain(|arg| arg != "-T");
+                    args.insert(0, "-tt".into());
+                    ("ssh".into(), args)
+                }
+                RemoteShell::Boat(id) => {
+                    let boat = roder_app_client::remote_client_stdio::boat_cli();
+                    let exe = boat
+                        .as_std()
+                        .get_program()
+                        .to_str()
+                        .ok_or_else(|| anyhow::anyhow!("Invalid Boat executable path"))?;
+                    (
+                        exe.to_owned(),
+                        vec!["--no-update".into(), "ssh".into(), "--tty".into(), id],
+                    )
+                }
+                RemoteShell::Compute(_) => {
+                    anyhow::bail!("ComputeSDK requires a remote terminal stream")
+                }
             };
-            args.retain(|arg| arg != "-T");
-            args.insert(0, "-tt".into());
             if let Some(path) = path {
                 let dir = path.replace('\'', "'\\''");
                 args.push(format!("cd '{dir}' && exec \"${{SHELL:-/bin/sh}}\" -l"));
             }
-            opts.shell = Some(tty::Shell::new("ssh".into(), args));
+            opts.shell = Some(tty::Shell::new(exe, args));
         }
     }
     Ok(opts)
@@ -250,6 +267,15 @@ mod tests {
     #[test]
     fn login_rejects_remote_projects() {
         assert!(options(&Target::Ssh("remote".into()), Program::ClaudeLogin).is_err());
+    }
+
+    #[test]
+    fn boat_uses_a_remote_pty_and_rejects_invalid_destinations() {
+        let target = Target::Ssh("boat://bx_jpan2g3s/work/my project's files".into());
+        let opts = options(&target, Program::Shell).unwrap();
+        assert!(opts.working_directory.is_none());
+        assert!(opts.shell.is_some());
+        assert!(options(&Target::Ssh("boat://--help".into()), Program::Shell).is_err());
     }
 
     #[cfg(unix)]

@@ -291,6 +291,12 @@ pub(crate) fn conversation(
             );
         let composer = queue::stack(frame.clone(), composer, colors, &viewport, window, cx);
 
+        if s.panel
+            .as_ref()
+            .is_some_and(|p| p.question_progress.is_some())
+        {
+            footer = footer.child(crate::panels::panel(s, focus, cx));
+        }
         footer = footer.child(composer.flex_none());
     }
 

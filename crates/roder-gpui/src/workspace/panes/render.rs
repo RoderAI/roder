@@ -208,7 +208,10 @@ impl Workspace {
             }
             return div().p_4().child("Opening thread…").into_any_element();
         };
-        if f.panel.as_ref().is_some_and(|p| !p.confirmation) {
+        if f.panel
+            .as_ref()
+            .is_some_and(|p| !p.confirmation && p.question_progress.is_none())
+        {
             return crate::panels::panel(f, focus, cx).into_any_element();
         }
         if f.palette.is_some() && f.composer_picker().is_none() {
@@ -222,7 +225,7 @@ impl Workspace {
         let thread =
             crate::conversation::conversation(f.clone(), viewport, focus, self, window, cx)
                 .relative();
-        if f.panel.is_some() {
+        if f.panel.as_ref().is_some_and(|p| p.confirmation) {
             thread
                 .child(crate::panels::confirmation(f, cx))
                 .into_any_element()

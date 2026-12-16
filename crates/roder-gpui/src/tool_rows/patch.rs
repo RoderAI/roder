@@ -20,16 +20,20 @@ pub(super) fn counts(added: usize, removed: usize, colors: ChromeColors) -> Div 
         .gap_2()
         .font_family(crate::markdown::MONO)
         .text_size(px(typography::CODE))
-        .child(
-            div()
-                .text_color(change_ink(true, colors))
-                .child(format!("+{added}")),
-        )
-        .child(
-            div()
-                .text_color(change_ink(false, colors))
-                .child(format!("-{removed}")),
-        )
+        .when(added > 0, |d| {
+            d.child(
+                div()
+                    .text_color(change_ink(true, colors))
+                    .child(format!("+{added}")),
+            )
+        })
+        .when(removed > 0, |d| {
+            d.child(
+                div()
+                    .text_color(change_ink(false, colors))
+                    .child(format!("-{removed}")),
+            )
+        })
 }
 
 pub(super) fn ticker(patch: &roder_tui::NativeLivePatch, colors: ChromeColors) -> Div {
