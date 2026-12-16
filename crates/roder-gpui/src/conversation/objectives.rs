@@ -1,7 +1,16 @@
 use super::*;
-use crate::icons::Icon;
+use crate::icons::{Icon, Tip};
 use crate::theme::{ChromeColors, readable_ink};
-use roder_tui::{NativeGoal, NativeGoalStatus, PlanItem, PlanStatus};
+use roder_tui::{NativeGoal, NativeGoalAction, NativeGoalStatus, PlanItem, PlanStatus};
+
+pub(crate) fn goal_toggle(status: NativeGoalStatus) -> Option<(&'static str, NativeGoalAction)> {
+    use NativeGoalStatus::*;
+    match status {
+        Active => Some(("Pause", NativeGoalAction::Pause)),
+        Paused | Blocked | UsageLimited => Some(("Resume", NativeGoalAction::Resume)),
+        Complete | BudgetLimited => None,
+    }
+}
 
 pub(crate) fn goal_label(status: NativeGoalStatus) -> &'static str {
     match status {
@@ -33,7 +42,7 @@ pub(super) fn goal(
         .collect::<Vec<_>>()
         .join(" ");
     let details = goal.clone();
-    div()
+    let edit = div()
         .id(("goal", tab))
         .role(Role::Button)
         .aria_label(format!("Edit {label}: {objective}"))
@@ -42,17 +51,16 @@ pub(super) fn goal(
         .tab_stop(true)
         .focus_visible(move |d| d.border_color(ink))
         .flex()
-        .flex_none()
+        .flex_1()
         .items_center()
         .min_w_0()
         .gap_2()
         .px_2()
-        .h(px(GOAL_HEIGHT))
-        .rounded(px(12.))
+        .h_full()
+        .rounded(px(11.))
         .border_1()
-        .border_color(ink.opacity(0.07))
-        .bg(base.blend(ink.opacity(0.045)))
-        .hover(move |d| d.bg(base.blend(ink.opacity(0.09))))
+        .border_color(transparent_black())
+        .hover(move |d| d.bg(ink.opacity(0.05)))
         .text_color(ink)
         .text_size(px(typography::UI))
         .line_height(px(18.))
@@ -75,7 +83,60 @@ pub(super) fn goal(
         .on_click(cx.listener(move |app, _, w, cx| {
             cx.stop_propagation();
             app.open_goal(tab, details.clone(), w, cx);
-        }))
+        }));
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .min_w_0()
+        .h(px(GOAL_HEIGHT))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(ink.opacity(0.07))
+        .bg(base.blend(ink.opacity(0.045)))
+        .child(edit)
+        .when_some(goal_toggle(goal.status), |row, (name, action)| {
+            let icon = if matches!(action, NativeGoalAction::Pause) {
+                Icon::Pause
+            } else {
+                Icon::Play
+            };
+            let expected = goal.clone();
+            let title = format!("{name} goal");
+            row.pr(px(2.)).child(
+                div()
+                    .id(("goal-toggle", tab))
+                    .role(Role::Button)
+                    .aria_label(title.clone())
+                    .tooltip(move |_, cx| cx.new(|_| Tip(title.clone(), c)).into())
+                    .cursor_pointer()
+                    .focusable()
+                    .tab_stop(true)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(26.))
+                    .rounded(px(9.))
+                    .border_1()
+                    .border_color(transparent_black())
+                    .focus_visible(move |d| d.border_color(ink))
+                    .hover(move |d| d.bg(ink.opacity(0.09)))
+                    .child(icon.draw(ink))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some((_, action)) = goal_toggle(expected.status) {
+                            app.send_to(
+                                tab,
+                                NativeInput::Goal {
+                                    expected: Box::new(expected.clone()),
+                                    action,
+                                },
+                            );
+                        }
+                    })),
+            )
+        })
 }
 
 fn step(index: usize, item: &PlanItem, c: ChromeColors, accent: Rgba) -> Div {
@@ -243,7 +304,24 @@ pub(crate) fn plan(
 
 #[cfg(test)]
 mod tests {
-    use super::{NativeGoalStatus, goal_label};
+    use super::{NativeGoalAction, NativeGoalStatus, goal_label, goal_toggle};
+
+    #[test]
+    fn inline_and_editor_controls_follow_goal_state() {
+        use NativeGoalStatus::*;
+        assert!(matches!(
+            goal_toggle(Active),
+            Some(("Pause", NativeGoalAction::Pause))
+        ));
+        for status in [Paused, Blocked, UsageLimited] {
+            assert!(matches!(
+                goal_toggle(status),
+                Some(("Resume", NativeGoalAction::Resume))
+            ));
+        }
+        assert!(goal_toggle(Complete).is_none());
+        assert!(goal_toggle(BudgetLimited).is_none());
+    }
 
     #[test]
     fn stopped_goals_are_not_presented_as_active() {
