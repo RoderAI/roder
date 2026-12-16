@@ -8,6 +8,7 @@ mod compute;
 mod folders;
 mod goal;
 mod input;
+mod mobile;
 mod remote;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod tests;
@@ -30,6 +31,7 @@ enum Page {
     Themes(themes::Themes),
     Thread(thread::Dialog),
     Goal(Box<goal::Dialog>),
+    Mobile(Box<mobile::Dialog>),
     Canvas(usize, project_home::Edit),
 }
 
@@ -54,6 +56,7 @@ enum Choice {
     Restore(usize, sidebar::Bookmark),
     Bookmarks,
     Accounts,
+    Mobile,
     Setup,
     Commands,
     Split(panes::Split),
@@ -165,7 +168,10 @@ impl Workspace {
         let Some(s) = &self.switcher else {
             return Vec::new();
         };
-        if matches!(s.page, Page::Thread(_) | Page::Canvas(..) | Page::Goal(_)) {
+        if matches!(
+            s.page,
+            Page::Thread(_) | Page::Canvas(..) | Page::Goal(_) | Page::Mobile(_)
+        ) {
             return Vec::new();
         }
         let q = s.query.trim().to_lowercase();
@@ -295,7 +301,9 @@ impl Workspace {
             .iter()
             .any(|p| p.id == self.active_project_id() && matches!(p.target, Target::Ssh(_)))
         {
-            rows.retain(|(choice, _, _)| !matches!(choice, Choice::Accounts | Choice::Setup));
+            rows.retain(|(choice, _, _)| {
+                !matches!(choice, Choice::Accounts | Choice::Setup | Choice::Mobile)
+            });
         }
         if matches!(s.page, Page::All)
             && q.contains("api")
@@ -317,6 +325,7 @@ impl Workspace {
         };
         match choice {
             Choice::Status => unreachable!("Disabled status row"),
+            Choice::Mobile => self.open_mobile(picker, w, cx),
             Choice::CloneSsh(host) => self.setup_ssh(picker, host, w, cx),
             Choice::Boat(action) => self.boat(picker, action, w, cx),
             Choice::Compute(command) => self.compute(picker, command, cx),
@@ -419,6 +428,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         let s = self.switcher.as_mut().unwrap();
+        if matches!(s.page, Page::Mobile(_)) {
+            return self.mobile_key(k, w, cx);
+        }
         if matches!(s.page, Page::Goal(_)) {
             return self.goal_key(k, w, cx);
         }
@@ -497,6 +509,18 @@ impl Switcher {
             }
             if "bookmarks".starts_with(q) {
                 rows.push((Choice::Bookmarks, "Bookmarks".into(), "›".into()));
+            }
+            if mobile::matches(q) {
+                let index = if q.len() >= 2 { 0 } else { rows.len() };
+                rows.insert(
+                    index,
+                    (
+                        Choice::Mobile,
+                        "Quick Connect Mobile".into(),
+                        "QR code · Wi-Fi or Tailscale".into(),
+                    ),
+                );
+                suggest_host = false;
             }
             if "new terminal".contains(q) || q == "shell" {
                 rows.push((Choice::Terminal, "New Terminal".into(), "Ctrl+`".into()));

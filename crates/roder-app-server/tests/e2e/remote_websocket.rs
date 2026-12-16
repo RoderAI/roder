@@ -186,7 +186,24 @@ async fn remote_server_controller_stop_emits_stopped_event() {
     let started = wait_for_global_event(&mut events, "remote/serverStarted").await;
     assert_eq!(started.source, roder_api::events::EventSource::AppServer);
 
+    let mut request = format!("ws://{listen_addr}").into_client_request().unwrap();
+    request.headers_mut().insert(
+        "Authorization",
+        "Bearer remote-secret-token".parse().unwrap(),
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    wait_for_global_event(&mut events, "remote/clientConnected").await;
     controller.stop().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while let Some(Ok(message)) = socket.next().await {
+            if message.is_close() {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("stop must close an already authenticated socket");
+    assert!(tokio::net::TcpStream::connect(&listen_addr).await.is_err());
 
     let stopped = wait_for_global_event(&mut events, "remote/serverStopped").await;
     assert_eq!(stopped.source, roder_api::events::EventSource::AppServer);

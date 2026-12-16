@@ -55,6 +55,7 @@ impl Workspace {
     ) -> Div {
         let s = self.switcher.as_ref().unwrap();
         let placeholder = match &s.page {
+            Page::Mobile(dialog) => return self.mobile_view(dialog, c, cx),
             Page::Goal(dialog) => return self.goal_view(s, dialog, c, cx),
             Page::Canvas(_, edit) => {
                 let title = if matches!(edit, project_home::Edit::Issue(_)) {
@@ -158,6 +159,7 @@ impl Workspace {
                 | Choice::Browse => Icon::Threads,
                 Choice::Bookmarks => Icon::Bookmarks,
                 Choice::Accounts | Choice::Setup => Icon::Account,
+                Choice::Mobile => Icon::Phone,
                 Choice::Commands => Icon::Commands,
                 Choice::Split(panes::Split::Right) => Icon::SplitRight,
                 Choice::Terminal => Icon::Terminal,
