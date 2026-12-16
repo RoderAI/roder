@@ -4,10 +4,9 @@ use roder_api::transcript::{ToolResultRecord, TranscriptItem};
 use crate::tool_result_images::ToolImages;
 
 use super::{
-    COMPACTION_HEAD_RATIO, COMPACTION_SUMMARY_PROMPT_MARKER, CompactionSplit,
-    TOOL_OUTPUT_PROTECT_TOKENS, TOOL_OUTPUT_PRUNE_MIN_SAVINGS_TOKENS, ToolOutputPruneResult,
-    chars_to_tokens, estimate_prompt_tokens, estimate_text_tokens, item_prompt_tokens,
-    meets_compaction_threshold,
+    COMPACTION_SUMMARY_PROMPT_MARKER, CompactionSplit, TOOL_OUTPUT_PROTECT_TOKENS,
+    TOOL_OUTPUT_PRUNE_MIN_SAVINGS_TOKENS, ToolOutputPruneResult, chars_to_tokens,
+    estimate_prompt_tokens, estimate_text_tokens, item_prompt_tokens, meets_compaction_threshold,
 };
 
 pub(super) const PRUNED_TOOL_OUTPUT_NOTICE: &str = "[tool output pruned from context to save tokens; rerun the tool with narrower scope if needed]";
@@ -30,6 +29,7 @@ pub(crate) fn reduce_native_compaction_tool_outputs(items: &mut [TranscriptItem]
         }
         let notice = pruned_tool_output_text(&result.name, &result.result);
         if notice.len() >= result.result.len() {
+            remaining = remaining.saturating_sub(result.result.len());
             continue;
         }
         let keep = result
@@ -46,45 +46,39 @@ pub(crate) fn reduce_native_compaction_tool_outputs(items: &mut [TranscriptItem]
     reduced
 }
 
-pub(crate) fn prune_tool_outputs_in_transcript(items: &[TranscriptItem]) -> ToolOutputPruneResult {
+pub(crate) fn prune_tool_outputs_in_transcript(
+    mut items: Vec<TranscriptItem>,
+) -> ToolOutputPruneResult {
     let mut protected_tokens = 0_u32;
     let mut pruned_tool_count = 0_u32;
     let mut tokens_saved = 0_u32;
-    let mut pruned = Vec::with_capacity(items.len());
-    let notice_tokens = chars_to_tokens(PRUNED_TOOL_OUTPUT_NOTICE.len());
-
-    for item in items.iter().rev() {
+    for item in items.iter_mut().rev() {
         if protected_tokens < TOOL_OUTPUT_PROTECT_TOKENS {
             protected_tokens = protected_tokens.saturating_add(item_prompt_tokens(item));
-            pruned.push(item.clone());
             continue;
         }
 
         if let TranscriptItem::ToolResult(result) = item {
             let original_tokens = chars_to_tokens(result.result.len());
+            if result.result.len() <= PRUNED_TOOL_OUTPUT_NOTICE.len()
+                || result.result.starts_with(PRUNED_TOOL_OUTPUT_NOTICE)
+            {
+                continue;
+            }
+            let notice = pruned_tool_output_text(&result.name, &result.result);
+            let notice_tokens = chars_to_tokens(notice.len());
             if original_tokens <= notice_tokens {
-                pruned.push(item.clone());
                 continue;
             }
             pruned_tool_count += 1;
             tokens_saved =
                 tokens_saved.saturating_add(original_tokens.saturating_sub(notice_tokens));
-            pruned.push(TranscriptItem::ToolResult(ToolResultRecord {
-                id: result.id.clone(),
-                name: result.name.clone(),
-                result: pruned_tool_output_text(&result.name, &result.result),
-                display_payload: result.display_payload.clone(),
-                is_error: result.is_error,
-            }));
-            continue;
+            result.result = notice;
         }
-
-        pruned.push(item.clone());
     }
 
-    pruned.reverse();
     ToolOutputPruneResult {
-        items: pruned,
+        items,
         pruned_tool_count,
         tokens_saved,
     }
@@ -104,57 +98,37 @@ pub(crate) fn prune_avoids_full_compaction(
         )
 }
 
-pub(crate) fn split_transcript_for_summarization(items: &[TranscriptItem]) -> CompactionSplit {
-    let suffix = select_compaction_suffix(items);
-    let suffix_start = items.len().saturating_sub(suffix.len());
-    let head = items[..suffix_start].to_vec();
-    if head.is_empty() {
-        return CompactionSplit {
-            head: items.to_vec(),
-            tail: Vec::new(),
-        };
-    }
-
-    CompactionSplit { head, tail: suffix }
-}
-
-pub(crate) fn head_items_for_summary_prompt(
-    head: &[TranscriptItem],
-    images: ToolImages,
-) -> Vec<TranscriptItem> {
-    if head.is_empty() {
-        return Vec::new();
-    }
-    let total_head_tokens = estimate_prompt_tokens(head, images);
-    let summary_target_tokens =
-        ((total_head_tokens as f32 * COMPACTION_HEAD_RATIO).round() as u32).max(1);
-    let mut summarized_tokens = 0_u32;
-    let mut split_at = head.len();
-    for (index, item) in head.iter().enumerate() {
-        summarized_tokens = summarized_tokens.saturating_add(item_prompt_tokens(item));
-        if summarized_tokens >= summary_target_tokens {
-            split_at = index + 1;
-            break;
-        }
-    }
-    head[..split_at.min(head.len())].to_vec()
-}
-
-pub(crate) fn select_compaction_suffix(items: &[TranscriptItem]) -> Vec<TranscriptItem> {
-    if let Some(idx) = items
+pub(crate) fn split_transcript_for_summarization(items: &[TranscriptItem]) -> CompactionSplit<'_> {
+    let mut start = items
         .iter()
         .rposition(|item| matches!(item, TranscriptItem::UserMessage(_)))
-    {
-        items[idx..].to_vec()
-    } else {
-        items.last().cloned().into_iter().collect()
+        .unwrap_or(items.len());
+    // Steering can arrive between parallel calls and their results. Keep the
+    // entire exchange together rather than replaying orphan results.
+    let mut pending = std::collections::HashSet::new();
+    for (i, item) in items.iter().enumerate().rev() {
+        if i < start && pending.is_empty() {
+            break;
+        }
+        if super::is_compaction_boundary(item) {
+            break;
+        }
+        match item {
+            TranscriptItem::ToolResult(r) => {
+                pending.insert(&r.id);
+            }
+            TranscriptItem::ToolCall(c) if pending.remove(&c.id) => start = start.min(i),
+            _ => {}
+        }
     }
+    let (head, tail) = items.split_at(start);
+    CompactionSplit { head, tail }
 }
 
 pub(crate) fn summarize_transcript(items: &[TranscriptItem]) -> String {
     let mut lines = Vec::with_capacity(items.len());
     lines.push("Previous transcript was compacted. Key retained facts:".to_string());
-    for item in items.iter().take(items.len().saturating_sub(1)) {
+    for item in items {
         match item {
             TranscriptItem::UserMessage(message) => {
                 lines.push(format!("- user: {}", truncate(&message.text)));
@@ -275,53 +249,37 @@ fn pruned_tool_output_text(name: &Option<String>, original: &str) -> String {
     )
 }
 
-/// Drop one bulky non-boundary item so a second compaction/retry can fit under
-/// the provider prompt limit. Prefers the newest tool/assistant/reasoning item
-/// before the active user turn (or before a trailing error), and never removes
-/// compaction boundaries or the latest user message when alternatives exist.
-pub(crate) fn strip_last_message_before_error(items: Vec<TranscriptItem>) -> Vec<TranscriptItem> {
-    if items.len() < 2 {
-        return items;
-    }
-    let mut out = items;
-
-    let latest_user = out
-        .iter()
-        .rposition(|item| matches!(item, TranscriptItem::UserMessage(_)));
-
-    let is_strippable = |item: &TranscriptItem| {
-        !matches!(
-            item,
-            TranscriptItem::ContextCompaction(_)
-                | TranscriptItem::ProviderMetadata(_)
-                | TranscriptItem::Error(_)
-        )
-    };
-
-    let strip_at = latest_user
-        .and_then(|user_idx| {
-            out[..user_idx]
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(_, item)| is_strippable(item))
-                .map(|(idx, _)| idx)
+/// Reclaim the largest result without breaking call IDs, permission state or
+/// required image payloads. Never discard user input to make a retry fit.
+pub(crate) fn reduce_overflow_history(items: &mut Vec<TranscriptItem>) {
+    if let Some(result) = items
+        .iter_mut()
+        .filter_map(|item| match item {
+            TranscriptItem::ToolResult(r) if !r.result.starts_with(PRUNED_TOOL_OUTPUT_NOTICE) => {
+                Some(r)
+            }
+            _ => None,
         })
-        .or_else(|| {
-            out.iter()
-                .enumerate()
-                .rev()
-                .find(|(idx, item)| {
-                    is_strippable(item)
-                        && latest_user.is_none_or(|user_idx| *idx != user_idx || out.len() > 2)
-                })
-                .map(|(idx, _)| idx)
-        });
-
-    if let Some(idx) = strip_at {
-        out.remove(idx);
+        .max_by_key(|r| r.result.len())
+    {
+        let notice = pruned_tool_output_text(&result.name, &result.result);
+        if notice.len() < result.result.len() {
+            result.result = notice;
+            return;
+        }
     }
-    out
+    let end = items
+        .iter()
+        .rposition(|item| matches!(item, TranscriptItem::UserMessage(_)))
+        .unwrap_or(items.len());
+    if let Some(index) = items[..end].iter().rposition(|item| {
+        matches!(
+            item,
+            TranscriptItem::AssistantMessage(_) | TranscriptItem::ReasoningSummary(_)
+        )
+    }) {
+        items.remove(index);
+    }
 }
 
 pub(crate) fn truncate(text: &str) -> String {

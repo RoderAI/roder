@@ -54,6 +54,7 @@ impl Runtime {
         CompactionOptions {
             allow_repeat,
             force: false,
+            completed: false,
             cache_expiry: None,
             hysteresis_baseline: self.compaction_hysteresis_baseline(thread_id),
             preserve_hint: None,
@@ -113,6 +114,7 @@ impl Runtime {
                 CompactionOptions {
                     allow_repeat: true,
                     force: true,
+                    completed: true,
                     cache_expiry: None,
                     hysteresis_baseline: None,
                     preserve_hint: preserve_hint.filter(|text| !text.trim().is_empty()),
@@ -160,68 +162,35 @@ impl Runtime {
         if head.is_empty() {
             return Ok(None);
         }
-        // Prefer a full-head LLM snapshot; if the summary request itself hits the
-        // provider prompt limit, shrink the head and retry once, then fall back
-        // to deterministic summarization.
-        let mut summary_head = head.to_vec();
-        let draft = loop {
-            let prompt = build_compaction_summary_prompt(&summary_head, preserve_hint);
-            if let Some(window) = self
-                .status()
-                .await
-                .custom_chat_providers
-                .get(provider)
-                .and_then(|custom| custom.context_window)
-                && u32::try_from(prompt.len().div_ceil(4))
-                    .unwrap_or(u32::MAX)
-                    .saturating_add(256)
-                    >= crate::runtime::custom_chat_prompt_limit(window)
-            {
-                // Never summarize only a suffix of history solely because the
-                // model window is small; deterministic fallback sees all items.
-                return Ok(None);
-            }
-            match self
-                .run_compaction_summary_inference(thread_id, turn_id, provider, model, prompt)
-                .await
-            {
-                Ok(draft) => break draft,
-                Err(err)
-                    if crate::compaction::is_context_limit_failure_message(&err.to_string()) =>
-                {
-                    if self
-                        .status()
-                        .await
-                        .custom_chat_providers
-                        .contains_key(provider)
-                    {
-                        // Retrying a suffix-only summary would discard the old
-                        // task. Deterministic fallback summarizes the full head.
-                        return Ok(None);
-                    }
-                    if summary_head.len() <= 1 {
-                        return Ok(None);
-                    }
-                    // Drop the oldest half so the summary prompt fits.
-                    let keep_from = summary_head.len() / 2;
-                    summary_head = summary_head.split_off(keep_from);
-                    continue;
-                }
-                Err(_) => {
-                    // Non-context failures already fall through to deterministic
-                    // summaries via Ok(None) below when the provider returns empty.
-                    return Ok(None);
-                }
-            }
-        };
-        let Some(draft) = draft else {
+        // A suffix-only retry could silently discard the original task. On
+        // overflow, let deterministic summarization cover the complete prefix.
+        let prompt = build_compaction_summary_prompt(head, preserve_hint);
+        if let Some(window) = self
+            .status()
+            .await
+            .custom_chat_providers
+            .get(provider)
+            .and_then(|custom| custom.context_window)
+            && u32::try_from(prompt.len().div_ceil(4))
+                .unwrap_or(u32::MAX)
+                .saturating_add(256)
+                >= crate::runtime::custom_chat_prompt_limit(window)
+        {
+            // Never summarize only a suffix of history solely because the
+            // model window is small; deterministic fallback sees all items.
+            return Ok(None);
+        }
+        let Ok(Some(draft)) = self
+            .run_compaction_summary_inference(thread_id, turn_id, provider, model, prompt)
+            .await
+        else {
             return Ok(None);
         };
         let images = self.tool_images(provider, model);
         if !accept_llm_compaction_summary(head, &draft, images) {
             return Ok(None);
         }
-        let verified = match self
+        let verified = self
             .run_compaction_summary_inference(
                 thread_id,
                 turn_id,
@@ -229,17 +198,14 @@ impl Runtime {
                 model,
                 build_compaction_verify_prompt(&draft),
             )
-            .await
+            .await;
+        if let Ok(Some(text)) = verified
+            && !text.trim().is_empty()
+            && text.len() < draft.len()
         {
-            Ok(Some(text)) => text,
-            Ok(None) | Err(_) => draft.clone(),
-        };
-        if accept_llm_compaction_summary(head, &verified, images) {
-            Ok(Some(verified))
-        } else if accept_llm_compaction_summary(head, &draft, images) {
-            Ok(Some(draft))
+            Ok(Some(text))
         } else {
-            Ok(None)
+            Ok(Some(draft))
         }
     }
 

@@ -35,8 +35,6 @@ impl Runtime {
                 .await?;
             used_llm = true;
             format_llm_compaction_summary(&summary)
-        } else if head.is_empty() {
-            summarize_transcript(full_transcript)
         } else if let Some(llm_summary) = self
             .summarize_compaction_head(thread_id, turn_id, provider, model, head, preserve_hint)
             .await?
@@ -44,7 +42,7 @@ impl Runtime {
             used_llm = true;
             format_llm_compaction_summary(&llm_summary)
         } else {
-            summarize_transcript(full_transcript)
+            summarize_transcript(head)
         };
         let mut strategy = if used_llm {
             "llm".to_string()

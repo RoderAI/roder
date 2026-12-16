@@ -77,6 +77,7 @@ impl Runtime {
                     transcript,
                     crate::compaction::CompactionOptions {
                         force: true,
+                        completed: true,
                         allow_repeat: true,
                         cache_expiry: Some(expires),
                         ..Default::default()

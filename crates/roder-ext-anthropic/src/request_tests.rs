@@ -468,6 +468,7 @@ fn maps_local_context_compaction_and_drops_pre_boundary_history() {
         }),
         TranscriptItem::ContextCompaction(ContextCompactionRecord {
             summary: "durable state snapshot".to_string(),
+            retained_transcript: vec![],
         }),
         TranscriptItem::UserMessage(UserMessage::text("continue after compact")),
     ];

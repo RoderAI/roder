@@ -144,6 +144,7 @@ mod tests {
                 item_index: None,
                 item: Some(TranscriptItem::ContextCompaction(ContextCompactionRecord {
                     summary: "private parent compaction".to_string(),
+                    retained_transcript: vec![],
                 })),
                 timestamp: OffsetDateTime::UNIX_EPOCH,
             }),

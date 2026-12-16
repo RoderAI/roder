@@ -32,7 +32,7 @@ fn custom_chat_context_error_code_is_a_context_failure() {
 }
 
 #[test]
-fn strip_last_message_before_error_drops_item_ahead_of_latest_user() {
+fn overflow_recovery_drops_assistant_item_ahead_of_latest_user() {
     let items = vec![
         TranscriptItem::UserMessage(UserMessage::text("old")),
         TranscriptItem::AssistantMessage(AssistantMessage {
@@ -44,7 +44,8 @@ fn strip_last_message_before_error_drops_item_ahead_of_latest_user() {
             message: "maximum prompt length".to_string(),
         }),
     ];
-    let stripped = strip_last_message_before_error(items);
+    let mut stripped = items;
+    reduce_overflow_history(&mut stripped);
     assert_eq!(stripped.len(), 3);
     assert!(matches!(
         &stripped[0],
@@ -55,6 +56,69 @@ fn strip_last_message_before_error_drops_item_ahead_of_latest_user() {
         TranscriptItem::UserMessage(message) if message.text == "continue"
     ));
     assert!(matches!(&stripped[2], TranscriptItem::Error(_)));
+}
+
+#[test]
+fn compaction_keeps_parallel_tools_across_steering_and_overflow() {
+    let call = |id: &str| {
+        TranscriptItem::ToolCall(roder_api::transcript::ToolCallRecord {
+            id: id.into(),
+            name: "read".into(),
+            arguments: "{}".into(),
+        })
+    };
+    let result = |id: &str, text: String| {
+        TranscriptItem::ToolResult(ToolResultRecord {
+            id: id.into(),
+            name: Some("read".into()),
+            result: text,
+            display_payload: Some(serde_json::json!({"label":"error"})),
+            is_error: true,
+        })
+    };
+    let mut items = vec![
+        build_compaction_record("original goal".into()),
+        call("a"),
+        call("b"),
+        result("b", "small".into()),
+        TranscriptItem::UserMessage(UserMessage::text("steering")),
+        result("a", "x".repeat(100_000)),
+        TranscriptItem::Error(ErrorRecord {
+            message: "maximum prompt length".into(),
+        }),
+    ];
+    assert_eq!(split_transcript_for_summarization(&items).tail, &items[1..]);
+    let mut expected = items.clone();
+    reduce_overflow_history(&mut items);
+    reduce_overflow_history(&mut items);
+    let TranscriptItem::ToolResult(r) = &items[5] else {
+        panic!("missing tool result")
+    };
+    assert!(r.result.starts_with(PRUNED_TOOL_OUTPUT_NOTICE));
+    expected[5] = result("a", r.result.clone());
+    assert_eq!(items, expected);
+}
+
+#[test]
+fn compaction_covers_last_decision_without_repeating_pending_input() {
+    let items = [
+        TranscriptItem::UserMessage(UserMessage::text("initial goal ".repeat(300))),
+        TranscriptItem::AssistantMessage(AssistantMessage {
+            text: "final decision".into(),
+            phase: None,
+        }),
+        TranscriptItem::UserMessage(UserMessage::text("pending input")),
+    ];
+    let split = split_transcript_for_summarization(&items);
+    for text in [
+        summarize_transcript(split.head),
+        build_compaction_summary_prompt(split.head, None),
+    ] {
+        assert!(text.contains("initial goal"));
+        assert!(text.contains("final decision"));
+        assert!(!text.contains("pending input"));
+    }
+    assert_eq!(split.tail, &items[2..]);
 }
 
 #[test]
@@ -209,7 +273,7 @@ fn select_compaction_suffix_keeps_active_user_turn_and_tool_work() {
             is_error: false,
         }),
     ];
-    let suffix = select_compaction_suffix(&items);
+    let suffix = split_transcript_for_summarization(&items).tail;
     assert_eq!(suffix.len(), 3);
     assert!(matches!(
         &suffix[0],
@@ -272,7 +336,7 @@ fn prune_masks_old_tool_outputs_outside_protect_window() {
             is_error: false,
         }),
     ];
-    let pruned = prune_tool_outputs_in_transcript(&items);
+    let pruned = prune_tool_outputs_in_transcript(items);
     assert_eq!(pruned.pruned_tool_count, 1);
     assert!(pruned.tokens_saved >= TOOL_OUTPUT_PRUNE_MIN_SAVINGS_TOKENS);
     assert!(pruned.items.iter().any(|item| matches!(
@@ -284,6 +348,8 @@ fn prune_masks_old_tool_outputs_outside_protect_window() {
         pruned.items.last(),
         Some(TranscriptItem::ToolResult(result)) if result.result == "fresh output"
     ));
+    let again = prune_tool_outputs_in_transcript(pruned.items);
+    assert_eq!((again.pruned_tool_count, again.tokens_saved), (0, 0));
 }
 
 #[test]

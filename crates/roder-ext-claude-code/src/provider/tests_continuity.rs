@@ -232,6 +232,7 @@ async fn compacted_transcript_falls_back_to_a_fresh_send() {
         request_with_transcript(vec![
             TranscriptItem::ContextCompaction(ContextCompactionRecord {
                 summary: "summary of earlier turns".to_string(),
+                retained_transcript: vec![],
             }),
             TranscriptItem::UserMessage(UserMessage::text("next question")),
         ]),
