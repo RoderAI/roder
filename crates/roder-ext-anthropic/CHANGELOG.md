@@ -1,3 +1,9 @@
+## 0.3.7 (2026-12-16)
+
+### Fixes
+
+- Keep the active prompt and matched tool calls across local context compaction and restart. Cover the entire older history when summarizing, including when the summary request exceeds the model window.
+
 ## 0.3.6 (2026-12-10)
 
 ### Features

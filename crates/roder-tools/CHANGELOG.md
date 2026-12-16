@@ -1,3 +1,9 @@
+## 0.4.1 (2026-12-16)
+
+### Fixes
+
+- Keep Flash follow-ups and attachments until their turns finish successfully. Pause for review after failures, group repeated errors, and show stepped questions with custom answers above the composer. Support Boat terminals and simplify image and change previews.
+
 ## 0.4.0 (2026-12-10)
 
 ### Breaking Changes
