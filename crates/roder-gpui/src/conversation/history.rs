@@ -45,7 +45,45 @@ pub(super) fn viewport(
                 })
                 .child(list),
         )
+        .child(bottom_fade(viewport.scroll.clone(), background(&frame)))
         .child(rail::view(frame, viewport, colors, window, cx))
+}
+
+fn fade_height(remaining: Pixels, viewport: Pixels) -> Pixels {
+    remaining.max(px(0.)).min(px(28.)).min(viewport / 4.)
+}
+
+// Paint after list layout so the fade tracks scrolling without moving rows
+// or obscuring the last line when the composer changes height.
+fn bottom_fade(scroll: ListState, bg: Rgba) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            if scroll.is_following_tail() {
+                return;
+            }
+            let remaining =
+                scroll.max_offset_for_scrollbar().y + scroll.scroll_px_offset_for_scrollbar().y;
+            let height = fade_height(remaining, bounds.size.height);
+            if height <= px(0.) {
+                return;
+            }
+            let top = bounds.bottom() - height;
+            let stops = [(0., 0.), (0.25, 0.14), (0.75, 0.86), (1., 1.)];
+            for &[(start, a), (end, b)] in stops.array_windows() {
+                let slice = Bounds::from_corners(
+                    point(bounds.left(), top + height * start),
+                    point(bounds.right(), top + height * end),
+                );
+                window.paint_quad(fill(
+                    slice,
+                    crate::titlebar::vertical(bg.opacity(a), bg.opacity(b)),
+                ));
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 // Normal scrolling and prefetching never reserve space above the composer.
@@ -214,6 +252,16 @@ fn update_rows<T>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn transcript_fade_recedes_at_tail_and_fits_short_panes() {
+        use super::fade_height;
+        assert_eq!(fade_height(px(-1.), px(500.)), px(0.));
+        assert_eq!(fade_height(px(0.), px(500.)), px(0.));
+        assert_eq!(fade_height(px(9.), px(500.)), px(9.));
+        assert_eq!(fade_height(px(300.), px(500.)), px(28.));
+        assert_eq!(fade_height(px(300.), px(64.)), px(16.));
+    }
+
     fn update_rows<T: PartialEq>(list: &ListState, old: &[T], new: &[T], added: usize) {
         super::update_rows(list, old, new, added, PartialEq::eq);
     }
