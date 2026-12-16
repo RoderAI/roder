@@ -53,7 +53,7 @@ pub fn prepare_native_args(raw: &[String]) -> anyhow::Result<Vec<String>> {
 
 #[cfg(not(test))]
 pub use desktop_daemon::{
-    attach_desktop_tab, desktop_agents, desktop_backend_args, desktop_claude,
+    attach_desktop_tab, browser, desktop_agents, desktop_backend_args, desktop_claude,
     desktop_workspace_dir, mobile, recording::DesktopRecording,
 };
 

@@ -31,7 +31,7 @@ pub fn activity(
         .flex_col()
         .text_size(px(typography::PRIMARY));
     if calls[0].is_chrome() {
-        body = body.child(chrome::card(message, colors));
+        body = body.child(chrome::card(message, colors, app.local_chat_id(), cx));
     }
     if calls.len() == 1 {
         return body.child(call_row(&calls[0], row, message, colors, app, window, cx));
