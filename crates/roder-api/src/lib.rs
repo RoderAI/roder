@@ -45,6 +45,7 @@ pub mod remote_runner;
 pub mod retrieval;
 pub mod review;
 pub mod skills;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod spawn;
 pub mod speech;
 pub mod sse;

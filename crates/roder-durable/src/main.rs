@@ -1,19 +1,8 @@
 use std::io::{self, Read};
 
 use anyhow::{Context, Result, bail, ensure};
-use roder_api::inference::{AgentInferenceRequest, ModelSelection};
-use roder_api::tools::{ToolChoice, ToolSpec};
-use roder_api::transcript::{TranscriptItem, UserMessage};
-use roder_durable::{Event, Lease, Store};
+use roder_durable::{Event, Lease, Start, Store};
 use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct Start {
-    model: ModelSelection,
-    prompt: String,
-    #[serde(default)]
-    tools: Vec<ToolSpec>,
-}
 
 #[derive(Deserialize)]
 struct Completion {
@@ -38,25 +27,10 @@ fn main() -> Result<()> {
         "start" => {
             let id = args.next().context("expected run ID")?;
             let start: Start = input()?;
-            ensure!(!start.prompt.trim().is_empty(), "empty prompt");
             db.start_for(
                 &args.next().unwrap_or_else(|| "default".into()),
                 &id,
-                AgentInferenceRequest {
-                    model: start.model,
-                    instructions: Default::default(),
-                    transcript: vec![TranscriptItem::UserMessage(UserMessage::text(start.prompt))],
-                    tool_choice: if start.tools.is_empty() {
-                        ToolChoice::None
-                    } else {
-                        ToolChoice::Auto
-                    },
-                    tools: start.tools,
-                    reasoning: Default::default(),
-                    output: Default::default(),
-                    runtime: Default::default(),
-                    metadata: Default::default(),
-                },
+                start.request()?,
             )?;
             db.status(&id)?
         }

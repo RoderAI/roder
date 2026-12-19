@@ -1,8 +1,8 @@
 use std::path::Path;
 
+pub(crate) use crate::start::initial_state;
 use anyhow::{Result, ensure};
 use roder_api::inference::AgentInferenceRequest;
-use roder_api::tools::ToolChoice;
 use roder_api::transcript::TranscriptItem;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
@@ -39,29 +39,6 @@ pub(crate) fn meter(mut state: State, event: Event) -> Result<Metered> {
         usage,
         cpu_ns: i64::try_from(elapsed)?,
         finished: state.outcome.is_some(),
-    })
-}
-
-pub(crate) fn initial_state(request: &AgentInferenceRequest) -> Result<State> {
-    ensure!(
-        request.instructions.developer_context.is_none(),
-        "volatile developer context cannot be persisted"
-    );
-    let allowed = request
-        .tools
-        .iter()
-        .filter(|tool| match &request.tool_choice {
-            ToolChoice::None => false,
-            ToolChoice::Specific(name) => name == &tool.name,
-            _ => true,
-        })
-        .map(|tool| tool.name.clone())
-        .collect::<std::collections::HashSet<_>>();
-    Ok(State {
-        round: 0,
-        pending: Default::default(),
-        outcome: None,
-        allowed: allowed.into(),
     })
 }
 
