@@ -2,6 +2,8 @@
 
 Roder is a coding agent you can run in your terminal and a Rust runtime you can build on. Open it in a repository to ask questions about the code, make edits, and run tests. If you're building your own agent, you can use the same runtime from Python, TypeScript, or a native Rust extension.
 
+The [Cloudflare Worker distribution](deploy/roder-worker/README.md) runs durable turns in WebAssembly with SQLite storage per run.
+
 Roder is in alpha. The protocol and extension APIs can change between releases.
 
 [Roder Flash](crates/roder-gpui/README.md) is the native GPUI workspace. Run `roder flash` in your project with Roder Flash.app or `roder-flash` installed. Its app-server keeps running when you close the window.

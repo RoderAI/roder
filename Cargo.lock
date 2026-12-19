@@ -7923,6 +7923,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "wasm-bindgen",
  "zstd",
 ]
 
