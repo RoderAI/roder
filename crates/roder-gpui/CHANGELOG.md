@@ -1,3 +1,25 @@
+## 0.1.76 (2026-12-19)
+
+### Fixes
+
+- Choose GPT-6.3 Astra Persistent directly from the model picker on OpenAI and Codex connections that advertise persistent reasoning.
+- Keep the active prompt and matched tool calls across local context compaction and restart. Cover the entire older history when summarizing, including when the summary request exceeds the model window.
+- Set up Chrome from Flash browser activity or the command palette. Flash verifies and unpacks the extension, guides you through Chrome approval, and pairs with the local project without copying a token.
+- Keep Flash follow-ups and attachments until their turns finish successfully. Pause for review after failures, group repeated errors, and show stepped questions with custom answers above the composer. Support Boat terminals and simplify image and change previews.
+- Open Roder settings directly from a Flash chat with Cmd+, on macOS or Ctrl+, on Windows and Linux.
+- Fade clipped messages gently into the status line and composer while scrolling, keeping the latest reply fully visible at the bottom.
+- Show consecutive image views side by side under one counted heading in Flash, with individual previews and tool details.
+
+#### Pause and resume goals from the Flash goal bar
+
+Use the pause or play button beside the edit pencil without opening the goal editor.
+
+#### Pair Roder Mobile from the Flash command palette
+
+Choose Quick Connect Mobile, select a trusted local or Tailscale address,
+and scan the QR code in Roder Mobile. Stop sharing revokes the mobile link
+and closes connections without changing the browser extension pairing.
+
 ## 0.1.75 (2026-12-15)
 
 ### Fixes

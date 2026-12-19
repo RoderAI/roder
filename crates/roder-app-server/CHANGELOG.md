@@ -1,3 +1,15 @@
+## 0.9.8 (2026-12-19)
+
+### Fixes
+
+- Keep the active prompt and matched tool calls across local context compaction and restart. Cover the entire older history when summarizing, including when the summary request exceeds the model window.
+
+#### Pair Roder Mobile from the Flash command palette
+
+Choose Quick Connect Mobile, select a trusted local or Tailscale address,
+and scan the QR code in Roder Mobile. Stop sharing revokes the mobile link
+and closes connections without changing the browser extension pairing.
+
 ## 0.9.7 (2026-12-15)
 
 ### Features

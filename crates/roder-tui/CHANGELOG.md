@@ -1,3 +1,13 @@
+## 0.5.22 (2026-12-19)
+
+### Fixes
+
+- Choose GPT-6.3 Astra Persistent directly from the model picker on OpenAI and Codex connections that advertise persistent reasoning.
+- Keep Flash follow-ups and attachments until their turns finish successfully. Pause for review after failures, group repeated errors, and show stepped questions with custom answers above the composer. Support Boat terminals and simplify image and change previews.
+- Open Roder settings directly from a Flash chat with Cmd+, on macOS or Ctrl+, on Windows and Linux.
+- Show consecutive image views side by side under one counted heading in Flash, with individual previews and tool details.
+- Simplify native model picker filtering without changing its behavior.
+
 ## 0.5.21 (2026-12-15)
 
 ### Features
