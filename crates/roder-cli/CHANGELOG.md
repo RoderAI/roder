@@ -1,3 +1,9 @@
+## 0.7.45 (2026-12-20)
+
+### Fixes
+
+- Launch the macOS Flash server as a separate helper so Finder can reopen Flash while a workspace stays running.
+
 ## 0.7.44 (2026-12-19)
 
 ### Fixes
