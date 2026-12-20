@@ -166,7 +166,17 @@ pub struct NativeLivePatch {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct NativeFileChange {
+    pub path: String,
+    pub written: bool,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct NativeToolCall {
+    pub name: String,
+    pub changes: Vec<NativeFileChange>,
     pub live_patch: Option<NativeLivePatch>,
     pub id: String,
     pub title: String,

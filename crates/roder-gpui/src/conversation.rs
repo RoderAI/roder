@@ -337,6 +337,9 @@ pub(crate) fn conversation(
                 cx,
             ))
         })
+        .when(editor.details_tab == Some(tab), |d| {
+            d.child(crate::details::popover(s, colors, cx))
+        })
 }
 
 fn background(frame: &NativeViewState) -> Rgba {
