@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.45"
+version = "0.7.46"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",

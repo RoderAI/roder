@@ -1,3 +1,9 @@
+## 0.7.46 (2026-12-20)
+
+### Fixes
+
+- Include Antigravity in the default Agent backend picker and enable its guided setup and sign-in commands.
+
 ## 0.7.45 (2026-12-20)
 
 ### Fixes
