@@ -2,6 +2,8 @@
 //! pinned mTLS RPC transport as remote agent nodes, bound to loopback.
 pub mod browser;
 mod codex;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod mobile;
 mod pairing;
 mod queue;
@@ -247,7 +249,10 @@ async fn ensure_server(
     if let Ok(attached) = connect(dir).await {
         return Ok(attached);
     }
-    let mut command = Command::new(std::env::current_exe()?);
+    let exe = std::env::current_exe()?;
+    #[cfg(target_os = "macos")]
+    let exe = macos::daemon_executable(exe);
+    let mut command = Command::new(exe);
     if (dir.ends_with("codex") || dir.ends_with("claude-code"))
         && let Some(path) = codex::search_path(codex_dir)
     {

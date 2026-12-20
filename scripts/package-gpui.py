@@ -49,6 +49,11 @@ def package(binary, bundle, servers, platform_name):
     if platform_name != "macos":
         return
 
+    # Keep Flash's exact feature set without running servers as CFBundleExecutable.
+    helper = contents / "Helpers/roder-flash-server"
+    helper.parent.mkdir(exist_ok=True)
+    shutil.copy2(executable, helper)
+
     version = tomllib.loads((root / "crates/roder-gpui/Cargo.toml").read_text())["package"]["version"]
     with (contents / "Info.plist").open("wb") as file:
         plistlib.dump(dict(CFBundleIdentifier="sh.roder.workspace", CFBundleName="Roder Flash", CFBundleDisplayName="Roder Flash",
