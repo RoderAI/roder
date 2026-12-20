@@ -9196,7 +9196,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.77"
+version = "0.1.78"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -9368,7 +9368,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.22"
+version = "0.5.23"
 dependencies = [
  "anyhow",
  "async-trait",

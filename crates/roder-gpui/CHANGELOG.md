@@ -1,3 +1,9 @@
+## 0.1.78 (2026-12-20)
+
+### Features
+
+- Show pull requests, generated images and file changes from the current thread in Roder Flash's Details menu.
+
 ## 0.1.77 (2026-12-20)
 
 ### Fixes
