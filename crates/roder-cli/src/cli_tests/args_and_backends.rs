@@ -91,6 +91,15 @@ fn canonical_model_ref_infers_backend_and_detects_conflicts() {
     );
 }
 
+#[cfg(feature = "base")]
+#[test]
+fn base_backend_picker_includes_antigravity() {
+    assert!(
+        crate::args::built_in_agent_backends()
+            .contains(&roder_tui::AgentBackendChoice::Antigravity)
+    );
+}
+
 #[cfg(feature = "antigravity")]
 #[test]
 fn antigravity_backend_accepts_both_flag_forms_and_model() {

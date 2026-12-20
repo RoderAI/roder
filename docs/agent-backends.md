@@ -32,8 +32,8 @@ given) or `--backend <id>`, keeping other flags such as `--yolo` and
 `--config-dir`. The restart drops `resume` because threads belong to a backend.
 Antigravity runs its guided setup on first use. A running turn must finish or
 be interrupted first. The menu lists only backends built into the running
-binary; Antigravity needs the `antigravity` Cargo feature, which the released
-`base` build leaves out (see [Distributions](distributions.md)).
+binary. The released `base` build includes Antigravity. Custom builds without
+`base` can enable the `antigravity` Cargo feature (see [Distributions](distributions.md)).
 
 ## Pi
 
