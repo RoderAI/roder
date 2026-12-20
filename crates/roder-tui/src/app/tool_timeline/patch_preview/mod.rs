@@ -22,6 +22,18 @@ pub(super) struct ToolDiffPreview {
 }
 
 impl ToolDiffPreview {
+    pub(super) fn native_changes(&self) -> Vec<crate::app::surface::NativeFileChange> {
+        self.files
+            .iter()
+            .map(|file| crate::app::surface::NativeFileChange {
+                path: file.path.clone(),
+                written: matches!(file.action, FileDiffAction::Added | FileDiffAction::Wrote),
+                additions: file.additions,
+                deletions: file.deletions,
+            })
+            .collect()
+    }
+
     pub(super) fn live_patch(&self) -> (String, crate::app::NativeLivePatch) {
         let file = self.files.last().expect("patch preview has a file");
         let action = match file.action {
@@ -428,3 +440,17 @@ fn syntax_theme_from_style(style: Style, theme: Theme) -> SyntaxTheme {
 }
 
 use parse::*;
+
+#[test]
+fn native_changes_distinguish_written_and_edited_files() {
+    let preview = parse_patch_preview(
+        "*** Begin Patch\n*** Add File: a.md\n+hello\n*** Update File: b.md\n@@\n-old\n+new\n*** End Patch",
+    ).unwrap();
+    let files = preview.native_changes();
+    assert_eq!(files.len(), 2);
+    assert!(files[0].written);
+    assert_eq!(files[0].path, "a.md");
+    assert_eq!((files[0].additions, files[0].deletions), (1, 0));
+    assert!(!files[1].written);
+    assert_eq!((files[1].additions, files[1].deletions), (1, 1));
+}

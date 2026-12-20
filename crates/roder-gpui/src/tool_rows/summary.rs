@@ -121,6 +121,8 @@ mod tests {
     use super::*;
     fn call(title: &str, subject: &str) -> NativeToolCall {
         NativeToolCall {
+            name: title.into(),
+            changes: Vec::new(),
             live_patch: None,
             id: "call".into(),
             title: title.into(),

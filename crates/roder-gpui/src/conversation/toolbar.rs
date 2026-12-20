@@ -138,6 +138,22 @@ pub(super) fn actions(
                     })),
             );
     }
+    if !s.messages.is_empty() && label_space >= px(384.) {
+        let tab = viewport.tab;
+        row = row.child(
+            button(
+                "thread-details",
+                Icon::ModifiedFile,
+                "Thread details",
+                "Thread details",
+                on_surface,
+            )
+            .on_click(cx.listener(move |app, _, _, cx| {
+                app.details_tab = (app.details_tab != Some(tab)).then_some(tab);
+                cx.notify();
+            })),
+        );
+    }
     row = row.child(div().flex_1());
     if s.model_switch_pending || s.signing_in {
         row = row.child(

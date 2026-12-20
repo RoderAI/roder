@@ -342,6 +342,11 @@ impl super::ToolTimelineTool {
             }
         });
         NativeToolCall {
+            name: self.entry.name.clone(),
+            changes: diff
+                .as_ref()
+                .map(|d| d.native_changes())
+                .unwrap_or_default(),
             live_patch,
             id: self.tool_id.clone(),
             title,

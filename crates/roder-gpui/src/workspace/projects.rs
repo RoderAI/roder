@@ -270,6 +270,7 @@ impl Workspace {
         self.plan_open = false;
         self.sidebar_peek = Default::default();
         if changed {
+            self.details_tab = None;
             self.cancel_history_jump();
             self.leave_tab();
         }

@@ -9,6 +9,10 @@ impl Workspace {
     ) -> bool {
         let m = k.modifiers;
         let key = k.key.as_str();
+        if key == "escape" && self.details_tab.take().is_some() {
+            cx.notify();
+            return true;
+        }
         if self.plan_open && key == "escape" {
             self.close_plan(cx);
             return true;

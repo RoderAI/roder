@@ -4,6 +4,7 @@ mod app_menu;
 mod clipboard;
 mod composer;
 mod conversation;
+mod details;
 mod icons;
 mod images;
 mod input;
