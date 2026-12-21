@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 
 use super::{ClaudeCodeConfig, ClaudeCodeEngine, ClaudeCodeRunner};
 
+mod reconnect;
 mod thinking;
 
 #[derive(Default)]
