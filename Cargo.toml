@@ -100,7 +100,7 @@ wasm-bindgen = "0.2.129"
 which = "8.0.6"
 zstd = "0.13"
 
-roder-api = { path = "crates/roder-api", version = "0.5.13" }
+roder-api = { path = "crates/roder-api", version = "0.5.14" }
 roder-api-transcript = { path = "crates/roder-api-transcript", version = "0.1.0" }
 roder-automations = { path = "crates/roder-automations", version = "0.3.0" }
 roder-app-client = { path = "crates/roder-app-client", version = "0.2.1" }
@@ -109,14 +109,14 @@ roder-codex-auth = { path = "crates/roder-codex-auth", version = "0.2.3" }
 roder-commands = { path = "crates/roder-commands", version = "0.3.2" }
 roder-config = { path = "crates/roder-config", version = "0.7.2" }
 roder-context = { path = "crates/roder-context", version = "0.3.2" }
-roder-core = { path = "crates/roder-core", version = "0.7.7" }
+roder-core = { path = "crates/roder-core", version = "0.7.8" }
 roder-durable = { path = "crates/roder-durable", version = "0.1.2" }
 roder-code-index = { path = "crates/roder-code-index", version = "0.3.2" }
 roder-dynamic-workflows = { path = "crates/roder-dynamic-workflows", version = "0.3.0" }
 roder-edit-core = { path = "crates/roder-edit-core", version = "0.2.4" }
 roder-roadmap = { path = "crates/roder-roadmap", version = "0.3.0" }
 roder-supergrok-auth = { path = "crates/roder-supergrok-auth", version = "0.2.1" }
-roder-ext-anthropic = { path = "crates/roder-ext-anthropic", version = "0.3.7" }
+roder-ext-anthropic = { path = "crates/roder-ext-anthropic", version = "0.3.8" }
 roder-ext-bedrock = { path = "crates/roder-ext-bedrock", version = "0.1.3" }
 roder-ext-cua = { path = "crates/roder-ext-cua", version = "0.3.2" }
 cua-driver-core = { git = "https://github.com/trycua/cua", rev = "c2682cdced1d5636cff59624dc5eb8318a0636ba" }
@@ -135,7 +135,7 @@ roder-ext-github-review = { path = "crates/roder-ext-github-review", version = "
 roder-ext-google-embeddings = { path = "crates/roder-ext-google-embeddings", version = "0.3.1" }
 roder-ext-google-images = { path = "crates/roder-ext-google-images", version = "0.3.1" }
 roder-ext-honcho = { path = "crates/roder-ext-honcho", version = "0.3.1" }
-roder-ext-inference-router = { path = "crates/roder-ext-inference-router", version = "0.3.3" }
+roder-ext-inference-router = { path = "crates/roder-ext-inference-router", version = "0.3.4" }
 roder-ext-jsonl-thread-store = { path = "crates/roder-ext-jsonl-thread-store", version = "0.3.5" }
 roder-ext-knowledge-md = { path = "crates/roder-ext-knowledge-md", version = "0.3.2" }
 roder-ext-kimi-code = { path = "crates/roder-ext-kimi-code", version = "0.3.3" }
