@@ -11,10 +11,21 @@ pub(super) const FABLE_52: ModelCatalogEntry = anthropic_model(
     true,
 );
 
+pub(super) const OPUS_56: ModelCatalogEntry = anthropic_model(
+    "claude-opus-5-6",
+    "Claude Opus 5.6",
+    "Anthropic's latest Opus model for long-running coding and knowledge work.",
+    1_000_000,
+    900_000,
+    REASONING_MEDIUM,
+    OPUS_REASONING,
+    true,
+);
+
 pub(super) const OPUS_55: ModelCatalogEntry = anthropic_model(
     "claude-opus-5-5",
     "Claude Opus 5.5",
-    "Anthropic's latest Opus model for long-running coding and knowledge work.",
+    "Claude Opus 5.5 model for long-running coding and knowledge work.",
     1_000_000,
     900_000,
     REASONING_MEDIUM,
@@ -43,6 +54,16 @@ pub(super) const CLAUDE_CODE_FABLE_52: ModelCatalogEntry = claude_code_model(
     OPUS_REASONING,
 );
 
+pub(super) const CLAUDE_CODE_OPUS_56: ModelCatalogEntry = claude_code_model(
+    "claude-opus-5-6",
+    "Claude Code Opus 5.6",
+    "Claude Opus 5.6 through the local Claude Code harness.",
+    1_000_000,
+    900_000,
+    REASONING_MEDIUM,
+    OPUS_REASONING,
+);
+
 pub(super) const CLAUDE_CODE_OPUS_55: ModelCatalogEntry = claude_code_model(
     "claude-opus-5-5",
     "Claude Code Opus 5.5",
@@ -61,6 +82,17 @@ pub(super) const CLAUDE_CODE_SONNET_5: ModelCatalogEntry = claude_code_model(
     900_000,
     REASONING_HIGH,
     OPUS_REASONING,
+);
+
+pub(super) const SONNET_56: ModelCatalogEntry = anthropic_model(
+    "claude-sonnet-5-6",
+    "Claude Sonnet 5.6",
+    "Anthropic's latest Sonnet model for coding and agent workflows.",
+    1_000_000,
+    900_000,
+    REASONING_MEDIUM,
+    OPUS_REASONING,
+    true,
 );
 
 pub(super) const SONNET_55: ModelCatalogEntry = anthropic_model(
@@ -84,6 +116,16 @@ pub(super) const HAIKU_55: ModelCatalogEntry = anthropic_model(
     &[],
     // Mirrors Haiku 4.5: the compaction edit is rejected for Haiku-class models.
     false,
+);
+
+pub(super) const CLAUDE_CODE_SONNET_56: ModelCatalogEntry = claude_code_model(
+    "claude-sonnet-5-6",
+    "Claude Code Sonnet 5.6",
+    "Claude Sonnet 5.6 through the local Claude Code harness.",
+    1_000_000,
+    900_000,
+    REASONING_MEDIUM,
+    OPUS_REASONING,
 );
 
 pub(super) const CLAUDE_CODE_SONNET_55: ModelCatalogEntry = claude_code_model(

@@ -128,6 +128,30 @@ pub(super) const ANTHROPIC_CLAUDE_FABLE_5_2: ModelCatalogEntry = openrouter_mode
     EDIT_TOOL_EDIT,
 );
 
+pub(super) const ANTHROPIC_CLAUDE_OPUS_5_6: ModelCatalogEntry = openrouter_model(
+    "anthropic/claude-opus-5.6",
+    "Claude Opus 5.6",
+    "OpenRouter route for Claude Opus 5.6 (anthropic): 1M-token context, up to 128K output tokens, tool use, image input, reasoning.",
+    1_000_000,
+    REASONING_MEDIUM,
+    OPENROUTER_REASONING,
+    true,
+    true,
+    EDIT_TOOL_EDIT,
+);
+
+pub(super) const ANTHROPIC_CLAUDE_SONNET_5_6: ModelCatalogEntry = openrouter_model(
+    "anthropic/claude-sonnet-5.6",
+    "Claude Sonnet 5.6",
+    "OpenRouter route for Claude Sonnet 5.6 (anthropic): 1M-token context, up to 128K output tokens, tool use, image input, reasoning.",
+    1_000_000,
+    REASONING_MEDIUM,
+    OPENROUTER_REASONING,
+    true,
+    true,
+    EDIT_TOOL_EDIT,
+);
+
 pub(super) const ANTHROPIC_CLAUDE_OPUS_5_5: ModelCatalogEntry = openrouter_model(
     "anthropic/claude-opus-5.5",
     "Claude Opus 5.5",

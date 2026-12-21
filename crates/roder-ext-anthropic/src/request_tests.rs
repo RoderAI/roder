@@ -250,6 +250,34 @@ fn opus_55_and_sonnet_5_use_supported_request_modes() {
 }
 
 #[test]
+fn claude_5_5_and_5_6_requests_avoid_rejected_parameters() {
+    for model in [
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+    ] {
+        assert!(anthropic_model_supports_tool_search(model), "{model}");
+        for choice in [ToolChoice::Any, ToolChoice::Specific("shell".into())] {
+            let mut request = request();
+            request.model.model = model.into();
+            request.tool_choice = choice;
+            request.output.temperature = Some(0.2);
+            request.output.top_p = Some(0.9);
+            request.reasoning.enabled = true;
+            request.reasoning.level = Some("xhigh".into());
+
+            let body = AnthropicEngine::map_request(&request);
+
+            assert_eq!(body["tool_choice"]["type"], "auto", "{model}");
+            assert!(body.get("temperature").is_none(), "{model}");
+            assert!(body.get("top_p").is_none(), "{model}");
+            assert_eq!(body["output_config"]["effort"], "xhigh", "{model}");
+        }
+    }
+}
+
+#[test]
 fn omits_effort_for_haiku_models() {
     let mut request = request();
     request.model.model = "claude-haiku-4-5-20251001".to_string();

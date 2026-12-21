@@ -55,6 +55,8 @@ The built-in catalog includes Claude Code harness aliases and full Claude model 
 claude-code/sonnet
 claude-code/opus
 claude-code/haiku
+claude-code/claude-opus-5-6
+claude-code/claude-sonnet-5-6
 claude-code/claude-sonnet-4-6
 claude-code/claude-opus-4-8
 ```
