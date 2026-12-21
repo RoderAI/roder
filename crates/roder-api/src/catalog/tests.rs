@@ -71,8 +71,8 @@ fn gemini_38_flash_is_offered_on_both_google_providers() {
 fn provider_model_lists_match_roder_catalog() {
     assert_eq!(models_for_provider(PROVIDER_OPENAI, false).len(), 5);
     assert_eq!(models_for_codex(false).len(), 5);
-    assert_eq!(models_for_provider(PROVIDER_ANTHROPIC, false).len(), 11);
-    assert_eq!(models_for_provider(PROVIDER_CLAUDE_CODE, false).len(), 13);
+    assert_eq!(models_for_provider(PROVIDER_ANTHROPIC, false).len(), 13);
+    assert_eq!(models_for_provider(PROVIDER_CLAUDE_CODE, false).len(), 15);
     assert_eq!(models_for_provider(PROVIDER_GEMINI, false).len(), 7);
     assert_eq!(models_for_provider(PROVIDER_VERTEX, false).len(), 6);
     assert_eq!(models_for_provider(PROVIDER_BEDROCK, false).len(), 6);
@@ -80,7 +80,7 @@ fn provider_model_lists_match_roder_catalog() {
     assert_eq!(models_for_provider(PROVIDER_SUPERGROK, false).len(), 3);
     assert_eq!(models_for_provider(PROVIDER_OPENCODE, false).len(), 7);
     assert_eq!(models_for_provider(PROVIDER_OPENCODE_GO, false).len(), 5);
-    assert_eq!(models_for_provider(PROVIDER_OPENROUTER, false).len(), 27);
+    assert_eq!(models_for_provider(PROVIDER_OPENROUTER, false).len(), 29);
     assert_eq!(models_for_provider(PROVIDER_FIREWORKS, false).len(), 1);
     assert_eq!(models_for_provider(PROVIDER_RODER_CLOUD, false).len(), 3);
     assert_eq!(models_for_provider(PROVIDER_CURSOR, false).len(), 9);
@@ -269,6 +269,29 @@ fn claude_haiku_5_5_has_a_one_million_token_window() {
     }
     let haiku_45 = lookup_provider_model(PROVIDER_ANTHROPIC, "claude-haiku-4-5-20251001").unwrap();
     assert_eq!(haiku_45.context_window, 200_000);
+}
+
+#[test]
+fn claude_5_6_models_are_offered_on_every_claude_route() {
+    for (provider, model) in [
+        (PROVIDER_ANTHROPIC, "claude-opus-5-6"),
+        (PROVIDER_ANTHROPIC, "claude-sonnet-5-6"),
+        (PROVIDER_CLAUDE_CODE, "claude-opus-5-6"),
+        (PROVIDER_CLAUDE_CODE, "claude-sonnet-5-6"),
+        (PROVIDER_OPENROUTER, "anthropic/claude-opus-5.6"),
+        (PROVIDER_OPENROUTER, "anthropic/claude-sonnet-5.6"),
+    ] {
+        let entry = lookup_provider_model(provider, model).unwrap();
+        assert_eq!(entry.context_window, 1_000_000, "{provider}/{model}");
+        assert_eq!(
+            entry.auto_compact_token_limit, 900_000,
+            "{provider}/{model}"
+        );
+        assert_eq!(
+            entry.default_reasoning, REASONING_MEDIUM,
+            "{provider}/{model}"
+        );
+    }
 }
 
 #[test]

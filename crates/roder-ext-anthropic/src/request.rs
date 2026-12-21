@@ -254,12 +254,15 @@ fn anthropic_tool_choice(choice: &ToolChoice, model: &str) -> Value {
 
 /**
  * Whether a Claude model accepts forced tool choice (`{"type": "any"}` and
- * `{"type": "tool", ...}`). Fable 5.1 rejects both with
+ * `{"type": "tool", ...}`). Fable, Opus, and Sonnet point releases after 5.0
+ * (5.1, 5.2, 5.5, 5.6) reject both with
  * `tool_choice: type "tool" and "any" are not supported for this model.`;
- * every earlier Claude model in the catalog still accepts them.
+ * earlier Claude models in the catalog still accept them.
  */
 fn anthropic_model_supports_forced_tool_choice(model: &str) -> bool {
-    !model.starts_with("claude-fable-5-") && !model.starts_with("claude-opus-5-5")
+    !(model.starts_with("claude-fable-5-")
+        || model.starts_with("claude-opus-5-")
+        || model.starts_with("claude-sonnet-5-"))
 }
 
 /// Anthropic rejects tool names outside ^[a-zA-Z0-9_-]{1,128}$, but roder tool
@@ -316,7 +319,7 @@ fn anthropic_provider_native_tool_search(request: &AgentInferenceRequest) -> boo
  */
 pub fn anthropic_model_supports_tool_search(model: &str) -> bool {
     model.starts_with("claude-sonnet-5")
-        || model.starts_with("claude-opus-5-5")
+        || model.starts_with("claude-opus-5")
         || model.starts_with("claude-sonnet-4-6")
         || model.starts_with("claude-opus-4-8")
         || model.starts_with("claude-fable")
@@ -324,11 +327,11 @@ pub fn anthropic_model_supports_tool_search(model: &str) -> bool {
         || model.starts_with("claude-5")
 }
 
-// Fable 5 and Opus 4.7/4.8 reject sampling parameters (`temperature`,
+// The Claude 5 family and Opus 4.7/4.8 reject sampling parameters (`temperature`,
 // `top_p`, `top_k`) with a 400 — they must be omitted from the request body.
 fn anthropic_model_accepts_sampling_params(model: &str) -> bool {
     !(model.starts_with("claude-fable")
-        || model.starts_with("claude-opus-5-5")
+        || model.starts_with("claude-opus-5")
         || model.starts_with("claude-sonnet-5")
         || model.starts_with("claude-opus-4-7")
         || model.starts_with("claude-opus-4-8"))

@@ -24,7 +24,7 @@ OpenRouter lists several hundred routes. Roder ships a curated, tool-capable sub
 | `moonshotai/kimi-k2.7-code` | 262,144 | 235,929 |
 | `moonshotai/kimi-k2.6` | 262,144 | 235,929 |
 | `x-ai/grok-4.7`, `x-ai/grok-4.6` | 500,000 | 450,000 |
-| `anthropic/claude-opus-5.5`, `-sonnet-5.5`, `-haiku-5.5`, `-fable-5.1`, `-opus-5` | 1,000,000 | 900,000 |
+| `anthropic/claude-opus-5.6`, `-sonnet-5.6`, `-opus-5.5`, `-sonnet-5.5`, `-haiku-5.5`, `-fable-5.1`, `-opus-5` | 1,000,000 | 900,000 |
 | `openai/gpt-6.1-terra` | 1,000,000 | 900,000 |
 | `openai/gpt-6.1-sol`, `gpt-6-luna`, `gpt-6.3-astra` | 1,050,000 | 945,000 |
 | `google/gemini-3.8-flash`, `gemini-3.7-flash` | 1,048,576 | 943,718 |
