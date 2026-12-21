@@ -16,6 +16,8 @@ use tokio::sync::mpsc;
 
 use super::{ClaudeCodeConfig, ClaudeCodeEngine, ClaudeCodeRunner};
 
+mod thinking;
+
 #[derive(Default)]
 pub(super) struct FakeRunner {
     pub(super) events: Vec<StreamEvent>,

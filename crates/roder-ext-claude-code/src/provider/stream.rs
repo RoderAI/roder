@@ -22,6 +22,7 @@ pub(super) fn map_stream_events(
     Box::pin(try_stream! {
         let mut saw_partial_text = false;
         let mut accumulated_text = String::new();
+        let mut pending_thinking = String::new();
         // Tracks how far into `accumulated_text` the trailing full-message echo
         // has been re-matched. Under `include_partial_messages`, the SDK streams
         // incremental `content_block_delta` chunks and then re-emits the full
@@ -83,7 +84,18 @@ pub(super) fn map_stream_events(
                     segment_text.push_str(&text);
                     yield InferenceEvent::MessageDelta(MessageDelta { text, phase: None });
                 }
-                StreamEvent::ThinkingChunk { thinking, .. } => {
+                StreamEvent::ThinkingChunk { thinking, signature } => {
+                    if completed {
+                        continue;
+                    }
+                    // Only the SDK's final blocks carry signatures. Match them in
+                    // order, preserving repeated live deltas and final-only blocks.
+                    if signature.is_none() {
+                        pending_thinking.push_str(&thinking);
+                    } else if pending_thinking.starts_with(&thinking) {
+                        pending_thinking.drain(..thinking.len());
+                        continue;
+                    }
                     yield InferenceEvent::ReasoningDelta(ReasoningDelta { text: thinking });
                 }
                 StreamEvent::ToolUseStart { id, name, input } => {
@@ -173,6 +185,7 @@ pub(super) fn map_stream_events(
                     }));
                 }
                 StreamEvent::Complete(response) => {
+                    pending_thinking.clear();
                     // One assistant message (or a usage-bearing message delta)
                     // finished. A turn with tool calls produces several of
                     // these — the turn only ends at TurnComplete below.
