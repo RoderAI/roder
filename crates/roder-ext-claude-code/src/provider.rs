@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use crate::options::build_options;
 
 mod continuity;
+mod reconnect;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -234,15 +235,16 @@ impl InferenceEngine for ClaudeCodeEngine {
             cwd,
             plan.resume_session_id.as_deref(),
         )?;
-        let ClaudeCodeStream { events, cleanup } = self
-            .runner
-            .stream_with_cleanup(options, plan.content)
-            .await?;
-        if let (Some(cleanup), Some(executor)) = (cleanup, ctx.tool_executor.as_ref()) {
-            executor.register_provider_cleanup(cleanup);
-        }
+        let mut reconnect = reconnect::Reconnect::new(
+            self.runner.clone(),
+            options,
+            ctx.tool_executor,
+            self.config.session_reuse_enabled(),
+        );
+        let events = reconnect.start(plan.content).await?;
         Ok(Box::pin(map_stream_events(
             events,
+            reconnect,
             Arc::clone(&self.continuity),
             plan.synced,
         )))

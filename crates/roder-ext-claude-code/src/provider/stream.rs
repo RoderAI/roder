@@ -13,15 +13,18 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::continuity::{SessionContinuity, clear_session, commit_session};
+use super::reconnect::{Reconnect, network_failure};
 
 pub(super) fn map_stream_events(
     mut events: mpsc::UnboundedReceiver<StreamEvent>,
+    mut reconnect: Reconnect,
     continuity: Arc<Mutex<SessionContinuity>>,
     synced: Vec<u64>,
 ) -> InferenceEventStream {
     Box::pin(try_stream! {
         let mut saw_partial_text = false;
         let mut accumulated_text = String::new();
+        let mut pending_thinking = String::new();
         // Tracks how far into `accumulated_text` the trailing full-message echo
         // has been re-matched. Under `include_partial_messages`, the SDK streams
         // incremental `content_block_delta` chunks and then re-emits the full
@@ -47,6 +50,7 @@ pub(super) fn map_stream_events(
         // prompt plus output is what occupies the context window.
         let mut last_request = LastRequestUsage::default();
         let mut last_session_id: Option<String> = None;
+        let mut resume_id = None;
         let mut last_stop_reason: Option<String> = None;
         // Tool-use ids for `mcp__roder__*` tools. Those tools are executed
         // in-process by the SDK MCP handler, which routes through Roder's
@@ -67,6 +71,9 @@ pub(super) fn map_stream_events(
         while let Some(event) = events.recv().await {
             match event {
                 StreamEvent::ContentChunk(text) => {
+                    if text.starts_with("API Error:") && network_failure(&text) {
+                        continue;
+                    }
                     if completed {
                         continue;
                     }
@@ -83,7 +90,18 @@ pub(super) fn map_stream_events(
                     segment_text.push_str(&text);
                     yield InferenceEvent::MessageDelta(MessageDelta { text, phase: None });
                 }
-                StreamEvent::ThinkingChunk { thinking, .. } => {
+                StreamEvent::ThinkingChunk { thinking, signature } => {
+                    if completed {
+                        continue;
+                    }
+                    // Only the SDK's final blocks carry signatures. Match them in
+                    // order, preserving repeated live deltas and final-only blocks.
+                    if signature.is_none() {
+                        pending_thinking.push_str(&thinking);
+                    } else if pending_thinking.starts_with(&thinking) {
+                        pending_thinking.drain(..thinking.len());
+                        continue;
+                    }
                     yield InferenceEvent::ReasoningDelta(ReasoningDelta { text: thinking });
                 }
                 StreamEvent::ToolUseStart { id, name, input } => {
@@ -173,6 +191,13 @@ pub(super) fn map_stream_events(
                     }));
                 }
                 StreamEvent::Complete(response) => {
+                    pending_thinking.clear();
+                    if !response.session_id.trim().is_empty() {
+                        resume_id = Some(response.session_id.clone());
+                    }
+                    if response.content.starts_with("API Error:") && network_failure(&response.content) {
+                        continue;
+                    }
                     // One assistant message (or a usage-bearing message delta)
                     // finished. A turn with tool calls produces several of
                     // these — the turn only ends at TurnComplete below.
@@ -245,10 +270,33 @@ pub(super) fn map_stream_events(
                     }));
                 }
                 StreamEvent::Error(message) => {
+                    if completed {
+                        continue;
+                    }
+                    if !conversation_reset
+                        && let Some(session) = resume_id.as_deref()
+                        && let Some(delay) = reconnect.retry_delay(&message)
+                    {
+                        events.close();
+                        clear_session(&continuity);
+                        yield InferenceEvent::ProviderMetadata(json!({
+                            "provider": PROVIDER_CLAUDE_CODE,
+                            "reconnectingInSeconds": delay.as_secs(),
+                        }));
+                        events = reconnect.resume(session, delay).await?;
+                        accumulated_text.clear();
+                        pending_thinking.clear();
+                        echo_match_pos = 0;
+                        saw_partial_text = false;
+                        last_session_id = None;
+                        last_stop_reason = None;
+                        continue;
+                    }
                     // The turn failed (possibly a stale/invalid resume). Drop the
                     // session so the next attempt replays the full transcript.
                     clear_session(&continuity);
                     yield InferenceEvent::Failed(InferenceFailure { message: redact_error(&message) });
+                    return;
                 }
             }
         }
