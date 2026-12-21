@@ -1,3 +1,10 @@
+## 0.7.47 (2026-12-21)
+
+### Fixes
+
+- Automatically continue interrupted Claude Code sessions after temporary network failures without resending the original task.
+- Show streamed Claude Code reasoning only once when the final message repeats it.
+
 ## 0.7.46 (2026-12-20)
 
 ### Fixes
