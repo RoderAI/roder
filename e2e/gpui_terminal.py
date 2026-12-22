@@ -48,6 +48,7 @@ def run(binary, root):
         key(window, "Return")
         wait_label(window, 'AXTextField "Message"')
         act(window, "New terminal", "click")
+        wait_label(window, "Pane · Build notes")
         first = probe(1)
         key(window, "super+r")
         wait_label(window, 'AXTextField "Terminal name"')

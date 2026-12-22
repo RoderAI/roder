@@ -107,13 +107,24 @@ impl Terminal {
 }
 
 impl Workspace {
+    /// Open a shell in a new pane, keeping the focused one on screen. Without a
+    /// direction it goes below a chat, or beside another terminal so repeated
+    /// shells do not become thin strips.
     pub(super) fn new_terminal(
         &mut self,
         split: Option<panes::Split>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_terminal(Program::Shell, split, w, cx);
+        let split = split.unwrap_or_else(|| {
+            let active = self.tabs.iter().find(|t| t.id == self.active);
+            if active.is_some_and(Tab::is_terminal) {
+                panes::Split::Right
+            } else {
+                panes::Split::Down
+            }
+        });
+        self.open_terminal(Program::Shell, Some(split), w, cx);
     }
 
     pub(crate) fn claude_login(&mut self, tab: usize, w: &mut Window, cx: &mut Context<Self>) {
