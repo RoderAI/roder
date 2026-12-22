@@ -61,10 +61,11 @@ mkdir -p "$out"
 "$strip" -o "$out/roder" "target/$target/release/roder"
 
 if $remote; then
-  cargo run -p roder-configure -- profile show remote-app-server > dist/remote-app-server-profile.toml
-  cargo run -p roder-configure -- generate --profile dist/remote-app-server-profile.toml --out dist/remote-roder
-  (cd dist/remote-roder && cargo build --release --target "$target")
-  "$strip" -o "$out/remote-roder" "dist/remote-roder/target/$target/release/remote-roder"
+  "$cargo" run -p roder-configure -- profile show remote-app-server > dist/remote-app-server-profile.toml
+  "$cargo" run -p roder-configure -- generate --profile dist/remote-app-server-profile.toml --out dist/remote-roder
+  # Share the target directory so the build cache covers this binary too.
+  (cd dist/remote-roder && "$cargo" build --release --target "$target" --target-dir ../../target)
+  "$strip" -o "$out/remote-roder" "target/$target/release/remote-roder"
 fi
 
 # Only the build machine's own architecture can start here. The workflows check

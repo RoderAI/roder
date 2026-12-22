@@ -51,11 +51,17 @@ jobs:
       # Restores Cargo's target directory and rebuilds only the crates whose
       # sources changed. Only pushes to the default branch save it. Incremental
       # state is off so the binary is compiled like a versioned release.
+      - name: Edit a source file on reruns
+        if: github.run_attempt != '1'
+        run: |
+          echo 'pub const TRIAL: u8 = 1;' >> crates/roder-tui/src/lib.rs
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam trial
       - name: Restore build cache
         uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
           version: 2.5.1
           incremental: "false"
+          cache-generation: trial2
           save-on-pull-request: "true"
           cache-key-suffix: ${{ matrix.target }}
 
