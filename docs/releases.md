@@ -261,14 +261,15 @@ helper for cutting a local source release; it is not part of the automated flow.
 ## Linux binary compatibility
 
 Linux x86_64 and aarch64 archives are built in a pinned Ubuntu 22.04 container
-on Ubuntu 24.04 hosts. The supported runtime baseline is GLIBC 2.35 starting
+on x64 hosts. The supported runtime baseline is GLIBC 2.35 starting
 with CLI 0.3.6. Both versioned and rolling builds run
-`scripts/verify-linux-release.py` before packaging: it rejects newer GLIBC
+`scripts/verify-linux-release.py` before publishing: it rejects newer GLIBC
 requirements and checks ACP startup plus disabled/enabled Cua tool registration.
 The 0.3.5 Linux archives require newer GLIBC symbols (up to 2.39); use 0.3.6 for the Ubuntu 22.04
 Blaxel desktop. macOS 0.3.5 remains valid.
 
-The build container's multi-architecture digest is pinned in both workflows;
+The container's multi-architecture digest is pinned in
+`scripts/build-linux-release.sh` and in both workflows' arm64 verification jobs;
 update them together. It preserves the older userspace while avoiding the
 [retirement of GitHub's Ubuntu 22.04 hosts](https://github.com/actions/runner-images/issues/14254).
 
@@ -351,9 +352,9 @@ never start. Mac runners only build, sign and package; tests run on Linux.
   cache to it: tampered cache content could end up in a signed binary.
 - `publish-latest-roder.yml` runs on every push to `master` and caches with
   [Mr. Boxington](https://mr-boxington.jdx.dev/github-action). It rebuilds only
-  the crates whose sources changed and those that depend on them. The cache lives
-  in GitHub's Actions cache, which only `master` runs can write for `master`.
-  Change `cache-generation` in the workflow to start over.
+  the crates whose sources changed and those that depend on them. Mac builds
+  use GitHub's Actions cache and Linux builds use BoxDuty's regional one. Only
+  pushes to `master` save it. Change `cache-generation` in the workflow to start over.
 
 Namespace cache volumes were tried and dropped. Each one lives on a single host,
 so with a few builds a day most jobs started empty, and the branch protection is
