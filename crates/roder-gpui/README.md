@@ -46,6 +46,18 @@ the window detaches the client. Reopen from the same directory to restore the
 project order, selected threads, drafts and sidebar visibility. When opened
 from Finder, the packaged app uses the last launch directory.
 
+## Run something on a schedule
+
+Ask in a thread: "do this every 2 hours" or "check CI every weekday at 9". Roder
+saves the schedule with that thread and moves it to **Automations** in the sidebar,
+marked with a clock. Hover over it to see the schedule. Each run continues the same
+conversation, waiting if the thread is busy. Ask in the thread to change it, or
+right-click it for **Pause automation** and **Remove automation**.
+
+Runs continue with the window closed. After a restart of your computer, open the
+project in Flash to continue them. This works in Roder threads, not in threads on
+the Codex, Claude Code, Pi or Antigravity backends.
+
 ## Connect Chrome
 
 In a local chat, click **Set up Chrome** on a disconnected browser card or

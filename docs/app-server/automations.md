@@ -6,6 +6,37 @@ definitions and run history when the read API is enabled, but only an app-server
 instance with scheduler enablement owns ticking, missed-run recovery, leases,
 and background run submission.
 
+## Thread automations
+
+An automation with a `threadId` wakes that existing thread instead of creating a
+thread for each run. In Roder Flash, ask for one in any local or SSH Roder thread,
+for example "do this every 2 hours" or "check CI every weekday at 9". The agent
+registers it with the `automation_update` tool:
+
+| Argument | Meaning |
+| --- | --- |
+| `mode` | `create`, `update`, `list` or `delete`. A thread only sees its own automations. |
+| `id` | Required for `update` and `delete`. |
+| `name`, `prompt` | Label and instructions for each run. Required for `create`. |
+| `intervalSeconds` | 60 seconds to 366 days, counted from creation. |
+| `cron`, `timezone` | Five-field cron for clock times. The timezone defaults to the machine's. |
+| `paused` | Pause or resume. |
+
+The project's Flash daemon starts the runs, whether or not a window is open. This
+does not need `enabled = true`, and the standalone scheduler below ignores these
+automations. If a run comes due while the thread is busy, it waits. Several missed
+runs become one. The daemon must be running: after a reboot, schedules continue
+once the project is opened in Flash.
+
+`automations/list` includes thread automations. `automations/update` can pause or
+edit them, and `automations/delete` removes them. `automations/runNow` returns
+`-32602`, and runs are recorded in the thread, not in `automations/runs`.
+Archiving or deleting the thread deletes its automations. Moving it to another
+project moves them too.
+
+The tool is not available in the terminal client or in threads that run on the
+Codex, Claude Code, Pi or Antigravity backends.
+
 ## Enablement
 
 Scheduling is disabled by default. Enable it for the app-server instance that

@@ -11,7 +11,9 @@ These are **process-local subscriptions**. They run while the owning harness is
 alive, including the local TUI harness; they stop at process exit and do not resume
 after restart. For durable cron/interval schedules and missed-run recovery across
 processes, use [automations](automations.md) with an enabled scheduler. Automations
-create independent run threads; thread events continue the existing conversation.
+create independent run threads unless they have a `threadId`. In Flash, agents use
+[`automation_update`](automations.md#thread-automations) for recurring work in the
+existing conversation.
 
 ## Agent tools
 

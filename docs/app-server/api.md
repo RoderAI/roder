@@ -313,7 +313,7 @@ Tools, commands, files, agents, and tasks:
 | `automations/list` | List automation definitions. |
 | `automations/create` | Register a scheduled Roder run. |
 | `automations/update` | Patch an automation definition. |
-| `automations/delete` | Disable an automation while preserving run history. |
+| `automations/delete` | Disable an automation while preserving run history. Thread automations are removed. |
 | `automations/runNow` | Queue an immediate automation run. |
 | `automations/runs` | Read automation run history. |
 | `automations/cancelRun` | Cancel a queued or running automation run. |

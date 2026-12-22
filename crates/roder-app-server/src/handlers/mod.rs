@@ -4,7 +4,7 @@ use crate::router::RpcRouter;
 
 mod auth;
 mod automations;
-mod commands;
+pub(crate) mod commands;
 mod extensions;
 mod media_memory;
 mod plan_review;

@@ -2,8 +2,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use roder_api::automations::{
-    AutomationDefinition, AutomationId, AutomationLeaseRecord, AutomationRunId, AutomationRunState,
-    AutomationRunSummary,
+    AutomationDefinition, AutomationId, AutomationLeaseRecord, AutomationProject, AutomationRunId,
+    AutomationRunState, AutomationRunSummary,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use time::OffsetDateTime;
@@ -18,6 +18,8 @@ pub struct AutomationStore {
 impl AutomationStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path)?;
+        // Every project's daemon shares this file.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrations::migrate(&conn)?;
         Ok(Self { conn })
     }
@@ -78,6 +80,39 @@ impl AutomationStore {
                 })
             })
             .transpose()
+    }
+
+    pub fn delete_automation(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM automations WHERE id = ?1", params![id])?
+            > 0)
+    }
+
+    /// Automations that wake `thread_id`, including paused ones.
+    pub fn thread_automations(&self, thread_id: &str) -> Result<Vec<StoredAutomation>> {
+        let mut automations = self.list_automations()?;
+        automations.retain(|stored| stored.definition.thread_id.as_deref() == Some(thread_id));
+        Ok(automations)
+    }
+
+    pub fn delete_thread_automations(&self, thread_id: &str) -> Result<()> {
+        for stored in self.thread_automations(thread_id)? {
+            self.delete_automation(&stored.definition.id)?;
+        }
+        Ok(())
+    }
+
+    /// The daemon of the new project takes over the schedule.
+    pub fn move_thread_automations(&self, thread_id: &str, cwd: &str) -> Result<()> {
+        for mut stored in self.thread_automations(thread_id)? {
+            stored.definition.project = AutomationProject {
+                cwd: cwd.into(),
+                display_name: None,
+            };
+            self.upsert_automation(&stored.definition, stored.last_checked_at)?;
+        }
+        Ok(())
     }
 
     pub fn list_automations(&self) -> Result<Vec<StoredAutomation>> {

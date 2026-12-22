@@ -8,7 +8,7 @@ fn input(n: u64) -> Value {
            {"type": "image", "imageUrl": format!("file:///image-{n}.png")}])
 }
 
-fn server(dir: Option<&Path>) -> Result<Arc<AppServer>> {
+pub(in crate::desktop_daemon) fn server(dir: Option<&Path>) -> Result<Arc<AppServer>> {
     server_with(dir, Arc::new(FakeInferenceEngine))
 }
 

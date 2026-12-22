@@ -14,7 +14,7 @@ use tokio::sync::{Mutex, Notify};
 mod store;
 use store::Store;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 // Neither turn/start nor turn/steer accepts an idempotency key. Persist this
 // before handing a prompt over. If the daemon dies before recording the reply,
@@ -101,6 +101,30 @@ impl Queue {
         self.state.lock().await.store.is_empty().unwrap_or(false)
     }
 
+    /// Whether a prompt can still be sent. Failed ones wait for the user.
+    pub(super) async fn has_ready(&self, thread: &str) -> Result<bool> {
+        let threads = self.state.lock().await.store.ready_threads()?;
+        Ok(threads.iter().any(|id| id == thread))
+    }
+
+    /// Start a turn the daemon owns. Windows wait on the same lock to read the
+    /// receipt, so they show the prompt before its reply.
+    pub(super) async fn start(&self, thread: &str, prompt: String, context: String) -> Result<()> {
+        let mut state = self.state.lock().await;
+        let params = json!({"threadId":thread,"prompt":prompt,"developerContext":context});
+        let receipt = self.rpc("turn/start", params).await?;
+        if let Some(turn) = receipt["turnId"].as_str() {
+            let entry = store::Entry {
+                id: 0,
+                display: prompt,
+                input: Value::Null,
+                error: None,
+            };
+            state.record_delivery(thread, turn, entry);
+        }
+        Ok(())
+    }
+
     pub fn open(server: Arc<AppServer>, path: &Path) -> Result<Self> {
         Ok(Self {
             state: Mutex::new(State {
@@ -154,7 +178,7 @@ impl Queue {
         }
     }
 
-    async fn rpc(&self, method: &str, params: Value) -> Result<Value> {
+    pub(super) async fn rpc(&self, method: &str, params: Value) -> Result<Value> {
         let res = self
             .server
             .handle_request(JsonRpcRequest {

@@ -170,6 +170,16 @@ pub(crate) async fn build_runtime_with_config(
     {
         extra_extensions.0.push(mcp_ext);
     }
+    if let Some(store_path) = &options.thread_automations
+        && let Some(project) = &workspace
+    {
+        extra_extensions
+            .0
+            .push(Arc::new(roder_automations::thread::ThreadAutomations {
+                store_path: store_path.clone(),
+                project: project.clone(),
+            }));
+    }
     let inference_providers =
         distribution_inference_providers().unwrap_or_else(|| stock_inference_providers(&keys));
     let custom_chat_providers = custom_inference_provider_configs

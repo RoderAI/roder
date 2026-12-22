@@ -299,6 +299,7 @@ mod tests {
                 cwd: project.display().to_string(),
                 display_name: None,
             },
+            thread_id: None,
             schedule: AutomationSchedule::Interval { seconds: 60 },
             prompt: "say hello".to_string(),
             enabled: true,

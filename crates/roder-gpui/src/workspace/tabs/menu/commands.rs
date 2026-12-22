@@ -14,6 +14,8 @@ pub(super) enum Command {
     Tag(Option<WorkLabel>),
     Fork,
     SplitPane(Split),
+    PauseAutomation,
+    DeleteAutomation,
     Copy,
     Archive,
     Delete,
@@ -51,6 +53,8 @@ impl Command {
                 Rename,
                 Bookmark,
                 Work,
+                PauseAutomation,
+                DeleteAutomation,
                 SplitPane(Split::Right),
                 SplitPane(Split::Down),
                 Fork,
@@ -120,6 +124,16 @@ impl Command {
             Fork => ("Fork", Some(Icon::Fork), ""),
             SplitPane(Split::Right) => ("Split Right", Some(Icon::SplitRight), ""),
             SplitPane(Split::Down) => ("Split Down", Some(Icon::SplitDown), ""),
+            PauseAutomation => (
+                if open.automations_paused(project) {
+                    "Resume automation"
+                } else {
+                    "Pause automation"
+                },
+                Some(Icon::Clock),
+                "",
+            ),
+            DeleteAutomation => ("Remove automation", Some(Icon::Close), ""),
             Copy => ("Copy", Some(Icon::Copy), ""),
             Archive => ("Archive", Some(Icon::Archive), "A"),
             Delete => ("Delete", Some(Icon::Trash), ""),
@@ -159,6 +173,19 @@ impl Command {
 }
 
 impl Open {
+    fn automations<'a>(&self, project: &'a Project) -> &'a [roder_tui::NativeAutomation] {
+        let key = self.thread.as_ref().map(|thread| thread.key.pair());
+        project
+            .history
+            .iter()
+            .find(|t| Some((t.backend.as_str(), t.id.as_str())) == key)
+            .map_or(&[], |t| &t.automations)
+    }
+
+    pub(super) fn automations_paused(&self, project: &Project) -> bool {
+        self.automations(project).iter().all(|a| a.paused)
+    }
+
     pub(super) fn actions(&self, project: &Project, count: usize) -> Vec<Command> {
         let Some(thread) = &self.thread else {
             return Command::available(count, false).to_vec();
@@ -182,6 +209,7 @@ impl Open {
                 .copied()
                 .filter(|item| match item {
                     Delete => backend == "roder",
+                    PauseAutomation | DeleteAutomation => !self.automations(project).is_empty(),
                     // Pi and Antigravity only stop the session on archive.
                     Archive => matches!(backend, "roder" | "codex" | "claude-code"),
                     Rename | Fork => matches!(backend, "roder" | "pi"),

@@ -7561,6 +7561,7 @@ dependencies = [
  "roder-api",
  "roder-api-transcript",
  "roder-app-server",
+ "roder-automations",
  "roder-codex-auth",
  "roder-commands",
  "roder-config",
@@ -7743,16 +7744,20 @@ name = "roder-automations"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "chrono",
  "chrono-tz",
  "croner",
+ "iana-time-zone",
  "roder-api",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
  "time",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

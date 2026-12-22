@@ -98,6 +98,7 @@ impl AppServer {
             id: uuid::Uuid::new_v4().to_string(),
             name: params.name,
             project: params.project,
+            thread_id: None,
             schedule: params.schedule,
             prompt: params.prompt,
             enabled: params.enabled,
@@ -190,6 +191,17 @@ impl AppServer {
             })
             .unwrap());
         };
+        if stored.definition.thread_id.is_some() {
+            // The thread holds the history, so there are no run records to keep.
+            store
+                .delete_automation(&params.automation_id)
+                .map_err(internal_error)?;
+            return Ok(serde_json::to_value(AutomationsDeleteResult {
+                automation_id: params.automation_id,
+                deleted: true,
+            })
+            .unwrap());
+        }
         stored.definition.enabled = false;
         stored.definition.updated_at = time::OffsetDateTime::now_utc();
         store
@@ -213,6 +225,11 @@ impl AppServer {
             .map_err(internal_error)?
             .ok_or_else(|| unknown_automation(&params.automation_id))?
             .definition;
+        if definition.thread_id.is_some() {
+            return Err(crate::server::invalid_params_error(anyhow::anyhow!(
+                "this automation runs in its thread; start a turn there instead"
+            )));
+        }
         if let Some(prompt) = params.prompt_override {
             definition.prompt = prompt;
         }
@@ -268,6 +285,22 @@ impl AppServer {
         &self,
     ) -> Result<serde_json::Value, JsonRpcError> {
         Ok(serde_json::to_value(self.automation_status()).unwrap())
+    }
+
+    /// Keep thread automations with their thread. `project` is its new folder
+    /// after a move, or `None` once the thread is archived or deleted.
+    pub(crate) fn sync_thread_automations(&self, thread_id: &str, project: Option<&str>) {
+        // Do not create a store just because a thread was archived.
+        if !self.features.automations.store_path.is_file() {
+            return;
+        }
+        let result = self.automation_store().and_then(|store| match project {
+            Some(cwd) => store.move_thread_automations(thread_id, cwd),
+            None => store.delete_thread_automations(thread_id),
+        });
+        if let Err(error) = result {
+            eprintln!("Could not update automations for thread {thread_id}: {error}");
+        }
     }
 
     fn automation_store(&self) -> anyhow::Result<AutomationStore> {

@@ -35,6 +35,7 @@ impl AppServer {
             .map_err(internal_error)?;
         if archived {
             self.forget_thread(&thread_id).await;
+            self.sync_thread_automations(&thread_id, None);
         }
         Ok(serde_json::to_value(ThreadArchiveResult {
             thread_id,
@@ -54,6 +55,7 @@ impl AppServer {
             .map_err(internal_error)?;
         if deleted {
             self.forget_thread(&thread_id).await;
+            self.sync_thread_automations(&thread_id, None);
         }
         Ok(serde_json::to_value(ThreadDeleteResult { thread_id, deleted }).unwrap())
     }
@@ -133,6 +135,7 @@ impl AppServer {
             thread.workspace_id = Some(workspace_id);
             thread.root_id = Some(root_id);
         }
+        self.sync_thread_automations(&thread_id, Some(&cwd));
         Ok(serde_json::to_value(ThreadMoveResult { thread_id, cwd }).unwrap())
     }
 }

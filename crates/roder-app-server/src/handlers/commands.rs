@@ -276,7 +276,7 @@ fn workflow_registry_directories(
     directories
 }
 
-fn expand_tilde(path: &std::path::Path) -> std::path::PathBuf {
+pub(crate) fn expand_tilde(path: &std::path::Path) -> std::path::PathBuf {
     let text = path.to_string_lossy();
     if text == "~" {
         std::env::var_os("HOME")

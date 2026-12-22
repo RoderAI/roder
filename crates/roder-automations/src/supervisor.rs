@@ -127,6 +127,10 @@ pub fn run_due_tick(
     let mut result = AutomationTickResult::default();
     let _ = store.recover_expired_leases(now)?;
     for stored in store.list_automations()? {
+        // The daemon that owns the thread wakes it. See `thread::due`.
+        if stored.definition.thread_id.is_some() {
+            continue;
+        }
         result.automations_checked += 1;
         let last_checked_at = stored
             .last_checked_at
@@ -172,6 +176,7 @@ mod tests {
                 cwd: "/tmp/project".to_string(),
                 display_name: None,
             },
+            thread_id: None,
             schedule: AutomationSchedule::Interval { seconds: 60 },
             prompt: "summarize status".to_string(),
             enabled: true,

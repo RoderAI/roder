@@ -320,7 +320,7 @@ fn automations_config_defaults_keep_scheduler_disabled() {
     assert_eq!(config.server_role, "desktop");
     assert_eq!(
         config.store_path,
-        PathBuf::from("~/.roder/automations.sqlite3")
+        crate::config_dir().join("automations.sqlite3")
     );
     assert_eq!(config.tick_seconds, 30);
     assert_eq!(config.lease_seconds, 900);

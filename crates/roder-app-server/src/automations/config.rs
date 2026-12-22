@@ -24,9 +24,8 @@ pub struct AppServerFeatureConfig {
 
 impl AppServerFeatureConfig {
     pub fn from_config(config: Option<&roder_config::AppServerConfig>) -> Self {
-        let Some(config) = config else {
-            return Self::default();
-        };
+        // Without an [app_server] section, use the same defaults as an empty one.
+        let config = config.cloned().unwrap_or_default();
         Self {
             workspace_registry_path: None,
             lifecycle: roder_config::ResolvedLifecycleConfig::default(),
@@ -34,7 +33,7 @@ impl AppServerFeatureConfig {
                 enabled: config.automations.enabled,
                 server_id: config.automations.server_id.clone(),
                 server_role: config.automations.server_role.clone(),
-                store_path: config.automations.store_path.clone(),
+                store_path: crate::handlers::commands::expand_tilde(&config.automations.store_path),
                 tick_seconds: config.automations.tick_seconds,
                 lease_seconds: config.automations.lease_seconds,
                 max_due_per_tick: config.automations.max_due_per_tick,
@@ -210,6 +209,22 @@ mod tests {
         assert_eq!(config.automations.server_id, "desktop-main");
         assert_eq!(config.automations.server_role, "desktop");
         assert!(config.automations.read_api_when_disabled);
+    }
+
+    #[test]
+    fn automation_store_is_usable_without_an_app_server_section() {
+        let implicit = AppServerFeatureConfig::from_config(None);
+        assert_eq!(
+            implicit.automations.store_path,
+            roder_config::config_dir().join("automations.sqlite3")
+        );
+        assert!(!implicit.automations.enabled);
+        let mut config = roder_config::AppServerConfig::default();
+        config.automations.store_path = "~/custom.sqlite3".into();
+        let store = AppServerFeatureConfig::from_config(Some(&config))
+            .automations
+            .store_path;
+        assert!(!store.starts_with("~"), "{}", store.display());
     }
 
     #[test]

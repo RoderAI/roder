@@ -3,7 +3,8 @@ mod history;
 mod input;
 mod status;
 pub use history::{
-    NativeThread, NativeThreadAction, NativeThreadHistory, NativeThreadOutcome, NativeThreadRefresh,
+    NativeAutomation, NativeAutomationChange, NativeThread, NativeThreadAction,
+    NativeThreadHistory, NativeThreadOutcome, NativeThreadRefresh,
 };
 pub use input::{NativeInput, NativeQueueAction};
 pub(super) use status::WorkingStatus;

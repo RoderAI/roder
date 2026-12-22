@@ -1,8 +1,10 @@
 //! Project history lives outside the high-frequency transcript frame. Listing
 //! and managing saved threads never opens a picker or changes the active composer.
 mod actions;
+mod automations;
 mod project;
 pub use actions::{NativeThreadAction, NativeThreadOutcome};
+pub use automations::{NativeAutomation, NativeAutomationChange};
 
 use roder_app_client::AppNotificationReceiver;
 use std::sync::Arc;
@@ -24,6 +26,8 @@ pub struct NativeThread {
     pub updated_at: i64,
     pub working: bool,
     pub attention: Option<NativeAttention>,
+    /// Schedules that wake this thread, including paused ones.
+    pub automations: Vec<NativeAutomation>,
 }
 
 /// None until the first refresh finishes on this backend.
@@ -101,6 +105,7 @@ impl NativeSurface {
         let mut listen = backend == "roder";
         Some(tokio::spawn(async move {
             let mut coordinator = project::Host::new(&client, local, frames);
+            let mut automated = std::collections::HashSet::new();
             loop {
                 tokio::select! {
                     _ = results.closed() => break,
@@ -118,6 +123,7 @@ impl NativeSurface {
                                     refresh.request();
                                 }
                             }
+                            Ok(n) if automations::affects(&n, &automated) => refresh.request(),
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => listen = false,
                             _ => {}
                         }
@@ -142,6 +148,7 @@ impl NativeSurface {
                 let list = load(&client, project.as_deref(), backend).await;
                 if let Ok(threads) = &list {
                     coordinator.identify(threads);
+                    automated = automations::threads(threads);
                 }
                 if results
                     .send(Some(list.map_err(|err| err.to_string())))
@@ -161,9 +168,13 @@ async fn load(
 ) -> anyhow::Result<Arc<[NativeThread]>> {
     let cwd = project.ok_or_else(|| anyhow::anyhow!("No active project"))?;
     let threads = threads_list(client, Some(cwd)).await?;
+    let mut automations = automations::load(client, backend).await;
     Ok(threads
         .into_iter()
-        .map(|thread| summary(thread, backend))
+        .map(|thread| NativeThread {
+            automations: automations.remove(&thread.id).unwrap_or_default(),
+            ..summary(thread, backend)
+        })
         .collect())
 }
 
@@ -191,6 +202,7 @@ fn summary(thread: roder_protocol::Thread, backend: &str) -> NativeThread {
         updated_at: thread.updated_at,
         working: thread.status.active_turn_id.is_some(),
         attention,
+        automations: Vec::new(),
     }
 }
 
@@ -224,6 +236,7 @@ mod tests {
                 updated_at: 123,
                 working: true,
                 attention: Some(NativeAttention::Approval),
+                automations: vec![],
             }
         );
     }

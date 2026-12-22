@@ -370,7 +370,7 @@ fn default_automation_server_role() -> String {
 }
 
 fn default_automation_store_path() -> PathBuf {
-    PathBuf::from("~/.roder/automations.sqlite3")
+    crate::config_dir().join("automations.sqlite3")
 }
 
 fn default_automation_tick_seconds() -> u64 {
