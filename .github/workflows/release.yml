@@ -103,14 +103,14 @@ jobs:
       matrix:
         include:
           # The pinned GLIBC 2.35 build requires Docker and native Linux hosts.
-          - runner: ubuntu-24.04
+          - runner: nscloud-ubuntu-24.04-amd64-16x32
             target: x86_64-unknown-linux-gnu
             container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
-          - runner: ubuntu-24.04-arm
+          - runner: nscloud-ubuntu-24.04-arm64-16x32
             target: aarch64-unknown-linux-gnu
             container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
           # Cua's Swift bindings require the macOS 26 Metal SDK.
-          - runner: macos-26
+          - runner: nscloud-macos-tahoe-arm64-12x28
             target: aarch64-apple-darwin
             container: ""
             sign_mac_cli: true
@@ -147,6 +147,8 @@ jobs:
           rustup default "1.100.1"
           rustup target add "${{ matrix.target }}"
 
+      # Published releases compile from scratch: a shared compiler cache could
+      # carry tampered output into a signed binary.
       - name: Build Roder CLI
         shell: bash
         run: cargo build --release -p roder --bin roder --target "${{ matrix.target }}"

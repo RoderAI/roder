@@ -1,75 +1,77 @@
-name: Mac build trial
+name: Build trial 2
 on: pull_request
 permissions:
   contents: read
-env:
-  T: aarch64-apple-darwin
 jobs:
-  seed:
+  flash:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - {target: aarch64-apple-darwin, package: roder-gpui, binary: roder-flash}
+          - {target: x86_64-apple-darwin, package: roder, binary: roder}
     runs-on: nscloud-macos-tahoe-arm64-12x28
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1 && rustup target add "$T"
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1 && rustup target add ${{ matrix.target }}
+      - name: Build
+        run: cargo build --locked --release -p ${{ matrix.package }} --bin ${{ matrix.binary }} --target ${{ matrix.target }}
+  linux-seed:
+    runs-on: nscloud-ubuntu-24.04-amd64-16x32
+    container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
+    timeout-minutes: 30
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates curl git python3 binutils clang cmake lld pkg-config zip
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Commit a source edit
+        if: github.job == 'linux-warm'
+        run: |
+          echo 'pub const TRIAL: u8 = 1;' >> crates/roder-tui/src/lib.rs
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam trial
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
           version: 2.5.1
           incremental: "false"
           save-on-pull-request: "true"
-          cache-key-suffix: ${{ github.job }}-${{ matrix.edit }}
+          cache-key-suffix: x86_64-unknown-linux-gnu
       - name: Build
-        run: mbx build --release --locked -p roder --bin roder --target "$T"
-      - run: target/$T/release/roder --version
-  warm:
-    needs: seed
-    runs-on: nscloud-macos-tahoe-arm64-12x28
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        edit: [none, tui, api]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Commit a source edit
-        if: matrix.edit != 'none'
-        run: |
-          echo 'pub const TRIAL: u8 = 1;' >> crates/roder-${{ matrix.edit }}/src/lib.rs
-          git -c user.name=ci -c user.email=ci@example.invalid commit -qam trial
-      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1 && rustup target add "$T"
-      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
-        with:
-          version: 2.5.1
-          incremental: "false"
-          cache-key-suffix: ${{ github.job }}-${{ matrix.edit }}
-      - name: Build
-        run: mbx build --release --locked -p roder --bin roder --target "$T"
-      - run: target/$T/release/roder --version
-  linux:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: nscloud-ubuntu-24.04-amd64-16x32
-            target: x86_64-unknown-linux-gnu
-          - runner: nscloud-ubuntu-24.04-arm64-16x32
-            target: aarch64-unknown-linux-gnu
-    runs-on: ${{ matrix.runner }}
+        run: mbx build --release --locked -p roder --bin roder --target x86_64-unknown-linux-gnu
+      - run: python3 scripts/verify-linux-release.py target/x86_64-unknown-linux-gnu/release/roder x86_64-unknown-linux-gnu
+  linux-warm:
+    needs: linux-seed
+    runs-on: nscloud-ubuntu-24.04-amd64-16x32
     container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
     timeout-minutes: 30
     steps:
-      - run: apt-get update && apt-get install -y ca-certificates curl git python3 binutils clang cmake lld pkg-config
+      - run: apt-get update && apt-get install -y ca-certificates curl git python3 binutils clang cmake lld pkg-config zip
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Commit a source edit
+        if: github.job == 'linux-warm'
+        run: |
+          echo 'pub const TRIAL: u8 = 1;' >> crates/roder-tui/src/lib.rs
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam trial
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        with:
+          version: 2.5.1
+          incremental: "false"
+          save-on-pull-request: "true"
+          cache-key-suffix: x86_64-unknown-linux-gnu
       - name: Build
-        run: cargo build --release -p roder --bin roder --target "${{ matrix.target }}"
-      - run: python3 scripts/verify-linux-release.py "target/${{ matrix.target }}/release/roder" "${{ matrix.target }}"
+        run: mbx build --release --locked -p roder --bin roder --target x86_64-unknown-linux-gnu
+      - run: python3 scripts/verify-linux-release.py target/x86_64-unknown-linux-gnu/release/roder x86_64-unknown-linux-gnu
