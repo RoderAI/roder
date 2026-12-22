@@ -1,3 +1,9 @@
+## 0.3.6 (2026-12-22)
+
+### Fixes
+
+- One damaged thread no longer stops Roder from starting. Its metadata is rebuilt when its workspace and tool limits are still readable, and the damaged file is kept beside it; otherwise only that thread stays closed.
+
 ## 0.3.5 (2026-12-14)
 
 ### Fixes

@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.50"
+version = "0.7.51"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7619,7 +7619,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.14"
+version = "0.5.15"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7846,7 +7846,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.7.8"
+version = "0.7.9"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7958,7 +7958,7 @@ dependencies = [
 
 [[package]]
 name = "roder-edit-core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "libc",
@@ -8417,7 +8417,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-jsonl-thread-store"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8468,7 +8468,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-mcp"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8592,7 +8592,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-openai-responses"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -9347,7 +9347,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tools"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9369,7 +9369,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.23"
+version = "0.5.24"
 dependencies = [
  "anyhow",
  "async-trait",

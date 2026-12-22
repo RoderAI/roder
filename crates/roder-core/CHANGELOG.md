@@ -1,3 +1,13 @@
+## 0.7.9 (2026-12-22)
+
+### Features
+
+- `roder exec` now rejects unknown options, accepts `--effort`, `--service-tier` and `--verbosity`, adds piped input to a prompt given as an argument, and stops cleanly on SIGTERM or when its output is closed. `exec resume` honors `--model`, and `resume --last` stays in the current directory unless `--all` is given.
+
+### Fixes
+
+- Context estimates now count each image by its size instead of a flat 1,600 tokens, so compaction starts closer to the right time.
+
 ## 0.7.8 (2026-12-21)
 
 ### Fixes

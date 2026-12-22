@@ -1,3 +1,9 @@
+## 0.3.3 (2026-12-22)
+
+### Fixes
+
+- MCP servers that list their tools over several pages now offer all of them, and one invalid or oversized message from a local MCP server fails only the call it answers.
+
 ## 0.3.2 (2026-12-14)
 
 ### Features

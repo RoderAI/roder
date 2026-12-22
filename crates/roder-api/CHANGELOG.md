@@ -1,3 +1,9 @@
+## 0.5.15 (2026-12-22)
+
+### Features
+
+- `roder exec` now rejects unknown options, accepts `--effort`, `--service-tier` and `--verbosity`, adds piped input to a prompt given as an argument, and stops cleanly on SIGTERM or when its output is closed. `exec resume` honors `--model`, and `resume --last` stays in the current directory unless `--all` is given.
+
 ## 0.5.14 (2026-12-21)
 
 ### Features

@@ -1,3 +1,9 @@
+## 0.5.24 (2026-12-22)
+
+### Features
+
+- Ctrl shortcuts such as Ctrl+C and Ctrl+D work with Russian, Ukrainian, Greek, Hebrew, Arabic, Korean and Thai keyboard layouts active.
+
 ## 0.5.23 (2026-12-20)
 
 ### Features

@@ -1,3 +1,9 @@
+## 0.2.5 (2026-12-22)
+
+### Features
+
+- File tools refuse named pipes, devices and files over 512 MB instead of hanging or exhausting memory.
+
 ## 0.2.4 (2026-12-14)
 
 ### Fixes
