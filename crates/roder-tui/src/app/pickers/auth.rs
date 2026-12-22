@@ -98,8 +98,9 @@ where
                 .iter()
                 .find(|p| p.id == target && p.auth_type == ProviderAuthType::ApiKey)
             {
-                self.show_provider_popup = true;
-                self.open_provider_api_key_prompt(provider_choice_from_descriptor(provider));
+                self.open_api_key_prompt(ApiKeyTarget::Provider(provider_choice_from_descriptor(
+                    provider,
+                )));
             } else {
                 self.record_error(
                     "Choose a provider with /auth <provider> or switch with /model.".into(),
@@ -181,72 +182,6 @@ where
                     .select(Some(self.provider_menu_items.len() - 1));
             } else {
                 self.provider_state.select(None);
-            }
-        }
-    }
-
-    pub(in crate::app) fn open_provider_api_key_prompt(&mut self, provider: ProviderChoice) {
-        self.provider_popup_screen = ProviderPopupScreen::ApiKey;
-        self.provider_menu_filter.clear();
-        self.provider_menu_items = Vec::new();
-        let api_key_url = provider_api_key_url(&provider.provider_id);
-        self.timeline.push_system(format!(
-            "open {api_key_url} and copy an API key for {}.",
-            provider.name,
-        ));
-        self.pending_api_key_provider = Some(provider);
-        self.provider_state.select(None);
-    }
-
-    pub(in crate::app) async fn open_provider_api_key_url(&mut self) {
-        let Some(provider) = self.pending_api_key_provider.as_ref() else {
-            return;
-        };
-        let url = provider_api_key_url(&provider.provider_id);
-        match browser::open_url(url).await {
-            Ok(()) => self.push_event(format!("opened {} API keys", provider.name)),
-            Err(err) => self.record_error(format!("failed to open {url}: {err}")),
-        }
-    }
-
-    pub(in crate::app) async fn submit_provider_api_key(&mut self) {
-        let api_key = self.provider_menu_filter.trim().to_string();
-        if api_key.is_empty() {
-            self.record_error("API key is required.".to_string());
-            return;
-        }
-        let Some(provider) = self.pending_api_key_provider.clone() else {
-            self.close_or_back_provider_popup();
-            return;
-        };
-        let provider_id = provider.provider_id.clone();
-        let res = self
-            .client
-            .send_request(JsonRpcRequest {
-                jsonrpc: "2.0".to_string(),
-                id: Some(serde_json::json!("providers/configure")),
-                method: "providers/configure".to_string(),
-                params: Some(
-                    serde_json::to_value(ProviderConfigureParams {
-                        provider: provider_id.clone(),
-                        api_key,
-                    })
-                    .unwrap(),
-                ),
-            })
-            .await;
-        match decode_response::<ProviderConfigureResult>(res) {
-            Ok(_) => {
-                self.timeline
-                    .push_system(format!("configured API key for {}.", provider.name));
-                self.push_event(format!("provider configured: {provider_id}"));
-                self.provider_menu_filter.clear();
-                self.pending_api_key_provider = None;
-                self.open_provider_popup().await;
-            }
-            Err(err) => {
-                self.record_error(format!("providers/configure failed: {err}"));
-                self.show_provider_popup = false;
             }
         }
     }

@@ -11,7 +11,7 @@ mode = "live" # default is "cached", which uses cached hosted search
 
 Set `RODER_WEB_SEARCH_MODE=live`, `cached`, `external`, or `disabled` to override this from the environment.
 
-The TUI menu (`Ctrl+P`) exposes hosted web search choices under Settings: Cached hosted, Live hosted, and Disabled. External provider-router mode still requires config because those local tools are installed when the registry is built.
+The TUI menu (`Ctrl+P`) exposes hosted web search choices under Settings: Cached hosted, Live hosted, and Disabled. See [Managing providers in the TUI](#managing-providers-in-the-tui) for external providers.
 
 ## Managing Providers In The TUI
 
@@ -20,21 +20,28 @@ surfaces in one place:
 
 - **Hosted (OpenAI/Codex)**: Cached hosted, Live hosted, Disabled. Selecting one
   applies immediately and persists the hosted `mode`.
-- **External providers**: firecrawl, tavily, perplexity, parallel, synthetic.
-  Each row shows whether the provider sub-section is `enabled` and whether an API
-  key is resolvable (`key configured` / `no API key`), and marks the active
-  selection. Selecting one writes `[web_search] mode = "external"`, the chosen
-  `provider`, and enables that provider's sub-section in `~/.roder/config.toml`.
-  External-router changes take effect on the next start because the provider
-  tools are installed during extension-host registration.
+- **External providers**: the ones your build includes. The standard build has
+  Firecrawl, Tavily, Perplexity and Parallel. Synthetic needs a build with the
+  `synthetic-search` feature. Each row shows whether it has an API key, and a check
+  marks the active one. Choose a provider to set its key or switch to it.
+
+On a provider's screen, paste a key and press Enter. This saves it to
+`[web_search.<provider>] api_key` in `~/.roder/config.toml` and makes that provider
+active. Press `Ctrl+O`, or click "Get an API key", to open the page where that
+provider creates keys. `Ctrl+O` also works on a highlighted row in the list. A
+provider that already has a key offers "Use ... for web search".
+
+External provider changes take effect on the next start, because the provider tools
+are installed during extension-host registration.
 
 The same hosted modes and external providers are also exposed in the `Ctrl+P`
 menu under Settings (search for "web search"), each labelled with its
-key-configured status. When the app-server settings cannot be fetched, the menu
-and palette fall back to reading the providers directly from
-`~/.roder/config.toml`, so the list is always available.
+key-configured status. The list comes from the app-server, so it matches the build
+that runs the search.
 
 ### Synthetic auto-setup
+
+This applies to builds with the `synthetic-search` feature.
 
 Synthetic web search shares `SYNTHETIC_API_KEY` with the Synthetic Chat
 Completions provider. When you configure the `synthetic` inference provider and

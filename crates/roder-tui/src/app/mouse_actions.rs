@@ -76,7 +76,7 @@ impl<C: AppClient> TuiApp<C> {
             }
             MouseAction::CloseMenu => {
                 self.cancel_theme_preview();
-                self.pending_api_key_provider = None;
+                self.pending_api_key = None;
                 self.provider_menu_filter.clear();
                 self.show_provider_popup = false;
             }
@@ -136,7 +136,8 @@ impl<C: AppClient> TuiApp<C> {
         }
         match list {
             MenuList::Palette => self.handle_palette_key(ENTER, host).await,
-            MenuList::Provider => self.handle_provider_popup_key(ENTER).await,
+            // Not Enter: on the key screen that saves a pasted key instead of running the row.
+            MenuList::Provider => self.select_current_provider_menu_item().await,
             MenuList::UserInput => self.handle_user_input_key(ENTER).await,
             MenuList::Slash => self.run_selected_slash_command().await,
             MenuList::Mention => self.accept_mention(),

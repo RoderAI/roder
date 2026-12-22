@@ -25,21 +25,20 @@ pub(in crate::app) fn web_search_mode_label(mode: HostedWebSearchMode) -> &'stat
 }
 
 pub(in crate::app) fn web_search_provider_label(status: &WebSearchProviderStatus) -> String {
-    let mut name = status.id.clone();
+    let name = web_search_provider_name(&status.id);
+    if status.configured {
+        format!("{name} - API key configured")
+    } else {
+        format!("{name} - paste API key")
+    }
+}
+
+pub(in crate::app) fn web_search_provider_name(id: &str) -> String {
+    let mut name = id.to_string();
     if let Some(first) = name.get_mut(0..1) {
         first.make_ascii_uppercase();
     }
-    let badge = if status.configured {
-        "key configured"
-    } else {
-        "no API key"
-    };
-    let enabled = if status.enabled {
-        "enabled"
-    } else {
-        "disabled"
-    };
-    format!("{name} - {enabled}, {badge}")
+    name
 }
 
 pub(in crate::app) fn pretty_policy_mode_label(mode: PolicyMode) -> &'static str {

@@ -194,7 +194,7 @@ Core:
 | `inference/routing/metrics` | Read adaptive inference routing decisions, estimated savings, and regret counters for a turn. |
 | `inference/routing/status` | Read the latest adaptive inference routing decision status for a thread or turn. |
 | `settings/get` | Read hosted web search mode, search-index status, shell command shell, default policy mode, model context-window override, and file-backed context status. |
-| `settings/set_web_search` | Set hosted web search mode. |
+| `settings/set_web_search` | Set hosted web search mode, or choose an external provider and save its API key. |
 | `settings/set_search_index` | Enable or disable the persistent regex search index. |
 | `settings/set_shell` | Set the shell used by the `shell` tool and default `exec_command` calls. |
 | `settings/set_default_mode` | Set default policy mode. |
@@ -1078,7 +1078,7 @@ Notes:
 
 ### `settings/set_web_search`
 
-Purpose: Change hosted web-search mode.
+Purpose: Change hosted web-search mode, or choose an external provider.
 
 Request:
 
@@ -1099,8 +1099,15 @@ Response:
 Behavior:
 
 - Updates runtime state immediately.
-- Persists `disabled`, `codex`, or `live` to config when persistence is
-  enabled. `codex` is the persisted config value for cached hosted search.
+- Persists `disabled`, `cached`, or `live` to config when persistence is enabled.
+- `external_provider` (`firecrawl`, `tavily`, `perplexity`, `parallel` or
+  `synthetic`) selects that provider instead of changing the hosted mode. It
+  requires persistence and takes effect on the next start. Providers this build
+  leaves out are not listed in `providers`, and choosing one is rejected with
+  `-32602`.
+- `external_api_key` saves a key for `external_provider`, replacing any saved key.
+  Omit it to keep the current key. A blank key, or a key without a provider, is
+  rejected with `-32602`. Responses report only whether a key is `configured`.
 
 ### `settings/set_search_index`
 

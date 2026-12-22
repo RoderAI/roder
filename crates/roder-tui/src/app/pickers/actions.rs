@@ -133,7 +133,15 @@ where
                 self.set_web_search_mode(mode).await;
             }
             ProviderMenuItem::WebSearchProvider(status) => {
-                self.set_web_search_external_provider(status.id).await;
+                self.open_web_search_key_prompt(&status.id);
+            }
+            ProviderMenuItem::UseWebSearchProvider(provider) => {
+                if self.set_web_search_external_provider(provider, None).await {
+                    self.close_api_key_prompt();
+                }
+            }
+            ProviderMenuItem::OpenApiKeyPage(_) => {
+                self.open_api_key_page().await;
             }
             ProviderMenuItem::VoiceModel(choice) => {
                 self.show_provider_popup = false;
@@ -217,7 +225,7 @@ where
 
     pub(in crate::app) async fn select_provider(&mut self, provider: ProviderChoice) {
         if provider.auth_type == ProviderAuthType::ApiKey && !provider.authenticated {
-            self.open_provider_api_key_prompt(provider);
+            self.open_api_key_prompt(ApiKeyTarget::Provider(provider));
             return;
         }
         if provider.auth_type == ProviderAuthType::OAuth && !provider.authenticated {

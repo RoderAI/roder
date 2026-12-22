@@ -230,17 +230,31 @@ impl AppServer {
             .map(str::trim)
             .filter(|provider| !provider.is_empty())
         {
+            if !roder_extension_host::web_search_provider_built_in(provider) {
+                return Err(invalid_params(format!(
+                    "web search provider {provider:?} is not built into this Roder distribution"
+                )));
+            }
             if !self.persist_user_config {
                 return Err(internal_error(
                     "web search provider persistence is disabled for this app-server",
                 ));
             }
-            roder_config::save_web_search_external_provider(provider).map_err(invalid_params)?;
+            roder_config::save_web_search_external_provider(
+                provider,
+                params.external_api_key.as_deref(),
+            )
+            .map_err(invalid_params)?;
             let cfg = self.runtime.status().await;
             return Ok(serde_json::to_value(SettingsSetWebSearchResult {
                 web_search: web_search_settings(cfg.hosted_web_search.mode),
             })
             .unwrap());
+        }
+        if params.external_api_key.is_some() {
+            return Err(invalid_params(
+                "external_api_key requires external_provider",
+            ));
         }
         let cfg = self
             .runtime
@@ -349,7 +363,8 @@ fn web_search_mode_config_value(mode: HostedWebSearchMode) -> &'static str {
 }
 
 /// Build the full web-search settings snapshot from the hosted mode plus the
-/// external provider router state persisted in user config.
+/// external provider router state persisted in user config. Lists only the
+/// providers this build includes.
 fn web_search_settings(mode: HostedWebSearchMode) -> WebSearchSettings {
     let snapshot = roder_config::web_search_router_snapshot();
     WebSearchSettings {
@@ -359,6 +374,7 @@ fn web_search_settings(mode: HostedWebSearchMode) -> WebSearchSettings {
         providers: snapshot
             .providers
             .into_iter()
+            .filter(|entry| roder_extension_host::web_search_provider_built_in(&entry.id))
             .map(|entry| WebSearchProviderStatus {
                 id: entry.id,
                 enabled: entry.enabled,

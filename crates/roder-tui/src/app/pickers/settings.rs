@@ -15,6 +15,7 @@ where
                     serde_json::to_value(SettingsSetWebSearchParams {
                         mode,
                         external_provider: None,
+                        external_api_key: None,
                     })
                     .unwrap(),
                 ),
@@ -37,7 +38,13 @@ where
         }
     }
 
-    pub(in crate::app) async fn set_web_search_external_provider(&mut self, provider: String) {
+    /// Use an external provider, saving its key first when one is given. Returns false on error.
+    pub(in crate::app) async fn set_web_search_external_provider(
+        &mut self,
+        provider: String,
+        api_key: Option<String>,
+    ) -> bool {
+        let saved_key = api_key.is_some();
         let res = self
             .client
             .send_request(JsonRpcRequest {
@@ -48,6 +55,7 @@ where
                     serde_json::to_value(SettingsSetWebSearchParams {
                         mode: self.web_search_mode,
                         external_provider: Some(provider.clone()),
+                        external_api_key: api_key,
                     })
                     .unwrap(),
                 ),
@@ -57,17 +65,20 @@ where
         match decode_response::<SettingsSetWebSearchResult>(res) {
             Ok(result) => {
                 self.apply_web_search_settings(&result.web_search);
+                let name = web_search_provider_name(&provider);
+                let saved = if saved_key { "Saved the API key. " } else { "" };
                 self.timeline.push_system(format!(
-                    "web search provider set to {provider} (external). Restart Roder to apply."
+                    "{saved}Restart Roder to use {name} for web search."
                 ));
                 self.push_event(format!(
                     "web search provider selected: {provider} (external)"
                 ));
-                self.show_provider_popup = false;
+                true
             }
             Err(err) => {
                 self.record_error(format!("failed to set web search provider: {err}"));
                 self.show_provider_popup = false;
+                false
             }
         }
     }
@@ -76,25 +87,6 @@ where
         self.web_search_mode = settings.mode;
         self.web_search_external_provider = settings.external_provider.clone();
         self.web_search_providers = settings.providers.clone();
-    }
-
-    /// External web-search provider statuses for menus. Prefers the snapshot the
-    /// app-server reported; falls back to reading user config directly so the
-    /// providers still list when settings could not be fetched at startup.
-    pub(in crate::app) fn web_search_provider_statuses(&self) -> Vec<WebSearchProviderStatus> {
-        if !self.web_search_providers.is_empty() {
-            return self.web_search_providers.clone();
-        }
-        roder_config::web_search_router_snapshot()
-            .providers
-            .into_iter()
-            .map(|entry| WebSearchProviderStatus {
-                id: entry.id,
-                enabled: entry.enabled,
-                configured: entry.configured,
-                active: entry.active,
-            })
-            .collect()
     }
 
     pub(in crate::app) async fn set_search_index_enabled(&mut self, enabled: bool) {

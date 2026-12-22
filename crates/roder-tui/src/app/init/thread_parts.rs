@@ -174,7 +174,7 @@ impl<C: AppClient> TuiApp<C> {
             provider_choices: Vec::new(),
             model_options,
             pending_reasoning_model: None,
-            pending_api_key_provider: None,
+            pending_api_key: None,
             provider_menu_items: Vec::new(),
             provider_menu_filter: String::new(),
             provider_state,

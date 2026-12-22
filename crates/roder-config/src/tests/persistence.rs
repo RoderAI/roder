@@ -89,7 +89,9 @@ fn save_web_search_external_provider_enables_router_and_provider() {
     ));
     let _ = fs::remove_file(&path);
 
-    save_web_search_external_provider_to_path(&path, "tavily").unwrap();
+    save_web_search_external_provider_to_path(&path, "tavily", Some(" tvly-key\n")).unwrap();
+    // Choosing the provider again without a key keeps the saved one.
+    save_web_search_external_provider_to_path(&path, "tavily", None).unwrap();
 
     let web_search = load_config_file_from_path(&path)
         .unwrap()
@@ -99,9 +101,11 @@ fn save_web_search_external_provider_enables_router_and_provider() {
     assert_eq!(web_search.mode.as_deref(), Some("external"));
     assert_eq!(web_search.provider.as_deref(), Some("tavily"));
     assert!(web_search.tavily.enabled);
+    assert_eq!(web_search.tavily.api_key.as_deref(), Some("tvly-key"));
+    assert!(save_web_search_external_provider_to_path(&path, "tavily", Some(" ")).is_err());
     let _ = fs::remove_file(&path);
 
-    assert!(save_web_search_external_provider_to_path(&path, "nope").is_err());
+    assert!(save_web_search_external_provider_to_path(&path, "nope", None).is_err());
     let _ = fs::remove_file(&path);
 }
 

@@ -126,6 +126,8 @@ pub(in crate::app) enum ProviderMenuItem {
     Spinner(WorkingSpinner),
     WebSearchMode(HostedWebSearchMode),
     WebSearchProvider(WebSearchProviderStatus),
+    UseWebSearchProvider(String),
+    OpenApiKeyPage(&'static str),
     VoiceModel(VoiceModelChoice),
     ShellChoice(String),
     Provider(ProviderChoice),
@@ -189,6 +191,15 @@ impl ProviderMenuItem {
             Self::Spinner(spinner) => spinner.label().to_string(),
             Self::WebSearchMode(mode) => web_search_mode_label(*mode).to_string(),
             Self::WebSearchProvider(status) => web_search_provider_label(status),
+            Self::UseWebSearchProvider(id) => {
+                format!("Use {} for web search", web_search_provider_name(id))
+            }
+            Self::OpenApiKeyPage(url) => {
+                let page = url
+                    .trim_start_matches("https://")
+                    .trim_start_matches("www.");
+                format!("Get an API key: {page} (Ctrl+O)")
+            }
             Self::VoiceModel(choice) => choice.label.clone(),
             Self::ShellChoice(shell) => shell.clone(),
             Self::Provider(provider) => provider.label(),
@@ -398,67 +409,6 @@ pub(in crate::app) fn provider_search_line(query: &str, theme: Theme) -> Line<'s
         value,
         Span::styled("  ", theme.muted()),
     ])
-}
-
-pub(in crate::app) fn provider_api_key_input_line(query: &str, theme: Theme) -> Line<'static> {
-    let value = if query.trim().is_empty() {
-        Span::styled("paste API key", theme.muted())
-    } else {
-        Span::styled("[api key hidden]", theme.text())
-    };
-    Line::from(vec![
-        Span::styled(" key ", theme.accent()),
-        value,
-        Span::styled("  enter save", theme.muted()),
-    ])
-}
-
-pub(in crate::app) fn provider_api_key_items(
-    provider: Option<&ProviderChoice>,
-    query: &str,
-    theme: Theme,
-) -> Vec<ListItem<'static>> {
-    let provider_name = provider
-        .map(|provider| provider.name.clone())
-        .unwrap_or_else(|| "provider".to_string());
-    let key_status = if query.trim().is_empty() {
-        "waiting for key"
-    } else {
-        "key pasted"
-    };
-    vec![
-        ListItem::new(Line::from(vec![
-            Span::styled("Open ", theme.text()),
-            Span::styled(
-                provider
-                    .map(|provider| provider_api_key_url(&provider.provider_id))
-                    .unwrap_or("https://opencode.ai/auth"),
-                theme.accent(),
-            ),
-        ])),
-        ListItem::new(Line::from(Span::styled(
-            format!("Create or copy a {provider_name} API key, then paste it here."),
-            theme.text(),
-        ))),
-        ListItem::new(Line::from(vec![
-            Span::styled("Ctrl+O", theme.accent()),
-            Span::styled(" open page  ", theme.muted()),
-            Span::styled("Enter", theme.accent()),
-            Span::styled(" save  ", theme.muted()),
-            Span::styled("Esc", theme.accent()),
-            Span::styled(" back", theme.muted()),
-        ])),
-        ListItem::new(Line::from(Span::styled(key_status, theme.muted()))),
-    ]
-}
-
-pub(in crate::app) fn provider_api_key_url(provider_id: &str) -> &'static str {
-    match provider_id {
-        "cursor" => "https://cursor.com/dashboard/integrations",
-        "deepseek" => "https://platform.deepseek.com/api_keys",
-        "hopper" => "https://withhopper.com/console/keys",
-        _ => "https://opencode.ai/auth",
-    }
 }
 
 pub(in crate::app) fn provider_auth_message(

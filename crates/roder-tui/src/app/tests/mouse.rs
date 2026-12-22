@@ -3,14 +3,14 @@
 use super::*;
 use crate::app::mouse_layer::{MenuList, MouseAction};
 
-pub(super) struct Screen(Terminal<TestBackend>);
+pub(in crate::app) struct Screen(Terminal<TestBackend>);
 
 impl Screen {
-    pub(super) fn new(width: u16, height: u16) -> Self {
+    pub(in crate::app) fn new(width: u16, height: u16) -> Self {
         Self(Terminal::new(TestBackend::new(width, height)).unwrap())
     }
 
-    pub(super) fn draw<C: AppClient>(&mut self, app: &mut TuiApp<C>) -> String {
+    pub(in crate::app) fn draw<C: AppClient>(&mut self, app: &mut TuiApp<C>) -> String {
         self.0.draw(|frame| app.render(frame)).unwrap();
         let buffer = self.0.backend().buffer();
         (0..buffer.area.height)
@@ -50,7 +50,7 @@ impl Screen {
     }
 
     /// Click the target painted for `action`.
-    pub(super) async fn click<C: AppClient>(
+    pub(in crate::app) async fn click<C: AppClient>(
         &mut self,
         app: &mut TuiApp<C>,
         action: &MouseAction,

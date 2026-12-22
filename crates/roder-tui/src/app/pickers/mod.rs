@@ -1,10 +1,12 @@
 mod actions;
+mod api_key;
 mod auth;
 mod menu_items;
 mod settings;
 mod submenus;
 mod types;
 
+pub(in crate::app) use api_key::*;
 pub(in crate::app) use menu_items::*;
 pub(in crate::app) use types::*;
 
@@ -54,7 +56,12 @@ where
                     )
                 }
             }
-            ProviderPopupScreen::ApiKey => " Paste API key (Enter save, Esc back) ".to_string(),
+            ProviderPopupScreen::ApiKey => format!(
+                " {} API key (Enter save, Esc back) ",
+                self.pending_api_key
+                    .as_ref()
+                    .map_or_else(|| "Provider".to_string(), ApiKeyTarget::name)
+            ),
             ProviderPopupScreen::Models => {
                 if model_picker_hides_unconfigured(
                     &self.model_options,
@@ -78,7 +85,7 @@ where
                 " Agent backend (Enter restarts Roder, Esc back) ".to_string()
             }
             ProviderPopupScreen::WebSearch => {
-                " Web search provider (Enter select, Esc back) ".to_string()
+                " Web search provider (Enter select, Ctrl+O get key, Esc back) ".to_string()
             }
             ProviderPopupScreen::VoiceModels => {
                 " Voice model (Enter select, Esc back) ".to_string()
@@ -106,13 +113,7 @@ where
         }
         let menu_area = centered_rect(area, area.width.min(72), area.height.min(16));
         let visible_items = self.filtered_provider_menu_items();
-        let items: Vec<ListItem> = if self.provider_popup_screen == ProviderPopupScreen::ApiKey {
-            provider_api_key_items(
-                self.pending_api_key_provider.as_ref(),
-                &self.provider_menu_filter,
-                self.theme,
-            )
-        } else if visible_items.is_empty() {
+        let items: Vec<ListItem> = if visible_items.is_empty() {
             vec![ListItem::new(Line::from(Span::styled(
                 "No matches",
                 self.theme.muted(),
@@ -208,7 +209,7 @@ where
         f.render_widget(
             Paragraph::new(
                 if self.provider_popup_screen == ProviderPopupScreen::ApiKey {
-                    provider_api_key_input_line(&self.provider_menu_filter, self.theme)
+                    self.api_key_input_line()
                 } else {
                     provider_search_line(&self.provider_menu_filter, self.theme)
                 },
@@ -244,22 +245,13 @@ where
             ],
         );
         mouse.label(f.buffer_mut(), title, "Ctrl-R", MouseAction::ctrl('r'));
-        if api_key {
-            mouse.label(
-                f.buffer_mut(),
-                chunks[1],
-                "Ctrl+O open page",
-                MouseAction::ctrl('o'),
-            );
-        } else {
-            mouse.list(
-                chunks[1],
-                MenuList::Provider,
-                self.provider_state.offset(),
-                count,
-                |_| 1,
-            );
-        }
+        mouse.list(
+            chunks[1],
+            MenuList::Provider,
+            self.provider_state.offset(),
+            count,
+            |_| 1,
+        );
     }
 
     pub(in crate::app) async fn open_provider_popup(&mut self) {
@@ -272,7 +264,7 @@ where
                     context_window_from_options(&self.model_options, &self.provider, &self.model)
                         .or_else(|| context_window_for_provider_model(&self.provider, &self.model));
                 self.pending_reasoning_model = None;
-                self.pending_api_key_provider = None;
+                self.pending_api_key = None;
                 self.provider_menu_items = main_provider_menu_items();
                 self.provider_popup_screen = ProviderPopupScreen::Main;
                 self.provider_menu_filter.clear();
@@ -306,8 +298,7 @@ where
             return;
         }
         if self.provider_popup_screen == ProviderPopupScreen::ApiKey {
-            self.pending_api_key_provider = None;
-            self.open_providers_submenu();
+            self.close_api_key_prompt();
             return;
         }
         if self.provider_popup_screen == ProviderPopupScreen::Settings {
@@ -414,6 +405,10 @@ where
     }
 
     pub(in crate::app) fn filtered_provider_menu_items(&self) -> Vec<ProviderMenuItem> {
+        // The key screen's input is the key itself, not a filter.
+        if self.provider_popup_screen == ProviderPopupScreen::ApiKey {
+            return self.provider_menu_items.clone();
+        }
         filter_provider_menu_items(&self.provider_menu_items, &self.provider_menu_filter)
     }
 

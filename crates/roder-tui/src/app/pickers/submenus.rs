@@ -119,7 +119,8 @@ where
             .into_iter()
             .map(ProviderMenuItem::WebSearchMode),
         );
-        let providers = self.web_search_provider_statuses();
+        // The app-server lists only the providers its build includes.
+        let providers = self.web_search_providers.clone();
         if !providers.is_empty() {
             items.push(ProviderMenuItem::Section(
                 "External providers (applies on restart)".to_string(),

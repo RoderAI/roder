@@ -13,7 +13,7 @@ use roder_protocol::{
 mod approvals_and_dialogs;
 mod completions_and_slash;
 mod context_and_usage;
-mod mouse;
+pub(in crate::app) mod mouse;
 mod picker_and_models;
 mod project_paths;
 mod prompt_and_resume;
@@ -107,7 +107,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         provider_choices: Vec::new(),
         model_options: Vec::new(),
         pending_reasoning_model: None,
-        pending_api_key_provider: None,
+        pending_api_key: None,
         provider_menu_items: Vec::new(),
         provider_menu_filter: String::new(),
         provider_state: ListState::default(),
