@@ -1,3 +1,9 @@
+## 0.7.50 (2026-12-22)
+
+### Fixes
+
+- Turning reasoning off now works for OpenAI and Codex models that support it. Roder left the setting out of the request, so models such as GPT-6 Luna used their own default effort instead.
+
 ## 0.7.49 (2026-12-22)
 
 ### Fixes
