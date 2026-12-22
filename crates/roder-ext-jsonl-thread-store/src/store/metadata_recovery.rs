@@ -27,6 +27,7 @@ const MAX_BACKUPS: u32 = 100;
 impl JsonlThreadStore {
     /// Keeps the damaged bytes beside the original, then returns metadata
     /// rebuilt from the event log plus every field that is still readable.
+    /// Fails, changing nothing, when what is lost cannot be rebuilt safely.
     /// The caller writes the result.
     pub(super) async fn recover_corrupt_metadata(
         &self,
@@ -64,6 +65,12 @@ fn restore_readable_fields(
             restored.push(key);
         }
     }
+    // The event log does not record it, and a guess would let a resumed thread
+    // work on the wrong project.
+    anyhow::ensure!(
+        restored.iter().any(|key| key == "workspace"),
+        "its workspace can no longer be read"
+    );
     let text = String::from_utf8_lossy(damaged);
     for field in RESTRICTION_FIELDS {
         anyhow::ensure!(

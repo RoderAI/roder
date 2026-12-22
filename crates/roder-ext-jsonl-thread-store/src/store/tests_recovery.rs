@@ -199,7 +199,7 @@ async fn metadata_counts_title_and_paging_with_stale_index_rebuild() {
 }
 
 #[tokio::test]
-async fn metadata_corruption_repairs_trailing_garbage_and_rebuilds_broken_json() {
+async fn metadata_corruption_repairs_trailing_garbage_and_rebuilds_truncated_json() {
     let env = TestStore::new("meta-corrupt");
     let tid = "thread-trailing".to_string();
     let meta = test_metadata(&tid, Some("Recover trailing"), OffsetDateTime::UNIX_EPOCH);
@@ -223,9 +223,10 @@ async fn metadata_corruption_repairs_trailing_garbage_and_rebuilds_broken_json()
     let repaired = fs::read(dir.join("metadata.json")).await.unwrap();
     serde_json::from_slice::<ThreadMetadata>(&repaired).unwrap();
 
-    fs::write(dir.join("metadata.json"), "{broken")
-        .await
-        .unwrap();
+    let workspace = serde_json::to_string(&meta.workspace).unwrap();
+    let broken = format!("{{\"workspace\":{workspace},\"title\":\"cut");
+    let broken_again = format!("{{\"workspace\":{workspace},");
+    fs::write(dir.join("metadata.json"), &broken).await.unwrap();
     assert_eq!(env.store.list_threads().await.unwrap().len(), 1);
     env.store
         .append_event(
@@ -241,7 +242,7 @@ async fn metadata_corruption_repairs_trailing_garbage_and_rebuilds_broken_json()
         .await
         .unwrap();
     // Damage it again: the append path rebuilds too, and counts the item once.
-    fs::write(dir.join("metadata.json"), "{broken again")
+    fs::write(dir.join("metadata.json"), &broken_again)
         .await
         .unwrap();
     env.store
@@ -264,13 +265,13 @@ async fn metadata_corruption_repairs_trailing_garbage_and_rebuilds_broken_json()
         fs::read_to_string(dir.join("metadata.json.corrupt"))
             .await
             .unwrap(),
-        "{broken"
+        broken
     );
     assert_eq!(
         fs::read_to_string(dir.join("metadata.json.corrupt.1"))
             .await
             .unwrap(),
-        "{broken again"
+        broken_again
     );
 }
 
@@ -311,7 +312,7 @@ async fn truncated_metadata_keeps_readable_fields_and_other_threads_stay_listed(
 }
 
 #[tokio::test]
-async fn a_thread_whose_tool_limits_are_unreadable_stays_closed_without_blocking_others() {
+async fn threads_that_cannot_be_rebuilt_safely_stay_closed_without_blocking_others() {
     let env = TestStore::new("meta-restricted");
     let limited = "thread-limited".to_string();
     for tid in ["thread-healthy".to_string(), limited.clone()] {
@@ -319,18 +320,25 @@ async fn a_thread_whose_tool_limits_are_unreadable_stays_closed_without_blocking
         env.store.create_thread(meta).await.unwrap();
     }
     let path = env.store.thread_dir(&limited).join("metadata.json");
-    let damaged = r#"{"thread_id":"thread-limited","tool_allowlist":["read_f"#;
-    fs::write(&path, damaged).await.unwrap();
-    fs::remove_file(env.store.base_path.join("thread-index.json"))
-        .await
-        .unwrap();
+    for (damaged, missing) in [
+        (
+            r#"{"workspace":"/tmp/project","tool_allowlist":["read_f"#,
+            "tool_allowlist",
+        ),
+        (r#"{"thread_id":"thread-limited","title":"t"}"#, "workspace"),
+        ("invalid metadata", "workspace"),
+        ("", "workspace"),
+    ] {
+        fs::write(&path, damaged).await.unwrap();
+        let _ = fs::remove_file(env.store.base_path.join("thread-index.json")).await;
 
-    let listed = env.store.list_threads().await.unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].thread_id, "thread-healthy");
-    let error = env.store.load_thread_metadata(&limited).await.unwrap_err();
-    assert!(format!("{error:#}").contains("tool_allowlist"), "{error:#}");
-    assert_eq!(fs::read_to_string(&path).await.unwrap(), damaged);
+        let listed = env.store.list_threads().await.unwrap();
+        assert_eq!(listed.len(), 1, "{damaged}");
+        assert_eq!(listed[0].thread_id, "thread-healthy");
+        let error = env.store.load_thread_metadata(&limited).await.unwrap_err();
+        assert!(format!("{error:#}").contains(missing), "{error:#}");
+        assert_eq!(fs::read_to_string(&path).await.unwrap(), damaged);
+    }
 
     // Repairing the file by hand brings the thread back.
     let repaired = test_metadata(&limited, Some("t"), OffsetDateTime::UNIX_EPOCH);
