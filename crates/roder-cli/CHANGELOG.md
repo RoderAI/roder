@@ -1,3 +1,11 @@
+## 0.7.54 (2026-12-22)
+
+### Fixes
+
+#### Wrap long issue titles in the Flash Project panel
+
+Long issue titles now wrap beside the status menu instead of running underneath it and off the edge of the panel.
+
 ## 0.7.53 (2026-12-22)
 
 ### Features
