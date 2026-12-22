@@ -9,7 +9,7 @@ use std::{
 
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Rect, Size},
     text::{Line, Span},
 };
 use ratatui_image::sliced::SignedPosition;
@@ -26,6 +26,10 @@ mod worker_tests;
 #[path = "preview_suspension.rs"]
 mod suspension;
 
+#[path = "preview_controls.rs"]
+mod controls;
+pub(in crate::app) use controls::ImageAction;
+
 const MAX_PREVIEWS: usize = 32;
 const MAX_PER_ITEM: usize = 4;
 const WORK_QUEUE: usize = 4;
@@ -36,15 +40,27 @@ struct Entry {
     width: u16,
     pending: bool,
     image: Option<LoadedImage>,
+    /// Rows stay reserved while pixels are rebuilt so the transcript does not jump.
+    size: Option<Size>,
     error: Option<String>,
 }
 
 impl Entry {
     fn rows(&self) -> usize {
-        1 + self
-            .image
-            .as_ref()
-            .map_or(0, |image| usize::from(image.size.height))
+        // The path label, then the image and its controls.
+        1 + self.size.map_or(0, |size| usize::from(size.height) + 1)
+    }
+
+    fn set_image(&mut self, image: LoadedImage) {
+        self.size = Some(image.size);
+        self.image = Some(image);
+        self.error = None;
+    }
+
+    fn set_error(&mut self, error: String) {
+        self.image = None;
+        self.size = None;
+        self.error = Some(error);
     }
 }
 
@@ -52,6 +68,7 @@ struct Job {
     id: u64,
     path: PathBuf,
     width: u16,
+    terminal: TerminalImages,
 }
 
 struct Completion {
@@ -66,14 +83,14 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(terminal: TerminalImages) -> std::io::Result<Self> {
+    fn new() -> std::io::Result<Self> {
         let (jobs, receiver) = mpsc::sync_channel::<Job>(WORK_QUEUE);
         let (sender, results) = mpsc::sync_channel(WORK_QUEUE);
         std::thread::Builder::new()
             .name("transcript-images".into())
             .spawn(move || {
                 while let Ok(job) = receiver.recv() {
-                    let image = image::load(&job.path, job.width, terminal);
+                    let image = image::load(&job.path, job.width, job.terminal);
                     if sender
                         .send(Completion {
                             id: job.id,
@@ -96,7 +113,9 @@ pub(in crate::app) struct ImagePreviews {
     worker: Option<Worker>,
     next_id: u64,
     visible: bool,
+    last_frame: Size,
     last_sixel_areas: RefCell<Vec<Rect>>,
+    buttons: RefCell<Vec<controls::ImageButton>>,
 }
 
 impl std::fmt::Debug for ImagePreviews {
@@ -116,7 +135,9 @@ impl Default for ImagePreviews {
             worker: None,
             next_id: 0,
             visible: true,
+            last_frame: Size::ZERO,
             last_sixel_areas: RefCell::new(Vec::new()),
+            buttons: RefCell::new(Vec::new()),
         }
     }
 }
@@ -130,6 +151,10 @@ impl ImagePreviews {
             .map(|e| e.path.clone())
             .collect()
     }
+    pub fn has(&self, item: usize) -> bool {
+        self.entries.contains_key(&item)
+    }
+
     pub fn attach(&mut self, item: usize, paths: impl IntoIterator<Item = PathBuf>) {
         let paths = paths.into_iter().take(MAX_PER_ITEM).collect::<Vec<_>>();
         if paths.is_empty() {
@@ -150,6 +175,7 @@ impl ImagePreviews {
                 width: 0,
                 pending: false,
                 image: None,
+                size: None,
                 error: self
                     .terminal
                     .is_none()
@@ -163,8 +189,15 @@ impl ImagePreviews {
 
     /// Called from the update loop, never from rendering. File I/O, decoding, resizing and
     /// protocol encoding happen on one worker with bounded job/result queues.
-    pub fn update(&mut self, width: u16) -> bool {
+    pub fn update(&mut self, frame: Size) -> bool {
+        let width = frame.width;
         let mut changed = false;
+        if self.last_frame != frame {
+            // Resizing clears the screen, and terminals can drop image data with it. A width
+            // change already reloads every image; a height change needs the same treatment.
+            self.last_frame = frame;
+            changed = self.discard_pixels();
+        }
         let mut disconnected = false;
         if let Some(worker) = &self.worker {
             loop {
@@ -184,12 +217,12 @@ impl ImagePreviews {
                 {
                     entry.pending = false;
                     if completion.width == width {
+                        // A discard can happen while this job was queued. Its protocol was
+                        // never transmitted, so it is still current.
+                        entry.width = width;
                         match completion.image {
-                            Ok(image) => {
-                                entry.image = Some(image);
-                                entry.error = None;
-                            }
-                            Err(error) => entry.error = Some(error),
+                            Ok(image) => entry.set_image(image),
+                            Err(error) => entry.set_error(error),
                         }
                         changed = true;
                     }
@@ -199,11 +232,17 @@ impl ImagePreviews {
         if disconnected {
             for entry in self.entries.values_mut().flatten() {
                 entry.pending = false;
-                entry.error = Some("preview worker stopped; open file to view".into());
+                entry.set_error("preview worker stopped; open file to view".into());
             }
             self.worker = None;
             self.terminal = None;
             return true;
+        }
+        let needs_work = |entry: &Entry| !entry.pending && entry.width != width;
+        if let Some(terminal) = &mut self.terminal
+            && self.entries.values().flatten().any(needs_work)
+        {
+            terminal.remeasure();
         }
         let Some(terminal) = self.terminal else {
             return changed;
@@ -212,11 +251,11 @@ impl ImagePreviews {
             return changed;
         }
         if self.worker.is_none() {
-            match Worker::new(terminal) {
+            match Worker::new() {
                 Ok(worker) => self.worker = Some(worker),
                 Err(_) => {
                     for entry in self.entries.values_mut().flatten() {
-                        entry.error = Some("preview worker unavailable; open file to view".into());
+                        entry.set_error("preview worker unavailable; open file to view".into());
                     }
                     self.terminal = None;
                     return true;
@@ -227,13 +266,14 @@ impl ImagePreviews {
             return changed;
         };
         for entry in self.entries.values_mut().flatten() {
-            if entry.pending || entry.width == width {
+            if !needs_work(entry) {
                 continue;
             }
             let job = Job {
                 id: entry.id,
                 path: entry.path.clone(),
                 width,
+                terminal,
             };
             if worker.jobs.try_send(job).is_err() {
                 break;
@@ -247,6 +287,16 @@ impl ImagePreviews {
             entry.error = None;
         }
         changed
+    }
+
+    /// Forget pixels the terminal may no longer hold; the next update prepares them again.
+    fn discard_pixels(&mut self) -> bool {
+        let mut discarded = false;
+        for entry in self.entries.values_mut().flatten() {
+            discarded |= entry.image.take().is_some();
+            entry.width = 0;
+        }
+        discarded
     }
 
     pub fn prepend(&mut self, count: usize) {
@@ -273,11 +323,11 @@ impl ImagePreviews {
     ) {
         if let Some(entries) = self.entries.get(&item) {
             for entry in entries {
-                let status = entry.error.as_deref().unwrap_or(if entry.image.is_some() {
-                    "preview"
-                } else {
-                    "loading preview"
-                });
+                let status = match (&entry.error, entry.size) {
+                    (Some(error), _) => format!("image ({error}): "),
+                    (None, None) => "image (loading preview): ".into(),
+                    (None, Some(_)) => String::new(),
+                };
                 // File names are untrusted text; control characters cannot reach the terminal.
                 let label: String = entry
                     .path
@@ -286,10 +336,11 @@ impl ImagePreviews {
                     .map(|c| if c.is_control() { ' ' } else { c })
                     .collect();
                 // `.timeline-image` inherits the transcript's semantic muted text style.
-                let label = truncate_cells(&format!("  image ({status}): {label}"), width);
+                let label = truncate_cells(&format!("  {status}{label}"), width);
                 lines.push(Line::from(Span::styled(label, theme.muted())));
-                if let Some(image) = &entry.image {
-                    lines.extend((0..image.size.height).map(|_| Line::raw("")));
+                if let Some(size) = entry.size {
+                    lines.extend((0..size.height).map(|_| Line::raw("")));
+                    lines.push(controls::line(width, theme));
                 }
             }
         }
@@ -303,6 +354,7 @@ impl ImagePreviews {
         last_row_for_item: impl Fn(usize) -> Option<usize>,
     ) {
         self.last_sixel_areas.borrow_mut().clear();
+        self.buttons.borrow_mut().clear();
         if !self.visible {
             return;
         }
@@ -314,9 +366,13 @@ impl ImagePreviews {
             let mut row = last_row + 1 - reserved_rows;
             for entry in entries {
                 row += 1; // The human-readable metadata label is not image-owned.
+                let Some(size) = entry.size else {
+                    continue;
+                };
                 if let Some(image) = &entry.image {
+                    let x = area.width.saturating_sub(image.size.width) / 2;
                     if let Some(position) =
-                        visible_position(row, image.size.height, scroll, area.height)
+                        visible_position(x, row, image.size.height, scroll, area.height)
                     {
                         if image.size.width <= area.width.saturating_sub(2) {
                             if image.is_sixel() {
@@ -328,7 +384,7 @@ impl ImagePreviews {
                                     .saturating_sub(skipped)
                                     .min(area.height.saturating_sub(y));
                                 self.last_sixel_areas.borrow_mut().push(Rect::new(
-                                    area.x + 2,
+                                    area.x + x,
                                     area.y + y,
                                     image.size.width,
                                     height,
@@ -337,20 +393,33 @@ impl ImagePreviews {
                             image.render(frame, area, position);
                         }
                     }
-                    row += usize::from(image.size.height);
                 }
+                row += usize::from(size.height);
+                self.buttons
+                    .borrow_mut()
+                    .extend(controls::buttons(&entry.path, area, row, scroll));
+                row += 1;
             }
         }
     }
 }
 
-fn visible_position(row: usize, rows: u16, scroll: usize, height: u16) -> Option<SignedPosition> {
+fn visible_position(
+    x: u16,
+    row: usize,
+    rows: u16,
+    scroll: usize,
+    height: u16,
+) -> Option<SignedPosition> {
     let relative = row as i64 - scroll as i64;
     if relative < i64::from(height)
         && relative + i64::from(rows) > 0
         && relative + i64::from(rows) <= i64::from(i16::MAX)
     {
-        Some(SignedPosition::from((2, i16::try_from(relative).ok()?)))
+        Some(SignedPosition::from((
+            i16::try_from(x).ok()?,
+            i16::try_from(relative).ok()?,
+        )))
     } else {
         None
     }
@@ -372,12 +441,12 @@ mod tests {
 
     #[test]
     fn image_placements_clip_both_edges_of_the_transcript() {
-        assert!(visible_position(10, 5, 0, 10).is_none());
-        assert!(visible_position(0, 5, 5, 10).is_none());
-        let clipped_top = visible_position(0, 5, 3, 10).unwrap();
+        assert!(visible_position(2, 10, 5, 0, 10).is_none());
+        assert!(visible_position(2, 0, 5, 5, 10).is_none());
+        let clipped_top = visible_position(2, 0, 5, 3, 10).unwrap();
         assert_eq!(clipped_top.y, -3);
         assert_eq!(clipped_top.x, 2);
-        assert_eq!(visible_position(8, 5, 0, 10).unwrap().y, 8);
+        assert_eq!(visible_position(2, 8, 5, 0, 10).unwrap().y, 8);
     }
 
     #[test]
@@ -455,20 +524,21 @@ mod tests {
                 ..ImagePreviews::default()
             };
             previews.attach(0, [path.clone()]);
-            previews.entries.get_mut(&0).unwrap()[0].image =
-                Some(image::load(&path, 20, terminal_images).unwrap());
+            previews.entries.get_mut(&0).unwrap()[0]
+                .set_image(image::load(&path, 20, terminal_images).unwrap());
             let mut lines = Vec::new();
             previews.append_rows(0, Theme::for_terminal(), 20, &mut lines);
-            assert_eq!(lines.len(), 9); // One label plus eight reserved rows.
+            assert_eq!(lines.len(), 10); // One label, eight reserved rows and the controls.
             assert!(lines.iter().all(|line| !line.to_string().contains('\x1b')));
-            assert!(lines.iter().skip(1).all(|line| line.to_string().is_empty()));
+            assert!(lines[1..9].iter().all(|line| line.to_string().is_empty()));
+            assert_eq!(lines[9].to_string().trim(), "[Open]   [Copy]");
 
             let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
             terminal
                 .draw(|frame| {
                     frame.render_widget(Paragraph::new("composer"), Rect::new(0, 5, 20, 1));
                     previews.render(frame, Rect::new(0, 0, 20, 5), 3, |item| {
-                        (item == 0).then_some(8)
+                        (item == 0).then_some(9)
                     });
                 })
                 .unwrap();

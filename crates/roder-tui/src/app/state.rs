@@ -89,7 +89,7 @@ where
     pub(in crate::app) model_context_window: Option<u32>,
     pub(in crate::app) context_settings: context_settings::ContextSettings,
     pub(in crate::app) context_counter_hovered: bool,
-    pub(in crate::app) last_frame_width: u16,
+    pub(in crate::app) last_frame_size: ratatui::layout::Size,
     pub(in crate::app) selectable_lines: Vec<SelectableLine>,
     pub(in crate::app) transcript_links: transcript_hyperlinks::LinkHits,
     pub(in crate::app) command_key: transcript_hyperlinks::CommandKey,

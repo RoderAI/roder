@@ -4,7 +4,7 @@ use std::{
     fs::File,
     io::{Cursor, IsTerminal, Read, Write},
     path::Path,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use image::{DynamicImage, ImageFormat, ImageReader};
@@ -17,16 +17,19 @@ use ratatui::{
 use ratatui_image::{
     FontSize, Image,
     picker::ProtocolType,
-    protocol::{Protocol, kitty::Kitty, sixel::Sixel},
-    sliced::{SignedPosition, SlicedImage, SlicedProtocol},
+    protocol::{Protocol, sixel::Sixel},
+    sliced::SignedPosition,
 };
+
+use super::kitty::KittyImage;
 
 const MAX_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RASTER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_DIMENSION: u32 = 16_384;
-pub(super) const MAX_COLUMNS: u16 = 48;
+pub(super) const MAX_COLUMNS: u16 = 80;
 pub(super) const MAX_ROWS: u16 = 20;
-static NEXT_IMAGE_ID: AtomicU32 = AtomicU32::new(0x524F_0000);
+const MAX_PIXEL_WIDTH: u16 = 1280;
+const MAX_PIXEL_HEIGHT: u16 = 640;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct TerminalImages {
@@ -42,18 +45,20 @@ impl TerminalImages {
         if !std::io::stdout().is_terminal() {
             return None;
         }
-        let cell = crossterm::terminal::window_size().ok().and_then(|size| {
-            (size.columns > 0 && size.rows > 0 && size.width > 0 && size.height > 0)
-                .then(|| FontSize::new(size.width / size.columns, size.height / size.rows))
-                .filter(|size| size.width > 0 && size.height > 0)
-        });
         Self::from_environment(
             &std::env::var("RODER_IMAGE_PROTOCOL").unwrap_or_default(),
             &std::env::var("TERM").unwrap_or_default(),
             &std::env::var("TERM_PROGRAM").unwrap_or_default(),
             std::env::var_os("TMUX").is_some(),
-            cell,
+            measured_cell(),
         )
+    }
+
+    /// The size can be unknown at startup, and changes with the font size.
+    pub fn remeasure(&mut self) {
+        if let Some(cell) = measured_cell() {
+            self.cell = cell;
+        }
     }
 
     fn from_environment(
@@ -68,7 +73,14 @@ impl TerminalImages {
             "kitty" => ProtocolType::Kitty,
             "sixel" => ProtocolType::Sixel,
             "" | "auto" if !tmux => {
-                if term == "xterm-kitty" || program.eq_ignore_ascii_case("ghostty") {
+                // These terminals draw Unicode placeholders, which scroll and clip with the
+                // text grid. Kitty graphics alone is not enough: WezTerm and Warp lack them.
+                // TERM survives SSH; TERM_PROGRAM covers sessions that use a generic TERM.
+                if matches!(term, "xterm-kitty" | "xterm-ghostty" | "xterm-rex")
+                    || ["ghostty", "kitty", "rex"]
+                        .iter()
+                        .any(|name| program.eq_ignore_ascii_case(name))
+                {
                     ProtocolType::Kitty
                 } else if term.starts_with("foot") || term.contains("sixel") {
                     ProtocolType::Sixel
@@ -91,8 +103,17 @@ impl TerminalImages {
     }
 }
 
+fn measured_cell() -> Option<FontSize> {
+    let size = crossterm::terminal::window_size().ok()?;
+    let cell = FontSize::new(
+        size.width.checked_div(size.columns)?,
+        size.height.checked_div(size.rows)?,
+    );
+    (cell.width > 0 && cell.height > 0).then_some(cell)
+}
+
 enum EncodedImage {
-    Kitty(SlicedProtocol),
+    Kitty(KittyImage),
     // Encode exact cell-height strips on the worker. Generic Sixel band slicing rounds to
     // six-pixel bands and can overpaint a viewport clipped at both the top and the bottom.
     Sixel(Vec<Protocol>),
@@ -101,8 +122,6 @@ enum EncodedImage {
 pub(super) struct LoadedImage {
     protocol: EncodedImage,
     pub size: Size,
-    kitty_id: Option<u32>,
-    tmux: bool,
     rendered: AtomicBool,
 }
 
@@ -118,8 +137,8 @@ impl LoadedImage {
         if !rendered || !std::io::stdout().is_terminal() {
             return;
         }
-        if let Some(id) = self.kitty_id {
-            let command = kitty_cleanup_command(id, self.tmux);
+        if let EncodedImage::Kitty(kitty) = &self.protocol {
+            let command = kitty.delete_command();
             let mut stdout = std::io::stdout().lock();
             let _ = stdout.write_all(command.as_bytes());
             let _ = stdout.flush();
@@ -136,9 +155,7 @@ impl LoadedImage {
             return;
         }
         match &self.protocol {
-            EncodedImage::Kitty(protocol) => {
-                SlicedImage::new(protocol, position).render(area, buffer);
-            }
+            EncodedImage::Kitty(kitty) => kitty.render(area, position, buffer),
             EncodedImage::Sixel(rows) => {
                 let skip = usize::from(position.y.unsigned_abs()) * usize::from(position.y < 0);
                 let y = position.y.max(0) as u16;
@@ -163,16 +180,6 @@ impl Drop for LoadedImage {
     }
 }
 
-fn kitty_cleanup_command(id: u32, tmux: bool) -> String {
-    // Never issue a global delete that could remove another application's images.
-    let command = format!("\x1b_Ga=d,d=I,i={id},q=2;\x1b\\");
-    if tmux {
-        format!("\x1bPtmux;{}\x1b\\", command.replace('\x1b', "\x1b\x1b"))
-    } else {
-        command
-    }
-}
-
 pub(super) fn load(
     path: &Path,
     width: u16,
@@ -186,13 +193,10 @@ pub(super) fn load(
         u32::from(size.height) * u32::from(terminal.cell.height),
         image::imageops::FilterType::Triangle,
     );
-    let (protocol, kitty_id) = if terminal.protocol == ProtocolType::Kitty {
-        let id = NEXT_IMAGE_ID.fetch_add(1, Ordering::Relaxed);
-        // Compression requires an explicit o=z capability response. Do not assume it from
-        // terminal environment hints or race the event reader by probing stdin here.
-        let kitty = Kitty::new(image, size, id, terminal.tmux, false)
+    let protocol = if terminal.protocol == ProtocolType::Kitty {
+        let kitty = KittyImage::new(&image, size, terminal.tmux)
             .map_err(|_| "terminal encoding failed".to_string())?;
-        (EncodedImage::Kitty(SlicedProtocol::Kitty(kitty)), Some(id))
+        EncodedImage::Kitty(kitty)
     } else {
         let mut rows = Vec::with_capacity(usize::from(size.height));
         for row in 0..size.height {
@@ -206,13 +210,11 @@ pub(super) fn load(
                 .map_err(|_| "terminal encoding failed".to_string())?;
             rows.push(Protocol::Sixel(sixel));
         }
-        (EncodedImage::Sixel(rows), None)
+        EncodedImage::Sixel(rows)
     };
     Ok(LoadedImage {
         protocol,
         size,
-        kitty_id,
-        tmux: terminal.tmux,
         rendered: AtomicBool::new(false),
     })
 }
@@ -224,8 +226,8 @@ pub(super) fn preview_size(width: u32, height: u32, columns: u16, cell: FontSize
     let columns = columns
         .saturating_sub(2)
         .min(MAX_COLUMNS)
-        .min(1024 / cell.width);
-    let max_rows = MAX_ROWS.min(512 / cell.height);
+        .min(MAX_PIXEL_WIDTH / cell.width);
+    let max_rows = MAX_ROWS.min(MAX_PIXEL_HEIGHT / cell.height);
     if width == 0 || height == 0 || columns == 0 || max_rows == 0 {
         return None;
     }
@@ -237,7 +239,7 @@ pub(super) fn preview_size(width: u32, height: u32, columns: u16, cell: FontSize
     Some(Size::new(cols.clamp(1, columns), rows.clamp(1, max_rows)))
 }
 
-fn decode(path: &Path) -> Result<DynamicImage, String> {
+pub(in crate::app) fn decode(path: &Path) -> Result<DynamicImage, String> {
     let metadata = path.metadata().map_err(|_| "file unavailable")?;
     if !metadata.is_file() {
         return Err("not a regular file".into());
@@ -297,15 +299,27 @@ mod tests {
     }
 
     #[test]
-    fn kitty_cleanup_targets_owned_id_not_global_images() {
-        assert_eq!(
-            kitty_cleanup_command(12345, false),
-            "\x1b_Ga=d,d=I,i=12345,q=2;\x1b\\",
-        );
-        let tmux = kitty_cleanup_command(12345, true);
-        assert!(tmux.starts_with("\x1bPtmux;"));
-        assert!(tmux.contains("i=12345"));
-        assert!(!tmux.contains("d=A"));
+    fn placeholder_terminals_are_detected_by_program_or_term() {
+        for (term, program) in [
+            ("xterm-256color", "rex"),
+            ("xterm-256color", "ghostty"),
+            ("xterm-rex", ""),
+            ("xterm-ghostty", ""),
+            ("xterm-kitty", ""),
+        ] {
+            let found = TerminalImages::from_environment("", term, program, false, None);
+            assert_eq!(
+                found.map(|terminal| terminal.protocol),
+                Some(ProtocolType::Kitty),
+                "{term} {program}"
+            );
+        }
+        for program in ["WezTerm", "WarpTerminal", "Apple_Terminal", "vscode"] {
+            assert!(
+                TerminalImages::from_environment("", "xterm-256color", program, false, None)
+                    .is_none()
+            );
+        }
     }
 
     #[test]
@@ -360,8 +374,7 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect::<String>();
-        assert!(encoded.contains("_Gq=2,"));
-        assert!(encoded.contains("a=T,U=1,f=32"));
+        assert!(encoded.contains("\x1b_Gq=2,"));
         assert_eq!(loaded.size, Size::new(1, 1));
         // A buffer-only test has not transmitted pixels to the real terminal.
         std::fs::remove_file(path).unwrap();

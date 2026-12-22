@@ -136,7 +136,7 @@ impl<C: AppClient> TuiApp<C> {
             model_context_window,
             context_settings,
             context_counter_hovered: false,
-            last_frame_width: 0,
+            last_frame_size: Default::default(),
             selectable_lines: Vec::new(),
             transcript_links: transcript_hyperlinks::LinkHits::default(),
             command_key: transcript_hyperlinks::CommandKey::default(),

@@ -68,7 +68,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         model_context_window: None,
         context_settings: context_settings::ContextSettings::default(),
         context_counter_hovered: false,
-        last_frame_width: 100,
+        last_frame_size: ratatui::layout::Size::new(100, 0),
         selectable_lines: Vec::new(),
         transcript_links: transcript_hyperlinks::LinkHits::default(),
         command_key: transcript_hyperlinks::CommandKey::default(),

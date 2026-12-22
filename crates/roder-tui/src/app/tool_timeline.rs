@@ -32,7 +32,7 @@ use super::transcript_hyperlinks::LinkTargets;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
-    layout::Rect,
+    layout::{Rect, Size},
     text::{Line, Text},
 };
 use roder_api::events::{ThreadId, TurnId};
@@ -43,7 +43,9 @@ use roder_api::trace::{
 };
 use serde_json::Value;
 
-use super::media::{ImageOrigin, ImagePreviews, tool_image_paths};
+use super::media::{
+    ImageAction, ImageOrigin, ImagePreviews, is_media_output_tool, tool_image_paths,
+};
 use super::plan_review::PlanReviewRow;
 use super::scroll_accel::{ScrollAccelState, ScrollDirection, ScrollSettings};
 use super::stream_animation::StreamAnimator;

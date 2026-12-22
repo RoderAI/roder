@@ -47,6 +47,15 @@ impl ImageOrigin {
     }
 }
 
+fn base_name(name: &str) -> &str {
+    name.rsplit(['/', '.']).next().unwrap_or(name)
+}
+
+/// Tools whose images are the result the user asked for, unlike files an agent inspects.
+pub(in crate::app) fn is_media_output_tool(name: &str) -> bool {
+    matches!(base_name(name), "media_generate_image" | "media_attach")
+}
+
 /// Only explicit image tools supply local paths. Never interpret arbitrary assistant prose,
 /// URLs, or shell output as a filesystem read request.
 pub(in crate::app) fn tool_image_paths(
@@ -58,14 +67,13 @@ pub(in crate::app) fn tool_image_paths(
     if matches!(origin, ImageOrigin::Ssh) {
         return Vec::new();
     }
-    let name = name.rsplit(['/', '.']).next().unwrap_or(name);
-    match name {
+    match base_name(name) {
         "view_image" => serde_json::from_str::<Value>(arguments)
             .ok()
             .and_then(|value| origin.resolve_view_path(value.get("path")?.as_str()?))
             .into_iter()
             .collect(),
-        "media_generate_image" | "media_attach" => {
+        name if is_media_output_tool(name) => {
             let Some(value) = output.and_then(|output| serde_json::from_str::<Value>(output).ok())
             else {
                 return Vec::new();

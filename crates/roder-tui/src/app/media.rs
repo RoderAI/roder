@@ -1,11 +1,13 @@
 #![allow(dead_code)]
 
 mod image;
+mod kitty;
 mod previews;
 mod sources;
 
-pub(super) use previews::ImagePreviews;
-pub(super) use sources::{ImageOrigin, tool_image_paths};
+pub(super) use image::decode as decode_image;
+pub(super) use previews::{ImageAction, ImagePreviews};
+pub(super) use sources::{ImageOrigin, is_media_output_tool, tool_image_paths};
 
 use ratatui::text::{Line, Span};
 use roder_api::media::{MediaArtifact, MediaKind, MediaPreview, MediaPreviewStrategy};

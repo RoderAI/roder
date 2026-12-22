@@ -36,6 +36,10 @@ Events:
 
 ## TUI Behavior
 
+Images you attach, images an agent views and images it generates appear inline in the transcript, with `[Open]` and `[Copy]` beneath them. Generated images stay visible when a finished turn folds its other tools. `[Copy]` puts a PNG on the clipboard and needs `wl-copy` or `xclip` on Linux.
+
+Inline images work automatically in Rex, Ghostty and Kitty, and in foot and other Sixel terminals that report their cell size. Previews are off by default inside tmux. Set `RODER_IMAGE_PROTOCOL` to `kitty` or `sixel` to force a protocol, or to `none` to turn previews off. The `kitty` setting needs a terminal that supports Unicode placeholders.
+
 The TUI has compact media rows that show provider, MIME type, byte size, artifact path, and preview fallback labels. If inline image protocols are unavailable, the preview degrades to metadata and a path. Media palette entries seed `/imagegen` and `/videogen` prompts.
 
 Generated image attachments reuse the existing image attachment path, so providers that support image input receive base64 data URLs.

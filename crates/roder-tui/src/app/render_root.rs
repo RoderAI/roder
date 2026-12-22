@@ -59,7 +59,7 @@ where
     pub(in crate::app) fn render(&mut self, f: &mut Frame<'_>) {
         self.transcript_links.clear();
         let area = f.area();
-        self.last_frame_width = area.width;
+        self.last_frame_size = area.as_size();
         if let Some(bg) = self.theme.body_background {
             // Theme opted out of transparency — paint the whole frame so
             // subsequent widgets (which mostly use Style::default()) sit on
