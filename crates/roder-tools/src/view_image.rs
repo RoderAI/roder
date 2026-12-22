@@ -6,8 +6,10 @@
 //! the working replacement for `media_attach` (which demanded raw base64 the
 //! model cannot supply) and the `chrome_*` tools (which need a live browser).
 
+use std::path::Path;
+
 use base64::Engine;
-use roder_api::media::data_url;
+use roder_api::media::{data_url, video::is_video_path};
 use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use roder_api::transcript::VIEW_IMAGE_DISPLAY_KEY;
 use serde::Deserialize;
@@ -16,6 +18,7 @@ use serde_json::json;
 use crate::backend::{WorkspaceBackendHandle, backend_from_context_or_fallback};
 use crate::files::{parse, require_nonempty, result};
 use crate::registration::ToolRegistrar;
+use crate::view_video::view_video;
 use crate::workspace::Workspace;
 
 /// Raw byte ceiling for a viewable image. The Responses API caps images near
@@ -50,16 +53,16 @@ impl ToolExecutor for ViewImageTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "view_image".to_string(),
-            description: "View an image file (png, jpeg, gif, or webp) so you can see its contents. \
-                Provide the path to a local image and it is attached to the conversation as an image \
-                you can inspect. Relative paths resolve from the workspace root; `user://` maps to $HOME and `workspace://` maps to the workspace root."
+            description: "View an image (png, jpeg, gif, or webp) or video file (mp4, mov, webm, mkv, or avi). \
+                An image is attached to the conversation so you can inspect it. For a video you get a \
+                contact sheet of frames, and the user can play it in supported terminals. Relative paths resolve from the workspace root; `user://` maps to $HOME and `workspace://` maps to the workspace root."
                 .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Path to the image file to view."
+                        "description": "Path to the image or video file to view."
                     }
                 },
                 "required": ["path"],
@@ -77,6 +80,9 @@ impl ToolExecutor for ViewImageTool {
         let args = parse::<ViewImageArgs>(&call)?;
         require_nonempty(&args.path, "path")?;
         let backend = backend_from_context_or_fallback(&ctx, &self.workspace, &self.backend)?;
+        if is_video_path(Path::new(&args.path)) {
+            return view_video(&*backend, call, &args.path).await;
+        }
         let (path, bytes) = backend.read_bytes(&args.path).await?;
 
         if bytes.len() > MAX_IMAGE_BYTES {

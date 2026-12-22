@@ -73,6 +73,15 @@ impl WorkspaceBackend for LocalWorkspaceBackend {
         .await
     }
 
+    async fn local_file(&self, path: &str) -> anyhow::Result<Option<(String, std::path::PathBuf)>> {
+        self.blocking(path, |workspace, path| {
+            let path = workspace.resolve_existing(path)?;
+            anyhow::ensure!(path.metadata()?.is_file(), "not a regular file");
+            Ok(Some((workspace.display(&path), path)))
+        })
+        .await
+    }
+
     async fn list_files(&self, path: &str) -> anyhow::Result<(String, Vec<String>)> {
         self.blocking(path, |workspace, path| {
             let path = workspace.resolve_existing(path)?;

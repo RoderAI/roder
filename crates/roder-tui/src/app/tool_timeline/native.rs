@@ -1,6 +1,7 @@
 use super::{TimelineItemKind, TimelineState};
 use crate::app::Theme;
 use crate::app::{NativeMessage, NativeToolCall};
+use roder_api::media::video::is_video_path;
 use std::{ops::Range, sync::Arc};
 
 type Rows = Arc<[Arc<NativeMessage>]>;
@@ -186,7 +187,7 @@ impl TimelineState {
                     ),
                 ),
             };
-            let images = match &item.kind {
+            let mut images = match &item.kind {
                 User(_, paths, _) => paths.clone(),
                 Tool(t) if t.entry.name.starts_with("chrome_") => self.image_previews.paths(index),
                 Tool(t) if matches!(t.status, super::ToolTimelineStatus::Completed) => {
@@ -199,6 +200,8 @@ impl TimelineState {
                 }
                 _ => self.image_previews.paths(index),
             };
+            // The native window has no video player.
+            images.retain(|path| !is_video_path(path));
             let mut message = NativeMessage {
                 prompt: match &item.kind {
                     User(_, _, origin) => Some(origin.clone()),
@@ -279,7 +282,16 @@ impl super::ToolTimelineTool {
             }
             "media_generate_image" | "media_attach" | "view_image" => {
                 subject.clear();
-                media_title(name, self.status, image_count)
+                let title = media_title(name, self.status, image_count);
+                let video = serde_json::from_str::<serde_json::Value>(&self.entry.arguments)
+                    .ok()
+                    .and_then(|arguments| Some(is_video_path(arguments["path"].as_str()?.as_ref())))
+                    .unwrap_or_default();
+                if video {
+                    title.replace("image", "video")
+                } else {
+                    title
+                }
             }
             "read_file" => "Read".into(),
             "read_skill_file" | "read_skill" => "Read skill".into(),

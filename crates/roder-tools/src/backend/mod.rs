@@ -36,6 +36,15 @@ pub(crate) trait WorkspaceBackend: Send + Sync + 'static {
     /// the workspace-relative display path alongside the bytes.
     async fn read_bytes(&self, path: &str) -> anyhow::Result<(String, Vec<u8>)>;
 
+    /// Display path and host path of an existing regular file, for programs that must open it
+    /// themselves. `None` when the workspace is not on this machine.
+    async fn local_file(
+        &self,
+        _path: &str,
+    ) -> anyhow::Result<Option<(String, std::path::PathBuf)>> {
+        Ok(None)
+    }
+
     async fn list_files(&self, path: &str) -> anyhow::Result<(String, Vec<String>)>;
 
     async fn write_text(&self, path: &str, content: String) -> anyhow::Result<String>;

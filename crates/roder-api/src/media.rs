@@ -1,3 +1,5 @@
+pub mod video;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 

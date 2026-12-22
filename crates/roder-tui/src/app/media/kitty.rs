@@ -10,7 +10,7 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{
-    DynamicImage, ImageEncoder,
+    DynamicImage,
     codecs::png::{CompressionType, FilterType, PngEncoder},
 };
 use ratatui::{
@@ -43,15 +43,15 @@ pub(super) struct KittyImage {
 
 impl KittyImage {
     pub fn new(image: &DynamicImage, size: Size, tmux: bool) -> image::ImageResult<Self> {
-        let rgba = image.to_rgba8();
         let mut png = Vec::new();
-        PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive)
-            .write_image(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                image::ExtendedColorType::Rgba8,
-            )?;
+        let encoder =
+            PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive);
+        // Video frames are RGB. Skip the conversion and the unused alpha channel.
+        if let Some(rgb) = image.as_rgb8() {
+            rgb.write_with_encoder(encoder)?;
+        } else {
+            image.to_rgba8().write_with_encoder(encoder)?;
+        }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) & 0xFF_FFFF;
         Ok(Self {
             id,

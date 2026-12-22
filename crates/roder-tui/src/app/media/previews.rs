@@ -5,6 +5,7 @@ use std::{
     collections::BTreeMap,
     path::PathBuf,
     sync::mpsc::{self, Receiver, SyncSender},
+    time::{Duration, Instant},
 };
 
 use ratatui::{
@@ -19,6 +20,7 @@ use crate::app::mouse_layer::MouseLayer;
 use super::{
     super::Theme,
     image::{self, LoadedImage, TerminalImages},
+    video::{self, Video},
 };
 
 #[cfg(test)]
@@ -31,6 +33,7 @@ mod suspension;
 #[path = "preview_controls.rs"]
 mod controls;
 pub(in crate::app) use controls::ImageAction;
+use controls::{Controls, Preview};
 
 const MAX_PREVIEWS: usize = 32;
 const MAX_PER_ITEM: usize = 4;
@@ -45,9 +48,18 @@ struct Entry {
     /// Rows stay reserved while pixels are rebuilt so the transcript does not jump.
     size: Option<Size>,
     error: Option<String>,
+    video: Option<Video>,
 }
 
 impl Entry {
+    fn controls(&self, terminal: Option<TerminalImages>) -> Controls {
+        match (&self.video, terminal) {
+            (None, _) => Controls::Image,
+            (Some(_), Some(terminal)) if video::can_play(terminal) => Controls::Video,
+            (Some(_), _) => Controls::Poster,
+        }
+    }
+
     fn rows(&self) -> usize {
         // The path label, then the image and its controls.
         1 + self
@@ -173,6 +185,7 @@ impl ImagePreviews {
             self.next_id += 1;
             entries.push(Entry {
                 id: self.next_id,
+                video: video::is_playable(&path).then(Video::new),
                 path,
                 width: 0,
                 pending: false,
@@ -223,7 +236,19 @@ impl ImagePreviews {
                         // never transmitted, so it is still current.
                         entry.width = width;
                         match completion.image {
-                            Ok(image) => entry.set_image(image),
+                            Ok(image) => {
+                                if let (Some(video), Some(terminal)) =
+                                    (&mut entry.video, self.terminal)
+                                {
+                                    video.poster_loaded(
+                                        &entry.path,
+                                        &image,
+                                        terminal,
+                                        Instant::now(),
+                                    );
+                                }
+                                entry.set_image(image);
+                            }
                             Err(error) => entry.set_error(error),
                         }
                         changed = true;
@@ -291,11 +316,77 @@ impl ImagePreviews {
         changed
     }
 
+    fn videos(&self) -> impl Iterator<Item = &Video> {
+        self.entries
+            .values()
+            .flatten()
+            .filter_map(|entry| entry.video.as_ref())
+    }
+
+    /// Show the next frame of a playing video. Rows never change, so unlike [`Self::update`]
+    /// this needs a redraw but not a new layout.
+    pub fn advance_videos(&mut self, now: Instant) -> bool {
+        self.visible
+            && self
+                .entries
+                .values_mut()
+                .flatten()
+                .filter_map(|entry| entry.video.as_mut())
+                .fold(false, |changed, video| video.advance(now) | changed)
+    }
+
+    pub fn next_video_frame_in(&self, now: Instant) -> Option<Duration> {
+        self.visible
+            .then(|| {
+                self.videos()
+                    .filter_map(|video| video.next_frame_in(now))
+                    .min()
+            })
+            .flatten()
+    }
+
+    /// The ID of an item's first playable video.
+    pub fn video_id(&self, item: usize) -> Option<u64> {
+        self.terminal
+            .filter(|terminal| video::can_play(*terminal))?;
+        self.entries
+            .get(&item)?
+            .iter()
+            .find(|entry| entry.video.is_some() && entry.size.is_some())
+            .map(|entry| entry.id)
+    }
+
+    pub fn has_video(&self, item: usize) -> bool {
+        self.entries
+            .get(&item)
+            .is_some_and(|entries| entries.iter().any(|entry| entry.video.is_some()))
+    }
+
+    /// Play or pause one video. Starting one pauses the others.
+    pub fn toggle_video(&mut self, id: u64, now: Instant) {
+        let Some(terminal) = self.terminal else {
+            return;
+        };
+        for entry in self.entries.values_mut().flatten() {
+            let (Some(video), Some(size)) = (&mut entry.video, entry.size) else {
+                continue;
+            };
+            if entry.id == id && !video.playing() {
+                video.play(&entry.path, size, terminal, now);
+            } else {
+                video.pause();
+            }
+        }
+    }
+
     /// Forget pixels the terminal may no longer hold; the next update prepares them again.
     fn discard_pixels(&mut self) -> bool {
         let mut discarded = false;
         for entry in self.entries.values_mut().flatten() {
             discarded |= entry.image.take().is_some();
+            if let Some(video) = &mut entry.video {
+                discarded |= video.discard_pixels();
+            }
             entry.width = 0;
         }
         discarded
@@ -325,9 +416,14 @@ impl ImagePreviews {
     ) {
         if let Some(entries) = self.entries.get(&item) {
             for entry in entries {
+                let kind = if entry.video.is_some() {
+                    "video"
+                } else {
+                    "image"
+                };
                 let status = match (&entry.error, entry.size) {
-                    (Some(error), _) => format!("image ({error}): "),
-                    (None, None) => "image (loading preview): ".into(),
+                    (Some(error), _) => format!("{kind} ({error}): "),
+                    (None, None) => format!("{kind} (loading preview): "),
                     (None, Some(_)) => String::new(),
                 };
                 // File names are untrusted text; control characters cannot reach the terminal.
@@ -342,7 +438,7 @@ impl ImagePreviews {
                 lines.push(Line::from(Span::styled(label, theme.muted())));
                 if let Some(size) = entry.size {
                     lines.extend((1..size.height + controls::ROWS).map(|_| Line::raw("")));
-                    lines.push(controls::line(width, theme));
+                    lines.push(controls::line(entry.controls(self.terminal), width, theme));
                 }
             }
         }
@@ -357,6 +453,9 @@ impl ImagePreviews {
         last_row_for_item: impl Fn(usize) -> Option<usize>,
     ) {
         self.last_sixel_areas.borrow_mut().clear();
+        for video in self.videos() {
+            video.set_on_screen(false);
+        }
         if !self.visible {
             return;
         }
@@ -372,7 +471,8 @@ impl ImagePreviews {
                     continue;
                 };
                 let mut picture = None;
-                if let Some(image) = &entry.image {
+                let playing = entry.video.as_ref().and_then(Video::frame);
+                if let Some(image) = playing.or(entry.image.as_ref()) {
                     let x = area.width.saturating_sub(image.size.width) / 2;
                     if let Some(position) =
                         visible_position(x, row, image.size.height, scroll, area.height)
@@ -396,7 +496,20 @@ impl ImagePreviews {
                     }
                 }
                 row += usize::from(size.height + controls::ROWS) - 1;
-                controls::register(&entry.path, picture, area, row, scroll, mouse);
+                let controls = entry.controls(self.terminal);
+                if let Some(video) = &entry.video {
+                    video.set_on_screen(picture.is_some());
+                    if controls == Controls::Video {
+                        controls::paint_playback(video, area, row, scroll, frame.buffer_mut());
+                    }
+                }
+                Preview {
+                    id: entry.id,
+                    path: &entry.path,
+                    controls,
+                    picture,
+                }
+                .register(area, row, scroll, mouse);
                 row += 1;
             }
         }

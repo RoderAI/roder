@@ -269,6 +269,39 @@ fn generated_images_stay_visible_when_a_finished_turn_folds_its_tools() {
 }
 
 #[test]
+fn a_viewed_video_stays_visible_and_is_not_sent_to_the_native_window() {
+    let mut timeline = TimelineState::default();
+    timeline.set_image_origin(ImageOrigin::local("/".into()));
+    timeline.push_user("show me the clip");
+    record_tool(
+        &mut timeline,
+        "video",
+        "view_image",
+        r#"{"path":"/clip.mp4"}"#,
+    );
+    timeline.record_tool_completed("video", false, Some("ok".into()));
+    for index in 0..5 {
+        let id = format!("read-{index}");
+        record_tool(&mut timeline, &id, "read_file", r#"{"path":"a.rs"}"#);
+        timeline.record_tool_completed(&id, false, Some("ok".into()));
+    }
+    let native = timeline.native_messages(dark_theme());
+    assert!(native.iter().all(|message| message.images.is_empty()));
+    let (shown, folded) = ("  video (", "a.rs");
+    timeline.push_turn_completed(TurnCompletedSummary {
+        wall_elapsed: Some(Duration::from_secs(1)),
+        elapsed: Duration::from_secs(1),
+        input_tokens: 0,
+        output_tokens: 0,
+        reasoning_tokens: None,
+        thread_tokens: 0,
+    });
+    let lines = rendered_lines(&mut timeline);
+    assert!(lines.iter().any(|line| line.contains(shown)), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.contains(folded)), "{lines:?}");
+}
+
+#[test]
 fn tool_entry_formats_title_and_arguments() {
     let entry = ToolTimelineEntry::new(
         "grep",

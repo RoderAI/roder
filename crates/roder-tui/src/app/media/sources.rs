@@ -35,6 +35,14 @@ impl ImageOrigin {
         let Self::Local { cwd } = self else {
             return None;
         };
+        // The same shorthands `view_image` accepts.
+        let home = path
+            .strip_prefix("~/")
+            .or_else(|| path.strip_prefix("user://"));
+        if let Some(path) = home {
+            return Some(std::env::home_dir()?.join(path));
+        }
+        let path = path.strip_prefix("workspace://").unwrap_or(path);
         if !cwd.is_absolute() || path.is_empty() || path.contains("://") {
             return None;
         }
@@ -53,7 +61,10 @@ fn base_name(name: &str) -> &str {
 
 /// Tools whose images are the result the user asked for, unlike files an agent inspects.
 pub(in crate::app) fn is_media_output_tool(name: &str) -> bool {
-    matches!(base_name(name), "media_generate_image" | "media_attach")
+    matches!(
+        base_name(name),
+        "media_generate_image" | "media_generate_video" | "media_attach"
+    )
 }
 
 /// Only explicit image tools supply local paths. Never interpret arbitrary assistant prose,
@@ -129,6 +140,21 @@ fn collect_artifact_paths(value: &Value, paths: &mut Vec<PathBuf>, depth: usize)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_paths_expand_the_shorthands_the_tool_accepts() {
+        let cwd = std::env::temp_dir();
+        let origin = ImageOrigin::local(cwd.clone());
+        let home = std::env::home_dir().unwrap();
+        for (path, expected) in [
+            ("~/a.mp4", home.join("a.mp4")),
+            ("user://a.mp4", home.join("a.mp4")),
+            ("workspace://a.mp4", cwd.join("a.mp4")),
+        ] {
+            assert_eq!(origin.resolve_view_path(path), Some(expected), "{path}");
+        }
+        assert_eq!(origin.resolve_view_path("https://x/a.mp4"), None);
+    }
 
     #[test]
     fn relative_view_paths_use_thread_workspace_not_ui_process_directory() {

@@ -20,6 +20,7 @@ mod response_format;
 mod search;
 mod shell;
 mod view_image;
+mod view_video;
 mod workflow;
 mod workspace;
 
