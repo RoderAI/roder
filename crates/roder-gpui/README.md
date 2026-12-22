@@ -221,7 +221,8 @@ This test needs cua-driver and access to the public GitHub API.
 ## Integrated terminal
 
 Click **>_** in the title bar, press **Ctrl+`**, or choose **New Terminal**
-from **⌘K**. Use **Ctrl+Shift+`** to open a terminal to the right of a chat.
+from **⌘K**. The terminal opens in a split below the chat, or to the right if
+a terminal is focused. Use **Ctrl+Shift+`** to always open it to the right.
 Terminals are ordinary workspace tabs. Select one in the sidebar, split it
 with **⌘D** or **⇧⌘D**, drag its pane grip, or zoom it with **⇧⌘Return**.
 Switching away keeps the shell running. Closing the tab, project or window
