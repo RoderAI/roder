@@ -98,6 +98,8 @@ pub(crate) fn map_request_with_options(
         && request.reasoning.level.as_deref() != Some(roder_api::REASONING_PERSISTENT)
     {
         dialect.apply_reasoning(request, &mut body);
+    } else if !request.reasoning.enabled {
+        dialect.apply_reasoning_off(request, &mut body);
     }
     dialect.apply_response_includes(request, &mut body);
     if !persistent
