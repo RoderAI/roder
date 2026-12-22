@@ -1,3 +1,16 @@
+## 0.7.59 (2026-12-22)
+
+### Features
+
+#### Set web search API keys from the menu
+
+Choose Firecrawl, Tavily, Perplexity or Parallel under Web search provider to paste its API key.
+Ctrl+O opens the page where that provider creates keys. All four are now in the standard build, so a
+saved key works after a restart. The menu lists only the providers that your build includes.
+
+Ctrl+O on a model provider's key screen now opens that provider's own page. Most providers opened
+OpenCode's site before.
+
 ## 0.7.58 (2026-12-22)
 
 ### Fixes
