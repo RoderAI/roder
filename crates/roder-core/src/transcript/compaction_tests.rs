@@ -342,6 +342,7 @@ async fn compaction_without_file_backed_context_keeps_legacy_summary_only() {
             default_provider: PROVIDER_MOCK.to_string(),
             default_model: "mock".to_string(),
             reasoning: None,
+            verbosity: None,
             auto_compact_token_limit: Some(1),
             custom_chat_providers: std::collections::HashMap::new(),
             file_backed_dynamic_context: false,

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::config::McpServerConfig;
+use crate::tool_pages::ToolPages;
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -97,17 +98,20 @@ impl McpHttpClient {
     }
 
     pub async fn list_tools(&self) -> anyhow::Result<Vec<McpToolDescriptor>> {
-        let result = self
-            .request("tools/list", serde_json::json!({}))
-            .await
-            .with_context(|| format!("tools/list against MCP server {}", self.config.name))?;
-        let tools = result
-            .get("tools")
-            .cloned()
-            .unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
-        let tools: Vec<McpToolDescriptor> =
-            serde_json::from_value(tools).context("parse tools/list result")?;
-        Ok(tools
+        let mut pages = ToolPages::default();
+        let mut params = serde_json::json!({});
+        loop {
+            let result = self
+                .request("tools/list", params)
+                .await
+                .with_context(|| format!("tools/list against MCP server {}", self.config.name))?;
+            match pages.add(result)? {
+                Some(next) => params = next,
+                None => break,
+            }
+        }
+        Ok(pages
+            .into_tools()
             .into_iter()
             .filter(|tool| self.config.tool_enabled(&tool.name))
             .collect())

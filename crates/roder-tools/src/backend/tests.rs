@@ -194,3 +194,45 @@ async fn remote_context_applies_codex_patches_through_runner_session() {
 
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn file_tools_refuse_a_named_pipe_instead_of_waiting_on_it() {
+    use std::os::unix::ffi::OsStrExt;
+    let (root, _, backend) = local_fallback("backend-named-pipe");
+    let pipe = std::ffi::CString::new(root.join("pipe").as_os_str().as_bytes()).unwrap();
+    // SAFETY: `pipe` is a valid NUL-terminated path for the whole call.
+    assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+    let edit = TextEdit {
+        old_string: "a".into(),
+        new_string: "b".into(),
+    };
+    let attempts = async {
+        [
+            backend.read_text("pipe").await.unwrap_err(),
+            backend.read_bytes("pipe").await.unwrap_err(),
+            backend.write_text("pipe", "x".into()).await.unwrap_err(),
+            backend.edit_text("pipe", "a", "b").await.unwrap_err(),
+            backend
+                .multi_edit_text("pipe", vec![edit])
+                .await
+                .unwrap_err(),
+            backend
+                .apply_patch("*** Begin Patch\n*** Update File: pipe\n@@\n-a\n+b\n*** End Patch\n")
+                .await
+                .unwrap_err(),
+            backend
+                .apply_patch("*** Begin Patch\n*** Delete File: pipe\n*** End Patch\n")
+                .await
+                .unwrap_err(),
+        ]
+    };
+    let errors = tokio::time::timeout(std::time::Duration::from_secs(10), attempts)
+        .await
+        .expect("no file tool may wait on a named pipe");
+    for error in errors {
+        assert!(format!("{error:#}").contains("named pipe"), "{error:#}");
+    }
+    assert!(root.join("pipe").exists());
+    let _ = std::fs::remove_dir_all(root);
+}

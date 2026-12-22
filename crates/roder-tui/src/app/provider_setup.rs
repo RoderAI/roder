@@ -78,6 +78,7 @@ impl Model {
     }
 
     fn key(&mut self, key: KeyEvent) -> Option<Action> {
+        let key = crate::key_layout::latin_shortcut(key);
         if key.kind != KeyEventKind::Press {
             return None;
         }

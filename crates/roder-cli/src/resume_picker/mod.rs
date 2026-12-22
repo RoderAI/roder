@@ -1,4 +1,5 @@
 mod filter;
+pub(crate) use filter::normalize_path;
 
 use std::io::{self, Write};
 
@@ -66,7 +67,11 @@ pub fn pick_thread(threads: &[Thread]) -> anyhow::Result<Option<String>> {
     )?;
 
     let picked = loop {
-        match event::read()? {
+        let event = match event::read()? {
+            Event::Key(key) => Event::Key(roder_tui::key_layout::latin_shortcut(key)),
+            other => other,
+        };
+        match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Esc, ..
             }) => break None,

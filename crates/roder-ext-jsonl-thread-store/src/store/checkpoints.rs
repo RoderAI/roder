@@ -24,12 +24,20 @@ impl JsonlThreadStore {
                 .with_context(|| format!("read thread metadata {}", metadata_path.display()))?;
             match parse_metadata_tolerant(&data) {
                 Ok((metadata, _needs_repair)) => (self.with_derived_title(metadata).await?, true),
-                Err(err) => {
-                    anyhow::bail!(
-                        "thread metadata invalid for {}: {err}",
-                        metadata_path.display()
+                Err(_) => (
+                    self.recover_corrupt_metadata(
+                        &self.thread_dir(thread_id),
+                        thread_id,
+                        &data,
+                        event_timestamp,
                     )
-                }
+                    .await
+                    .with_context(|| {
+                        format!("thread metadata invalid for {}", metadata_path.display())
+                    })?,
+                    // The rebuild already counted this item from the event log.
+                    false,
+                ),
             }
         } else {
             (
@@ -83,7 +91,14 @@ impl JsonlThreadStore {
                     return Ok(metadata);
                 }
                 Err(_) => {
-                    anyhow::bail!("thread metadata invalid for {}", metadata_path.display());
+                    let metadata = self
+                        .recover_corrupt_metadata(dir, thread_id, &data, OffsetDateTime::now_utc())
+                        .await
+                        .with_context(|| {
+                            format!("thread metadata invalid for {}", metadata_path.display())
+                        })?;
+                    self.repair_metadata_file(&metadata_path, &metadata).await;
+                    return Ok(metadata);
                 }
             }
         }
@@ -95,7 +110,7 @@ impl JsonlThreadStore {
         Ok(metadata)
     }
 
-    async fn infer_metadata_from_thread_dir(
+    pub(super) async fn infer_metadata_from_thread_dir(
         &self,
         dir: &Path,
         thread_id: &ThreadId,

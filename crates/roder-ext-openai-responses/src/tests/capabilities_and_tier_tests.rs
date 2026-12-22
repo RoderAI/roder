@@ -270,3 +270,18 @@ async fn configured_tier_reaches_http_request_and_runtime_hint_wins() {
         }
     }
 }
+
+#[test]
+fn verbosity_is_sent_beside_any_response_format() {
+    let mut request = crate::tests::request();
+    request.runtime.verbosity = Some("low".into());
+    let body = OpenAiResponsesEngine::map_request(&request);
+    assert_eq!(body["text"], json!({"verbosity": "low"}));
+
+    request.output.response_format = Some(json!({"type": "json_object"}));
+    let body = OpenAiResponsesEngine::map_request(&request);
+    assert_eq!(
+        body["text"],
+        json!({"format": {"type": "json_object"}, "verbosity": "low"})
+    );
+}

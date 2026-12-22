@@ -10,7 +10,7 @@ pub(super) fn filtered_threads(
     only_current_directory: bool,
     current_dir: Option<&str>,
 ) -> Vec<usize> {
-    let current_path = current_dir.map(|dir| normalize_path_for_filter(Path::new(dir)));
+    let current_path = current_dir.map(|dir| normalize_path(Path::new(dir)));
     let query = query.trim().to_ascii_lowercase();
     let mut matches: Vec<_> = threads
         .iter()
@@ -40,11 +40,11 @@ fn thread_in_current_directory(thread_workspace: Option<&str>, current_dir: Opti
     let Some(thread_workspace) = thread_workspace else {
         return false;
     };
-    let normalized_thread_workspace = normalize_path_for_filter(Path::new(thread_workspace));
+    let normalized_thread_workspace = normalize_path(Path::new(thread_workspace));
     normalized_thread_workspace.starts_with(current_dir)
 }
 
-fn normalize_path_for_filter(path: &Path) -> PathBuf {
+pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 

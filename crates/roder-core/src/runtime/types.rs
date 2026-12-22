@@ -11,6 +11,8 @@ pub struct RuntimeConfig {
     pub default_provider: String,
     pub default_model: String,
     pub reasoning: Option<String>,
+    /// Response detail (`low`, `medium`, `high`) for models that support it.
+    pub verbosity: Option<String>,
     pub auto_compact_token_limit: Option<u32>,
     pub model_context_window: Option<u32>,
     /// Explicit per-model compaction limits, before catalog profiles are merged.
@@ -67,6 +69,7 @@ impl Default for RuntimeConfig {
             default_provider: roder_api::catalog::PROVIDER_MOCK.to_string(),
             default_model: "mock".to_string(),
             reasoning: None,
+            verbosity: None,
             auto_compact_token_limit: None,
             model_context_window: None,
             model_auto_compact_token_limits: HashMap::new(),

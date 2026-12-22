@@ -199,7 +199,7 @@ async fn metadata_counts_title_and_paging_with_stale_index_rebuild() {
 }
 
 #[tokio::test]
-async fn metadata_corruption_repairs_trailing_garbage_and_rejects_broken_json() {
+async fn metadata_corruption_repairs_trailing_garbage_and_rebuilds_broken_json() {
     let env = TestStore::new("meta-corrupt");
     let tid = "thread-trailing".to_string();
     let meta = test_metadata(&tid, Some("Recover trailing"), OffsetDateTime::UNIX_EPOCH);
@@ -226,24 +226,8 @@ async fn metadata_corruption_repairs_trailing_garbage_and_rejects_broken_json() 
     fs::write(dir.join("metadata.json"), "{broken")
         .await
         .unwrap();
-    assert!(
-        env.store
-            .load_thread(&tid)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("thread metadata invalid")
-    );
-    assert!(
-        env.store
-            .list_threads()
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("thread metadata invalid")
-    );
-    let append_err = env
-        .store
+    assert_eq!(env.store.list_threads().await.unwrap().len(), 1);
+    env.store
         .append_event(
             &tid,
             &transcript_item_event(
@@ -255,8 +239,105 @@ async fn metadata_corruption_repairs_trailing_garbage_and_rejects_broken_json() 
             ),
         )
         .await
-        .unwrap_err();
-    assert!(append_err.to_string().contains("thread metadata invalid"));
+        .unwrap();
+    // Damage it again: the append path rebuilds too, and counts the item once.
+    fs::write(dir.join("metadata.json"), "{broken again")
+        .await
+        .unwrap();
+    env.store
+        .append_event(
+            &tid,
+            &transcript_item_event(
+                2,
+                &tid,
+                "turn-1",
+                TranscriptItem::UserMessage(UserMessage::text("y")),
+                OffsetDateTime::UNIX_EPOCH,
+            ),
+        )
+        .await
+        .unwrap();
+    let loaded = env.store.load_thread_metadata(&tid).await.unwrap().unwrap();
+    assert_eq!(loaded.message_count, 2);
+    assert_eq!(loaded.title.as_deref(), Some("x"));
+    assert_eq!(
+        fs::read_to_string(dir.join("metadata.json.corrupt"))
+            .await
+            .unwrap(),
+        "{broken"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("metadata.json.corrupt.1"))
+            .await
+            .unwrap(),
+        "{broken again"
+    );
+}
+
+#[tokio::test]
+async fn truncated_metadata_keeps_readable_fields_and_other_threads_stay_listed() {
+    let env = TestStore::new("meta-truncated");
+    let healthy = "thread-healthy".to_string();
+    let damaged = "thread-damaged".to_string();
+    for tid in [&healthy, &damaged] {
+        let mut meta = test_metadata(tid, Some("Kept title"), OffsetDateTime::UNIX_EPOCH);
+        meta.provider = Some("openai".into());
+        env.store.create_thread(meta).await.unwrap();
+    }
+    let path = env.store.thread_dir(&damaged).join("metadata.json");
+    let before = env
+        .store
+        .load_thread_metadata(&damaged)
+        .await
+        .unwrap()
+        .unwrap();
+    let text = fs::read_to_string(&path).await.unwrap();
+    let cut = text.find("\"created_at\"").unwrap();
+    fs::write(&path, &text[..cut + 20]).await.unwrap();
+    fs::remove_file(env.store.base_path.join("thread-index.json"))
+        .await
+        .unwrap();
+
+    assert_eq!(env.store.list_threads().await.unwrap().len(), 2);
+    let after = env
+        .store
+        .load_thread_metadata(&damaged)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.workspace, before.workspace);
+    assert_eq!(after.provider.as_deref(), Some("openai"));
+    assert_eq!(after.title.as_deref(), Some("Kept title"));
+}
+
+#[tokio::test]
+async fn a_thread_whose_tool_limits_are_unreadable_stays_closed_without_blocking_others() {
+    let env = TestStore::new("meta-restricted");
+    let limited = "thread-limited".to_string();
+    for tid in ["thread-healthy".to_string(), limited.clone()] {
+        let meta = test_metadata(&tid, Some("t"), OffsetDateTime::UNIX_EPOCH);
+        env.store.create_thread(meta).await.unwrap();
+    }
+    let path = env.store.thread_dir(&limited).join("metadata.json");
+    let damaged = r#"{"thread_id":"thread-limited","tool_allowlist":["read_f"#;
+    fs::write(&path, damaged).await.unwrap();
+    fs::remove_file(env.store.base_path.join("thread-index.json"))
+        .await
+        .unwrap();
+
+    let listed = env.store.list_threads().await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].thread_id, "thread-healthy");
+    let error = env.store.load_thread_metadata(&limited).await.unwrap_err();
+    assert!(format!("{error:#}").contains("tool_allowlist"), "{error:#}");
+    assert_eq!(fs::read_to_string(&path).await.unwrap(), damaged);
+
+    // Repairing the file by hand brings the thread back.
+    let repaired = test_metadata(&limited, Some("t"), OffsetDateTime::UNIX_EPOCH);
+    fs::write(&path, serde_json::to_vec(&repaired).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(env.store.list_threads().await.unwrap().len(), 2);
 }
 
 #[tokio::test]

@@ -279,6 +279,7 @@ pub(crate) async fn build_runtime_with_config(
             default_provider: default_provider.clone(),
             default_model: default_model.clone(),
             reasoning: cfg.reasoning,
+            verbosity: options.verbosity.clone(),
             model_context_window: cfg.model_context_window,
             model_auto_compact_token_limits: cfg
                 .model_profiles

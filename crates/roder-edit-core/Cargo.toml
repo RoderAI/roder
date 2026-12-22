@@ -15,5 +15,8 @@ serde = { workspace = true, features = ["derive"] }
 similar.workspace = true
 thiserror = "2"
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 serde_json.workspace = true

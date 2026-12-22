@@ -1,5 +1,7 @@
 #[path = "mcp_client/session_recovery.rs"]
 mod session_recovery;
+#[path = "mcp_client/tool_pages.rs"]
+mod tool_pages;
 
 use std::sync::Arc;
 use std::sync::Mutex;

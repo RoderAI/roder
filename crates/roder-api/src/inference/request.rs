@@ -306,6 +306,9 @@ pub struct RuntimeHints {
      */
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_tier: Option<String>,
+    /// Response detail (`low`, `medium`, `high`). Providers without the setting ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verbosity: Option<String>,
     /// Active workspace directory for this turn. Providers that spawn external
     /// CLIs (such as Claude Code) use this as the working directory so project
     /// rules like `CLAUDE.md` and `.claude/rules` load from the thread's repo.

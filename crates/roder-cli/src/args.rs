@@ -44,6 +44,8 @@ pub(crate) struct CliOptions {
     pub(crate) persistent: bool,
     /// `--browser-use`: enable the browser-use provider for this session.
     pub(crate) browser_use: bool,
+    /// `--verbosity`: response detail for models that support it.
+    pub(crate) verbosity: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -164,6 +166,11 @@ pub(crate) fn extract_global_config_dir(
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            // Everything after `--` is literal text for the subcommand.
+            "--" => {
+                stripped.extend_from_slice(&args[i..]);
+                break;
+            }
             "--config-dir" => {
                 let Some(path) = args.get(i + 1) else {
                     anyhow::bail!("--config-dir requires a path");

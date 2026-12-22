@@ -3,6 +3,7 @@ mod browser;
 pub mod config;
 pub mod diff;
 pub mod frame_snapshot;
+pub mod key_layout;
 pub mod keymap;
 pub mod mouse;
 pub mod palette;
