@@ -89,7 +89,6 @@ jobs:
   release-binaries:
     name: Build signed release binaries
     runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
     needs: release
     if: >-
       (needs.release.outputs.cli_changed == 'true' || needs.release.outputs.flash_changed == 'true') &&
@@ -102,26 +101,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The pinned GLIBC 2.35 build requires Docker and native Linux hosts.
-          - runner: nscloud-ubuntu-24.04-amd64-16x32
+          # Both Linux targets build in the pinned GLIBC 2.35 image.
+          - runner: boxduty-8x
             target: x86_64-unknown-linux-gnu
-            container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
-          - runner: ubuntu-24.04-arm
+          - runner: boxduty-8x
             target: aarch64-unknown-linux-gnu
-            container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
           # Cua's Swift bindings require the macOS 26 Metal SDK.
           - runner: nscloud-macos-tahoe-arm64-12x28
             target: aarch64-apple-darwin
-            container: ""
             sign_mac_cli: true
     steps:
-      - name: Install Linux build tools
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          apt-get update
-          apt-get install -y ca-certificates curl git python3 binutils clang cmake lld pkg-config
-
       - &checkout-release
         name: Checkout repository
         uses: actions/checkout@v4
@@ -129,10 +118,14 @@ jobs:
           ref: ${{ inputs.release_sha || github.event.pull_request.merge_commit_sha }}
           persist-credentials: false
 
-      - name: Trust mounted Linux checkout for release metadata
+      # Docker on BoxDuty can only mount the job's workspace, so the toolchain
+      # lives there too.
+      - name: Use a home directory that Docker can mount
         if: runner.os == 'Linux'
         shell: bash
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        run: |
+          mkdir -p "$RUNNER_WORKSPACE/home"
+          echo "HOME=$RUNNER_WORKSPACE/home" >> "$GITHUB_ENV"
 
       - &install-rust
         name: Install Rust
@@ -149,14 +142,15 @@ jobs:
 
       # Published releases compile from scratch: a shared compiler cache could
       # carry tampered output into a signed binary.
-      - name: Build Roder CLI
-        shell: bash
-        run: cargo build --release -p roder --bin roder --target "${{ matrix.target }}"
-
-      - name: Verify Linux archive compatibility and runtime
+      - name: Build Linux CLI
         if: runner.os == 'Linux'
         shell: bash
-        run: python3 scripts/verify-linux-release.py "target/${{ matrix.target }}/release/roder" "${{ matrix.target }}"
+        run: scripts/build-linux-release.sh "${{ matrix.target }}"
+
+      - name: Build Mac CLI
+        if: runner.os == 'macOS'
+        shell: bash
+        run: cargo build --release --locked -p roder --bin roder --target "${{ matrix.target }}"
 
       - &install-quill
         name: Install Anchore Quill
@@ -202,10 +196,12 @@ jobs:
           trap 'rm -rf "$staging"' EXIT
           archive_base="roder-${{ matrix.target }}"
           mkdir -p "$staging/$archive_base"
-          cp "target/${{ matrix.target }}/release/roder" "$staging/$archive_base/roder"
-          if [[ "${RUNNER_OS}" != "macOS" ]]; then
-            strip "$staging/$archive_base/roder" 2>/dev/null || true
+          if [[ "${RUNNER_OS}" == "macOS" ]]; then
+            source_dir="target/${{ matrix.target }}/release"
+          else
+            source_dir="dist/linux/${{ matrix.target }}"
           fi
+          cp "$source_dir/roder" "$staging/$archive_base/roder"
           chmod 0755 "$staging/$archive_base/roder"
           printf "roder %s\n\nInstall:\n  install -m 0755 roder /usr/local/bin/roder\n" "${{ matrix.target }}" > "$staging/$archive_base/README.txt"
           tar -C "$staging" -czf "dist/release/${archive_base}.tar.gz" "$archive_base"
@@ -231,6 +227,30 @@ jobs:
           name: roder-${{ matrix.target }}-release
           path: dist/release/*
           if-no-files-found: error
+
+  verify-linux-arm64:
+    name: Verify Linux arm64 on native hardware
+    runs-on: ubuntu-24.04-arm
+    container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
+    needs: [release, release-binaries]
+    permissions:
+      contents: read
+    steps:
+      - name: Install verification tools
+        run: apt-get update && apt-get install -y ca-certificates git python3 binutils
+
+      - *checkout-release
+
+      - name: Download arm64 build
+        uses: actions/download-artifact@v4
+        with:
+          name: roder-aarch64-unknown-linux-gnu-release
+          path: arm64
+
+      - name: Verify Linux archive compatibility and runtime
+        run: |
+          tar -xzf arm64/roder-aarch64-unknown-linux-gnu.tar.gz -C arm64
+          python3 scripts/verify-linux-release.py arm64/roder-aarch64-unknown-linux-gnu/roder aarch64-unknown-linux-gnu
 
   # Flash consumes the shared release archives as SSH servers. Its extra
   # macOS builds must never block CLI, npm or Homebrew publication.
@@ -282,7 +302,7 @@ jobs:
   package-flash:
     name: Package and notarize Roder Flash
     runs-on: nscloud-macos-tahoe-arm64-12x28
-    needs: [release, release-binaries, build-flash, flash-intel-server]
+    needs: [release, release-binaries, verify-linux-arm64, build-flash, flash-intel-server]
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
       contents: read
@@ -386,7 +406,7 @@ jobs:
 
   linux-flash:
     name: Build and test Flash on Linux
-    needs: [release, release-binaries, flash-intel-server]
+    needs: [release, release-binaries, verify-linux-arm64, flash-intel-server]
     if: needs.release.outputs.flash_changed == 'true'
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -449,7 +469,7 @@ jobs:
   windows-flash:
     name: Build and test Windows Flash setup and ZIP
     runs-on: windows-2025
-    needs: [release, release-binaries, flash-intel-server]
+    needs: [release, release-binaries, verify-linux-arm64, flash-intel-server]
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
       contents: read
@@ -593,7 +613,7 @@ jobs:
   upload-release-binaries:
     name: Upload CLI release binaries
     runs-on: boxduty-8x
-    needs: [release, release-binaries]
+    needs: [release, release-binaries, verify-linux-arm64]
     if: needs.release.outputs.cli_changed == 'true'
     permissions:
       contents: write
