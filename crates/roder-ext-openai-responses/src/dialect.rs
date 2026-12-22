@@ -8,9 +8,11 @@
 
 use std::fmt::Debug;
 
+use roder_api::ModelRef;
 use roder_api::catalog::{
     PROVIDER_CODEX, PROVIDER_FIREWORKS, PROVIDER_OPENAI, PROVIDER_OPENROUTER, PROVIDER_SUPERGROK,
-    PROVIDER_XAI, REASONING_MAX, REASONING_ULTRA, lookup_provider_model,
+    PROVIDER_XAI, REASONING_MAX, REASONING_NONE, REASONING_ULTRA, lookup_provider_model,
+    model_supports_reasoning_effort,
 };
 use roder_api::inference::{AgentInferenceRequest, InferenceProviderMetadata, ProviderAuthType};
 use serde_json::{Value, json};
@@ -64,6 +66,11 @@ pub trait ResponsesDialect: Send + Sync + Debug {
     /// Apply provider-specific reasoning fields (and optional `include` list) to
     /// the request body when `request.reasoning.enabled` is true.
     fn apply_reasoning(&self, request: &AgentInferenceRequest, body: &mut Value);
+
+    /// Turn reasoning off in the request body when `request.reasoning.enabled`
+    /// is false. The default sends nothing, which leaves the effort to the
+    /// provider's own default.
+    fn apply_reasoning_off(&self, _request: &AgentInferenceRequest, _body: &mut Value) {}
 
     /// Apply provider-specific `include` fields unconditionally (e.g.
     /// `reasoning.encrypted_content` on Responses turns even when explicit
@@ -175,6 +182,15 @@ impl ResponsesDialect for OpenAiDialect {
             None => json!({ "summary": "auto" }),
         };
         body["include"] = json!(["reasoning.encrypted_content"]);
+    }
+
+    /// Models that reason by default keep doing so when the field is left
+    /// out, so "none" has to be said to the ones that accept it.
+    fn apply_reasoning_off(&self, request: &AgentInferenceRequest, body: &mut Value) {
+        let model = ModelRef::roder(&request.model.provider, &request.model.model);
+        if model_supports_reasoning_effort(&model, REASONING_NONE) {
+            body["reasoning"] = json!({ "effort": REASONING_NONE });
+        }
     }
 
     fn apply_response_includes(&self, _request: &AgentInferenceRequest, body: &mut Value) {

@@ -87,6 +87,25 @@ fn maps_fireworks_request_without_openai_only_state_fields() {
 }
 
 #[test]
+fn reasoning_off_is_said_to_models_that_accept_none() {
+    let mut request = super::request();
+    request.reasoning = roder_api::inference::ReasoningConfig::default();
+
+    for (provider, model, expected) in [
+        ("codex", "gpt-6-luna", json!({ "effort": "none" })),
+        ("openai", "gpt-6-luna", json!({ "effort": "none" })),
+        // No "none" in the catalog, or not in the catalog: leave it out.
+        ("codex", "gpt-6.3-astra", json!(null)),
+        ("my-proxy", "gpt-6-luna", json!(null)),
+    ] {
+        request.model.provider = provider.to_string();
+        request.model.model = model.to_string();
+        let body = OpenAiResponsesEngine::map_request(&request);
+        assert_eq!(body["reasoning"], expected, "{provider}/{model}");
+    }
+}
+
+#[test]
 fn maps_responses_request_options_and_input_items() {
     let body = OpenAiResponsesEngine::map_request(&super::request());
     assert_eq!(body["model"], "gpt-5.5");
