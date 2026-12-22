@@ -48,6 +48,36 @@ async fn exec_command_returns_completed_output_without_session_polling() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_command_keeps_characters_split_across_reads() {
+    let root = temp_workspace("roder-exec-utf8");
+    std::fs::create_dir_all(&root).unwrap();
+    let tool = ExecCommandTool {
+        workspace: Workspace::new(root.clone()).unwrap(),
+        manager: Arc::new(ExecSessionManager::default()),
+        command_shell: test_command_shell(),
+        backend: None,
+    };
+    // The pauses put each half of the character in its own read.
+    let cmd = r"printf 'caf\303'; sleep 0.2; printf '\251 \360\237'; sleep 0.2; printf '\230\200'";
+
+    let result = tool
+        .execute(
+            context(&root),
+            call(
+                "exec_command",
+                json!({ "cmd": cmd, "yield_time_ms": 1500, "login": false }),
+            ),
+        )
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(root);
+
+    assert_eq!(result.data["status"], "completed");
+    assert_eq!(result.data["aggregated_output"], "café 😀");
+}
+
 #[tokio::test]
 async fn exec_command_does_not_snapshot_workspace_changes_as_hunks() {
     let root = temp_workspace("roder-exec-hunks");

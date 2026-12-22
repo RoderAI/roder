@@ -1,3 +1,35 @@
+/// Decodes a byte stream lossily without breaking a character whose bytes
+/// arrive in different reads: an unfinished trailing character is held back
+/// until the next read completes it.
+#[derive(Debug, Default)]
+pub(super) struct Utf8StreamDecoder {
+    pending: Vec<u8>,
+}
+
+impl Utf8StreamDecoder {
+    pub(super) fn decode(&mut self, bytes: &[u8]) -> String {
+        self.pending.extend_from_slice(bytes);
+        let held_back = self
+            .pending
+            .utf8_chunks()
+            .last()
+            .map_or(&[][..], |chunk| chunk.invalid());
+        let held_back = match std::str::from_utf8(held_back) {
+            // No error length means more bytes could still complete it.
+            Err(error) if error.error_len().is_none() => held_back.len(),
+            _ => 0,
+        };
+        let rest = self.pending.split_off(self.pending.len() - held_back);
+        let complete = std::mem::replace(&mut self.pending, rest);
+        String::from_utf8_lossy(&complete).into_owned()
+    }
+
+    /// Returns whatever the stream left unfinished.
+    pub(super) fn finish(&mut self) -> String {
+        String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned()
+    }
+}
+
 pub(super) fn trim_output_buffer_to_max_bytes(
     output: &mut String,
     cursor: &mut usize,
@@ -69,6 +101,32 @@ fn next_char_boundary(text: &str, start: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoder_output_does_not_depend_on_where_reads_split() {
+        let text = "aé€😀z".as_bytes();
+        let invalid = b"a\xff\xc3(\xf0\x9f\x98 \xe2\x82";
+        for bytes in [text, invalid.as_slice()] {
+            for size in 1..=bytes.len() {
+                let mut decoder = Utf8StreamDecoder::default();
+                let mut output = String::new();
+                for read in bytes.chunks(size) {
+                    output.push_str(&decoder.decode(read));
+                }
+                output.push_str(&decoder.finish());
+                assert_eq!(output, String::from_utf8_lossy(bytes), "read size {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn decoder_holds_back_only_the_unfinished_character() {
+        let mut decoder = Utf8StreamDecoder::default();
+        assert_eq!(decoder.decode(b"ok\xf0\x9f"), "ok");
+        assert_eq!(decoder.decode(b"\x98\x80!"), "😀!");
+        assert_eq!(decoder.decode(b"\xc3"), "");
+        assert_eq!(decoder.finish(), "\u{fffd}");
+    }
 
     #[test]
     fn truncates_output_on_utf8_boundary() {
