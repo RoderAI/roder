@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [boxduty-8x, ubuntu-24.04-arm, macos-15]
+        os: [boxduty-8x, ubuntu-24.04-arm, macos-26]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [boxduty-8x, ubuntu-24.04-arm, macos-15]
+        os: [boxduty-8x, ubuntu-24.04-arm, macos-26]
     steps:
       - uses: actions/checkout@v4
         with:
