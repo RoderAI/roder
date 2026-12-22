@@ -1,3 +1,11 @@
+## 0.1.83 (2026-12-22)
+
+### Fixes
+
+#### Open new Flash terminals in a split
+
+A new terminal now opens in a split below the chat instead of replacing it. If a terminal is already focused, the new one opens to its right.
+
 ## 0.1.82 (2026-12-22)
 
 ### Fixes
