@@ -1,3 +1,23 @@
+## 0.7.55 (2026-12-22)
+
+### Features
+
+#### Play videos in the terminal
+
+Ask Roder to show you a video and it plays in the transcript, with Play, Pause and Open buttons.
+Playback is silent, needs ffmpeg, and works in Rex, Ghostty and Kitty. `view_image` now accepts
+MP4, MOV, WebM, MKV and AVI files and gives the agent a contact sheet of frames.
+
+Choosing a web search provider that is not available no longer stops Roder from starting. Web
+search is turned off with a warning instead. Resumed threads no longer show raw image data in tool
+rows.
+
+### Fixes
+
+#### Set up computer use from a failed action or the command menu
+
+When macOS blocks a desktop action, Flash now shows **Set up computer use** beside it. The same dialog is in the command menu (⌘K). It requests Accessibility and Screen Recording, checks whether this project's server has them, and restarts the server and reopens your threads when it needs to.
+
 ## 0.7.54 (2026-12-22)
 
 ### Fixes
