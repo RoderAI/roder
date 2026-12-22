@@ -1,3 +1,10 @@
+## 0.7.49 (2026-12-22)
+
+### Fixes
+
+- Start normally when user and project MCP configs define the same server; the project's definition is used.
+- Keep accented characters and emoji intact in command output that arrives in several pieces.
+
 ## 0.7.48 (2026-12-21)
 
 ### Features

@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.48"
+version = "0.7.49"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -8859,7 +8859,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-sprites"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9346,7 +9346,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tools"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "async-trait",
