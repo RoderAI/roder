@@ -8,7 +8,7 @@ The configurator binary is `roder-configure`.
 
 What a Roder binary contains is decided at build time by Cargo features on `roder` (the CLI crate) and `roder-extension-host`. A feature that is off leaves its extension out of the build, so its tools, providers, and commands never appear.
 
-- `base` (the default) is what the released `roder` binary, npm package, and Homebrew formula ship: Anthropic, Amazon Bedrock, Claude Code, Gemini, xAI, OpenRouter, and roder.cloud, the Docker runner, and the cua desktop tools (enabled through `[cua] enabled = true`). Every build also includes OpenAI Responses and the Codex, Claude Code, and Pi agent backends, custom OpenAI-compatible providers, git, the task ledger, verification, subagents, process tasks, process-hosted extensions, the local runner, MCP, the inference router, terminal and desktop notifications, GitHub review, fork rift, JSONL sessions, and web search through Tavily.
+- `base` (the default) is what the released `roder` binary, npm package, and Homebrew formula ship: Anthropic, Amazon Bedrock, Claude Code, Gemini, xAI, OpenRouter, and roder.cloud, the Docker runner, the Firecrawl, Parallel and Perplexity search backends, and the cua desktop tools (enabled through `[cua] enabled = true`). Every build also includes OpenAI Responses and the Codex, Claude Code, and Pi agent backends, custom OpenAI-compatible providers, git, the task ledger, verification, subagents, process tasks, process-hosted extensions, the local runner, MCP, the inference router, terminal and desktop notifications, GitHub review, fork rift, JSONL sessions, and web search through Tavily.
 - The base CLI includes the `antigravity` agent backend. Custom CLI builds without
   `base` can enable `antigravity` separately.
 - The base CLI also enables `images` (OpenAI and Google). Custom builds without
@@ -31,7 +31,7 @@ cargo build -p roder --release --features webwright,memory       # base plus two
 cargo build -p roder --release --no-default-features --features anthropic
 ```
 
-Configuration that names a feature this build leaves out fails with a "not built into this Roder distribution" error. This applies to the honcho memory backend, the MySQL and PostgreSQL session stores, and an explicit `web_search.provider`. `--browser-use` prints a warning instead.
+Configuration that names a feature this build leaves out fails with a "not built into this Roder distribution" error. This applies to the honcho memory backend and the MySQL and PostgreSQL session stores. `--browser-use` and an explicit `web_search.provider` print a warning instead, and Roder starts without them.
 
 `embeddings` builds in the OpenAI, Google, and ZeroEntropy embedding providers together; `images` and `speech` likewise each cover their OpenAI and Google providers.
 

@@ -162,9 +162,14 @@ fn install_namespaced_web_search_tools(
     Ok(())
 }
 
-/// A backend with an API key configured is an explicit request; if this
-/// build leaves it out, say so instead of quietly picking another backend.
+/// Without a selected provider, a backend with an API key is an explicit
+/// request; if this build leaves it out, say so instead of quietly picking
+/// another backend. With one selected, other keys do not matter: Synthetic's,
+/// for example, may only be there for its models.
 fn reject_configured_backends_not_built_in(config: &DefaultWebSearchConfig) -> anyhow::Result<()> {
+    if config.provider.is_some() {
+        return Ok(());
+    }
     for (kind, provider_config) in [
         (WebSearchProviderKind::Firecrawl, &config.firecrawl),
         (WebSearchProviderKind::Perplexity, &config.perplexity),
@@ -183,6 +188,19 @@ fn reject_configured_backends_not_built_in(config: &DefaultWebSearchConfig) -> a
         }
     }
     Ok(())
+}
+
+/// Whether this build can use the web search provider with this config id.
+pub fn web_search_provider_built_in(id: &str) -> bool {
+    [
+        WebSearchProviderKind::Firecrawl,
+        WebSearchProviderKind::Tavily,
+        WebSearchProviderKind::Perplexity,
+        WebSearchProviderKind::Parallel,
+        WebSearchProviderKind::Synthetic,
+    ]
+    .into_iter()
+    .any(|provider| provider.as_str() == id && compiled_in(provider))
 }
 
 /// Whether this build includes the provider's backend. Tavily is always
@@ -461,18 +479,19 @@ mod tests {
         assert!(!text.contains("x-api-key"));
     }
 
-    #[cfg(not(feature = "firecrawl-search"))]
+    #[cfg(not(feature = "synthetic-search"))]
     #[test]
     fn a_configured_backend_this_build_leaves_out_is_not_replaced_by_another() {
-        for provider in [None, Some(WebSearchProviderKind::Firecrawl)] {
+        for provider in [None, Some(WebSearchProviderKind::Synthetic)] {
             let config = DefaultWebSearchConfig {
                 enabled: true,
                 provider,
-                firecrawl: provider_with_key("firecrawl-key"),
+                synthetic: provider_with_key("synthetic-key"),
                 tavily: provider_with_key("tavily-key"),
                 ..DefaultWebSearchConfig::default()
             };
             let error = reject_configured_backends_not_built_in(&config)
+                .and_then(|()| resolve_selected_web_search_provider(&config))
                 .unwrap_err()
                 .to_string();
             assert!(
@@ -487,6 +506,24 @@ mod tests {
             let names = contributed_tool_names(&registry).unwrap();
             assert!(!names.contains(&"web_search".to_string()));
         }
+    }
+
+    #[cfg(not(feature = "synthetic-search"))]
+    #[test]
+    fn a_key_for_a_missing_backend_does_not_disable_the_selected_one() {
+        let registry = build_default_registry(DefaultRegistryConfig {
+            web_search: Some(DefaultWebSearchConfig {
+                enabled: true,
+                provider: Some(WebSearchProviderKind::Tavily),
+                synthetic: provider_with_key("shared-with-the-model-provider"),
+                tavily: provider_with_key("tavily-key"),
+                ..DefaultWebSearchConfig::default()
+            }),
+            ..DefaultRegistryConfig::default()
+        })
+        .unwrap();
+        let names = contributed_tool_names(&registry).unwrap();
+        assert!(names.contains(&"web_search".to_string()));
     }
 
     fn provider_with_key(key: &str) -> DefaultWebSearchProviderConfig {

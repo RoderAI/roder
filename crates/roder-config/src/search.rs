@@ -285,18 +285,27 @@ pub fn save_web_search_mode_to_path(path: impl AsRef<Path>, mode: &str) -> anyho
 
 /// Activate an external web-search provider in user config: enable the
 /// `[web_search]` router, set `mode = "external"`, select `provider`, and
-/// enable that provider's sub-section. Returns an error for unknown providers.
-pub fn save_web_search_external_provider(provider: &str) -> anyhow::Result<()> {
-    save_web_search_external_provider_to_path(config_path(), provider)
+/// enable that provider's sub-section. `api_key` replaces the provider's saved key;
+/// `None` keeps it. Returns an error for unknown providers and blank keys.
+pub fn save_web_search_external_provider(
+    provider: &str,
+    api_key: Option<&str>,
+) -> anyhow::Result<()> {
+    save_web_search_external_provider_to_path(config_path(), provider, api_key)
 }
 
 pub fn save_web_search_external_provider_to_path(
     path: impl AsRef<Path>,
     provider: &str,
+    api_key: Option<&str>,
 ) -> anyhow::Result<()> {
     let provider = provider.trim();
     if !WEB_SEARCH_PROVIDERS.contains(&provider) {
         anyhow::bail!("unknown web search provider: {provider}");
+    }
+    let api_key = api_key.map(str::trim);
+    if api_key.is_some_and(str::is_empty) {
+        anyhow::bail!("API key is required");
     }
     update_config_file(path, |config| {
         let web_search = config.web_search.get_or_insert_with(Default::default);
@@ -305,6 +314,9 @@ pub fn save_web_search_external_provider_to_path(
         web_search.provider = Some(provider.to_string());
         if let Some(provider_config) = web_search.provider_config_mut(provider) {
             provider_config.enabled = true;
+            if let Some(api_key) = api_key {
+                provider_config.api_key = Some(api_key.to_string());
+            }
         }
     })
 }

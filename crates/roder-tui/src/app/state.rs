@@ -127,7 +127,7 @@ where
     pub(in crate::app) provider_choices: Vec<ProviderChoice>,
     pub(in crate::app) model_options: Vec<ProviderOption>,
     pub(in crate::app) pending_reasoning_model: Option<ProviderOption>,
-    pub(in crate::app) pending_api_key_provider: Option<ProviderChoice>,
+    pub(in crate::app) pending_api_key: Option<ApiKeyTarget>,
     pub(in crate::app) provider_menu_items: Vec<ProviderMenuItem>,
     pub(in crate::app) provider_menu_filter: String,
     pub(in crate::app) provider_state: ListState,

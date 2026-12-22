@@ -323,6 +323,9 @@ pub struct SettingsSetWebSearchParams {
     /// hosted mode. Persisted to config; takes effect on next start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_provider: Option<String>,
+    /// API key to save for `external_provider`, replacing any saved key. Never returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_api_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

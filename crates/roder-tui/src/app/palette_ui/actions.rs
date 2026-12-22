@@ -169,7 +169,7 @@ where
                 self.set_web_search_mode(mode).await;
             }
             PaletteAction::SetWebSearchProvider(provider) => {
-                self.set_web_search_external_provider(provider).await;
+                self.open_web_search_key_prompt(&provider);
             }
             PaletteAction::SetSearchIndexEnabled(enabled) => {
                 self.set_search_index_enabled(enabled).await;

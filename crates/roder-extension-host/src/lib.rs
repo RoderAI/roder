@@ -43,7 +43,9 @@ pub use review::github_review_config;
 pub use subagents::DefaultSubagentsConfig;
 #[cfg(feature = "browser-use")]
 pub use tools::browser_use_config;
-pub use web_search::{DefaultWebSearchConfig, DefaultWebSearchProviderConfig};
+pub use web_search::{
+    DefaultWebSearchConfig, DefaultWebSearchProviderConfig, web_search_provider_built_in,
+};
 
 pub fn build_default_registry(config: DefaultRegistryConfig) -> anyhow::Result<ExtensionRegistry> {
     let mut builder = ExtensionRegistryBuilder::new();

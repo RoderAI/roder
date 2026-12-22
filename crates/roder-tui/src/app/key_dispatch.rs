@@ -225,13 +225,21 @@ where
         match key.code {
             KeyCode::Esc => self.close_or_back_provider_popup(),
             KeyCode::Char('o')
-                if self.provider_popup_screen == ProviderPopupScreen::ApiKey
-                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                if matches!(
+                    self.provider_popup_screen,
+                    ProviderPopupScreen::ApiKey
+                        | ProviderPopupScreen::WebSearch
+                        | ProviderPopupScreen::Providers
+                ) && key.modifiers.contains(KeyModifiers::CONTROL) =>
             {
-                self.open_provider_api_key_url().await;
+                self.open_api_key_page().await;
             }
-            KeyCode::Enter if self.provider_popup_screen == ProviderPopupScreen::ApiKey => {
-                self.submit_provider_api_key().await;
+            // Without a key, Enter runs the highlighted row like any other menu.
+            KeyCode::Enter
+                if self.provider_popup_screen == ProviderPopupScreen::ApiKey
+                    && !self.provider_menu_filter.trim().is_empty() =>
+            {
+                self.submit_api_key().await;
             }
             KeyCode::Backspace if self.provider_popup_screen == ProviderPopupScreen::ApiKey => {
                 self.provider_menu_filter.pop();

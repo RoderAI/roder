@@ -149,7 +149,7 @@ pub fn settings_source(
                         id: format!("web_search_provider:{}", status.id),
                         title: format!("Web search provider: {name} (external){active_suffix}"),
                         subtitle: Some(format!(
-                            "Use the {name} provider router ({configured}); applies on restart"
+                            "Set its API key or use it for web search ({configured})"
                         )),
                         keywords: vec![
                             "web".to_string(),

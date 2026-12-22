@@ -54,6 +54,7 @@ async fn web_search_setting_can_be_set_and_observed() {
         SettingsSetWebSearchParams {
             mode: HostedWebSearchMode::Live,
             external_provider: None,
+            external_api_key: None,
         },
     )
     .await;
@@ -65,6 +66,45 @@ async fn web_search_setting_can_be_set_and_observed() {
         runtime.status().await.hosted_web_search.mode,
         HostedWebSearchMode::Live
     );
+}
+
+#[tokio::test]
+async fn web_search_provider_key_is_saved_but_never_returned() {
+    let _guard = RODER_CONFIG_DIR_TEST_LOCK.lock().await;
+    let dir = std::env::temp_dir().join(format!("roder-search-key-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _config_dir = EnvVarGuard::set("RODER_CONFIG_DIR", &dir);
+    let client = LocalAppClient::new(Arc::new(
+        AppServer::new(Arc::new(Runtime::fake().unwrap())).with_user_config_persistence(),
+    ));
+
+    let changed: serde_json::Value = request(
+        &client,
+        "settings/set_web_search",
+        Some(serde_json::json!({
+            "external_provider": "firecrawl",
+            "external_api_key": "fc-secret"
+        })),
+    )
+    .await;
+    assert_eq!(changed["web_search"]["external_provider"], "firecrawl");
+    assert_eq!(changed["web_search"]["providers"][0]["configured"], true);
+    assert!(!changed.to_string().contains("fc-secret"));
+    let saved = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    assert!(saved.contains("api_key = \"fc-secret\""));
+
+    for invalid in [
+        serde_json::json!({ "external_api_key": "fc-other" }),
+        serde_json::json!({ "external_provider": "firecrawl", "external_api_key": " " }),
+    ] {
+        let error = request_error(&client, "settings/set_web_search", Some(invalid)).await;
+        assert_eq!(error.code, -32602);
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.join("config.toml")).unwrap(),
+        saved
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]

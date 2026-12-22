@@ -94,27 +94,33 @@ fn provider_choice_label_prompts_for_missing_api_key() {
 #[test]
 fn provider_api_key_prompt_hides_pasted_key() {
     let theme = Theme::for_dark_background(true);
-    let empty = provider_api_key_input_line("", theme);
+    let empty = api_key_input_line("", false, theme);
     assert_eq!(empty.spans[1].content, "paste API key");
 
-    let pasted = provider_api_key_input_line("sk-secret", theme);
+    let pasted = api_key_input_line("sk-secret", true, theme);
     assert_eq!(pasted.spans[1].content, "[api key hidden]");
+    assert!(!pasted.to_string().contains("secret"));
 }
 
 #[test]
-fn provider_api_key_url_uses_cursor_integrations_page() {
+fn api_key_pages_belong_to_the_provider_and_every_search_provider_has_one() {
     assert_eq!(
         provider_api_key_url("cursor"),
-        "https://cursor.com/dashboard/integrations"
+        Some("https://cursor.com/dashboard/integrations")
     );
     assert_eq!(
-        provider_api_key_url("deepseek"),
-        "https://platform.deepseek.com/api_keys"
+        provider_api_key_url("anthropic"),
+        Some("https://platform.claude.com/settings/keys")
     );
-    assert_eq!(
-        provider_api_key_url("hopper"),
-        "https://withhopper.com/console/keys"
-    );
+    // A custom provider must not be sent to some other vendor's site.
+    assert_eq!(provider_api_key_url("my-local-llm"), None);
+    for provider in roder_config::WEB_SEARCH_PROVIDERS {
+        let url = web_search_api_key_url(provider);
+        assert!(
+            url.is_some_and(|url| url.starts_with("https://")),
+            "{provider}"
+        );
+    }
 }
 
 #[test]

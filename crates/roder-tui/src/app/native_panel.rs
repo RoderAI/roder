@@ -275,6 +275,11 @@ impl<C: AppClient> TuiApp<C> {
             }
         } else if self.show_provider_popup {
             self.provider_state.select(Some(index));
+            if self.provider_popup_screen == ProviderPopupScreen::ApiKey {
+                // Enter would save a pasted key instead of running the row.
+                self.select_current_provider_menu_item().await;
+                return false;
+            }
         } else if let Some(roadmap) = &mut self.roadmap_mode {
             if let Err(err) = roadmap.select_native(index) {
                 self.record_error(err.to_string());
