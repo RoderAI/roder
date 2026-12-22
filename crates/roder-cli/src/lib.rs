@@ -51,6 +51,8 @@ pub fn prepare_native_args(raw: &[String]) -> anyhow::Result<Vec<String>> {
     packages::apply_ephemeral_package_args(&args)
 }
 
+#[cfg(all(target_os = "macos", not(test)))]
+pub use desktop_daemon::computer_use;
 #[cfg(not(test))]
 pub use desktop_daemon::{
     attach_desktop_tab, browser, desktop_agents, desktop_backend_args, desktop_claude,

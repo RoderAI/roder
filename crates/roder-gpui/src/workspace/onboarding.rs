@@ -3,7 +3,7 @@ use crate::{icons::Icon, theme::ChromeColors, titlebar};
 use std::path::Path;
 
 #[cfg(target_os = "macos")]
-mod permissions;
+pub(super) mod permissions;
 
 const MARKER: &str = "flash-setup.json";
 

@@ -142,6 +142,7 @@ impl Workspace {
                 if app.setup.is_some() {
                     app.refresh_setup(cx);
                 }
+                app.refresh_computer_use(cx);
                 app.reload_bookmarks();
                 app.labels.reload(app.dir.parent().unwrap());
                 app.refresh_visible_history();

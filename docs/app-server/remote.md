@@ -85,6 +85,14 @@ The result includes `running`, `connectUrls`, `tokenPreview`, `pairUrl`,
 contain credentials. The daemon restricts this method to its pinned local
 desktop certificate. An unsupported action returns `-32602`.
 
+On macOS, `desktop/permissions` takes no parameters and returns
+`{"accessibility":true,"screenRecording":false}` for the daemon process,
+without prompting. Other platforms return `-32601`. `desktop/restart` takes no
+parameters and returns `true` when the daemon is idle and will stop. The next
+desktop attach starts a new one. It returns `false`, and keeps running, while
+turns, background work or queued follow-ups remain. Both methods are restricted
+to the pinned local desktop certificate.
+
 Desktop follow-ups are owned by the daemon. The pinned desktop client calls
 `desktop/queue` with a `threadId` and an `action`. `add` takes a display
 label and a nonempty array of turn input items. `list` and `add` return

@@ -1,5 +1,7 @@
 //! Native transcript disclosures for individual calls and contiguous tool activity.
 mod chrome;
+#[cfg(target_os = "macos")]
+mod computer_use;
 mod details;
 mod patch;
 mod summary;
@@ -33,8 +35,14 @@ pub fn activity(
     if calls[0].is_chrome() {
         body = body.child(chrome::card(message, colors, app.local_chat_id(), cx));
     }
+    #[cfg(target_os = "macos")]
+    let setup = computer_use::prompt(calls, colors, app.local_chat_id(), cx);
+    #[cfg(not(target_os = "macos"))]
+    let setup: Option<Div> = None;
     if calls.len() == 1 {
-        return body.child(call_row(&calls[0], row, message, colors, app, window, cx));
+        return body
+            .child(call_row(&calls[0], row, message, colors, app, window, cx))
+            .children(setup);
     }
     let key = format!("group/{}", calls[0].id);
     let open = app.disclosure(&key);
@@ -63,7 +71,7 @@ pub fn activity(
                 ),
         );
     }
-    body
+    body.children(setup)
 }
 
 fn call_row(

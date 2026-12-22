@@ -67,6 +67,28 @@ fn update_search_tracks_checking_and_reload_and_respects_explicit_ssh() {
 }
 
 #[test]
+fn computer_use_setup_is_selected_by_name_without_displacing_other_commands() {
+    let mut switcher = Switcher::default();
+    for query in [
+        "computer use",
+        "permissions",
+        "screen recording",
+        "accessibility",
+    ] {
+        switcher.replace(Some(0..switcher.query.len()), query);
+        let mut rows = Vec::new();
+        switcher.add_actions(query, &mut rows, None);
+        assert!(matches!(rows[0].0, Choice::ComputerUse), "{query}");
+    }
+    for query in ["acc", "chrome", "split"] {
+        switcher.replace(Some(0..switcher.query.len()), query);
+        let mut rows = Vec::new();
+        switcher.add_actions(query, &mut rows, None);
+        assert!(!matches!(rows[0].0, Choice::ComputerUse), "{query}");
+    }
+}
+
+#[test]
 fn split_search_lists_both_directions_without_guessing_an_ssh_host() {
     let mut switcher = Switcher::default();
     switcher.replace(None, "split");

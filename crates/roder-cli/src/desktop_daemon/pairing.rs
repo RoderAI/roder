@@ -8,6 +8,8 @@ pub(super) struct DaemonPairing {
     panel: Mutex<RemotePanelController>,
     mobile: Mutex<super::mobile::Listener>,
     pub(super) queue: super::queue::Queue,
+    pub(super) restart: tokio::sync::Notify,
+    server: Arc<AppServer>,
 }
 impl DaemonPairing {
     pub async fn can_restart(&self) -> bool {
@@ -36,13 +38,37 @@ impl DaemonPairing {
         Ok(Arc::new(Self {
             panel: Mutex::new(panel),
             mobile: Mutex::new(super::mobile::Listener::new(server.clone())),
-            queue: super::queue::Queue::open(server, &dir.join("queue.sqlite3"))?,
+            queue: super::queue::Queue::open(server.clone(), &dir.join("queue.sqlite3"))?,
+            restart: Default::default(),
+            server,
         }))
     }
 }
 #[async_trait::async_trait]
 impl NodeLocalControl for DaemonPairing {
     async fn request(&self, req: JsonRpcRequest) -> JsonRpcResponse {
+        let direct = match req.method.as_str() {
+            #[cfg(target_os = "macos")]
+            "desktop/permissions" => Some(serde_json::json!(
+                super::computer_use::Permissions::current()
+            )),
+            "desktop/restart" => {
+                let idle = self.queue.is_empty().await && self.server.idle_for_update().await;
+                if idle {
+                    self.restart.notify_one();
+                }
+                Some(idle.into())
+            }
+            _ => None,
+        };
+        if direct.is_some() {
+            return JsonRpcResponse {
+                jsonrpc: "2.0".into(),
+                id: req.id,
+                result: direct,
+                error: None,
+            };
+        }
         if matches!(req.method.as_str(), "desktop/queue" | "desktop/mobile") {
             let params = req.params.unwrap_or_default();
             let result = if req.method == "desktop/mobile" {

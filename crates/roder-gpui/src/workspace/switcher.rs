@@ -6,6 +6,8 @@ mod boat;
 mod checkout;
 mod chrome;
 mod compute;
+#[cfg(target_os = "macos")]
+mod computer_use;
 mod folders;
 mod goal;
 mod input;
@@ -34,6 +36,8 @@ enum Page {
     Goal(Box<goal::Dialog>),
     Mobile(Box<mobile::Dialog>),
     Chrome(Box<chrome::Dialog>),
+    #[cfg(target_os = "macos")]
+    ComputerUse(Box<computer_use::Dialog>),
     Canvas(usize, project_home::Edit),
 }
 
@@ -60,6 +64,8 @@ enum Choice {
     Accounts,
     Mobile,
     Chrome,
+    #[cfg(target_os = "macos")]
+    ComputerUse,
     Setup,
     Commands,
     Split(panes::Split),
@@ -201,6 +207,10 @@ impl Workspace {
         ) {
             return Vec::new();
         }
+        #[cfg(target_os = "macos")]
+        if matches!(s.page, Page::ComputerUse(_)) {
+            return Vec::new();
+        }
         let q = s.query.trim().to_lowercase();
         if let Page::Active(entries) = &s.page {
             return active::results(entries, &q);
@@ -328,6 +338,8 @@ impl Workspace {
             .iter()
             .any(|p| p.id == self.active_project_id() && matches!(p.target, Target::Ssh(_)))
         {
+            #[cfg(target_os = "macos")]
+            rows.retain(|(choice, _, _)| !matches!(choice, Choice::ComputerUse));
             rows.retain(|(choice, _, _)| {
                 !matches!(
                     choice,
@@ -357,6 +369,8 @@ impl Workspace {
             Choice::Status => unreachable!("Disabled status row"),
             Choice::Mobile => self.open_mobile(picker, w, cx),
             Choice::Chrome => self.open_chrome_setup(self.active, false, w, cx),
+            #[cfg(target_os = "macos")]
+            Choice::ComputerUse => self.open_computer_use(self.active, w, cx),
             Choice::CloneSsh(host) => self.setup_ssh(picker, host, w, cx),
             Choice::Boat(action) => self.boat(picker, action, w, cx),
             Choice::Compute(command) => self.compute(picker, command, cx),
@@ -461,6 +475,10 @@ impl Workspace {
         let s = self.switcher.as_mut().unwrap();
         if matches!(s.page, Page::Chrome(_)) {
             return self.chrome_key(k, w, cx);
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(s.page, Page::ComputerUse(_)) {
+            return self.computer_use_key(k, w, cx);
         }
         if matches!(s.page, Page::Mobile(_)) {
             return self.mobile_key(k, w, cx);
@@ -634,6 +652,20 @@ impl Switcher {
                     "Set up Roder Flash".into(),
                     "New session".into(),
                 ));
+                suggest_host = false;
+            }
+            #[cfg(target_os = "macos")]
+            if computer_use::matches(q) {
+                // Typing the feature's name should select it, not an SSH host.
+                let index = if q.len() >= 4 { 0 } else { rows.len() };
+                rows.insert(
+                    index,
+                    (
+                        Choice::ComputerUse,
+                        "Set up computer use".into(),
+                        "Mac permissions".into(),
+                    ),
+                );
                 suggest_host = false;
             }
             if "commands".starts_with(q) {

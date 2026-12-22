@@ -17,7 +17,10 @@ Ctrl+K and search for **Set up Roder Flash**.
 
 On macOS, Accessibility and Screen Recording are optional. Select **Allow**
 for each permission you want, then approve the host macOS names in System
-Settings. Return to Flash to refresh the status. Granting access doesn't
+Settings. Return to Flash to refresh the status. To do this later, choose
+**⌘K → Set up computer use**, or click **Set up computer use** on a failed
+desktop action. The dialog checks this project's server as well as Flash and
+restarts the server if it started before access was granted. Granting access doesn't
 enable [computer use](#built-in-computer-use-on-macos) in your Roder config.
 
 Open **Accounts & providers** with ⌘K or Ctrl+K and search for “Codex”.
@@ -87,7 +90,8 @@ backend = "local-macos"
 ```
 
 Use a fresh project daemon after configuration changes. Reopening a window
-can reconnect to the old daemon. Grant Accessibility and Screen Recording
+can reconnect to the old daemon. If **⌘K → Set up computer use** is open while
+you change the config, it offers **Restart project server**. Grant Accessibility and Screen Recording
 to the host identified by macOS, not a standalone driver. Ask the agent to
 list windows with `cua_list_windows` and inspect just the intended window
 with `cua_get_window_state`. See the
