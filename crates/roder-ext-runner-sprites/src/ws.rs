@@ -89,15 +89,14 @@ impl SpritesClient {
             .with_context(|| format!("connect sprites exec websocket for {sprite_name}"))?;
 
         let mut outcome = WsExecOutcome::default();
+        // Frames can split a character, so decode only the complete streams.
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
         while let Some(message) = stream.next().await {
             match message.context("sprites exec websocket frame")? {
                 Message::Binary(frame) => match decode_non_tty_frame(&frame)? {
-                    ExecFrame::Stdout(bytes) => {
-                        outcome.stdout.push_str(&String::from_utf8_lossy(&bytes));
-                    }
-                    ExecFrame::Stderr(bytes) => {
-                        outcome.stderr.push_str(&String::from_utf8_lossy(&bytes));
-                    }
+                    ExecFrame::Stdout(bytes) => stdout.extend_from_slice(&bytes),
+                    ExecFrame::Stderr(bytes) => stderr.extend_from_slice(&bytes),
                     ExecFrame::Exit(code) => {
                         outcome.exit_code = Some(code);
                     }
@@ -116,6 +115,8 @@ impl SpritesClient {
             }
         }
         let _ = stream.close(None).await;
+        outcome.stdout = String::from_utf8_lossy(&stdout).into_owned();
+        outcome.stderr = String::from_utf8_lossy(&stderr).into_owned();
         Ok(outcome)
     }
 

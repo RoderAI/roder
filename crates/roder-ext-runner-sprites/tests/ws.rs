@@ -87,10 +87,14 @@ async fn ws_exec_streams_frames_and_json_info_with_bearer_auth() {
         ))
         .await
         .unwrap();
-        ws.send(Message::Binary(vec![1, b'o', b'k', b'\n'].into()))
+        // The two bytes of "é" arrive in separate frames.
+        ws.send(Message::Binary(vec![1, b'o', b'k', 0xc3].into()))
             .await
             .unwrap();
         ws.send(Message::Binary(vec![2, b'w', b'a', b'r', b'n'].into()))
+            .await
+            .unwrap();
+        ws.send(Message::Binary(vec![1, 0xa9, b'\n'].into()))
             .await
             .unwrap();
         ws.send(Message::Binary(vec![3, 0].into())).await.unwrap();
@@ -111,7 +115,7 @@ async fn ws_exec_streams_frames_and_json_info_with_bearer_auth() {
         .unwrap();
     server.await.unwrap();
 
-    assert_eq!(outcome.stdout, "ok\n");
+    assert_eq!(outcome.stdout, "oké\n");
     assert_eq!(outcome.stderr, "warn");
     assert_eq!(outcome.exit_code, Some(0));
     assert_eq!(outcome.info.len(), 1);

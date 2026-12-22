@@ -6,7 +6,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use super::MAX_BUFFER_BYTES;
 use super::session::{ExecExit, ExecSession, exit_from_status};
 use crate::command_shell::{ProcessGroupKillOnDrop, kill_process_group};
-use crate::exec_output::trim_output_buffer_to_max_bytes;
+use crate::exec_output::{Utf8StreamDecoder, trim_output_buffer_to_max_bytes};
 
 pub(super) fn spawn_output_reader<R>(mut reader: R, session: Arc<ExecSession>)
 where
@@ -14,15 +14,20 @@ where
 {
     tokio::spawn(async move {
         let mut buf = [0_u8; 8192];
+        let mut decoder = Utf8StreamDecoder::default();
         loop {
-            match reader.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let mut output = session.output.lock().await;
-                    output.push_str(&String::from_utf8_lossy(&buf[..n]));
-                    let mut cursor = session.cursor.lock().await;
-                    trim_output_buffer_to_max_bytes(&mut output, &mut cursor, MAX_BUFFER_BYTES);
-                }
+            let (text, done) = match reader.read(&mut buf).await {
+                Ok(0) | Err(_) => (decoder.finish(), true),
+                Ok(n) => (decoder.decode(&buf[..n]), false),
+            };
+            if !text.is_empty() {
+                let mut output = session.output.lock().await;
+                output.push_str(&text);
+                let mut cursor = session.cursor.lock().await;
+                trim_output_buffer_to_max_bytes(&mut output, &mut cursor, MAX_BUFFER_BYTES);
+            }
+            if done {
+                break;
             }
         }
     });
