@@ -66,7 +66,7 @@ Bypasses:
 3. Merging that release PR is the release gate. `release.yml` then runs
    `knope release`, tagging each released package (`<name>/v<version>`) and
    creating a GitHub release per package with its release notes.
-4. The CLI publishes to npm automatically after all three native installation checks pass.
+4. The CLI publishes to npm automatically after the Linux x64 and arm64 installation checks pass.
    SDK and other registry publication remains manual. Before publishing, run the registry
    README gate:
 
