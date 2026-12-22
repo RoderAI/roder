@@ -1,3 +1,17 @@
+## 0.7.51 (2026-12-22)
+
+### Features
+
+- `roder exec` now rejects unknown options, accepts `--effort`, `--service-tier` and `--verbosity`, adds piped input to a prompt given as an argument, and stops cleanly on SIGTERM or when its output is closed. `exec resume` honors `--model`, and `resume --last` stays in the current directory unless `--all` is given.
+
+### Fixes
+
+- One damaged thread no longer stops Roder from starting. Its metadata is rebuilt when its workspace and tool limits are still readable, and the damaged file is kept beside it; otherwise only that thread stays closed.
+- Context estimates now count each image by its size instead of a flat 1,600 tokens, so compaction starts closer to the right time.
+- MCP servers that list their tools over several pages now offer all of them, and one invalid or oversized message from a local MCP server fails only the call it answers.
+- Ctrl shortcuts such as Ctrl+C and Ctrl+D work with Russian, Ukrainian, Greek, Hebrew, Arabic, Korean and Thai keyboard layouts active.
+- File tools refuse named pipes, devices and files over 512 MB instead of hanging or exhausting memory.
+
 ## 0.7.50 (2026-12-22)
 
 ### Fixes
