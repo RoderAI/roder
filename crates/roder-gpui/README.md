@@ -276,6 +276,10 @@ Choose **Split Down** (**⇧⌘D**) to stack them. Splitting a chat opens a new 
 in the same project. Both actions are also in **⌘K**. Pick a thread from the sidebar to show it in the
 focused pane. If it is already visible, Flash focuses its pane.
 
+Drag a thread or terminal from the sidebar onto a pane to split it. The
+highlighted half shows where it will open: left, right, above or below. A
+thread that already has a pane moves there. **Esc** cancels the drag.
+
 Right-click a sidebar thread or click **…** and choose **Split Right** or
 **Split Down** to open it beside the focused thread. If the chosen thread
 already has a pane, Flash opens a new thread next to that pane instead.

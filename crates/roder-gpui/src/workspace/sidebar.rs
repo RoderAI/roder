@@ -3,6 +3,7 @@ mod bookmarks;
 pub(super) use bookmarks::BookmarkJump;
 mod compact;
 mod drag;
+pub(super) use drag::Moving;
 mod layout;
 mod organize;
 mod peek;

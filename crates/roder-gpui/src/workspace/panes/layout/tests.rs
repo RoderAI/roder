@@ -1,4 +1,4 @@
-use super::{Layout, Rect, Split};
+use super::{Layout, Rect, Side, Split};
 
 fn nested() -> Layout {
     let mut layout = Layout::Leaf(11);
@@ -23,6 +23,55 @@ fn selecting_a_split_thread_preserves_the_previously_focused_leaf() {
             assert_eq!(layout.ids(), expected);
         }
     }
+}
+
+#[test]
+fn docking_adds_or_moves_a_thread_to_the_chosen_side() {
+    for (side, expected) in [
+        (Side::Left, [11, 20, 13, 12]),
+        (Side::Top, [11, 20, 13, 12]),
+        (Side::Right, [11, 13, 20, 12]),
+        (Side::Bottom, [11, 13, 20, 12]),
+    ] {
+        let mut layout = nested();
+        assert!(layout.dock(20, 13, side));
+        assert_eq!(layout.ids(), expected);
+    }
+    // A visible thread moves instead of getting a second pane.
+    let mut layout = nested();
+    assert!(layout.dock(12, 11, Side::Left));
+    assert_eq!(layout.ids(), [12, 11, 13]);
+    let mut layout = Layout::Leaf(1);
+    assert!(!layout.dock(1, 1, Side::Left));
+    assert!(!layout.dock(2, 9, Side::Left));
+    assert_eq!(layout, Layout::Leaf(1));
+    assert!(layout.dock(2, 1, Side::Top));
+    let (panes, _) = layout.geometry(100., 107.);
+    assert_eq!((panes[0].0, panes[0].1.y), (2, 0.));
+    assert_eq!(panes[1].0, 1);
+}
+
+#[test]
+fn drop_side_follows_the_nearest_edge_of_the_pane() {
+    let pane = Rect {
+        x: 100.,
+        y: 50.,
+        width: 400.,
+        height: 200.,
+    };
+    for (x, y, side) in [
+        (110., 150., Side::Left),
+        (490., 150., Side::Right),
+        (300., 60., Side::Top),
+        (300., 240., Side::Bottom),
+    ] {
+        assert_eq!(pane.side(x, y), Some(side));
+        let half = pane.half(side);
+        assert!(half.side(x, y).is_some());
+        assert_eq!(half.width * half.height, 40_000.);
+    }
+    assert_eq!(pane.side(99., 150.), None);
+    assert_eq!(pane.side(300., 250.), None);
 }
 
 #[test]

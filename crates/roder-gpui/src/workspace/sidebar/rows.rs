@@ -282,6 +282,8 @@ impl Workspace {
             .when(working && !matches!(alert, Some(Alert::Request(_))), |d| {
                 d.child(crate::workspace::activity::Activity(ink))
             });
+        let source = (open.map(|tab| tab.id), key.as_ref());
+        item = drag::draggable(item, project, source, title.clone(), color, c, cx);
         if let Some(key) = key {
             let saved = layout.bookmarked(&key);
             let (icon, label) = if saved {
@@ -294,7 +296,6 @@ impl Workspace {
             } else {
                 label.into()
             };
-            item = drag::draggable(item, project, &key, title.clone(), color, c, cx);
             let bookmark = Bookmark { key, title };
             let menu_item = bookmark.clone();
             item = with_thread_menu(item, project, bookmark.clone(), cx)
