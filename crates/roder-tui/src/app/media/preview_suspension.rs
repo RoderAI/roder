@@ -25,10 +25,7 @@ impl ImagePreviews {
             }
         } else {
             // Deleted Kitty data cannot be redisplayed with the old transmitted flag.
-            for entry in self.entries.values_mut().flatten() {
-                entry.image = None;
-                entry.width = 0;
-            }
+            self.discard_pixels();
         }
         true
     }
@@ -83,9 +80,9 @@ mod tests {
                 ..ImagePreviews::default()
             };
             previews.attach(0, [path.clone()]);
-            previews.entries.get_mut(&0).unwrap()[0].image =
-                Some(image::load(&path, 20, terminal_images).unwrap());
-            let last_row = |item| (item == 0).then_some(8);
+            previews.entries.get_mut(&0).unwrap()[0]
+                .set_image(image::load(&path, 20, terminal_images).unwrap());
+            let last_row = |item| (item == 0).then_some(9);
             let area = Rect::new(0, 0, 20, 5);
             let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
             terminal

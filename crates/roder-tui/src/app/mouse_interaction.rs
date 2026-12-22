@@ -1,3 +1,4 @@
+use super::media::ImageAction;
 use super::*;
 
 pub(in crate::app) fn rect_contains(area: Rect, column: u16, row: u16) -> bool {
@@ -243,6 +244,9 @@ where
         if self.handle_plan_counter_mouse(mouse) {
             return;
         }
+        if self.handle_image_preview_mouse(mouse) {
+            return;
+        }
         if self.handle_transcript_link(mouse, browser::open_url_detached) {
             return;
         }
@@ -283,6 +287,31 @@ where
         self.mouse_selection = None;
         if let Err(error) = open(&url) {
             self.push_event(format!("{error}"));
+        }
+        true
+    }
+
+    fn handle_image_preview_mouse(&mut self, mouse: MouseEvent) -> bool {
+        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
+            || !self.transcript_unobscured()
+        {
+            return false;
+        }
+        let Some(action) = self.timeline.image_action_at(mouse.column, mouse.row) else {
+            return false;
+        };
+        self.mouse_selection = None;
+        match action {
+            ImageAction::Open(path) => {
+                // An absolute path cannot be mistaken for a command-line option.
+                let opened = std::path::absolute(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|path| browser::open_url_detached(&path.to_string_lossy()));
+                if let Err(error) = opened {
+                    self.push_event(format!("Could not open image: {error}"));
+                }
+            }
+            ImageAction::Copy(path) => self.start_image_copy(path),
         }
         true
     }
@@ -424,7 +453,7 @@ where
             return;
         }
         self.context_counter_hovered = self.context_window_counter().is_some_and(|counter| {
-            counter.hit_test(self.last_frame_width, mouse.row, mouse.column)
+            counter.hit_test(self.last_frame_size.width, mouse.row, mouse.column)
         });
     }
 }

@@ -119,8 +119,8 @@ impl TimelineState {
     }
 
     /// Poll image work from the update loop; rendering never opens or decodes files.
-    pub fn update_image_previews(&mut self, width: u16) -> bool {
-        let changed = self.image_previews.update(width);
+    pub fn update_image_previews(&mut self, frame: Size) -> bool {
+        let changed = self.image_previews.update(frame);
         if changed {
             self.invalidate_terminal_cache();
         }
@@ -145,6 +145,10 @@ impl TimelineState {
                     cache.items.get(index).and_then(|item| item.last_row)
                 });
         }
+    }
+
+    pub(in crate::app) fn image_action_at(&self, column: u16, row: u16) -> Option<ImageAction> {
+        self.image_previews.action_at(column, row)
     }
 
     pub(in crate::app) fn attach_embedded_images(&mut self, urls: impl Iterator<Item = String>) {

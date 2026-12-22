@@ -228,6 +228,47 @@ fn native_media_summary_counts_images_and_preserves_raw_output() {
 }
 
 #[test]
+fn generated_images_stay_visible_when_a_finished_turn_folds_its_tools() {
+    let mut timeline = TimelineState::default();
+    timeline.push_user("draw a cat");
+    for index in 0..5 {
+        let id = format!("read-{index}");
+        record_tool(&mut timeline, &id, "read_file", r#"{"path":"a.rs"}"#);
+        timeline.record_tool_completed(&id, false, Some("ok".into()));
+    }
+    record_tool(&mut timeline, "image", "media_generate_image", "{}");
+    timeline.record_tool_completed(
+        "image",
+        false,
+        Some(r#"{"artifacts":[{"store_path":"/cat.png"}]}"#.into()),
+    );
+    // Later tools would normally push the image into the "more" row.
+    for index in 5..12 {
+        let id = format!("read-{index}");
+        record_tool(&mut timeline, &id, "read_file", r#"{"path":"a.rs"}"#);
+        timeline.record_tool_completed(&id, false, Some("ok".into()));
+    }
+    let shows_image = |timeline: &mut TimelineState| {
+        rendered_lines(timeline)
+            .iter()
+            .any(|line| line.contains("/cat.png"))
+    };
+    assert!(shows_image(&mut timeline));
+
+    timeline.push_turn_completed(TurnCompletedSummary {
+        wall_elapsed: Some(Duration::from_secs(125)),
+        elapsed: Duration::from_secs(80),
+        input_tokens: 0,
+        output_tokens: 0,
+        reasoning_tokens: None,
+        thread_tokens: 0,
+    });
+    let lines = rendered_lines(&mut timeline);
+    assert!(lines.iter().any(|line| line.contains("/cat.png")));
+    assert!(!lines.iter().any(|line| line.contains("a.rs")), "{lines:?}");
+}
+
+#[test]
 fn tool_entry_formats_title_and_arguments() {
     let entry = ToolTimelineEntry::new(
         "grep",

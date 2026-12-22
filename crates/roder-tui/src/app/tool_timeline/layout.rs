@@ -339,12 +339,22 @@ impl TimelineState {
         visibility
     }
 
+    /// Folding a finished turn's tools must not take away the image the user asked for.
+    fn shows_media_output(&self, index: usize) -> bool {
+        matches!(&self.items[index].kind, TimelineItemKind::Tool(tool)
+            if tool.status == ToolTimelineStatus::Completed
+                && is_media_output_tool(&tool.entry.name))
+            && self.image_previews.has(index)
+    }
+
     fn live_tools(&self, range: std::ops::Range<usize>, visibility: &mut ToolVisibility) {
         let mut group = Vec::new();
         for index in range {
             match &self.items[index].kind {
                 TimelineItemKind::Tool(tool)
-                    if self.show_all_tools || tool.status == ToolTimelineStatus::Failed =>
+                    if self.show_all_tools
+                        || tool.status == ToolTimelineStatus::Failed
+                        || self.shows_media_output(index) =>
                 {
                     push_collapsed_tool_group(visibility, &group);
                     group.clear();
@@ -376,7 +386,7 @@ impl TimelineState {
             let TimelineItemKind::Tool(tool) = &self.items[index].kind else {
                 continue;
             };
-            if tool.status != ToolTimelineStatus::Completed {
+            if tool.status != ToolTimelineStatus::Completed || self.shows_media_output(index) {
                 continue;
             }
             first.get_or_insert(index);
@@ -399,7 +409,9 @@ impl TimelineState {
         }
         for index in range {
             if let TimelineItemKind::Tool(tool) = &self.items[index].kind
-                && (expanded || tool.status != ToolTimelineStatus::Completed)
+                && (expanded
+                    || tool.status != ToolTimelineStatus::Completed
+                    || self.shows_media_output(index))
             {
                 visibility.visible.push(index);
             }
