@@ -235,6 +235,15 @@ impl Layout {
         }
     }
 
+    /// Returns false if there is no manual order to join.
+    pub(super) fn place_first(&mut self, key: &ThreadKey) -> bool {
+        if self.order.is_empty() || self.order.contains(key) || self.bookmarked(key) {
+            return false;
+        }
+        self.order.insert(0, key.clone());
+        true
+    }
+
     // Rebuild only on attachment, history or preference changes, not on every
     // streaming token. Keep the long tail of history as indices for uniform_list.
     fn rows(&self, live: &[Live], history: &[NativeThread]) -> Rc<[Row]> {
@@ -282,6 +291,10 @@ impl Layout {
             }
         }
         let regular = rows.len();
+        // A new thread has no key to order by until it attaches. Show it first
+        // meanwhile, so it doesn't jump there from below the manual order.
+        let attaching = live.iter().take_while(|(_, key)| key.is_none()).count();
+        rows.extend(attached.drain(..attaching));
         rows.extend(placed[pinned..].iter().flatten().copied());
         rows.extend(attached);
         // Keep manually reordered history under one heading. A recent thread

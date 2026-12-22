@@ -97,7 +97,15 @@ impl Workspace {
             .tabs
             .iter()
             .filter(|tab| tab.project_id == p.id)
-            .map(|t| (t.id, ThreadKey::for_tab(t)))
+            .map(|t| {
+                // Only a chat that is still attaching has no key.
+                let key = if t.is_terminal() {
+                    Some(ThreadKey::new("terminal", &t.id.to_string()))
+                } else {
+                    ThreadKey::for_tab(t)
+                };
+                (t.id, key)
+            })
             .collect();
         p.rows
             .rows(live, &p.history, self.thread_layouts.get(&p.target))
@@ -126,6 +134,23 @@ impl Workspace {
             project
                 .scroll
                 .scroll_to_item(index, ScrollStrategy::Nearest);
+        }
+    }
+
+    /// Open threads already list the newest first. A manual order takes
+    /// precedence over that, so a new thread has to join it at the top.
+    pub(in crate::workspace) fn place_new_thread(
+        &mut self,
+        project: usize,
+        key: ThreadKey,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self.projects.iter().find(|p| p.id == project) else {
+            return;
+        };
+        let mut layout = self.thread_layouts.get(&p.target).clone();
+        if layout.place_first(&key) {
+            self.save_thread_layout(project, layout, &key, cx);
         }
     }
 
