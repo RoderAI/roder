@@ -255,6 +255,7 @@ pub(in crate::app) fn settings_menu_items(
         ProviderMenuItem::VoiceModelSettings,
         ProviderMenuItem::FileBackedDynamicContextToggle(file_backed_dynamic_context),
         ProviderMenuItem::MessageFoldingToggle(timeline_settings.message_folding),
+        ProviderMenuItem::StreamAnimationSettings(timeline_settings.stream_animation),
         ProviderMenuItem::Back,
     ])
     .collect()

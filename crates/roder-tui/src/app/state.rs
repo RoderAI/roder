@@ -132,6 +132,8 @@ where
     pub(in crate::app) provider_menu_filter: String,
     pub(in crate::app) provider_state: ListState,
     pub(in crate::app) working_spinner: WorkingSpinner,
+    /// The animation shown in the settings menu, and when it started.
+    pub(in crate::app) stream_preview: Option<(StreamAnimation, Instant)>,
     pub(in crate::app) scroll_settings: ScrollSettings,
     pub(in crate::app) timeline_settings: TimelineSettings,
     pub(in crate::app) web_search_mode: HostedWebSearchMode,

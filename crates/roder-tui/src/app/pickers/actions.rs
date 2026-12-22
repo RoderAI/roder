@@ -156,6 +156,12 @@ where
             ProviderMenuItem::MessageFoldingToggle(enabled) => {
                 self.set_timeline_message_folding(!enabled);
             }
+            ProviderMenuItem::StreamAnimationSettings(_) => {
+                self.open_stream_animation_submenu();
+            }
+            ProviderMenuItem::StreamAnimation(animation) => {
+                self.select_stream_animation(animation);
+            }
             ProviderMenuItem::FileBackedDynamicContextToggle(enabled) => {
                 self.set_file_backed_dynamic_context(!enabled).await;
             }

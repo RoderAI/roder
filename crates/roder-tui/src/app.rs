@@ -128,6 +128,7 @@ use rpc::*;
 use slash_commands::*;
 use state::{ResumeHistoryState, RoadmapThreadResponse, ThreadParts};
 pub use state::{TuiApp, TuiExitSummary, TuiStartup};
+use stream_animation::StreamAnimation;
 use theme::*;
 use turn_recording::*;
 pub use types::TuiRunOptions;

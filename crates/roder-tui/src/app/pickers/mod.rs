@@ -81,6 +81,9 @@ where
             ProviderPopupScreen::Spinner => {
                 " Working spinner (Enter select, Esc back) ".to_string()
             }
+            ProviderPopupScreen::StreamAnimation => {
+                " Text animation (Enter select, Esc back) ".to_string()
+            }
             ProviderPopupScreen::AgentBackends => {
                 " Agent backend (Enter restarts Roder, Esc back) ".to_string()
             }
@@ -129,6 +132,11 @@ where
                         ProviderMenuItem::Spinner(spinner) if *spinner == self.working_spinner => {
                             "✓ "
                         }
+                        ProviderMenuItem::StreamAnimation(animation)
+                            if *animation == self.timeline_settings.stream_animation =>
+                        {
+                            "✓ "
+                        }
                         ProviderMenuItem::WebSearchMode(mode)
                             if *mode == self.web_search_mode
                                 && self.web_search_external_provider.is_none() =>
@@ -166,6 +174,7 @@ where
                         | ProviderMenuItem::WebSearchSettings
                         | ProviderMenuItem::VoiceModelSettings
                         | ProviderMenuItem::ShellSettings(_)
+                        | ProviderMenuItem::StreamAnimationSettings(_)
                         | ProviderMenuItem::ContextWindowSettings(_)
                         | ProviderMenuItem::ThemesSettings
                         | ProviderMenuItem::MarketplacesSettings
@@ -219,6 +228,7 @@ where
         );
         let count = visible_items.len();
         f.render_stateful_widget(menu, chunks[1], &mut self.provider_state);
+        self.render_stream_preview(f, chunks[1], count);
 
         let api_key = self.provider_popup_screen == ProviderPopupScreen::ApiKey;
         let dismiss = if api_key {
@@ -252,6 +262,37 @@ where
             count,
             |_| 1,
         );
+    }
+
+    /// Stream a sample in the highlighted animation beneath the list.
+    fn render_stream_preview(&mut self, f: &mut Frame<'_>, menu: Rect, rows: usize) {
+        let highlighted = self
+            .provider_state
+            .selected()
+            .and_then(|index| self.filtered_provider_menu_items().get(index).cloned());
+        let (ProviderPopupScreen::StreamAnimation, Some(ProviderMenuItem::StreamAnimation(shown))) =
+            (self.provider_popup_screen, highlighted)
+        else {
+            self.stream_preview = None;
+            return;
+        };
+        let started = match self.stream_preview {
+            Some((animation, started)) if animation == shown => started,
+            _ => Instant::now(),
+        };
+        self.stream_preview = Some((shown, started));
+        let used = rows as u16 + 1;
+        if menu.height <= used || menu.width <= 6 {
+            return;
+        }
+        let area = Rect::new(
+            menu.x + 4,
+            menu.y + used,
+            menu.width - 6,
+            menu.height - used,
+        );
+        let seconds = started.elapsed().as_secs_f32();
+        stream_animation::paint_preview(f.buffer_mut(), area, shown, self.theme, seconds);
     }
 
     pub(in crate::app) async fn open_provider_popup(&mut self) {
@@ -318,6 +359,16 @@ where
         }
         if self.provider_popup_screen == ProviderPopupScreen::WebSearch {
             self.open_main_provider_menu();
+            return;
+        }
+        if self.provider_popup_screen == ProviderPopupScreen::StreamAnimation {
+            self.open_settings_submenu();
+            self.provider_state.select(
+                self.provider_menu_items
+                    .iter()
+                    .position(|item| matches!(item, ProviderMenuItem::StreamAnimationSettings(_)))
+                    .or(Some(0)),
+            );
             return;
         }
         if self.provider_popup_screen == ProviderPopupScreen::VoiceModels {

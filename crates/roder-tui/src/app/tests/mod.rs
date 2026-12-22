@@ -111,6 +111,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         provider_menu_items: Vec::new(),
         provider_menu_filter: String::new(),
         provider_state: ListState::default(),
+        stream_preview: None,
         working_spinner: WorkingSpinner::Dots,
         scroll_settings: ScrollSettings::default(),
         timeline_settings: TimelineSettings::default(),

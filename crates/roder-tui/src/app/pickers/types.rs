@@ -88,6 +88,7 @@ pub(in crate::app) enum ProviderPopupScreen {
     ContextWindow,
     Runners,
     Spinner,
+    StreamAnimation,
     WebSearch,
     VoiceModels,
     Shell,
@@ -118,6 +119,8 @@ pub(in crate::app) enum ProviderMenuItem {
     SearchIndexToggle(bool),
     FileBackedDynamicContextToggle(bool),
     MessageFoldingToggle(bool),
+    StreamAnimationSettings(StreamAnimation),
+    StreamAnimation(StreamAnimation),
     ThemesSettings,
     MarketplacesSettings,
     PluginBrowser,
@@ -181,6 +184,12 @@ impl ProviderMenuItem {
                 "Fold long messages: {}",
                 if *enabled { "on" } else { "off" }
             ),
+            Self::StreamAnimationSettings(animation) => {
+                format!("Text animation: {}", animation.label())
+            }
+            Self::StreamAnimation(animation) => {
+                format!("{} - {}", animation.label(), animation.about())
+            }
             Self::ThemesSettings => "Themes".to_string(),
             Self::MarketplacesSettings => "Plugin marketplaces".to_string(),
             Self::PluginBrowser => "Browse installable plugins".to_string(),

@@ -31,7 +31,7 @@ else
   ENSURE_SCCACHE = sh "$(CURDIR)/scripts/ensure-sccache-server.sh"
 endif
 
-.PHONY: fmt fmt-check clippy clippy-all check-distributions build flash install install-fast run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean clean-target cargo-unlock ensure-sccache prune-incremental
+.PHONY: fmt fmt-check clippy clippy-all check-distributions build flash install install-fast run run-existing app-server mock-run mock-existing mock-app-server jaeger dev-deps test test-fast smoke registry-readmes publish-crates publish publish-verify release-brew update-homebrew-tap clean bench-stream-animation clean-target cargo-unlock ensure-sccache prune-incremental
 
 # Wipe the cargo target dir. Incremental builds accumulate session artifacts
 # unboundedly (cargo does not GC them on stable); once target/ grows to hundreds
@@ -189,6 +189,10 @@ dev-deps:
 
 ensure-sccache:
 	@$(ENSURE_SCCACHE)
+
+# Frame time and terminal output for each streamed-text animation.
+bench-stream-animation:
+	$(CARGO) test --release -p roder-tui --lib stream_animation_frame_cost -- --ignored --nocapture
 
 test-fast:
 	$(CARGO_TEST) $(TEST_FAST_ARGS)

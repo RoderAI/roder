@@ -353,6 +353,9 @@ impl AgentActivityState {
                         .wrap(Wrap { trim: false }),
                     chunks[1],
                 );
+                agent
+                    .timeline
+                    .paint_stream_effects(f.buffer_mut(), chunks[1], theme);
             }
         } else if self.agents.is_empty() {
             f.render_widget(

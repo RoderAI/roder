@@ -49,26 +49,51 @@ where
     pub(in crate::app) fn open_settings_submenu(&mut self) {
         self.provider_popup_screen = ProviderPopupScreen::Settings;
         self.provider_menu_filter.clear();
-        self.provider_menu_items = settings_menu_items(
-            self.timeline_settings,
-            self.search_index_enabled,
-            &self.command_shell,
-            self.file_backed_dynamic_context,
-        );
-        if self.flash {
-            self.provider_menu_items
-                .retain(|item| !matches!(item, ProviderMenuItem::DefaultMode(_)));
-        }
-        self.provider_menu_items.insert(
-            self.provider_menu_items.len().saturating_sub(1),
-            ProviderMenuItem::ContextWindowSettings(self.context_settings.saved),
-        );
+        self.provider_menu_items = self.settings_items();
         let selected = self
             .provider_menu_items
             .iter()
             .position(|item| matches!(item, ProviderMenuItem::DefaultMode(mode) if *mode == self.policy_mode))
             .unwrap_or(0);
         self.select_provider_menu_index(Some(selected));
+    }
+
+    pub(in crate::app) fn settings_items(&self) -> Vec<ProviderMenuItem> {
+        let mut items = settings_menu_items(
+            self.timeline_settings,
+            self.search_index_enabled,
+            &self.command_shell,
+            self.file_backed_dynamic_context,
+        );
+        if self.flash {
+            items.retain(|item| {
+                !matches!(
+                    item,
+                    ProviderMenuItem::DefaultMode(_) | ProviderMenuItem::StreamAnimationSettings(_)
+                )
+            });
+        }
+        items.insert(
+            items.len().saturating_sub(1),
+            ProviderMenuItem::ContextWindowSettings(self.context_settings.saved),
+        );
+        items
+    }
+
+    pub(in crate::app) fn open_stream_animation_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::StreamAnimation;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = StreamAnimation::ALL
+            .into_iter()
+            .map(ProviderMenuItem::StreamAnimation)
+            .chain(std::iter::once(ProviderMenuItem::Back))
+            .collect();
+        let current = self.timeline_settings.stream_animation;
+        self.select_provider_menu_index(
+            StreamAnimation::ALL
+                .iter()
+                .position(|animation| *animation == current),
+        );
     }
 
     pub(in crate::app) async fn open_runners_submenu(&mut self) {

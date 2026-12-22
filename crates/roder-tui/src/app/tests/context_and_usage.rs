@@ -355,7 +355,13 @@ fn settings_menu_includes_toggles_before_back() {
         items.get(7),
         Some(ProviderMenuItem::MessageFoldingToggle(false))
     ));
-    assert!(matches!(items.get(8), Some(ProviderMenuItem::Back)));
+    assert!(matches!(
+        items.get(8),
+        Some(ProviderMenuItem::StreamAnimationSettings(
+            StreamAnimation::Ember
+        ))
+    ));
+    assert!(matches!(items.get(9), Some(ProviderMenuItem::Back)));
 }
 
 #[test]

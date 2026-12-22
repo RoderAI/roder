@@ -10,6 +10,9 @@ impl TimelineState {
     }
 
     pub fn set_settings(&mut self, settings: TimelineSettings) {
+        if self.settings.stream_animation != settings.stream_animation {
+            self.stream_effects.clear();
+        }
         self.settings = settings;
         self.invalidate_terminal_cache();
     }
@@ -194,7 +197,7 @@ impl TimelineState {
     }
 
     #[cfg(test)]
-    pub(super) fn push_assistant_delta_streaming_at(
+    pub(in crate::app) fn push_assistant_delta_streaming_at(
         &mut self,
         text: &str,
         phase: Option<String>,
@@ -402,6 +405,8 @@ impl TimelineState {
     }
 
     pub fn tick_streaming_animation(&mut self, now: Instant, width: u16) -> bool {
+        self.stream_effects
+            .tick(now, self.settings.stream_animation);
         let changed = self.update_streaming_animation(|animator| animator.tick(now, width));
         if changed {
             self.follow_live_updates_from_composer();
@@ -410,7 +415,44 @@ impl TimelineState {
     }
 
     pub fn has_streaming_animation(&self) -> bool {
-        self.streaming_item.is_some()
+        self.streaming_item.is_some() || self.stream_effects.is_active()
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn stream_effects_for_test(&self) -> &StreamEffects {
+        &self.stream_effects
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn scroll_to_top_for_test(&mut self) {
+        self.auto_follow = false;
+        self.scroll_anchor = None;
+        self.scroll_offset = 0;
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn forget_rebuilds(&mut self) {
+        self.render_cache.as_mut().unwrap().rebuilt_from = usize::MAX;
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn rebuilt(&self) -> bool {
+        self.render_cache.as_ref().unwrap().rebuilt_from != usize::MAX
+    }
+
+    /// Color newly streamed text. Call after the transcript is painted into `area`.
+    pub fn paint_stream_effects(&self, buffer: &mut Buffer, area: Rect, theme: Theme) {
+        let Some(cache) = &self.render_cache else {
+            return;
+        };
+        self.stream_effects.paint(
+            buffer,
+            area,
+            self.scroll_offset,
+            self.settings.stream_animation,
+            theme,
+            |item| cache.message_rows(item),
+        );
     }
 
     fn refresh_last_message(&mut self) {
@@ -439,6 +481,11 @@ impl TimelineState {
         let changed = update(animator);
         self.streaming_item = animator.is_animating().then_some(index);
         if changed {
+            if self.settings.stream_animation == StreamAnimation::Off {
+                animator.take_revealed();
+            } else {
+                self.stream_effects.text_revealed(index);
+            }
             self.mutate_item(index);
         }
         changed
@@ -493,7 +540,7 @@ impl TimelineState {
 }
 
 impl TimelineItem {
-    fn animator_mut(&mut self) -> Option<&mut StreamAnimator> {
+    pub(super) fn animator_mut(&mut self) -> Option<&mut StreamAnimator> {
         match &mut self.kind {
             TimelineItemKind::Assistant(message) => Some(&mut message.animator),
             TimelineItemKind::Reasoning(message) => Some(&mut message.animator),

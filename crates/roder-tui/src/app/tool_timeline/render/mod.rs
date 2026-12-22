@@ -9,9 +9,6 @@ use ratatui::{
 use time::OffsetDateTime;
 
 use super::super::Theme;
-use super::super::stream_animation::{
-    AnimatedText, StreamFadePalette, animated_markdown_lines, animated_plain_lines,
-};
 use super::super::transcript_hyperlinks::LinkTargets;
 use super::args::RELATIVE_TIME_COLUMN_WIDTH;
 use super::is_shell_like_tool;
@@ -48,57 +45,30 @@ impl TimelineItem {
                 push_fold_notice(lines, folded.hidden_lines, theme, message_folding);
             }
             TimelineItemKind::Assistant(message) => {
-                let rendered = message.animator.rendered_text();
-                let body = if rendered.is_animating() {
-                    rendered.as_str()
+                let body = if message.animator.is_animating() {
+                    message.animator.visible_text()
                 } else {
                     &message.text
                 };
                 let body_style = assistant_body_style(message.phase.as_deref(), theme);
-                let fade_palette = assistant_fade_palette(message.phase.as_deref());
                 let folded = fold_message_body(body, expanded || !message_folding);
-                let content_width = timeline_block_content_width(width);
-                if rendered.is_animating() {
-                    let animated = message.animator.rendered_text();
-                    let animated = if folded.body.len() == animated.as_str().len() {
-                        animated
-                    } else {
-                        AnimatedText::from_visible(folded.body.clone())
-                    };
-                    push_rendered_body_lines(
-                        lines,
-                        "",
-                        animated_markdown_lines(
-                            &animated,
-                            item_style(body_style, selected, theme),
-                            theme,
-                            fade_palette,
-                            |body, style, theme| {
-                                markdown_with_links(body, style, theme, content_width, link_targets)
-                            },
-                        ),
-                        theme.subtle(),
-                    );
-                } else {
-                    push_rendered_body_lines(
-                        lines,
-                        "",
-                        markdown_with_links(
-                            &folded.body,
-                            item_style(body_style, selected, theme),
-                            theme,
-                            content_width,
-                            link_targets,
-                        ),
-                        theme.subtle(),
-                    );
-                }
+                push_rendered_body_lines(
+                    lines,
+                    "",
+                    markdown_with_links(
+                        &folded.body,
+                        item_style(body_style, selected, theme),
+                        theme,
+                        timeline_block_content_width(width),
+                        link_targets,
+                    ),
+                    theme.subtle(),
+                );
                 push_fold_notice(lines, folded.hidden_lines, theme, message_folding);
             }
             TimelineItemKind::Reasoning(message) => {
-                let rendered = message.animator.rendered_text();
-                let text = if rendered.is_animating() {
-                    rendered.as_str()
+                let text = if message.animator.is_animating() {
+                    message.animator.visible_text()
                 } else {
                     &message.text
                 };
@@ -112,52 +82,14 @@ impl TimelineItem {
                         selected,
                         theme,
                     );
-                    if rendered.is_animating() {
-                        let vis_body = reasoning_visible_body(rendered.as_str());
-                        let folded_vis_body =
-                            fold_message_body(&vis_body, expanded || !message_folding);
-                        let wrapped_vis_body =
-                            wrap_text(&folded_vis_body.body, max_text_width).join("\n");
-
-                        let full_body = reasoning_visible_body(&message.text);
-                        let folded_full_body =
-                            fold_message_body(&full_body, expanded || !message_folding);
-                        let wrapped_full_body =
-                            wrap_text(&folded_full_body.body, max_text_width).join("\n");
-
-                        let pending_body = if wrapped_full_body.starts_with(&wrapped_vis_body) {
-                            wrapped_full_body[wrapped_vis_body.len()..].to_string()
-                        } else {
-                            String::new()
-                        };
-
-                        let animated = AnimatedText::new(
-                            wrapped_vis_body,
-                            pending_body,
-                            rendered.gradient_len,
-                        );
-                        push_reasoning_rendered_lines(
-                            lines,
-                            animated_plain_lines(
-                                &animated,
-                                body_style,
-                                theme,
-                                StreamFadePalette::Neutral,
-                            ),
-                            selected,
-                            theme,
-                            width,
-                        );
-                    } else {
-                        push_reasoning_body_lines(
-                            lines,
-                            &wrapped_body,
-                            body_style,
-                            selected,
-                            theme,
-                            width,
-                        );
-                    }
+                    push_reasoning_body_lines(
+                        lines,
+                        &wrapped_body,
+                        body_style,
+                        selected,
+                        theme,
+                        width,
+                    );
                     push_fold_notice(lines, folded.hidden_lines, theme, message_folding);
                 }
             }
@@ -360,14 +292,6 @@ fn assistant_body_style(phase: Option<&str>, theme: Theme) -> Style {
         theme.commentary()
     } else {
         theme.text()
-    }
-}
-
-fn assistant_fade_palette(phase: Option<&str>) -> StreamFadePalette {
-    if is_commentary_phase(phase) {
-        StreamFadePalette::Commentary
-    } else {
-        StreamFadePalette::Accent
     }
 }
 

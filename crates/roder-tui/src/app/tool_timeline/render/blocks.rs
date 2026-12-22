@@ -291,27 +291,3 @@ pub(super) fn push_reasoning_body_lines(
     }
     push_timeline_block_row(lines, Vec::new(), surface_style, rail_style, width);
 }
-
-pub(super) fn push_reasoning_rendered_lines(
-    lines: &mut Vec<Line<'static>>,
-    body_lines: Vec<Line<'static>>,
-    selected: bool,
-    theme: Theme,
-    width: u16,
-) {
-    let surface_style = item_style(theme.user_surface(), selected, theme);
-    let rail_style = item_style(theme.thinking().bg(theme.user_message_bg), selected, theme);
-    push_timeline_block_row(lines, Vec::new(), surface_style, rail_style, width);
-    for body_line in body_lines {
-        let mut spans = Vec::with_capacity(body_line.spans.len() + 1);
-        spans.push(Span::styled("   ", surface_style));
-        spans.extend(body_line.spans.into_iter().map(|span| {
-            Span::styled(
-                span.content.into_owned(),
-                span.style.bg(theme.user_message_bg),
-            )
-        }));
-        push_timeline_block_row(lines, spans, surface_style, rail_style, width);
-    }
-    push_timeline_block_row(lines, Vec::new(), surface_style, rail_style, width);
-}
