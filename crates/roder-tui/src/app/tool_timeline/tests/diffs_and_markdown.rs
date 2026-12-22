@@ -396,6 +396,7 @@ fn long_message_folding_can_be_enabled() {
         ScrollSettings::default(),
         TimelineSettings {
             message_folding: true,
+            ..TimelineSettings::default()
         },
     );
     timeline.push_assistant_delta(

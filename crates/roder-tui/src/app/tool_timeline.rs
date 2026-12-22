@@ -32,6 +32,7 @@ use super::transcript_hyperlinks::LinkTargets;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
+    buffer::Buffer,
     layout::{Rect, Size},
     text::{Line, Text},
 };
@@ -47,7 +48,7 @@ use super::media::{ImageOrigin, ImagePreviews, is_media_output_tool, tool_image_
 use super::mouse_layer::MouseLayer;
 use super::plan_review::PlanReviewRow;
 use super::scroll_accel::{ScrollAccelState, ScrollDirection, ScrollSettings};
-use super::stream_animation::StreamAnimator;
+use super::stream_animation::{MessageRows, StreamAnimation, StreamAnimator, StreamEffects};
 use super::subagent_trace::SubagentTraceRow;
 use super::{NativeCompletedReply, NativePrompt, Theme, short_id};
 use crate::transcript::context_menu::TranscriptContextMenu;
@@ -94,6 +95,7 @@ const RUNNING_SHELL_TAIL_ROWS: usize = 12;
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub(super) struct TimelineSettings {
     pub message_folding: bool,
+    pub stream_animation: StreamAnimation,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -344,6 +346,7 @@ struct TimelineRenderCache {
     key: TimelineRenderCacheKey,
     lines: Vec<Line<'static>>,
     line_ends: Vec<usize>,
+    replaced: Option<layout::ReplacedLines>,
     row_items: Vec<(usize, usize)>,
     items: Vec<CachedTimelineItem>,
     visual_height: usize,
@@ -388,6 +391,7 @@ pub(super) struct TimelineState {
     native_cache: std::sync::Mutex<Option<native::Snapshot>>,
     render_dirty_from: Option<usize>,
     streaming_item: Option<usize>,
+    stream_effects: StreamEffects,
     selected: Option<usize>,
     fold_state: TranscriptFoldState,
     focus: TimelineFocus,

@@ -105,12 +105,7 @@ where
         match decode_response::<SettingsSetSearchIndexResult>(res) {
             Ok(result) => {
                 self.search_index_enabled = result.search_index.enabled;
-                self.provider_menu_items = settings_menu_items(
-                    self.timeline_settings,
-                    self.search_index_enabled,
-                    &self.command_shell,
-                    self.file_backed_dynamic_context,
-                );
+                self.provider_menu_items = self.settings_items();
                 self.timeline.push_system(format!(
                     "instant regex search {}.",
                     if self.search_index_enabled {
@@ -324,18 +319,31 @@ where
         self.show_provider_popup = false;
     }
 
-    pub(in crate::app) fn set_timeline_message_folding(&mut self, enabled: bool) {
-        self.timeline_settings.message_folding = enabled;
+    pub(in crate::app) fn select_stream_animation(&mut self, animation: StreamAnimation) {
+        self.timeline_settings.stream_animation = animation;
+        self.apply_timeline_settings();
+        match save_tui_stream_animation(animation.id()) {
+            Ok(()) => {
+                self.push_event(format!("text animation saved: {}", animation.id()));
+                self.timeline
+                    .push_system(format!("text animation set to {}.", animation.label()));
+            }
+            Err(err) => self.record_error(format!("failed to save text animation: {err}")),
+        }
+        self.show_provider_popup = false;
+    }
+
+    fn apply_timeline_settings(&mut self) {
         self.timeline.set_settings(self.timeline_settings);
         for timeline in self.team_timelines.values_mut() {
             timeline.set_settings(self.timeline_settings);
         }
-        self.provider_menu_items = settings_menu_items(
-            self.timeline_settings,
-            self.search_index_enabled,
-            &self.command_shell,
-            self.file_backed_dynamic_context,
-        );
+    }
+
+    pub(in crate::app) fn set_timeline_message_folding(&mut self, enabled: bool) {
+        self.timeline_settings.message_folding = enabled;
+        self.apply_timeline_settings();
+        self.provider_menu_items = self.settings_items();
         if let Some(selected) = self.provider_state.selected() {
             self.provider_state.select(Some(
                 selected.min(self.provider_menu_items.len().saturating_sub(1)),

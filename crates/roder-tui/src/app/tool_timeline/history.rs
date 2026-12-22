@@ -147,6 +147,7 @@ impl TimelineState {
             anchor.item += count;
         }
         self.streaming_item = self.streaming_item.map(|index| index + count);
+        self.stream_effects.items_prepended(count);
         self.selected = self.selected.map(|index| shifted_item_index(index, count));
         self.image_previews.prepend(count);
         for (index, paths) in previews {

@@ -178,6 +178,7 @@ impl<C: AppClient> TuiApp<C> {
             provider_menu_items: Vec::new(),
             provider_menu_filter: String::new(),
             provider_state,
+            stream_preview: None,
             working_spinner: WorkingSpinner::from_config(tui_config.spinner.as_deref()),
             scroll_settings,
             timeline_settings,

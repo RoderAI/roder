@@ -1,3 +1,8 @@
+use ratatui::{
+    text::Span,
+    widgets::{Paragraph, Wrap},
+};
+
 use super::*;
 
 /// Anchor the viewport to a real item, not to transient group headers.
@@ -7,7 +12,40 @@ pub(super) struct ScrollAnchor {
     pub(super) offset: isize,
 }
 
+/// Lines being rebuilt. A streaming reply changes only at its end, so most of them come back
+/// unchanged and need not be measured again.
+#[derive(Debug, Clone)]
+pub(super) struct ReplacedLines {
+    start: usize,
+    lines: Vec<Line<'static>>,
+    heights: Vec<usize>,
+}
+
+impl ReplacedLines {
+    fn height(&self, index: usize, line: &Line<'_>) -> Option<usize> {
+        let index = index.checked_sub(self.start)?;
+        (self.lines.get(index)? == line).then(|| self.heights[index])
+    }
+}
+
 impl TimelineRenderCache {
+    pub(super) fn message_rows(&self, item: usize) -> Option<MessageRows<'_>> {
+        let CachedTimelineItem {
+            line_start,
+            last_row,
+            ..
+        } = *self.items.get(item)?;
+        let last_row = last_row?;
+        let end = self.line_ends.partition_point(|end| *end <= last_row + 1);
+        Some(MessageRows {
+            lines: &self.lines[line_start..end],
+            line_ends: &self.line_ends[line_start..end],
+            first_row: line_start
+                .checked_sub(1)
+                .map_or(0, |previous| self.line_ends[previous]),
+        })
+    }
+
     fn item_rows(&self, index: usize) -> Option<(usize, usize)> {
         let last = self.items.get(index)?.last_row?;
         let end = self.row_items.partition_point(|(row, _)| *row <= last);
@@ -52,6 +90,7 @@ impl TimelineState {
         animation_frame: u64,
     ) -> (TimelineRender, Arc<LinkTargets>) {
         self.prepare_render_cache(theme, area.width, animation_frame);
+        self.sync_stream_effects();
         self.last_viewport_height = area.height;
         self.last_area = Some(area);
         let cached_render = self
@@ -114,6 +153,23 @@ impl TimelineState {
         )
     }
 
+    /// Match text revealed since the last render to its lines in the new layout.
+    fn sync_stream_effects(&mut self) {
+        let Some(cache) = &self.render_cache else {
+            return;
+        };
+        for item in self.stream_effects.take_revealed() {
+            let animator = self
+                .items
+                .get_mut(item)
+                .and_then(TimelineItem::animator_mut);
+            if let (Some(animator), Some(rows)) = (animator, cache.message_rows(item)) {
+                self.stream_effects
+                    .sync(item, animator.take_revealed(), rows.lines);
+            }
+        }
+    }
+
     pub(super) fn prepare_render_cache(&mut self, theme: Theme, width: u16, animation_frame: u64) {
         let key = self.render_cache_key(theme, width);
         let dirty = self.render_dirty_from.take();
@@ -148,6 +204,7 @@ impl TimelineState {
                     let link_targets_mut = Arc::make_mut(&mut link_targets);
                     cache.truncate_at(start, link_targets_mut);
                     self.build_lines(start, &mut cache, link_targets_mut);
+                    cache.replaced = None;
                     cache.link_targets = link_targets;
                 }
                 self.render_cache = Some(cache);
@@ -160,6 +217,7 @@ impl TimelineState {
             key,
             lines: Vec::new(),
             line_ends: Vec::new(),
+            replaced: None,
             row_items: Vec::new(),
             items: Vec::with_capacity(self.items.len()),
             visual_height: 0,
@@ -544,8 +602,18 @@ impl TimelineRenderCache {
             link_start: link,
             ..
         } = self.items[item];
-        self.lines.truncate(line);
-        self.line_ends.truncate(line);
+        let lines = self.lines.split_off(line);
+        let mut start = line.checked_sub(1).map_or(0, |last| self.line_ends[last]);
+        let heights = self.line_ends.drain(line..).map(|end| {
+            let height = end - start;
+            start = end;
+            height
+        });
+        self.replaced = Some(ReplacedLines {
+            start: line,
+            heights: heights.collect(),
+            lines,
+        });
         self.visual_height = self.line_ends.last().copied().unwrap_or(0);
         self.row_items.truncate(
             self.row_items
@@ -562,8 +630,14 @@ impl TimelineRenderCache {
     }
 
     fn index_new_lines(&mut self, item: Option<usize>) {
-        for line in &self.lines[self.line_ends.len()..] {
-            let end = self.visual_height + line_visual_height(line, self.key.width);
+        for index in self.line_ends.len()..self.lines.len() {
+            let line = &self.lines[index];
+            let height = self
+                .replaced
+                .as_ref()
+                .and_then(|replaced| replaced.height(index, line))
+                .unwrap_or_else(|| line_visual_height(line, self.key.width));
+            let end = self.visual_height + height;
             if let Some(item) = item {
                 self.row_items
                     .extend((self.visual_height..end).map(|row| (row, item)));
@@ -606,9 +680,19 @@ pub(super) fn render_window_lines(
 }
 
 pub(super) fn line_visual_height(line: &Line<'_>, width: u16) -> usize {
-    let width = usize::from(width).max(1);
-    let line_width = line.width().max(1);
-    line_width.div_ceil(width)
+    let width = width.max(1);
+    if line.width() <= usize::from(width) {
+        return 1;
+    }
+    // Words wrap as whole, so dividing by the width comes out too short.
+    let spans = line
+        .spans
+        .iter()
+        .map(|span| Span::styled(span.content.as_ref(), span.style));
+    Paragraph::new(Line::from_iter(spans))
+        .wrap(Wrap { trim: false })
+        .line_count(width)
+        .max(1)
 }
 
 pub(super) fn item_is_visible(

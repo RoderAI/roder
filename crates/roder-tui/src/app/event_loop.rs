@@ -415,6 +415,7 @@ where
 
     pub(in crate::app) fn has_streaming_animation(&self) -> bool {
         self.timeline.has_streaming_animation()
+            || (self.show_provider_popup && self.stream_preview.is_some())
             || self.agent_activity.has_visible_animation()
             || self
                 .team_timelines

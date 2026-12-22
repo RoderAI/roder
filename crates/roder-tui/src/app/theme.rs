@@ -33,6 +33,10 @@ pub(in crate::app) struct Theme {
     pub(in crate::app) selection_bg: Color,
     pub(in crate::app) thinking: Color,
     pub(in crate::app) user_message_bg: Color,
+    /// Whether this palette is meant for a dark background.
+    pub(in crate::app) dark: bool,
+    /// Whether the terminal shows 24-bit color.
+    pub(in crate::app) true_color: bool,
     /// If true, renderers skip nodes whose CSS class would resolve to
     /// `display: none`. The CSS engine populates this from the active
     /// stylesheet — see `crate::theme::overrides::ThemeOverrides::hides`.
@@ -115,6 +119,8 @@ impl Theme {
                 selection_bg: Color::Indexed(212),
                 thinking: Color::Indexed(220),
                 user_message_bg: user_message_bg_for(dark, color_depth),
+                dark,
+                true_color: color_depth == TerminalColorDepth::TrueColor,
                 hide_thinking: false,
                 body_background: None,
                 border_type: BorderType::Rounded,
@@ -154,6 +160,8 @@ impl Theme {
             selection_bg: Color::Indexed(198),
             thinking: Color::Indexed(130),
             user_message_bg: user_message_bg_for(dark, color_depth),
+            dark,
+            true_color: color_depth == TerminalColorDepth::TrueColor,
             hide_thinking: false,
             body_background: None,
             border_type: BorderType::Rounded,

@@ -247,6 +247,11 @@ where
         if !self.transcript_unobscured() {
             self.transcript_links.clear();
         }
+        // Leave a selection readable while it is being dragged.
+        if !self.mouse_selection.as_ref().is_some_and(|it| it.dragging) {
+            self.timeline
+                .paint_stream_effects(f.buffer_mut(), transcript_area, self.theme);
+        }
         self.timeline
             .render_image_previews(f, transcript_area, mouse);
         if self.show_welcome() {

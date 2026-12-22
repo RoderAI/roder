@@ -1,7 +1,11 @@
 use super::*;
+use ratatui::{
+    buffer::Buffer,
+    widgets::{Paragraph, Widget, Wrap},
+};
 
 #[test]
-fn streaming_assistant_delta_buffers_then_reveals_with_gradient() {
+fn streaming_assistant_delta_buffers_then_reveals() {
     let mut timeline = TimelineState::default();
     let start = Instant::now();
     timeline.push_assistant_delta_streaming_at("hello", None, start);
@@ -27,18 +31,10 @@ fn streaming_assistant_delta_buffers_then_reveals_with_gradient() {
         .map(|span| span.content.as_ref())
         .collect::<String>();
     assert!(text.contains("hello"));
-    assert!(
-        rendered
-            .text
-            .lines
-            .iter()
-            .flat_map(|line| line.spans.iter())
-            .any(|span| span.style.fg == Some(dark_theme().accent))
-    );
 }
 
 #[test]
-fn streaming_commentary_delta_uses_commentary_text_without_accent_fade() {
+fn streaming_commentary_delta_uses_commentary_text() {
     let mut timeline = TimelineState::default();
     let start = Instant::now();
     timeline.push_assistant_delta_streaming_at(
@@ -59,8 +55,6 @@ fn streaming_commentary_delta_uses_commentary_text_without_accent_fade() {
         .collect::<Vec<_>>();
 
     assert!(colors.contains(&theme.commentary));
-    assert!(!colors.contains(&theme.accent));
-    assert!(!colors.contains(&theme.accent_soft));
 }
 
 #[test]
@@ -81,11 +75,13 @@ fn streaming_assistant_flushes_before_tool_rows() {
             .iter()
             .any(|line| line.contains("Read File") && line.contains("README.md"))
     );
+    // The text is all there, and its color settles on its own.
+    timeline.tick_streaming_animation(Instant::now() + Duration::from_secs(5), 80);
     assert!(!timeline.has_streaming_animation());
 }
 
 #[test]
-fn streaming_reasoning_delta_buffers_with_neutral_fade() {
+fn streaming_reasoning_delta_buffers_then_reveals() {
     let mut timeline = TimelineState::default();
     let start = Instant::now();
     timeline.push_reasoning_delta_streaming_at_for_test("thinking through it", start);
@@ -112,16 +108,6 @@ fn streaming_reasoning_delta_buffers_with_neutral_fade() {
         .map(|span| span.content.as_ref())
         .collect::<String>();
     assert!(text.contains("thinking through it"));
-    let fade_colors = rendered
-        .text
-        .lines
-        .iter()
-        .flat_map(|line| line.spans.iter())
-        .filter_map(|span| span.style.fg)
-        .collect::<Vec<_>>();
-    assert!(!fade_colors.contains(&theme.accent));
-    assert!(!fade_colors.contains(&theme.accent_soft));
-    assert!(fade_colors.contains(&theme.text));
 }
 
 #[test]
@@ -358,4 +344,27 @@ fn turn_completed_duration_summary_uses_human_units() {
         row.trim_end(),
         "  Turn completed in 2 min 5 sec.  ↑ 400  ↓ 20  thread 420 tokens"
     );
+}
+
+#[test]
+fn long_wrapped_replies_stay_scrolled_to_their_last_line() {
+    let mut timeline = TimelineState::default();
+    // Two of these words do not fit on one row, so each row wastes space at its end.
+    let paragraph = "configuration ".repeat(8);
+    timeline.push_assistant_delta_immediate(
+        &format!("{}THE END", format!("{paragraph}\n\n").repeat(6)),
+        None,
+    );
+    let area = Rect::new(0, 0, 24, 20);
+    let render = timeline.render(dark_theme(), area);
+    let mut buffer = Buffer::empty(area);
+    Paragraph::new(render.text)
+        .scroll((render.text_scroll, 0))
+        .wrap(Wrap { trim: false })
+        .render(area, &mut buffer);
+    let screen = area
+        .positions()
+        .map(|position| buffer[position].symbol())
+        .collect::<String>();
+    assert!(screen.contains("THE END"), "{screen}");
 }

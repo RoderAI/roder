@@ -60,6 +60,7 @@ impl TimelineState {
         self.streaming_item = self
             .streaming_item
             .map(|stream| stream - usize::from(stream > index));
+        self.stream_effects.item_removed(index);
         self.image_previews.remove(index);
         self.invalidate_render_cache();
         shift_indices_after_removal(&mut self.tool_indices, index);

@@ -3,6 +3,7 @@ use super::*;
 #[derive(Debug, Default)]
 pub(in crate::app) struct TuiUserConfig {
     pub(in crate::app) spinner: Option<String>,
+    pub(in crate::app) stream_animation: Option<String>,
     pub(in crate::app) keymap: crate::keymap::Keymap,
     pub(in crate::app) keymap_warnings: Vec<String>,
     pub(in crate::app) scroll_acceleration: Option<TuiScrollAccelerationConfig>,
@@ -41,6 +42,7 @@ impl TuiUserConfig {
                 .timeline
                 .and_then(|config| config.message_folding)
                 .unwrap_or(false),
+            stream_animation: StreamAnimation::from_config(self.stream_animation.as_deref()),
         }
     }
 
@@ -100,6 +102,11 @@ pub(in crate::app) fn load_tui_config() -> anyhow::Result<TuiUserConfig> {
             .get("tui")
             .and_then(|tui| tui.get("spinner"))
             .and_then(|spinner| spinner.as_str())
+            .map(str::to_string),
+        stream_animation: value
+            .get("tui")
+            .and_then(|tui| tui.get("stream_animation"))
+            .and_then(|animation| animation.as_str())
             .map(str::to_string),
         scroll_acceleration: value
             .get("tui")
@@ -240,6 +247,13 @@ pub(in crate::app) fn fallback_toml_string(value: &str) -> Option<&str> {
 
 pub(in crate::app) fn save_tui_spinner(spinner: &str) -> anyhow::Result<()> {
     save_tui_value(&["spinner"], toml::Value::String(spinner.to_string()))
+}
+
+pub(in crate::app) fn save_tui_stream_animation(animation: &str) -> anyhow::Result<()> {
+    save_tui_value(
+        &["stream_animation"],
+        toml::Value::String(animation.to_string()),
+    )
 }
 
 pub(in crate::app) fn save_tui_message_folding(enabled: bool) -> anyhow::Result<()> {
