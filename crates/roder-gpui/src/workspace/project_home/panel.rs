@@ -165,6 +165,7 @@ impl Workspace {
                     continue;
                 }
                 Content::Heading => div()
+                    .w_full()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(b.title.clone()),
@@ -385,6 +386,7 @@ impl Workspace {
             })
             .child(
                 row()
+                    .items_start()
                     .gap_1()
                     .min_h(px(36.))
                     .child(
@@ -394,6 +396,8 @@ impl Workspace {
                             c,
                         )
                         .size(px(26.))
+                        .mt(px(5.))
+                        .flex_none()
                         .justify_center()
                         .child(marker)
                         .on_click(cx.listener(toggle)),
@@ -402,19 +406,23 @@ impl Workspace {
                         control(("issue", key), format!("Edit issue {}", issue.title), c)
                             .flex_1()
                             .min_w_0()
-                            .py_1()
+                            .py_2()
                             .text_size(px(typography::PRIMARY))
+                            .line_height(px(20.))
                             .when(issue.status == Status::Done, |d| d.text_color(c.muted))
-                            .child(issue.title.clone())
+                            // Bare text in a flex row keeps its full width, so give it a box that can shrink.
+                            .child(div().flex_1().min_w_0().child(issue.title.clone()))
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.canvas_edit(id, edit.clone(), w, cx)
                             })),
                     )
                     .child(
                         control(("status", key), format!("Issue {key} status"), c)
+                            .flex_none()
+                            .mt(px(5.))
                             .px_1()
                             .gap_1()
-                            .h(px(25.))
+                            .h(px(26.))
                             .text_color(color)
                             .text_size(px(typography::SMALL))
                             .child(status_name(issue.status))
