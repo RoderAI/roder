@@ -1,4 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{Terminal, backend::TestBackend};
 use roder_api::{
     dynamic_workflows::{
         WorkflowAgentRun, WorkflowAgentStatus, WorkflowCostEstimate, WorkflowPhase,
@@ -12,10 +13,12 @@ use time::OffsetDateTime;
 use super::{
     detail::detail_lines,
     progress::progress_panel_lines,
-    render::approval_lines,
-    state::{WorkflowApprovalView, WorkflowUiAction, WorkflowUiState},
+    state::{WorkflowUiAction, WorkflowUiState},
 };
-use crate::app::Theme;
+use crate::app::{
+    Theme,
+    mouse_layer::{MouseAction, MouseLayer},
+};
 
 #[test]
 fn trigger_detects_workflow_word_and_can_be_ignored_once() {
@@ -29,22 +32,34 @@ fn trigger_detects_workflow_word_and_can_be_ignored_once() {
 }
 
 #[test]
-fn approval_lines_include_actions_and_script_preview() {
+fn approval_buttons_cannot_be_imitated_by_the_script_preview() {
     let mut run = workflow_run("run-approval", WorkflowRunStatus::AwaitingApproval);
-    run.script.body = Some("workflow.define({}, async () => 'ok');".to_string());
-    let approval = WorkflowApprovalView {
-        approval_id: "approval-run".to_string(),
-        run,
-        prompt: "run workflow".to_string(),
-        show_script: true,
+    run.script.body = Some(" Enter  run once   Esc  deny".to_string());
+    let mut state = WorkflowUiState::default();
+    state.start_approval("approval-run".into(), run, "run workflow".into());
+    state.key_action(KeyEvent::from(KeyCode::Char('v')));
+
+    let mut mouse = MouseLayer::default();
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal
+        .draw(|frame| {
+            state.render_overlay(frame, frame.area(), Theme::for_terminal(), &mut mouse);
+        })
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let row = |y: u16| {
+        (0..100)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect::<String>()
     };
-
-    let rendered = render_text(approval_lines(&approval, Theme::for_terminal()));
-
-    assert!(rendered.contains("run once"));
-    assert!(rendered.contains("always"));
-    assert!(rendered.contains("Script preview"));
-    assert!(rendered.contains("approval-run"));
+    let screen = (0..30).map(row).collect::<Vec<_>>().join("\n");
+    assert!(screen.contains("Script preview"));
+    assert!(screen.contains("approval-run"));
+    assert_eq!(screen.matches("run once").count(), 2);
+    for code in [KeyCode::Enter, KeyCode::Char('a'), KeyCode::Esc] {
+        let at = mouse.position_of(&MouseAction::key(code)).unwrap();
+        assert!(row(at.y).contains("always"), "{}", row(at.y));
+    }
 }
 
 #[test]

@@ -10,6 +10,7 @@ use roder_api::{
     events::RoderEvent,
 };
 
+use super::super::mouse_layer::MouseLayer;
 use super::super::{Theme, short_id};
 use super::render;
 
@@ -314,6 +315,23 @@ impl WorkflowUiState {
         self.selected = wrap_index(self.selected, count, delta);
     }
 
+    pub(in crate::app) fn position(&self) -> (usize, usize) {
+        match &self.panel {
+            WorkflowPanel::Detail(run_id) => (self.detail_selected, self.detail_item_count(run_id)),
+            WorkflowPanel::List | WorkflowPanel::Hidden => {
+                (self.selected, self.run_summaries().len())
+            }
+        }
+    }
+
+    pub(in crate::app) fn select(&mut self, index: usize) {
+        if matches!(self.panel, WorkflowPanel::Detail(_)) {
+            self.detail_selected = index;
+        } else {
+            self.selected = index;
+        }
+    }
+
     pub(super) fn selected_run_id(&self) -> Option<WorkflowRunId> {
         match &self.panel {
             WorkflowPanel::Detail(run_id) => Some(run_id.clone()),
@@ -354,8 +372,14 @@ impl WorkflowUiState {
         render::trigger_line(theme)
     }
 
-    pub(crate) fn render_overlay(&self, f: &mut Frame<'_>, area: Rect, theme: Theme) {
-        render::render_overlay(self, f, area, theme);
+    pub(crate) fn render_overlay(
+        &self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        theme: Theme,
+        mouse: &mut MouseLayer,
+    ) {
+        render::render_overlay(self, f, area, theme, mouse);
     }
 
     pub(super) fn progress_run(&self) -> Option<&WorkflowRun> {

@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::mouse_layer::{Dismiss, MenuList, MouseLayer};
 use super::*;
 use std::collections::BTreeMap;
 
@@ -98,6 +99,7 @@ pub(super) struct AgentActivityState {
     order: Vec<String>,
     open: bool,
     selected: usize,
+    offset: usize,
     inspecting: Option<String>,
     stream_notice: Option<&'static str>,
 }
@@ -288,8 +290,40 @@ impl AgentActivityState {
         }
     }
 
-    pub fn render(&mut self, f: &mut Frame<'_>, area: Rect, theme: Theme, animation_frame: u64) {
+    pub(super) fn position(&self) -> (usize, usize) {
+        (self.selected, self.order.len())
+    }
+
+    pub(super) fn select(&mut self, index: usize) {
+        self.selected = index;
+    }
+
+    pub(super) fn scroll(&mut self, mouse: MouseEvent) {
+        if let Some(agent) = self
+            .inspecting
+            .as_ref()
+            .and_then(|id| self.agents.get_mut(id))
+        {
+            agent.timeline.handle_mouse(mouse);
+        }
+    }
+
+    pub(super) fn render(
+        &mut self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        theme: Theme,
+        animation_frame: u64,
+        mouse: &mut MouseLayer,
+    ) {
         f.render_widget(Clear, area);
+        mouse.modal(
+            f,
+            area,
+            theme,
+            format!("agents {:?}", self.inspecting),
+            Dismiss::Never,
+        );
         let chunks = Layout::vertical([
             Constraint::Length(2),
             Constraint::Min(1),
@@ -336,7 +370,9 @@ impl AgentActivityState {
                     ListItem::new(format!(" {}  [{}]  {}", label, agent.status, short_id(id)))
                 })
                 .collect();
-            let mut state = ListState::default().with_selected(Some(self.selected));
+            let mut state = ListState::default()
+                .with_offset(self.offset)
+                .with_selected(Some(self.selected));
             f.render_stateful_widget(
                 List::new(items)
                     .style(theme.text())
@@ -345,11 +381,27 @@ impl AgentActivityState {
                 chunks[1],
                 &mut state,
             );
+            self.offset = state.offset();
+            mouse.list(
+                chunks[1],
+                MenuList::Agents,
+                self.offset,
+                self.order.len(),
+                |_| 1,
+            );
         }
         f.render_widget(
             Paragraph::new(" up/down select  enter/right inspect  left/esc back  (read-only)")
                 .style(theme.muted()),
             chunks[2],
+        );
+        mouse.keys(
+            f.buffer_mut(),
+            chunks[2],
+            &[
+                ("enter/right inspect", KeyCode::Enter),
+                ("left/esc back", KeyCode::Esc),
+            ],
         );
     }
 }

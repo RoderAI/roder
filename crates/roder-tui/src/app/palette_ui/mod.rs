@@ -8,6 +8,7 @@ mod terminal_models;
 mod workers;
 pub(super) use native_models::NativeModelPicker;
 
+use super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use super::thread_resume::threads_list;
 use super::*;
 use crate::palette::{
@@ -328,8 +329,19 @@ where
         }
     }
 
-    pub(super) fn render_palette_popup(&mut self, f: &mut Frame<'_>, area: Rect) {
+    pub(super) fn render_palette_popup(
+        &mut self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let matches = self.palette_matches();
+        // Threads put their subtitle on a second line.
+        let threads = self.palette_source_filter.as_deref() == Some("projects");
+        let heights = matches
+            .iter()
+            .map(|matched| 1 + u16::from(threads && matched.entry.item.subtitle.is_some()))
+            .collect::<Vec<_>>();
         let filter = if self.switcher.loading() {
             Some("loading threads")
         } else {
@@ -352,6 +364,40 @@ where
         let palette_area = centered_rect(area, area.width.min(86), area.height.min(18));
         f.render_widget(Clear, palette_area);
         f.render_stateful_widget(list, palette_area, &mut self.palette_state);
+
+        mouse.modal(
+            f,
+            palette_area,
+            self.theme,
+            "palette",
+            Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+        );
+        let title = Rect {
+            height: 1,
+            ..palette_area
+        };
+        mouse.keys(
+            f.buffer_mut(),
+            title,
+            &[
+                ("Enter switch", KeyCode::Enter),
+                ("Enter open", KeyCode::Enter),
+            ],
+        );
+        mouse.label(f.buffer_mut(), title, "Ctrl+P pin", MouseAction::ctrl('p'));
+        mouse.label(
+            f.buffer_mut(),
+            title,
+            "Ctrl+R refresh",
+            MouseAction::ctrl('r'),
+        );
+        mouse.list(
+            Block::bordered().inner(palette_area),
+            MenuList::Palette,
+            self.palette_state.offset(),
+            heights.len(),
+            |index| heights[index],
+        );
     }
 
     pub(super) fn palette_matches(&self) -> Vec<PaletteMatch<'_>> {
@@ -385,6 +431,13 @@ where
             &self.palette_query,
             self.palette_source_filter.as_deref(),
         )
+    }
+
+    pub(super) fn select_palette_row(&mut self, index: usize) {
+        if self.palette_state.selected() != Some(index) {
+            self.native_models.effort_override = None;
+            self.palette_state.select(Some(index));
+        }
     }
 
     fn move_palette_selection(&mut self, delta: isize) {

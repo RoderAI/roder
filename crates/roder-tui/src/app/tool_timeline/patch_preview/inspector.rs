@@ -9,6 +9,7 @@ use ratatui::{
 
 use super::super::{TimelineItemKind, TimelineState, ToolTimelineStatus};
 use super::*;
+use crate::app::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use crate::app::{AppClient, NativePrompt, TuiApp, centered_rect};
 
 fn starts_turn(item: &TimelineItemKind) -> bool {
@@ -53,6 +54,13 @@ impl<C: AppClient> TuiApp<C> {
         self.close_palette();
         self.timeline.patches.cursor = Some(Cursor::default());
     }
+}
+
+/// Keep the selected file centered while the list scrolls.
+fn first_file(selected: usize, len: usize, height: usize) -> usize {
+    selected
+        .saturating_sub(height / 2)
+        .min(len.saturating_sub(height))
 }
 
 impl TimelineState {
@@ -147,6 +155,18 @@ impl TimelineState {
         self.patches.cursor = Some(cursor);
     }
 
+    pub(in crate::app) fn patch_position(&self) -> (usize, usize) {
+        let len = self.turn_patches().files.len();
+        let selected = self.patches.cursor.map_or(0, |cursor| cursor.file);
+        (selected.min(len.saturating_sub(1)), len)
+    }
+
+    pub(in crate::app) fn select_patch(&mut self, index: usize) {
+        if let Some(cursor) = self.patches.cursor.as_mut() {
+            cursor.file = index;
+        }
+    }
+
     fn patch_rows(&self, theme: Theme, width: u16, height: usize) -> Vec<Line<'static>> {
         let Some(cursor) = self.patches.cursor else {
             return vec![];
@@ -177,9 +197,7 @@ impl TimelineState {
             }
             return rows;
         }
-        let start = selected
-            .saturating_sub(height / 2)
-            .min(files.len().saturating_sub(height));
+        let start = first_file(selected, files.len(), height);
         files
             .iter()
             .enumerate()
@@ -206,6 +224,7 @@ impl TimelineState {
         frame: &mut Frame<'_>,
         area: Rect,
         theme: Theme,
+        mouse: &mut MouseLayer,
     ) {
         let Some(mut cursor) = self.patches.cursor else {
             return;
@@ -237,6 +256,30 @@ impl TimelineState {
         let rows = self.patch_rows(theme, body.width, body.height.into());
         frame.render_widget(Clear, area);
         frame.render_widget(Paragraph::new(rows).block(block), area);
+
+        mouse.modal(
+            frame,
+            area,
+            theme,
+            format!("patches {}", cursor.line.is_some()),
+            Dismiss::Outside(MouseAction::key(KeyCode::Char('q'))),
+        );
+        let hints = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
+        mouse.keys(
+            frame.buffer_mut(),
+            hints,
+            &[
+                ("Enter inspect", KeyCode::Enter),
+                ("Esc files", KeyCode::Esc),
+                ("q close", KeyCode::Char('q')),
+                ("Esc close", KeyCode::Esc),
+            ],
+        );
+        if cursor.line.is_none() {
+            let (selected, len) = self.patch_position();
+            let first = first_file(selected, len, body.height.into());
+            mouse.list(body, MenuList::Patches, first, len, |_| 1);
+        }
     }
 }
 
@@ -315,7 +358,7 @@ mod tests {
             terminal
                 .draw(|frame| {
                     let area = frame.area();
-                    app.render_overlays(frame, area);
+                    app.render_overlays(frame, area, &mut MouseLayer::default());
                 })
                 .unwrap();
             terminal

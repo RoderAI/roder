@@ -4,6 +4,7 @@ use roder_protocol::{
     ThreadTerminalInputParams, ThreadTerminalReadParams,
 };
 
+use super::mouse_layer::{Dismiss, MouseAction, MouseLayer};
 use super::*;
 
 pub(super) fn native_command(name: &str) -> Option<BackendTerminalCommand> {
@@ -66,7 +67,13 @@ impl Menu {
             ("Open selected", KeyCode::Enter),
         ])
     }
-    pub(super) fn render(&self, f: &mut Frame<'_>, area: Rect, theme: Theme) {
+    pub(super) fn render(
+        &self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        theme: Theme,
+        mouse: &mut MouseLayer,
+    ) {
         let title = match self.command {
             BackendTerminalCommand::Workflows => " Claude Code workflows ",
             BackendTerminalCommand::Tasks => " Claude Code subagents ",
@@ -104,6 +111,14 @@ impl Menu {
             .style(theme.dialog_surface());
         f.render_widget(Clear, area);
         f.render_widget(Paragraph::new(lines).block(block), area);
+        // Claude Code draws these rows, so Roder only knows how to close and scroll them.
+        mouse.modal(
+            f,
+            area,
+            theme,
+            "claude menu",
+            Dismiss::Button(MouseAction::key(KeyCode::Esc)),
+        );
     }
 }
 

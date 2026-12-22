@@ -138,17 +138,18 @@ impl TimelineState {
     }
 
     /// Render after the transcript Paragraph and before popups, using the same viewport.
-    pub fn render_image_previews(&self, frame: &mut ratatui::Frame<'_>, area: Rect) {
+    pub(in crate::app) fn render_image_previews(
+        &self,
+        frame: &mut ratatui::Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         if let Some(cache) = &self.render_cache {
             self.image_previews
-                .render(frame, area, self.scroll_offset, |index| {
+                .render(frame, area, self.scroll_offset, mouse, |index| {
                     cache.items.get(index).and_then(|item| item.last_row)
                 });
         }
-    }
-
-    pub(in crate::app) fn image_action_at(&self, column: u16, row: u16) -> Option<ImageAction> {
-        self.image_previews.action_at(column, row)
     }
 
     pub(in crate::app) fn attach_embedded_images(&mut self, urls: impl Iterator<Item = String>) {

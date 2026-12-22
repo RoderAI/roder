@@ -1,4 +1,5 @@
 //! Editing the shared GPT/Codex context budget without restarting the TUI.
+use super::mouse_layer::{Dismiss, MouseAction, MouseLayer};
 use super::*;
 use roder_api::catalog::effective_model_context_window;
 use roder_protocol::{SettingsSetModelContextWindowParams, SettingsSetModelContextWindowResult};
@@ -77,7 +78,12 @@ pub(super) fn setting_label(value: Option<u32>) -> String {
 }
 
 impl<C: AppClient> TuiApp<C> {
-    pub(super) fn render_context_settings(&self, frame: &mut Frame<'_>, area: Rect) {
+    pub(super) fn render_context_settings(
+        &self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let area = centered_rect(area, area.width.min(76), area.height.min(14));
         let block = Block::default()
             .title(" GPT/Codex context window ")
@@ -120,6 +126,26 @@ impl<C: AppClient> TuiApp<C> {
                 .wrap(Wrap { trim: false }),
             inner,
         );
+        mouse.modal(
+            frame,
+            area,
+            self.theme,
+            "context window",
+            Dismiss::Button(MouseAction::CloseMenu),
+        );
+        let buffer = frame.buffer_mut();
+        mouse.keys(
+            buffer,
+            inner,
+            &[("Enter save", KeyCode::Enter), ("Esc back", KeyCode::Esc)],
+        );
+        mouse.label(
+            buffer,
+            inner,
+            "Ctrl+R reset to default",
+            MouseAction::ctrl('r'),
+        );
+        mouse.label(buffer, inner, "Ctrl+U clear", MouseAction::ctrl('u'));
     }
 
     pub(super) async fn handle_context_settings_key(&mut self, key: KeyEvent) {
@@ -419,7 +445,9 @@ mod tests {
         let backend = ratatui::backend::TestBackend::new(80, 20);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| app.render_context_settings(frame, frame.area()))
+            .draw(|frame| {
+                app.render_context_settings(frame, frame.area(), &mut MouseLayer::default())
+            })
             .unwrap();
         let text = terminal
             .backend()

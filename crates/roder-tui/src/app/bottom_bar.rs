@@ -2,20 +2,76 @@
 
 use std::time::Instant;
 
+use crossterm::event::KeyCode;
 use ratatui::{
+    Frame,
+    layout::Rect,
     text::{Line, Span},
     widgets::Paragraph,
 };
 use roder_app_client::AppClient;
 
 use super::{
-    TimelineFocus, TuiApp, composer_text, format_working_elapsed, goals, padded_spinner_frame,
-    plural_s, queue_status,
+    TimelineFocus, TuiApp, composer_text, format_working_elapsed, goals,
+    mouse_layer::{MouseAction, MouseLayer},
+    padded_spinner_frame, plural_s, queue_status,
     shortcuts::{self, ComposerShortcutContext},
     working_status_label, working_status_spans,
 };
 
+const MENU_BUTTON: &str = " \u{2699} Menu ";
+
 impl<C: AppClient> TuiApp<C> {
+    pub(super) fn render_footer(&self, f: &mut Frame<'_>, area: Rect, mouse: &mut MouseLayer) {
+        let mut status = area;
+        let menu = Span::styled(MENU_BUTTON, self.theme.button());
+        let width = menu.width() as u16;
+        // Leave narrow panes to the status text.
+        if area.width >= 40 {
+            status.width -= width + 1;
+            let button = Rect::new(area.right() - width, area.y, width, 1);
+            f.render_widget(Paragraph::new(menu), button);
+            mouse.button(button, MouseAction::OpenMenu);
+        }
+        f.render_widget(self.footer(), status);
+        if self.active_turn_id.is_some() {
+            mouse.label(
+                f.buffer_mut(),
+                status,
+                "esc to interrupt",
+                MouseAction::Interrupt,
+            );
+        }
+    }
+
+    /// The composer's info line doubles as shortcuts to what it names.
+    pub(super) fn register_composer_hints(
+        &self,
+        f: &mut Frame<'_>,
+        composer: Rect,
+        model: &str,
+        mouse: &mut MouseLayer,
+    ) {
+        if composer.height < 2 {
+            return;
+        }
+        let info = Rect {
+            y: composer.bottom() - 1,
+            height: 1,
+            ..composer
+        };
+        let buffer = f.buffer_mut();
+        mouse.label(buffer, info, model, MouseAction::OpenModels);
+        mouse.label(buffer, info, "? shortcuts", MouseAction::ShowShortcuts);
+        mouse.label(buffer, info, "ctrl+t toggle todos", MouseAction::TogglePlan);
+        mouse.keys(buffer, info, &[("tab queue", KeyCode::Tab)]);
+        let agents = self.agent_activity.count();
+        if agents > 0 {
+            let hint = format!("left: {agents} agent{}", plural_s(agents));
+            mouse.label(buffer, info, &hint, MouseAction::OpenAgents);
+        }
+    }
+
     pub(super) fn composer_info_hints(&self) -> Vec<String> {
         let context = match self.timeline.focus() {
             TimelineFocus::Timeline => ComposerShortcutContext::Timeline,

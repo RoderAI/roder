@@ -491,13 +491,4 @@ where
         self.clear_tool_approval_dialog(&approval_id);
         self.sync_active_turn_wait(Instant::now());
     }
-
-    pub(in crate::app) fn render_confirm_dialog(
-        &self,
-        f: &mut Frame<'_>,
-        area: Rect,
-        dialog: &ConfirmDialogState,
-    ) {
-        dialog::render_confirm_dialog(f, area, dialog, self.theme);
-    }
 }

@@ -100,12 +100,23 @@ Don't sprinkle `Color::Rgb(...)` or named colors across render code. Define a `T
 - Enable bracketed paste (`EnableBracketedPaste`) and focus change reporting (`EnableFocusChange`) explicitly if you want `Paste`/`FocusGained`/`FocusLost` events.
 - Restore the terminal **before** printing anything on shutdown (errors, summaries) so output goes to the real screen, not the alternate one.
 
+### Mouse support in roder-tui
+
+Every clickable surface goes through `MouseLayer` in `crates/roder-tui/src/app/mouse_layer.rs`. Renderers register what they just painted, so targets are rebuilt each frame. The topmost target wins.
+
+- Dialog: call `mouse.modal(...)` after painting it. It blocks everything underneath and adds the close button. Use `Dismiss::Never` for approvals, `Dismiss::Button` when the dialog holds typed text, and `Dismiss::Outside` otherwise.
+- List: call `mouse.list(...)` with the list's scroll offset and row heights. Add a `MenuList` variant and its selection in `mouse_actions.rs`.
+- Key hints: `mouse.keys(...)` finds painted text such as `Esc close` and makes it press that key. Only search rows Roder writes itself, never tool or model output.
+- Anything else: add a `MouseAction` and handle it in `mouse_actions.rs`.
+
+Hover, wheel, and press-then-release behavior come with the layer. Test through painted frames with `Screen` in `tests/mouse.rs`.
+
 ### Pitfalls to avoid
 
 - Don't redraw less than you need to, but don't try to be clever about "dirty rects" either — ratatui already diffs the previous buffer against the new one. Just call `terminal.draw(...)` on each `Render` tick.
 - Don't `event::read()` from inside `update`/`view`. Events come from the event task only.
 - Don't allocate large strings every draw (e.g., joining all transcript messages into one `String`). Build a `Vec<Line<'static>>` once when messages mutate and pass a slice to `Paragraph` / `List`.
-- Don't reach for `mouse` events until keyboard navigation is solid — most TUI users disable mouse capture.
+- Don't hit-test `Rect`s by hand. Ratatui has no built-in hit testing, so use the shared layer below.
 - Don't use `cargo run` for visual sanity — pipe through `roder-tmux` (see related skill) or run interactively.
 
 ## Reference apps to read when stuck

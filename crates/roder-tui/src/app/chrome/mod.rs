@@ -11,6 +11,7 @@ use roder_api::chrome::{ChromePermissionMode, ChromeStatus, ChromeTab};
 use roder_protocol::JsonRpcRequest;
 use serde_json::json;
 
+use super::mouse_layer::{Dismiss, MouseAction, MouseLayer, wrapped_rows};
 use super::remote::render_remote_panel_lines;
 use super::{AppClient, Theme, TuiApp, decode_response, truncate};
 
@@ -279,12 +280,17 @@ where
         decode_response(res)
     }
 
-    pub(super) fn render_chrome_panel(&mut self, f: &mut Frame<'_>, area: Rect) {
+    pub(super) fn render_chrome_panel(
+        &mut self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let Some(panel) = self.chrome_panel.as_ref() else {
             return;
         };
         let snapshot = self.remote_panel.snapshot();
-        render_chrome_panel(f, area, panel, &snapshot, self.theme);
+        render_chrome_panel(f, area, panel, &snapshot, self.theme, mouse);
     }
 }
 

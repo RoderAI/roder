@@ -3,6 +3,7 @@ use ratatui::widgets::Padding;
 use crate::transcript::source_copy::{SourceCopyAction, SourceCopyMode, preview_lines};
 
 use super::clipboard::{copy_image_to_clipboard, copy_selection_to_clipboards};
+use super::mouse_layer::{Dismiss, MouseAction, MouseLayer};
 use super::*;
 
 const CLIPBOARD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -177,7 +178,12 @@ impl<C: AppClient> TuiApp<C> {
         true
     }
 
-    pub(super) fn render_source_copy(&mut self, frame: &mut Frame<'_>, area: Rect) {
+    pub(super) fn render_source_copy(
+        &mut self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         if !self.source_copy_active() {
             self.source_copy.mode = None;
             return;
@@ -187,6 +193,27 @@ impl<C: AppClient> TuiApp<C> {
         };
         self.timeline.sync_source_copy(mode);
         render_source_copy_mode(frame, area, mode, self.theme);
+        let popup = source_copy_area(area);
+        mouse.modal(
+            frame,
+            popup,
+            self.theme,
+            "source copy",
+            Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+        );
+        let hints = Rect {
+            y: popup.bottom().saturating_sub(2),
+            height: popup.height.min(1),
+            ..popup
+        };
+        mouse.keys(
+            frame.buffer_mut(),
+            hints,
+            &[
+                ("Enter/y: copy", KeyCode::Enter),
+                ("Esc: close", KeyCode::Esc),
+            ],
+        );
     }
 }
 

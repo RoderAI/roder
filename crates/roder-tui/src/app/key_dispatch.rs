@@ -19,9 +19,7 @@ where
             Event::Key(key) => Event::Key(crate::key_layout::latin_shortcut(key)),
             other => other,
         };
-        if self.goal_editor.is_some()
-            && matches!(event, Event::Key(_) | Event::Paste(_) | Event::Mouse(_))
-        {
+        if self.goal_editor.is_some() && matches!(event, Event::Key(_) | Event::Paste(_)) {
             self.handle_goal_editor(event).await;
             return false;
         }
@@ -29,6 +27,7 @@ where
             Event::Key(key) if self.command_key.observe(key) => {}
             Event::FocusLost | Event::FocusGained => {
                 self.command_key = transcript_hyperlinks::CommandKey::default();
+                self.mouse.clear_pointer();
             }
             Event::Key(key) => return self.handle_key_event(key, host).await,
             Event::Paste(text) if self.user_input_dialog.is_some() => {
@@ -46,15 +45,17 @@ where
                     self.update_mention_popup(true).await;
                 }
             }
-            Event::Mouse(mouse) if self.claude_menu.is_none() && !self.source_copy_active() => {
-                self.handle_mouse(mouse)
-            }
+            Event::Mouse(mouse) => return self.handle_mouse_event(mouse, host).await,
             _ => {}
         }
         false
     }
 
-    async fn handle_key_event(&mut self, key: KeyEvent, host: Option<&mut NativeSurface>) -> bool {
+    pub(super) async fn handle_key_event(
+        &mut self,
+        key: KeyEvent,
+        host: Option<&mut NativeSurface>,
+    ) -> bool {
         if self.claude_menu.is_some() && should_handle_key_event(key) {
             self.handle_claude_menu_key(key).await;
             return false;
@@ -216,7 +217,7 @@ where
         false
     }
 
-    async fn handle_provider_popup_key(&mut self, key: KeyEvent) {
+    pub(super) async fn handle_provider_popup_key(&mut self, key: KeyEvent) {
         if self.provider_popup_screen == ProviderPopupScreen::ContextWindow {
             self.handle_context_settings_key(key).await;
             return;

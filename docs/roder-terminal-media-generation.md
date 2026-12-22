@@ -36,7 +36,7 @@ Events:
 
 ## TUI Behavior
 
-Images you attach, images an agent views and images it generates appear inline in the transcript, with `[Open]` and `[Copy]` beneath them. Generated images stay visible when a finished turn folds its other tools. `[Copy]` puts a PNG on the clipboard and needs `wl-copy` or `xclip` on Linux.
+Images you attach, images an agent views and images it generates appear inline in the transcript, with Open and Copy buttons beneath them. Click anywhere on an image to open it. Generated images stay visible when a finished turn folds its other tools. Copy puts a PNG on the clipboard and needs `wl-copy` or `xclip` on Linux.
 
 Inline images work automatically in Rex, Ghostty and Kitty, and in foot and other Sixel terminals that report their cell size. Previews are off by default inside tmux. Set `RODER_IMAGE_PROTOCOL` to `kitty` or `sixel` to force a protocol, or to `none` to turn previews off. The `kitty` setting needs a terminal that supports Unicode placeholders.
 

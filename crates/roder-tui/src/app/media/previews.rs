@@ -14,6 +14,8 @@ use ratatui::{
 };
 use ratatui_image::sliced::SignedPosition;
 
+use crate::app::mouse_layer::MouseLayer;
+
 use super::{
     super::Theme,
     image::{self, LoadedImage, TerminalImages},
@@ -48,7 +50,9 @@ struct Entry {
 impl Entry {
     fn rows(&self) -> usize {
         // The path label, then the image and its controls.
-        1 + self.size.map_or(0, |size| usize::from(size.height) + 1)
+        1 + self
+            .size
+            .map_or(0, |size| usize::from(size.height + controls::ROWS))
     }
 
     fn set_image(&mut self, image: LoadedImage) {
@@ -115,7 +119,6 @@ pub(in crate::app) struct ImagePreviews {
     visible: bool,
     last_frame: Size,
     last_sixel_areas: RefCell<Vec<Rect>>,
-    buttons: RefCell<Vec<controls::ImageButton>>,
 }
 
 impl std::fmt::Debug for ImagePreviews {
@@ -137,7 +140,6 @@ impl Default for ImagePreviews {
             visible: true,
             last_frame: Size::ZERO,
             last_sixel_areas: RefCell::new(Vec::new()),
-            buttons: RefCell::new(Vec::new()),
         }
     }
 }
@@ -339,7 +341,7 @@ impl ImagePreviews {
                 let label = truncate_cells(&format!("  {status}{label}"), width);
                 lines.push(Line::from(Span::styled(label, theme.muted())));
                 if let Some(size) = entry.size {
-                    lines.extend((0..size.height).map(|_| Line::raw("")));
+                    lines.extend((1..size.height + controls::ROWS).map(|_| Line::raw("")));
                     lines.push(controls::line(width, theme));
                 }
             }
@@ -351,10 +353,10 @@ impl ImagePreviews {
         frame: &mut Frame<'_>,
         area: Rect,
         scroll: usize,
+        mouse: &mut MouseLayer,
         last_row_for_item: impl Fn(usize) -> Option<usize>,
     ) {
         self.last_sixel_areas.borrow_mut().clear();
-        self.buttons.borrow_mut().clear();
         if !self.visible {
             return;
         }
@@ -369,35 +371,32 @@ impl ImagePreviews {
                 let Some(size) = entry.size else {
                     continue;
                 };
+                let mut picture = None;
                 if let Some(image) = &entry.image {
                     let x = area.width.saturating_sub(image.size.width) / 2;
                     if let Some(position) =
                         visible_position(x, row, image.size.height, scroll, area.height)
                     {
                         if image.size.width <= area.width.saturating_sub(2) {
+                            let y = position.y.max(0) as u16;
+                            let skipped = position.y.min(0).unsigned_abs();
+                            let height = image
+                                .size
+                                .height
+                                .saturating_sub(skipped)
+                                .min(area.height.saturating_sub(y));
+                            let visible =
+                                Rect::new(area.x + x, area.y + y, image.size.width, height);
                             if image.is_sixel() {
-                                let y = position.y.max(0) as u16;
-                                let skipped = position.y.min(0).unsigned_abs();
-                                let height = image
-                                    .size
-                                    .height
-                                    .saturating_sub(skipped)
-                                    .min(area.height.saturating_sub(y));
-                                self.last_sixel_areas.borrow_mut().push(Rect::new(
-                                    area.x + x,
-                                    area.y + y,
-                                    image.size.width,
-                                    height,
-                                ));
+                                self.last_sixel_areas.borrow_mut().push(visible);
                             }
                             image.render(frame, area, position);
+                            picture = Some(visible);
                         }
                     }
                 }
-                row += usize::from(size.height);
-                self.buttons
-                    .borrow_mut()
-                    .extend(controls::buttons(&entry.path, area, row, scroll));
+                row += usize::from(size.height + controls::ROWS) - 1;
+                controls::register(&entry.path, picture, area, row, scroll, mouse);
                 row += 1;
             }
         }
@@ -438,6 +437,7 @@ fn truncate_cells(text: &str, width: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::mouse_layer::MouseAction;
 
     #[test]
     fn image_placements_clip_both_edges_of_the_transcript() {
@@ -528,20 +528,30 @@ mod tests {
                 .set_image(image::load(&path, 20, terminal_images).unwrap());
             let mut lines = Vec::new();
             previews.append_rows(0, Theme::for_terminal(), 20, &mut lines);
-            assert_eq!(lines.len(), 10); // One label, eight reserved rows and the controls.
+            assert_eq!(lines.len(), 11); // One label, eight image rows, a gap and the buttons.
             assert!(lines.iter().all(|line| !line.to_string().contains('\x1b')));
-            assert!(lines[1..9].iter().all(|line| line.to_string().is_empty()));
-            assert_eq!(lines[9].to_string().trim(), "[Open]   [Copy]");
+            assert!(lines[1..10].iter().all(|line| line.to_string().is_empty()));
+            assert_eq!(lines[10].to_string().trim(), "Open      Copy");
 
+            let mut mouse = MouseLayer::default();
             let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
             terminal
                 .draw(|frame| {
                     frame.render_widget(Paragraph::new("composer"), Rect::new(0, 5, 20, 1));
-                    previews.render(frame, Rect::new(0, 0, 20, 5), 3, |item| {
-                        (item == 0).then_some(9)
+                    previews.render(frame, Rect::new(0, 0, 20, 5), 3, &mut mouse, |item| {
+                        (item == 0).then_some(10)
                     });
                 })
                 .unwrap();
+            // Only the part of the picture on screen opens it.
+            let open = Some(MouseAction::Image(ImageAction::Open(path.clone())));
+            let size = previews.entries[&0][0].size.unwrap();
+            let x = (20 - size.width) / 2;
+            assert_eq!(mouse.action_at(x, 0), open);
+            assert_eq!(mouse.action_at(x + size.width - 1, 4), open);
+            assert_eq!(mouse.action_at(x - 1, 0), None);
+            assert_eq!(mouse.action_at(x + size.width, 0), None);
+            assert_eq!(mouse.action_at(x, 5), None);
             let buffer = terminal.backend().buffer();
             assert_eq!(buffer[(0, 5)].symbol(), "c");
             for y in 5..8 {

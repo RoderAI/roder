@@ -1,4 +1,6 @@
+use super::mouse::Screen;
 use super::*;
+use crate::app::mouse_layer::MouseAction;
 
 #[test]
 fn image_attachment_height_only_allocates_when_images_are_attached() {
@@ -41,7 +43,11 @@ fn image_attachment_bar_renders_remove_button() {
 
     terminal.draw(|f| app.render(f)).unwrap();
 
-    assert_eq!(app.last_image_attachment_remove_buttons.len(), 1);
+    assert!(
+        app.mouse
+            .position_of(&MouseAction::DetachImage(0))
+            .is_some()
+    );
     let buffer = terminal.backend().buffer();
     let rows = (0..buffer.area.height)
         .map(|row| {
@@ -55,24 +61,16 @@ fn image_attachment_bar_renders_remove_button() {
     assert!(rows.contains("[x]"));
 }
 
-#[test]
-fn clicking_image_attachment_remove_button_detaches_that_image() {
+#[tokio::test]
+async fn clicking_image_attachment_remove_button_detaches_that_image() {
     let mut app = test_app();
     app.image_attachments = vec![
         PromptAttachment::new(PathBuf::from("/tmp/one.png")),
         PromptAttachment::new(PathBuf::from("/tmp/two.png")),
     ];
-    app.last_image_attachment_remove_buttons = vec![ImageAttachmentRemoveButton {
-        index: 0,
-        area: Rect::new(90, 10, 3, 1),
-    }];
-
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: 91,
-        row: 10,
-        modifiers: KeyModifiers::NONE,
-    });
+    let mut screen = Screen::new(100, 30);
+    screen.draw(&mut app);
+    screen.click(&mut app, &MouseAction::DetachImage(0)).await;
 
     assert_eq!(app.image_attachments.len(), 1);
     assert_eq!(app.image_attachments[0].label(), "two.png");

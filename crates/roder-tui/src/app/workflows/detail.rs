@@ -1,3 +1,4 @@
+use crossterm::event::KeyCode;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -6,8 +7,9 @@ use ratatui::{
 };
 use roder_api::dynamic_workflows::{WorkflowAgentRun, WorkflowPhase, WorkflowRun};
 
+use super::super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer, wrapped_rows};
 use super::super::{Theme, centered_rect, short_id, truncate};
-use super::render::status_label;
+use super::render::{footer_buttons, status_label};
 use super::state::WorkflowUiState;
 
 pub(super) fn render_detail(
@@ -16,6 +18,7 @@ pub(super) fn render_detail(
     state: &WorkflowUiState,
     run_id: &str,
     theme: Theme,
+    mouse: &mut MouseLayer,
 ) {
     let dialog_area = centered_rect(area, area.width.min(104), area.height.min(28));
     f.render_widget(Clear, dialog_area);
@@ -32,6 +35,11 @@ pub(super) fn render_detail(
         .get(run_id)
         .map(|run| detail_lines(run, state.detail_selected, theme))
         .unwrap_or_else(|| Text::from(Line::from(Span::styled("Run not loaded.", theme.muted()))));
+    let heights = text
+        .lines
+        .iter()
+        .map(|line| wrapped_rows(line, inner.width))
+        .collect::<Vec<_>>();
     f.render_widget(
         Paragraph::new(text)
             .style(theme.dialog_surface())
@@ -39,6 +47,49 @@ pub(super) fn render_detail(
         inner,
     );
     render_detail_footer(f, dialog_area, theme);
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        format!("workflow {run_id}"),
+        Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+    );
+    footer_buttons(f, dialog_area, mouse);
+    if let Some(run) = state.runs.get(run_id) {
+        // Registered as the wheel's target even when every row is scrolled out of view.
+        mouse.list(inner, MenuList::WorkflowDetail, 0, 0, |_| 0);
+        for (line, item) in detail_items(run, state.detail_selected) {
+            let y = inner.y + heights[..line].iter().sum::<u16>();
+            let row = Rect::new(inner.x, y, inner.width, heights[line]);
+            if row.bottom() <= inner.bottom() {
+                mouse.row(row, MenuList::WorkflowDetail, item);
+            }
+        }
+    }
+}
+
+/// `(line, item)` for each selectable phase and agent that [`detail_lines`] lists.
+fn detail_items(run: &WorkflowRun, selected: usize) -> impl Iterator<Item = (usize, usize)> {
+    let phases = run.phases.len();
+    let agents = visible_agents(run, selected);
+    let first_agent = FIRST_PHASE_LINE + phases + 2 + usize::from(agents.start > 0);
+    (0..phases)
+        .map(|phase| (FIRST_PHASE_LINE + phase, phase))
+        .chain(
+            agents
+                .enumerate()
+                .map(move |(row, agent)| (first_agent + row, phases + agent)),
+        )
+}
+
+const FIRST_PHASE_LINE: usize = 5;
+
+/// A window of agents that follows the selection.
+fn visible_agents(run: &WorkflowRun, selected: usize) -> std::ops::Range<usize> {
+    let start = selected
+        .checked_sub(run.phases.len())
+        .map_or(0, |index| index.saturating_sub(7));
+    start..(start + 8).min(run.agents.len())
 }
 
 pub(super) fn detail_lines(run: &WorkflowRun, selected: usize, theme: Theme) -> Text<'static> {
@@ -119,10 +170,7 @@ fn append_agent_rows(
     lines: &mut Vec<Line<'static>>,
 ) {
     let selected_agent = selected.checked_sub(run.phases.len());
-    let start = selected_agent
-        .map(|index| index.saturating_sub(7))
-        .unwrap_or_default();
-    let end = (start + 8).min(run.agents.len());
+    let std::ops::Range { start, end } = visible_agents(run, selected);
     if start > 0 {
         lines.push(Line::from(Span::styled(
             format!("  {} earlier agents", start),

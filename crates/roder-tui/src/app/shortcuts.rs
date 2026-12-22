@@ -6,6 +6,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Padding, Paragraph, Wrap},
 };
 
+use super::mouse_layer::{Dismiss, MouseAction, MouseLayer};
 use super::{Theme, centered_rect};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -277,7 +278,12 @@ pub(super) fn shortcut_dialog_close_key(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?'))
 }
 
-pub(super) fn render_shortcuts_dialog(f: &mut Frame<'_>, area: Rect, theme: Theme) {
+pub(super) fn render_shortcuts_dialog(
+    f: &mut Frame<'_>,
+    area: Rect,
+    theme: Theme,
+    mouse: &mut MouseLayer,
+) {
     let dialog_area = centered_rect(
         area,
         area.width.saturating_sub(8).min(86).max(area.width.min(1)),
@@ -310,6 +316,16 @@ pub(super) fn render_shortcuts_dialog(f: &mut Frame<'_>, area: Rect, theme: Them
 
     f.render_widget(shortcut_lines(theme), chunks[0]);
     f.render_widget(controls_line(theme), chunks[1]);
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        "shortcuts",
+        Dismiss::Outside(MouseAction::CloseShortcuts),
+    );
+    for hint in ["Esc close", "? close", "Enter close"] {
+        mouse.label(f.buffer_mut(), chunks[1], hint, MouseAction::CloseShortcuts);
+    }
 }
 
 pub(super) fn native_help_text() -> String {

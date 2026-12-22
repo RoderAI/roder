@@ -1,12 +1,14 @@
+use crossterm::event::KeyCode;
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Constraint, Layout, Rect},
     style::Style,
     text::{Line, Span, Text},
     widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap},
 };
 use roder_api::dynamic_workflows::{WorkflowCostEstimate, WorkflowRunStatus, WorkflowRunSummary};
 
+use super::super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use super::super::{Theme, centered_rect, short_id, truncate};
 use super::detail::render_detail;
 use super::state::{WorkflowApprovalView, WorkflowPanel, WorkflowUiState};
@@ -20,19 +22,31 @@ pub(super) fn trigger_line(theme: Theme) -> Paragraph<'static> {
     ]))
 }
 
-pub(super) fn render_overlay(state: &WorkflowUiState, f: &mut Frame<'_>, area: Rect, theme: Theme) {
+pub(super) fn render_overlay(
+    state: &WorkflowUiState,
+    f: &mut Frame<'_>,
+    area: Rect,
+    theme: Theme,
+    mouse: &mut MouseLayer,
+) {
     if let Some(approval) = &state.approval {
-        render_approval(f, area, approval, theme);
+        render_approval(f, area, approval, theme, mouse);
         return;
     }
     match &state.panel {
         WorkflowPanel::Hidden => {}
-        WorkflowPanel::List => render_list(f, area, state, theme),
-        WorkflowPanel::Detail(run_id) => render_detail(f, area, state, run_id, theme),
+        WorkflowPanel::List => render_list(f, area, state, theme, mouse),
+        WorkflowPanel::Detail(run_id) => render_detail(f, area, state, run_id, theme, mouse),
     }
 }
 
-fn render_approval(f: &mut Frame<'_>, area: Rect, approval: &WorkflowApprovalView, theme: Theme) {
+fn render_approval(
+    f: &mut Frame<'_>,
+    area: Rect,
+    approval: &WorkflowApprovalView,
+    theme: Theme,
+    mouse: &mut MouseLayer,
+) {
     let height = if approval.show_script { 24 } else { 15 };
     let dialog_area = centered_rect(area, area.width.min(96), area.height.min(height));
     f.render_widget(Clear, dialog_area);
@@ -44,15 +58,39 @@ fn render_approval(f: &mut Frame<'_>, area: Rect, approval: &WorkflowApprovalVie
         .title(Span::styled(" workflow approval ", theme.accent()));
     let inner = block.inner(dialog_area);
     f.render_widget(block, dialog_area);
+    let [body, keys] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     f.render_widget(
         Paragraph::new(approval_lines(approval, theme))
             .style(theme.dialog_surface())
             .wrap(Wrap { trim: false }),
-        inner,
+        body,
+    );
+    // On its own row: the script above is untrusted and could imitate these labels.
+    f.render_widget(
+        Paragraph::new(approval_keys(theme)).style(theme.dialog_surface()),
+        keys,
+    );
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        format!("workflow approval {}", approval.approval_id),
+        Dismiss::Never,
+    );
+    mouse.keys(
+        f.buffer_mut(),
+        keys,
+        &[
+            (" Enter  run once", KeyCode::Enter),
+            (" a  always", KeyCode::Char('a')),
+            (" v  script", KeyCode::Char('v')),
+            (" e  edit prompt", KeyCode::Char('e')),
+            (" Esc  deny", KeyCode::Esc),
+        ],
     );
 }
 
-pub(super) fn approval_lines(approval: &WorkflowApprovalView, theme: Theme) -> Text<'static> {
+fn approval_lines(approval: &WorkflowApprovalView, theme: Theme) -> Text<'static> {
     let run = &approval.run;
     let mut lines = vec![
         Line::from(vec![
@@ -100,19 +138,6 @@ pub(super) fn approval_lines(approval: &WorkflowApprovalView, theme: Theme) -> T
             Span::styled("Approval ", theme.accent_soft()),
             Span::styled(approval.approval_id.clone(), theme.subtle()),
         ]),
-        Line::from(""),
-        Line::from(vec![
-            key_span("Enter", theme),
-            Span::styled(" run once  ", theme.muted()),
-            key_span("a", theme),
-            Span::styled(" always  ", theme.muted()),
-            key_span("v", theme),
-            Span::styled(" script  ", theme.muted()),
-            key_span("e", theme),
-            Span::styled(" edit prompt  ", theme.muted()),
-            key_span("Esc", theme),
-            Span::styled(" deny", theme.muted()),
-        ]),
     ];
     if approval.show_script {
         lines.push(Line::from(""));
@@ -130,7 +155,28 @@ pub(super) fn approval_lines(approval: &WorkflowApprovalView, theme: Theme) -> T
     Text::from(lines)
 }
 
-fn render_list(f: &mut Frame<'_>, area: Rect, state: &WorkflowUiState, theme: Theme) {
+fn approval_keys(theme: Theme) -> Line<'static> {
+    Line::from(vec![
+        key_span("Enter", theme),
+        Span::styled(" run once  ", theme.muted()),
+        key_span("a", theme),
+        Span::styled(" always  ", theme.muted()),
+        key_span("v", theme),
+        Span::styled(" script  ", theme.muted()),
+        key_span("e", theme),
+        Span::styled(" edit prompt  ", theme.muted()),
+        key_span("Esc", theme),
+        Span::styled(" deny", theme.muted()),
+    ])
+}
+
+fn render_list(
+    f: &mut Frame<'_>,
+    area: Rect,
+    state: &WorkflowUiState,
+    theme: Theme,
+    mouse: &mut MouseLayer,
+) {
     let dialog_area = centered_rect(area, area.width.min(96), area.height.min(20));
     f.render_widget(Clear, dialog_area);
     let block = Block::default()
@@ -161,6 +207,15 @@ fn render_list(f: &mut Frame<'_>, area: Rect, state: &WorkflowUiState, theme: Th
         "Enter detail · p pause · u resume · s stop · v save · r refresh · Esc close",
         theme,
     );
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        "workflows",
+        Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+    );
+    mouse.list(inner, MenuList::Workflows, 0, summaries.len(), |_| 1);
+    footer_buttons(f, dialog_area, mouse);
 }
 
 fn workflow_summary_row(
@@ -205,6 +260,31 @@ fn render_overlay_footer(f: &mut Frame<'_>, dialog_area: Rect, text: &str, theme
     f.render_widget(
         Paragraph::new(text.to_string()).style(theme.muted()),
         footer,
+    );
+}
+
+/// The workflow list and detail footers share most of their hints.
+pub(super) fn footer_buttons(f: &mut Frame<'_>, dialog_area: Rect, mouse: &mut MouseLayer) {
+    let footer = Rect::new(
+        dialog_area.x,
+        dialog_area.bottom().saturating_sub(1),
+        dialog_area.width,
+        1,
+    );
+    mouse.keys(
+        f.buffer_mut(),
+        footer,
+        &[
+            ("Enter detail", KeyCode::Enter),
+            ("x restart agent", KeyCode::Char('x')),
+            ("b back", KeyCode::Char('b')),
+            ("p pause", KeyCode::Char('p')),
+            ("u resume", KeyCode::Char('u')),
+            ("s stop", KeyCode::Char('s')),
+            ("v save", KeyCode::Char('v')),
+            ("r refresh", KeyCode::Char('r')),
+            ("Esc close", KeyCode::Esc),
+        ],
     );
 }
 

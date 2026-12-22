@@ -195,7 +195,7 @@ mod tests {
         terminal
             .draw(|frame| {
                 let area = frame.area();
-                app.render_palette_popup(frame, area);
+                app.render_palette_popup(frame, area, &mut Default::default());
             })
             .unwrap();
         let buffer = terminal.backend().buffer();

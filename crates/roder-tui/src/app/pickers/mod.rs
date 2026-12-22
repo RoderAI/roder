@@ -8,6 +8,7 @@ mod types;
 pub(in crate::app) use menu_items::*;
 pub(in crate::app) use types::*;
 
+use super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use super::*;
 
 impl<C> TuiApp<C>
@@ -93,9 +94,14 @@ where
         }
     }
 
-    pub(in crate::app) fn render_provider_popup(&mut self, f: &mut Frame<'_>, area: Rect) {
+    pub(in crate::app) fn render_provider_popup(
+        &mut self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         if self.provider_popup_screen == ProviderPopupScreen::ContextWindow {
-            self.render_context_settings(f, area);
+            self.render_context_settings(f, area, mouse);
             return;
         }
         let menu_area = centered_rect(area, area.width.min(72), area.height.min(16));
@@ -210,7 +216,50 @@ where
             .style(self.theme.dialog_surface()),
             chunks[0],
         );
+        let count = visible_items.len();
         f.render_stateful_widget(menu, chunks[1], &mut self.provider_state);
+
+        let api_key = self.provider_popup_screen == ProviderPopupScreen::ApiKey;
+        let dismiss = if api_key {
+            Dismiss::Button(MouseAction::CloseMenu)
+        } else {
+            Dismiss::Outside(MouseAction::CloseMenu)
+        };
+        let id = format!("menu {:?}", self.provider_popup_screen);
+        mouse.modal(f, menu_area, self.theme, id, dismiss);
+        let title = Rect {
+            height: 1,
+            ..menu_area
+        };
+        mouse.keys(
+            f.buffer_mut(),
+            title,
+            &[
+                ("Enter select", KeyCode::Enter),
+                ("Enter restarts Roder", KeyCode::Enter),
+                ("Enter save", KeyCode::Enter),
+                ("Delete", KeyCode::Delete),
+                ("Esc back", KeyCode::Esc),
+                ("Esc close", KeyCode::Esc),
+            ],
+        );
+        mouse.label(f.buffer_mut(), title, "Ctrl-R", MouseAction::ctrl('r'));
+        if api_key {
+            mouse.label(
+                f.buffer_mut(),
+                chunks[1],
+                "Ctrl+O open page",
+                MouseAction::ctrl('o'),
+            );
+        } else {
+            mouse.list(
+                chunks[1],
+                MenuList::Provider,
+                self.provider_state.offset(),
+                count,
+                |_| 1,
+            );
+        }
     }
 
     pub(in crate::app) async fn open_provider_popup(&mut self) {
