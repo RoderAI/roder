@@ -326,9 +326,30 @@ includes GitHub CLI and Python. It has no local Docker daemon or passwordless
 root access. Keep these jobs on GitHub-hosted runners:
 
 - Native ARM64 jobs, since the BoxDuty pool is x64.
-- Both Linux archive builds, which run in the pinned Ubuntu 22.04 container.
 - [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), which requires a hosted runner.
 - Pull requests from forks, which must stay outside the repository's runner pool.
+
+## CLI release builds
+
+The CLI archives for Mac and Linux build on [Namespace](https://namespace.so/docs/solutions/github-actions)
+runners: `nscloud-macos-tahoe-arm64-12x28` for Mac, and the 16-core Ubuntu 24.04
+machines for Linux, inside the pinned Ubuntu 22.04 container. The Namespace
+GitHub app must stay installed on the organization, or these jobs never start.
+Mac runners only build, sign and package; tests run on Linux.
+Flash's two Mac compile jobs use the same Mac runner; its packaging job stays on
+GitHub's `macos-26`.
+
+- `release.yml` compiles versioned releases from scratch. Do not add a compiler
+  cache to it: tampered cache content could end up in a signed binary.
+- `publish-latest-roder.yml` runs on every push to `master` and caches with
+  [Mr. Boxington](https://mr-boxington.jdx.dev/github-action). It rebuilds only
+  the crates whose sources changed and those that depend on them. The cache lives
+  in GitHub's Actions cache, which only `master` runs can write for `master`.
+  Change `cache-generation` in the workflow to start over.
+
+Namespace cache volumes were tried and dropped. Each one lives on a single host,
+so with a few builds a day most jobs started empty, and the branch protection is
+a workflow label that any branch can edit.
 
 ### Microsoft Store
 

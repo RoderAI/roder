@@ -236,7 +236,7 @@ jobs:
   # macOS builds must never block CLI, npm or Homebrew publication.
   build-flash:
     name: Build Flash for Mac
-    runs-on: macos-26
+    runs-on: nscloud-macos-tahoe-arm64-12x28
     needs: release
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
@@ -265,7 +265,7 @@ jobs:
 
   flash-intel-server:
     name: Build Intel Mac SSH server
-    runs-on: macos-26
+    runs-on: nscloud-macos-tahoe-arm64-12x28
     needs: release
     if: needs.release.outputs.flash_changed == 'true'
     permissions:
