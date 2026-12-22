@@ -281,7 +281,7 @@ jobs:
 
   package-flash:
     name: Package and notarize Roder Flash
-    runs-on: macos-26
+    runs-on: nscloud-macos-tahoe-arm64-12x28
     needs: [release, release-binaries, build-flash, flash-intel-server]
     if: needs.release.outputs.flash_changed == 'true'
     permissions:

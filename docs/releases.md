@@ -336,8 +336,7 @@ runners: `nscloud-macos-tahoe-arm64-12x28` for Mac, and the 16-core Ubuntu 24.04
 machines for Linux, inside the pinned Ubuntu 22.04 container. The Namespace
 GitHub app must stay installed on the organization, or these jobs never start.
 Mac runners only build, sign and package; tests run on Linux.
-Flash's two Mac compile jobs use the same Mac runner; its packaging job stays on
-GitHub's `macos-26`.
+Flash's Mac compile and packaging jobs use the same Mac runner.
 
 - `release.yml` compiles versioned releases from scratch. Do not add a compiler
   cache to it: tampered cache content could end up in a signed binary.
