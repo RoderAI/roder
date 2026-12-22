@@ -9,6 +9,7 @@ Everything here also has a keyboard shortcut. Press `?` to list them.
 - **Composer line:** click the model name to change model, or `? shortcuts` for help.
 - **Footer:** click `esc to interrupt` to stop a turn.
 - **Images:** click the picture to open it, or use Open and Copy.
+- **Videos:** click the picture, or Play and Pause. Open uses your default player.
 
 A click counts when you release the button over the same target, so sliding off cancels it.
 

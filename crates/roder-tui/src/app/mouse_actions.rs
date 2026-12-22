@@ -95,10 +95,11 @@ impl<C: AppClient> TuiApp<C> {
                     .map_err(anyhow::Error::from)
                     .and_then(|path| browser::open_url_detached(&path.to_string_lossy()));
                 if let Err(error) = opened {
-                    self.push_event(format!("Could not open image: {error}"));
+                    self.push_event(format!("Could not open file: {error}"));
                 }
             }
             MouseAction::Image(ImageAction::Copy(path)) => self.start_image_copy(path),
+            MouseAction::Image(ImageAction::ToggleVideo(id)) => self.timeline.toggle_video(id),
             MouseAction::DetachImage(index) => {
                 if index < self.image_attachments.len() {
                     let attachment = self.image_attachments.remove(index);

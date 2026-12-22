@@ -156,6 +156,10 @@ const TIMELINE_SHORTCUTS: &[Shortcut] = &[
         action: "expand selected tool",
     },
     Shortcut {
+        keys: "p",
+        action: "play or pause selected video",
+    },
+    Shortcut {
         keys: "click/wheel",
         action: "select and scroll tools",
     },

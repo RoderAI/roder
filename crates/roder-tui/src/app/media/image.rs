@@ -21,7 +21,7 @@ use ratatui_image::{
     sliced::SignedPosition,
 };
 
-use super::kitty::KittyImage;
+use super::{kitty::KittyImage, video};
 
 const MAX_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RASTER_BYTES: u64 = 64 * 1024 * 1024;
@@ -122,10 +122,26 @@ enum EncodedImage {
 pub(super) struct LoadedImage {
     protocol: EncodedImage,
     pub size: Size,
+    /// Length in seconds, when this is the poster of a video.
+    pub duration: Option<f64>,
     rendered: AtomicBool,
 }
 
 impl LoadedImage {
+    fn new(protocol: EncodedImage, size: Size, duration: Option<f64>) -> Self {
+        Self {
+            protocol,
+            size,
+            duration,
+            rendered: AtomicBool::new(false),
+        }
+    }
+
+    pub fn kitty(image: &DynamicImage, size: Size, tmux: bool) -> image::ImageResult<Self> {
+        let kitty = KittyImage::new(image, size, tmux)?;
+        Ok(Self::new(EncodedImage::Kitty(kitty), size, None))
+    }
+
     pub fn is_sixel(&self) -> bool {
         matches!(self.protocol, EncodedImage::Sixel(_))
     }
@@ -185,7 +201,11 @@ pub(super) fn load(
     width: u16,
     terminal: TerminalImages,
 ) -> Result<LoadedImage, String> {
-    let image = decode(path)?;
+    let (image, duration) = if video::is_playable(path) {
+        video::poster(path)?
+    } else {
+        (decode(path)?, None)
+    };
     let size = preview_size(image.width(), image.height(), width, terminal.cell)
         .ok_or_else(|| "not enough space".to_string())?;
     let image = image.resize_exact(
@@ -212,11 +232,7 @@ pub(super) fn load(
         }
         EncodedImage::Sixel(rows)
     };
-    Ok(LoadedImage {
-        protocol,
-        size,
-        rendered: AtomicBool::new(false),
-    })
+    Ok(LoadedImage::new(protocol, size, duration))
 }
 
 pub(super) fn preview_size(width: u32, height: u32, columns: u16, cell: FontSize) -> Option<Size> {

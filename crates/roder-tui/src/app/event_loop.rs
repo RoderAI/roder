@@ -155,6 +155,7 @@ where
                 let images_visible = self.transcript_unobscured();
                 needs_redraw |= self.timeline.set_image_previews_visible(images_visible);
                 needs_redraw |= self.timeline.update_image_previews(self.last_frame_size);
+                needs_redraw |= self.timeline.advance_videos(now);
             }
             let prior_dictation = self.voice.dictation();
             self.poll_voice_recording(now);

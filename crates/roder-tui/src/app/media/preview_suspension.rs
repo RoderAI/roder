@@ -17,6 +17,15 @@ impl ImagePreviews {
             {
                 image.suspend();
             }
+            // Stops decoding while hidden. Playback resumes when the poster is rebuilt.
+            for video in self
+                .entries
+                .values_mut()
+                .flatten()
+                .filter_map(|entry| entry.video.as_mut())
+            {
+                video.discard_pixels();
+            }
             let areas = std::mem::take(self.last_sixel_areas.get_mut());
             if !areas.is_empty() && std::io::stdout().is_terminal() {
                 let mut stdout = std::io::stdout().lock();

@@ -147,7 +147,8 @@ fn summarize_object(map: &Map<String, Value>) -> String {
     let mut keys: Vec<&String> = map.keys().collect();
     keys.sort();
     for key in keys {
-        if PRIMARY_KEYS.contains(&key.as_str()) {
+        // Double underscores mark internal data, such as the image a saved result carries.
+        if PRIMARY_KEYS.contains(&key.as_str()) || key.starts_with("__") {
             continue;
         }
         if let Some(text) = map.get(key).and_then(value_text) {
@@ -214,6 +215,14 @@ mod tests {
         assert_eq!(
             format_tool_arguments(r#"{"command":"ls -la","timeout_seconds":5}"#),
             "ls -la  timeout_seconds=5"
+        );
+    }
+
+    #[test]
+    fn internal_result_data_is_not_shown_as_an_argument() {
+        assert_eq!(
+            format_tool_arguments(r#"{"path":"a.png","__view_image":{"image_url":"data:"}}"#),
+            "a.png"
         );
     }
 

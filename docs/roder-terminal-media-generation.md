@@ -44,6 +44,18 @@ The TUI has compact media rows that show provider, MIME type, byte size, artifac
 
 Generated image attachments reuse the existing image attachment path, so providers that support image input receive base64 data URLs.
 
+### Video
+
+Ask Roder to show you a video, or have an agent view one with `view_image`. It appears in the transcript as a still with Play and Open buttons. Click the picture or Play to start it, or select the row and press `p`. It accepts MP4, MOV, WebM, MKV, AVI and animated GIF files.
+
+- Playback is silent, at up to 15 frames per second. Open uses your default player, with sound.
+- It pauses while it is scrolled out of view or covered by a menu, and only one video plays at a time.
+- Viewing a video needs `ffmpeg` and `ffprobe` on your `PATH`. On macOS, run `brew install ffmpeg`.
+- Playback works in terminals that use the Kitty protocol, such as Rex, Ghostty and Kitty. Sixel terminals show the still only. Over a slow SSH connection, expect about 4 MB/s while playing.
+- The agent receives a contact sheet of nine evenly spaced frames, so it can describe the video but not hear it.
+
+Roder does not generate videos. `media_generate_video` is a test tool.
+
 ## Reference Frames
 
 The roadmap reference frames are stored under `roadmap/assets/grok-build-2026-05-16/`, including `media-generation-contact-sheet.png` and `frames/media-generation-02.png`.

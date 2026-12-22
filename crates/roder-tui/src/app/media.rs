@@ -4,6 +4,7 @@ mod image;
 mod kitty;
 mod previews;
 mod sources;
+mod video;
 
 pub(super) use image::decode as decode_image;
 pub(super) use previews::{ImageAction, ImagePreviews};

@@ -127,6 +127,18 @@ impl TimelineState {
         changed
     }
 
+    pub fn advance_videos(&mut self, now: Instant) -> bool {
+        self.image_previews.advance_videos(now)
+    }
+
+    pub fn next_video_frame_in(&self, now: Instant) -> Option<Duration> {
+        self.image_previews.next_video_frame_in(now)
+    }
+
+    pub fn toggle_video(&mut self, id: u64) {
+        self.image_previews.toggle_video(id, Instant::now());
+    }
+
     /// Call outside drawing before showing any overlay. Protocol payloads can otherwise
     /// paint beyond a later Clear widget even though the buffer's cells look correct.
     pub fn set_image_previews_visible(&mut self, visible: bool) -> bool {

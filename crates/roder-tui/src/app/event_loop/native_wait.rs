@@ -17,11 +17,13 @@ impl<C: AppClient> TuiApp<C> {
             return Wait::Poll(IDLE_POLL_TIMEOUT.min(Duration::from_millis(100)));
         }
         if terminal {
-            return Wait::Poll(if self.is_ui_live() {
+            let wait = if self.is_ui_live() {
                 self.animation_poll_timeout(next_tick, now)
             } else {
                 IDLE_POLL_TIMEOUT
-            });
+            };
+            let video = self.timeline.next_video_frame_in(now);
+            return Wait::Poll(video.map_or(wait, |video| wait.min(video)));
         }
         if self.is_ui_live() || self.native_models.loading {
             // While streaming, batch events at the existing frame cadence.

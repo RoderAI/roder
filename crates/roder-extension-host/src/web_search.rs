@@ -49,8 +49,17 @@ pub(crate) fn install_web_search(
         return Ok(());
     }
 
-    reject_configured_backends_not_built_in(&config)?;
-    let selected = resolve_selected_web_search_provider(&config)?;
+    let selected = match reject_configured_backends_not_built_in(&config)
+        .and_then(|()| resolve_selected_web_search_provider(&config))
+    {
+        Ok(selected) => selected,
+        // The settings menu can save a provider that this build or machine cannot use. Failing
+        // here would also lock the user out of the menu that fixes it.
+        Err(error) => {
+            eprintln!("warning: web search is off: {error}");
+            return Ok(());
+        }
+    };
     builder.install(WebSearchRouterExtension::new(WebSearchRouterConfig {
         provider: selected.clone(),
         max_results: config
@@ -301,22 +310,29 @@ mod tests {
     }
 
     #[test]
-    fn selected_web_search_provider_without_key_fails_fast() {
-        let err = match build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
+    fn an_unusable_web_search_provider_does_not_block_startup() {
+        for provider in [
+            WebSearchProviderKind::Tavily,
+            WebSearchProviderKind::Firecrawl,
+        ] {
+            let config = DefaultWebSearchConfig {
                 enabled: true,
-                provider: Some(WebSearchProviderKind::Tavily),
+                provider: Some(provider),
                 ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        }) {
-            Ok(_) => panic!("selected web_search provider without a key should fail"),
-            Err(err) => err,
-        };
+            };
+            let error = resolve_selected_web_search_provider(&config)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(provider.as_str()), "{error}");
 
-        let message = err.to_string();
-        assert!(message.contains("tavily"));
-        assert!(message.contains("API key"));
+            let registry = build_default_registry(DefaultRegistryConfig {
+                web_search: Some(config),
+                ..DefaultRegistryConfig::default()
+            })
+            .unwrap();
+            let names = contributed_tool_names(&registry).unwrap();
+            assert!(!names.contains(&"web_search".to_string()));
+        }
     }
 
     #[test]
@@ -447,26 +463,29 @@ mod tests {
 
     #[cfg(not(feature = "firecrawl-search"))]
     #[test]
-    fn a_configured_backend_this_build_leaves_out_is_an_error() {
+    fn a_configured_backend_this_build_leaves_out_is_not_replaced_by_another() {
         for provider in [None, Some(WebSearchProviderKind::Firecrawl)] {
-            let error = build_default_registry(DefaultRegistryConfig {
-                web_search: Some(DefaultWebSearchConfig {
-                    enabled: true,
-                    provider,
-                    firecrawl: provider_with_key("firecrawl-key"),
-                    tavily: provider_with_key("tavily-key"),
-                    ..DefaultWebSearchConfig::default()
-                }),
-                ..DefaultRegistryConfig::default()
-            })
-            .err()
-            .expect("firecrawl is not built in");
+            let config = DefaultWebSearchConfig {
+                enabled: true,
+                provider,
+                firecrawl: provider_with_key("firecrawl-key"),
+                tavily: provider_with_key("tavily-key"),
+                ..DefaultWebSearchConfig::default()
+            };
+            let error = reject_configured_backends_not_built_in(&config)
+                .unwrap_err()
+                .to_string();
             assert!(
-                error
-                    .to_string()
-                    .contains("not built into this Roder distribution"),
+                error.contains("not built into this Roder distribution"),
                 "{error}"
             );
+            let registry = build_default_registry(DefaultRegistryConfig {
+                web_search: Some(config),
+                ..DefaultRegistryConfig::default()
+            })
+            .unwrap();
+            let names = contributed_tool_names(&registry).unwrap();
+            assert!(!names.contains(&"web_search".to_string()));
         }
     }
 

@@ -339,11 +339,13 @@ impl TimelineState {
         visibility
     }
 
-    /// Folding a finished turn's tools must not take away the image the user asked for.
+    /// Folding a finished turn's tools must not take away the image or video the user
+    /// asked for.
     fn shows_media_output(&self, index: usize) -> bool {
         matches!(&self.items[index].kind, TimelineItemKind::Tool(tool)
             if tool.status == ToolTimelineStatus::Completed
-                && is_media_output_tool(&tool.entry.name))
+                && (is_media_output_tool(&tool.entry.name)
+                    || self.image_previews.has_video(index)))
             && self.image_previews.has(index)
     }
 

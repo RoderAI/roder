@@ -49,6 +49,15 @@ impl TimelineState {
                 self.toggle_selected_expansion();
                 true
             }
+            KeyCode::Char('p') => {
+                let video = self
+                    .selected
+                    .and_then(|index| self.image_previews.video_id(index));
+                if let Some(id) = video {
+                    self.toggle_video(id);
+                }
+                video.is_some()
+            }
             _ => false,
         }
     }
