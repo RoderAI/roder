@@ -7,8 +7,6 @@ type CFRef = *const c_void;
 unsafe extern "C" {
     static kAXTrustedCheckOptionPrompt: CFRef;
     fn AXIsProcessTrustedWithOptions(options: CFRef) -> bool;
-    fn AXIsProcessTrusted() -> bool;
-    fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
 }
 
@@ -27,18 +25,19 @@ unsafe extern "C" {
 }
 
 #[derive(Default)]
-pub(super) struct Permissions {
-    allowed: [bool; 2],
-    requested: [bool; 2],
+pub(in crate::workspace) struct Permissions {
+    pub allowed: [bool; 2],
+    pub requested: [bool; 2],
 }
 
 impl Permissions {
-    pub(super) fn refresh(&mut self) {
-        // Both preflights are non-interactive. Only the buttons below prompt.
-        self.allowed = unsafe { [AXIsProcessTrusted(), CGPreflightScreenCaptureAccess()] };
+    pub(in crate::workspace) fn refresh(&mut self) {
+        // This check is non-interactive. Only the buttons below prompt.
+        let current = roder::computer_use::Permissions::current();
+        self.allowed = [current.accessibility, current.screen_recording];
     }
 
-    fn request(&mut self, index: usize, cx: &mut Context<Workspace>) {
+    pub(in crate::workspace) fn request(&mut self, index: usize, cx: &mut Context<Workspace>) {
         if self.requested[index] {
             cx.open_url(if index == 0 {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"

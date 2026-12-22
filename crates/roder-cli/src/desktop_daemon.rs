@@ -3,6 +3,8 @@
 pub mod browser;
 mod codex;
 #[cfg(target_os = "macos")]
+pub mod computer_use;
+#[cfg(target_os = "macos")]
 mod macos;
 pub mod mobile;
 mod pairing;
@@ -203,6 +205,11 @@ pub(crate) async fn serve(args: &[String], frontend: Frontend) -> Result<()> {
         let replacement = tokio::select! {
             result = upgrade::wait(&dir, info.build.as_deref(), &server, &controller, &pairing) => result?,
             result = pairing.queue.run(resume_backend) => { result?; None }
+            _ = pairing.restart.notified() => {
+                // Let the acknowledgement reach the client before closing.
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                None
+            }
         };
         (replacement, None)
     } else {
