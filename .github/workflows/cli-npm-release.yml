@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [boxduty-8x, ubuntu-24.04-arm, macos-26]
+        os: [boxduty-8x, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [boxduty-8x, ubuntu-24.04-arm, macos-26]
+        os: [boxduty-8x, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -119,10 +119,6 @@ jobs:
           test "$("$binary" --version)" = "roder $version"
           test "$("$binary" -V)" = "roder $version"
           "$binary" exec --help
-          if [ "$RUNNER_OS" = macOS ]; then
-            codesign --verify --strict -R=notarized --check-notarization \
-              "$RUNNER_TEMP/roder-npm-install/lib/node_modules/@roderai/roder/bin/darwin-arm64/roder"
-          fi
 
   publish:
     needs: verify
