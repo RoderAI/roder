@@ -22,34 +22,32 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # The pinned GLIBC 2.35 build requires Docker and native Linux hosts.
-          - runner: nscloud-ubuntu-24.04-amd64-16x32
+          # Both Linux targets build in the pinned GLIBC 2.35 image.
+          - runner: boxduty-8x
             target: x86_64-unknown-linux-gnu
-            container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
-          - runner: ubuntu-24.04-arm
+          - runner: boxduty-8x
             target: aarch64-unknown-linux-gnu
-            container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
           # Build the same Swift/Metal dependencies as the Flash servers.
           - runner: nscloud-macos-tahoe-arm64-12x28
             target: aarch64-apple-darwin
-            container: ""
     steps:
-      - name: Install Linux build tools
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          apt-get update
-          apt-get install -y ca-certificates curl git python3 binutils clang cmake lld pkg-config zip
-
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      # Docker on BoxDuty can only mount the job's workspace, so the toolchain
+      # lives there too.
+      - name: Use a home directory that Docker can mount
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_WORKSPACE/home"
+          echo "HOME=$RUNNER_WORKSPACE/home" >> "$GITHUB_ENV"
 
       - name: Install Rust
         shell: bash
@@ -63,11 +61,6 @@ jobs:
           rustup default "${RUST_VERSION}"
           rustup target add "${{ matrix.target }}"
 
-      - name: Trust mounted Linux checkout for the build cache
-        if: runner.os == 'Linux'
-        shell: bash
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
       # Restores Cargo's target directory and rebuilds only the crates whose
       # sources changed. Only pushes to the default branch save it. Incremental
       # state is off so the binary is compiled like a versioned release.
@@ -78,14 +71,15 @@ jobs:
           incremental: "false"
           cache-key-suffix: ${{ matrix.target }}
 
-      - name: Build Roder CLI
-        shell: bash
-        run: mbx build --release --locked -p roder --bin roder --target "${{ matrix.target }}"
-
-      - name: Verify Linux archive compatibility and runtime
+      - name: Build Linux binaries
         if: runner.os == 'Linux'
         shell: bash
-        run: python3 scripts/verify-linux-release.py "target/${{ matrix.target }}/release/roder" "${{ matrix.target }}"
+        run: scripts/build-linux-release.sh "${{ matrix.target }}" --cached --remote-app-server
+
+      - name: Build Mac CLI
+        if: runner.os == 'macOS'
+        shell: bash
+        run: mbx build --release --locked -p roder --bin roder --target "${{ matrix.target }}"
 
       - name: Install Anchore Quill
         if: runner.os == 'macOS'
@@ -119,24 +113,6 @@ jobs:
           quill sign-and-notarize \
             --entitlements .github/roder-darwin-signing-entitlements.plist \
             "$binary"
-
-      - name: Generate remote app-server distribution
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          cargo run -p roder-configure -- profile show remote-app-server > dist/remote-app-server-profile.toml
-          cargo run -p roder-configure -- generate \
-            --profile dist/remote-app-server-profile.toml \
-            --out dist/remote-roder
-
-      - name: Build remote app-server distribution
-        if: runner.os == 'Linux'
-        shell: bash
-        working-directory: dist/remote-roder
-        run: |
-          cargo build --release --target "${{ matrix.target }}"
 
       - name: Package binary archives
         shell: bash
@@ -180,25 +156,20 @@ jobs:
             trap - RETURN
           }
 
-          source_path="target/${{ matrix.target }}/release/roder"
-          dest="dist/latest/roder-${{ matrix.target }}"
-          cp "$source_path" "$dest"
-          if [[ "${RUNNER_OS}" != "macOS" ]]; then
-            strip "$dest" 2>/dev/null || true
+          if [[ "${RUNNER_OS}" == "macOS" ]]; then
+            source_dir="target/${{ matrix.target }}/release"
+          else
+            source_dir="dist/linux/${{ matrix.target }}"
           fi
-          chmod 0755 "$dest"
-          write_checksum "$dest"
-          package_binary "$dest" roder "${{ matrix.target }}"
-          if [[ -f "dist/remote-roder/target/${{ matrix.target }}/release/remote-roder" ]]; then
-            remote_dest="dist/latest/remote-roder-${{ matrix.target }}"
-            cp "dist/remote-roder/target/${{ matrix.target }}/release/remote-roder" "$remote_dest"
-            if [[ "${RUNNER_OS}" != "macOS" ]]; then
-              strip "$remote_dest" 2>/dev/null || true
-            fi
-            chmod 0755 "$remote_dest"
-            write_checksum "$remote_dest"
-            package_binary "$remote_dest" remote-roder "${{ matrix.target }}"
-          fi
+          for name in roder remote-roder; do
+            [[ -f "$source_dir/$name" ]] || continue
+            dest="dist/latest/$name-${{ matrix.target }}"
+            cp "$source_dir/$name" "$dest"
+            chmod 0755 "$dest"
+            write_checksum "$dest"
+            package_binary "$dest" "$name" "${{ matrix.target }}"
+          done
+          test -f "dist/latest/roder-${{ matrix.target }}"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -207,10 +178,37 @@ jobs:
           path: dist/latest/*
           if-no-files-found: error
 
+  verify-linux-arm64:
+    name: Verify Linux arm64 on native hardware
+    runs-on: ubuntu-24.04-arm
+    container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
+    needs: build
+    permissions:
+      contents: read
+    steps:
+      - name: Install verification tools
+        run: apt-get update && apt-get install -y ca-certificates git python3 binutils
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download arm64 build
+        uses: actions/download-artifact@v4
+        with:
+          name: roder-aarch64-unknown-linux-gnu
+          path: arm64
+
+      - name: Verify Linux archive compatibility and runtime
+        run: |
+          chmod 755 arm64/roder-aarch64-unknown-linux-gnu
+          python3 scripts/verify-linux-release.py arm64/roder-aarch64-unknown-linux-gnu aarch64-unknown-linux-gnu
+
   publish:
     name: Publish latest objects to GitHub release
     runs-on: boxduty-8x
-    needs: build
+    needs: [build, verify-linux-arm64]
     if: ${{ github.repository_owner == 'RoderAI' }}
     steps:
       - name: Checkout repository

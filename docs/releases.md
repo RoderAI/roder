@@ -261,14 +261,15 @@ helper for cutting a local source release; it is not part of the automated flow.
 ## Linux binary compatibility
 
 Linux x86_64 and aarch64 archives are built in a pinned Ubuntu 22.04 container
-on Ubuntu 24.04 hosts. The supported runtime baseline is GLIBC 2.35 starting
+on x64 hosts. The supported runtime baseline is GLIBC 2.35 starting
 with CLI 0.3.6. Both versioned and rolling builds run
-`scripts/verify-linux-release.py` before packaging: it rejects newer GLIBC
+`scripts/verify-linux-release.py` before publishing: it rejects newer GLIBC
 requirements and checks ACP startup plus disabled/enabled Cua tool registration.
 The 0.3.5 Linux archives require newer GLIBC symbols (up to 2.39); use 0.3.6 for the Ubuntu 22.04
 Blaxel desktop. macOS 0.3.5 remains valid.
 
-The build container's multi-architecture digest is pinned in both workflows;
+The container's multi-architecture digest is pinned in
+`scripts/build-linux-release.sh` and in both workflows' arm64 verification jobs;
 update them together. It preserves the older userspace while avoiding the
 [retirement of GitHub's Ubuntu 22.04 hosts](https://github.com/actions/runner-images/issues/14254).
 
@@ -321,34 +322,39 @@ Flash build or notarization failure does not delay CLI publication.
 
 ## Linux runners
 
-Use `boxduty-8x` for Linux x64 jobs that run directly on the host. The runner
-includes GitHub CLI and Python. It has no local Docker daemon or passwordless
-root access. Keep these jobs on GitHub-hosted runners:
+Use `boxduty-8x` for Linux jobs. Runners have Docker, passwordless `sudo`,
+GitHub CLI and Python. Two limits apply:
 
-- Native ARM64 jobs, since the BoxDuty pool is x64.
+- A job-level `container:` does not start, because Docker there cannot mount the
+  runner's own files. Use `docker run` and keep mounted files in the workspace.
+- Only HTTPS is allowed out, so `apt-get` needs `https://` package sources.
+
+Keep these jobs on GitHub-hosted runners:
+
+- Jobs that must run on ARM64, since the BoxDuty pool is x64.
 - [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), which requires a hosted runner.
 - Pull requests from forks, which must stay outside the repository's runner pool.
 
 ## CLI release builds
 
+Linux archives build on `boxduty-8x` with `scripts/build-linux-release.sh`, which
+compiles both targets inside the pinned Ubuntu 22.04 image. The arm64 binary is
+cross-compiled, so a short job on GitHub's `ubuntu-24.04-arm` must verify and
+start it before anything is published.
+
 Mac archives build on the
 [Namespace](https://namespace.so/docs/solutions/github-actions) runner
-`nscloud-macos-tahoe-arm64-12x28`, and Linux x64 archives on
-`nscloud-ubuntu-24.04-amd64-16x32`. Linux arm64 stays on GitHub's
-`ubuntu-24.04-arm`: Namespace's 16-core arm64 machine was no faster in trials
-(376-455 s to compile, against 350-521 s). Both Linux builds run inside the
-pinned Ubuntu 22.04 container. The Namespace GitHub app must stay installed on
-the organization, or its jobs never start. Mac runners only build, sign and
-package; tests run on Linux. Flash's Mac compile and packaging jobs use the same
-Mac runner.
+`nscloud-macos-tahoe-arm64-12x28`, as do Flash's Mac compile and packaging jobs.
+The Namespace GitHub app must stay installed on the organization, or these jobs
+never start. Mac runners only build, sign and package; tests run on Linux.
 
 - `release.yml` compiles versioned releases from scratch. Do not add a compiler
   cache to it: tampered cache content could end up in a signed binary.
 - `publish-latest-roder.yml` runs on every push to `master` and caches with
   [Mr. Boxington](https://mr-boxington.jdx.dev/github-action). It rebuilds only
-  the crates whose sources changed and those that depend on them. The cache lives
-  in GitHub's Actions cache, which only `master` runs can write for `master`.
-  Change `cache-generation` in the workflow to start over.
+  the crates whose sources changed and those that depend on them. Mac builds
+  use GitHub's Actions cache and Linux builds use BoxDuty's regional one. Only
+  pushes to `master` save it. Change `cache-generation` in the workflow to start over.
 
 Namespace cache volumes were tried and dropped. Each one lives on a single host,
 so with a few builds a day most jobs started empty, and the branch protection is
