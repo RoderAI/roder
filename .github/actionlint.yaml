@@ -1,3 +1,4 @@
 self-hosted-runner:
   labels:
     - boxduty-8x
+    - nscloud-*
