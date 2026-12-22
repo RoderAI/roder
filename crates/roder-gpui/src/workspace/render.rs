@@ -16,6 +16,9 @@ impl Render for Workspace {
                 self.cache_transcript_size(id, cx);
             }
         }
+        if !cx.has_active_drag() {
+            self.drop_split = None;
+        }
         let sidebar = self.sidebar_layout(window, cx);
         let peek = self.peek_layout(window);
         let modal_threads = self.compact_threads();

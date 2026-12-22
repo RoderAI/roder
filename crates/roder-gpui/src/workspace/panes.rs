@@ -2,13 +2,14 @@
 //! their threads when a pane is zoomed or replaced from the sidebar.
 mod controls;
 mod drag;
+mod drop;
 pub(super) mod layout;
 mod render;
 mod resize;
 
 use super::*;
-pub(super) use layout::Split;
 use layout::{Layout, Rect};
+pub(super) use layout::{Side, Split};
 pub(super) use resize::Resize;
 
 impl Project {

@@ -5,16 +5,21 @@ use gpui::{prelude::*, *};
 use std::rc::Rc;
 use std::time::Instant;
 
-struct Moving {
-    workspace: EntityId,
-    project: usize,
-    key: Rc<ThreadKey>,
+/// A dragged row. Drop it on another row to reorder, or on a pane to split.
+pub(in crate::workspace) struct Moving {
+    pub workspace: EntityId,
+    pub project: usize,
+    /// Set for open threads and terminals.
+    pub tab: Option<usize>,
+    /// Terminals and threads still attaching cannot be reordered.
+    pub key: Option<Rc<ThreadKey>>,
+    pub title: String,
 }
 
 pub(super) fn draggable(
     row: Stateful<Div>,
     project: usize,
-    key: &ThreadKey,
+    (tab, key): (Option<usize>, Option<&ThreadKey>),
     title: String,
     color: Option<Label>,
     colors: ChromeColors,
@@ -22,39 +27,47 @@ pub(super) fn draggable(
 ) -> Stateful<Div> {
     let workspace = cx.entity();
     let scope = workspace.entity_id();
-    let destination = Rc::new(key.clone());
+    let destination = key.cloned().map(Rc::new);
     let source = Moving {
         workspace: scope,
         project,
+        tab,
         key: destination.clone(),
+        title: title.clone(),
+    };
+    let row = row.cursor_grab().on_drag(source, move |_, _, _, cx| {
+        let viewport = workspace
+            .read(cx)
+            .projects
+            .iter()
+            .find(|p| p.id == project)
+            .map(|p| p.scroll.0.borrow().base_handle.clone())
+            .unwrap_or_default();
+        cx.new(|_| Preview {
+            viewport,
+            title: title.clone(),
+            color,
+            colors,
+            last_frame: Instant::now(),
+        })
+    });
+    let Some(destination) = destination else {
+        return row;
     };
     let target = destination.clone();
-    row.cursor_grab()
-        .on_drag(source, move |_, _, _, cx| {
-            let viewport = workspace
-                .read(cx)
-                .projects
-                .iter()
-                .find(|p| p.id == project)
-                .map(|p| p.scroll.0.borrow().base_handle.clone())
-                .unwrap_or_default();
-            cx.new(|_| Preview {
-                viewport,
-                title: title.clone(),
-                color,
-                colors,
-                last_frame: Instant::now(),
-            })
+    row.can_drop(move |value, _, _| {
+        value.downcast_ref::<Moving>().is_some_and(|moving| {
+            moving.workspace == scope
+                && moving.project == project
+                && moving.key.as_ref().is_some_and(|key| *key != target)
         })
-        .can_drop(move |value, _, _| {
-            value.downcast_ref::<Moving>().is_some_and(|moving| {
-                moving.workspace == scope && moving.project == project && moving.key != target
-            })
-        })
-        .drag_over::<Moving>(move |d, _, _, _| d.border_1().border_color(colors.ink.opacity(0.72)))
-        .on_drop(cx.listener(move |app, moving: &Moving, _, cx| {
-            app.move_thread(project, &moving.key, &destination, cx);
-        }))
+    })
+    .drag_over::<Moving>(move |d, _, _, _| d.border_1().border_color(colors.ink.opacity(0.72)))
+    .on_drop(cx.listener(move |app, moving: &Moving, _, cx| {
+        if let Some(key) = &moving.key {
+            app.move_thread(project, key, &destination, cx);
+        }
+    }))
 }
 
 struct Preview {

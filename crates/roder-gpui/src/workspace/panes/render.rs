@@ -160,6 +160,7 @@ impl Workspace {
             grid = grid.child(pane);
         }
         let grid = self.with_dividers(grid, dividers, area, chrome, cx);
+        let grid = self.with_row_drop(grid, project.id, panes.clone(), chrome, cx);
         if self.moving_pane.is_some() && split && !project.zoomed {
             grid.child(self.swap_overlay(panes, area, chrome, cx))
         } else {

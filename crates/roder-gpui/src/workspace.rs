@@ -70,6 +70,8 @@ pub struct Workspace {
     active: usize,
     resizing: Option<panes::Resize>,
     moving_pane: Option<Point<Pixels>>,
+    /// Where a dragged sidebar row would open, while it is over the panes.
+    drop_split: Option<(usize, panes::Side)>,
     hosts: Vec<String>,
     next_id: usize,
     tab_scroll: ScrollHandle,
@@ -194,6 +196,7 @@ impl Workspace {
             active: 0,
             resizing: None,
             moving_pane: None,
+            drop_split: None,
             hosts: saved.hosts,
             next_id: 1,
             tab_scroll: Default::default(),

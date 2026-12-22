@@ -12,6 +12,15 @@ pub(crate) enum Split {
     Down,
 }
 
+/// The edge of a pane where a dropped thread opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
 /// Leaves identify threads. Only proportions survive a change in window size.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Layout {
@@ -37,6 +46,44 @@ pub(crate) struct Divider {
     pub path: Vec<bool>,
     pub direction: Split,
     pub rect: Rect,
+}
+
+impl Rect {
+    /// The nearest edge, relative to the pane's shape. `None` outside it.
+    pub(super) fn side(self, x: f32, y: f32) -> Option<Side> {
+        let (x, y) = ((x - self.x) / self.width, (y - self.y) / self.height);
+        if !(0. ..1.).contains(&x) || !(0. ..1.).contains(&y) {
+            return None;
+        }
+        [
+            (x, Side::Left),
+            (1. - x, Side::Right),
+            (y, Side::Top),
+            (1. - y, Side::Bottom),
+        ]
+        .into_iter()
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, side)| side)
+    }
+
+    /// The half that a thread dropped on `side` would fill.
+    pub(super) fn half(self, side: Side) -> Self {
+        let (width, height) = (self.width / 2., self.height / 2.);
+        match side {
+            Side::Left => Self { width, ..self },
+            Side::Right => Self {
+                x: self.x + width,
+                width,
+                ..self
+            },
+            Side::Top => Self { height, ..self },
+            Side::Bottom => Self {
+                y: self.y + height,
+                height,
+                ..self
+            },
+        }
+    }
 }
 
 impl Layout {
@@ -128,6 +175,23 @@ impl Layout {
                 children: Box::new([Self::Leaf(id), Self::Leaf(new)]),
             };
         }
+    }
+
+    /// Put `id` beside `target`, moving it if it already has a pane.
+    pub(super) fn dock(&mut self, id: usize, target: usize, side: Side) -> bool {
+        if id == target || !self.contains(target) {
+            return false;
+        }
+        self.remove(id);
+        let direction = match side {
+            Side::Left | Side::Right => Split::Right,
+            Side::Top | Side::Bottom => Split::Down,
+        };
+        self.split(target, id, direction);
+        if matches!(side, Side::Left | Side::Top) {
+            self.swap(target, id);
+        }
+        true
     }
 
     /// Promote the sibling and focus the leaf on its newly exposed side.
