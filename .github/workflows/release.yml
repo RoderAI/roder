@@ -110,11 +110,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             container: "ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401"
           # Cua's Swift bindings require the macOS 26 Metal SDK.
-          - runner:
-              - nscloud-macos-tahoe-arm64-12x28-with-cache
-              - nscloud-cache-tag-roder-mac-release
-              - nscloud-cache-size-50gb
-              - nscloud-cache-allow-commit-from-master
+          - runner: macos-26
             target: aarch64-apple-darwin
             container: ""
             sign_mac_cli: true
@@ -150,40 +146,6 @@ jobs:
           rustup toolchain install "1.100.1" --profile minimal
           rustup default "1.100.1"
           rustup target add "${{ matrix.target }}"
-
-      # Dependencies are most of a cold build, so keep them and Cargo's output on
-      # the runner's cache volume. Only master builds write to it.
-      - name: Attach Mac build cache
-        if: runner.os == 'macOS'
-        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cache/sccache
-            target
-
-      # Cargo rebuilds every workspace crate after a checkout because the files
-      # have new timestamps. sccache compares contents, so it skips the unchanged.
-      - name: Install sccache
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          SCCACHE_VERSION: "0.19.0"
-          SCCACHE_SHA256: "a35a0b7d622618774bc1bb8102d72562dfb21e619f88b153b370d7f89bc286af"
-        run: |
-          set -euo pipefail
-          name="sccache-v${SCCACHE_VERSION}-aarch64-apple-darwin"
-          mkdir -p "${RUNNER_TEMP}/bin"
-          curl -sSfL -o "${RUNNER_TEMP}/sccache.tar.gz" \
-            "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${name}.tar.gz"
-          echo "${SCCACHE_SHA256}  ${RUNNER_TEMP}/sccache.tar.gz" | shasum -a 256 -c -
-          tar -xzf "${RUNNER_TEMP}/sccache.tar.gz" -C "${RUNNER_TEMP}/bin" --strip-components 1 "${name}/sccache"
-          {
-            echo "RUSTC_WRAPPER=${RUNNER_TEMP}/bin/sccache"
-            echo "SCCACHE_DIR=${HOME}/.cache/sccache"
-            echo "SCCACHE_CACHE_SIZE=15G"
-          } >> "${GITHUB_ENV}"
 
       - name: Build Roder CLI
         shell: bash
