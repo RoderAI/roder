@@ -311,7 +311,8 @@ impl Workspace {
         };
         let (history_refresh, history) = surface.thread_history();
         self.watch_history(id, history, cx);
-        self.tabs.push(Tab::new(
+        let mut created = saved.is_none();
+        let tab = Tab::new(
             id,
             project_id,
             host.clone(),
@@ -320,7 +321,10 @@ impl Workspace {
                 input: port.input,
                 refresh: history_refresh,
             },
-        ));
+        );
+        // New threads go first. Reopened ones keep their saved order.
+        let index = if created { 0 } else { self.tabs.len() };
+        self.tabs.insert(index, tab);
         self.select_thread(id);
         let handle = self.runtime.clone();
         let recording = self.recording.clone();
@@ -473,8 +477,14 @@ impl Workspace {
                             }
                             tab.frame = frame;
                             let alert_changed = previous_alert != tab.alert();
+                            let placed =
+                                created.then(|| sidebar::ThreadKey::for_tab(tab)).flatten();
                             if changed_session && app.active_project_id() == project_id {
                                 app.sidebar_cursor = None;
+                            }
+                            if let Some(key) = placed {
+                                created = false;
+                                app.place_new_thread(project_id, key, cx);
                             }
                             if changed {
                                 app.persist();

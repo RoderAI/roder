@@ -407,9 +407,12 @@ impl Workspace {
             .collect();
         let mut ids = std::collections::HashMap::new();
         for (id, saved) in old {
-            ids.insert(id, self.next_id);
+            let new = self.next_id;
+            ids.insert(id, new);
             self.add(project, saved, w, cx);
-            let tab = self.tabs.pop().expect("added thread");
+            // An unsaved thread is added first, a saved one last.
+            let added = self.tabs.iter().position(|t| t.id == new);
+            let tab = self.tabs.remove(added.expect("added thread"));
             let slot = self.tabs.iter_mut().find(|t| t.id == id);
             *slot.expect("open thread") = tab;
         }

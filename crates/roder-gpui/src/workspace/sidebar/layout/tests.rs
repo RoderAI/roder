@@ -211,6 +211,28 @@ fn reordering_and_crossing_bookmark_boundary_survive_restart_by_project() {
 }
 
 #[test]
+fn new_threads_stay_first_above_a_manual_order_while_and_after_attaching() {
+    let mut layout = Layout::default();
+    // Without a manual order, the list of open threads is already newest first.
+    assert!(!layout.place_first(&key("new")));
+    assert!(layout.move_to(bookmark("b"), &key("a"), vec![key("a"), key("b")]));
+    let old = [(1, Some(key("a"))), (2, Some(key("b")))];
+    let live = |key| [&[(3, key)][..], &old[..]].concat();
+    let expected = [Row::Open(3), Row::Open(2), Row::Open(1)];
+    assert_eq!(&*layout.rows(&live(None), &[]), &expected);
+    assert!(layout.place_first(&key("new")));
+    assert_eq!(&*layout.rows(&live(Some(key("new"))), &[]), &expected);
+    assert!(!layout.place_first(&key("new")));
+    // It can still be moved down afterwards.
+    let shown = vec![key("new"), key("b"), key("a")];
+    assert!(layout.move_to(bookmark("new"), &key("a"), shown));
+    assert_eq!(
+        &*layout.rows(&live(Some(key("new"))), &[]),
+        &[Row::Open(2), Row::Open(1), Row::Open(3)]
+    );
+}
+
+#[test]
 fn reordered_history_stays_together_under_recent() {
     let mut layout = Layout::default();
     assert!(layout.move_to(bookmark("c"), &key("b"), vec![key("a"), key("b"), key("c")]));
