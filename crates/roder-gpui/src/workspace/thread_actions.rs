@@ -148,6 +148,8 @@ impl Workspace {
                     Ok(Outcome::Archived | Outcome::Deleted | Outcome::Moved) => {
                         app.retire_thread(&target, &item, destination.as_ref(), w, cx);
                     }
+                    // The refresh below reloads the schedule.
+                    Ok(Outcome::AutomationsUpdated) => {}
                     Err(message) => Self::action_error(&message, w, cx),
                 }
                 app.refresh_project(&target);

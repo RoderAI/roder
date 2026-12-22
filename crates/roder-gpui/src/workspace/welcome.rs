@@ -288,6 +288,7 @@ mod tests {
                 updated_at: 0,
                 working: false,
                 attention: None,
+                automations: vec![],
             });
         let ids = recent(&history, "roder", "current")
             .map(|t| t.id.as_str())

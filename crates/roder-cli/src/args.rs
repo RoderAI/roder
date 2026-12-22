@@ -46,6 +46,8 @@ pub(crate) struct CliOptions {
     pub(crate) browser_use: bool,
     /// `--verbosity`: response detail for models that support it.
     pub(crate) verbosity: Option<String>,
+    /// Set by a daemon that wakes threads on schedule: its automation store.
+    pub(crate) thread_automations: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

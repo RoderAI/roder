@@ -25,6 +25,7 @@ fn definition(schedule: AutomationSchedule, catch_up: CatchUpPolicy) -> Automati
             cwd: "/tmp/project".to_string(),
             display_name: Some("project".to_string()),
         },
+        thread_id: None,
         schedule,
         prompt: "summarize status".to_string(),
         enabled: true,

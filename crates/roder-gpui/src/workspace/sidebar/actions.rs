@@ -1,4 +1,4 @@
-use super::layout::{Layout, Row};
+use super::layout::{Layout, Row, group_automations};
 use super::*;
 use std::rc::Rc;
 
@@ -41,6 +41,7 @@ impl Workspace {
         } else {
             rows
         };
+        let rows = self.with_automations(p, rows);
         if p.home.manager.is_none() {
             return rows;
         }
@@ -61,6 +62,36 @@ impl Workspace {
             .collect()
     }
 
+    fn with_automations(&self, p: &Project, rows: Rc<[Row]>) -> Rc<[Row]> {
+        if p.history.iter().all(|t| t.automations.is_empty()) {
+            return rows;
+        }
+        // Threads visible in a split stay under "Open panes".
+        let panes = if p.is_split() { p.panes.ids() } else { vec![] };
+        let automated = |row| {
+            !matches!(row, Row::Open(id) if panes.contains(&id))
+                && self
+                    .row_key(p, row)
+                    .is_some_and(|key| !self.automations(p, &key).is_empty())
+        };
+        if rows.iter().any(|&row| automated(row)) {
+            group_automations(&rows, automated)
+        } else {
+            rows
+        }
+    }
+
+    pub(in crate::workspace) fn automations<'a>(
+        &self,
+        p: &'a Project,
+        key: &ThreadKey,
+    ) -> &'a [roder_tui::NativeAutomation] {
+        p.history
+            .iter()
+            .find(|t| (t.backend.as_str(), t.id.as_str()) == key.pair())
+            .map_or(&[], |t| &t.automations)
+    }
+
     fn ordered_rows(&self, p: &Project) -> Rc<[Row]> {
         let live = self
             .tabs
@@ -76,7 +107,8 @@ impl Workspace {
         let Some(project) = self.projects.iter().find(|p| p.id == id) else {
             return Vec::new();
         };
-        self.ordered_rows(project)
+        // Step through threads in the order the sidebar shows them.
+        self.with_automations(project, self.ordered_rows(project))
             .iter()
             .filter_map(|row| match row {
                 Row::Open(id) => Some(*id),

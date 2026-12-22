@@ -11,7 +11,7 @@ use roder_protocol::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-use super::{NativeThread, NativeThreadRefresh, summary};
+use super::{NativeAutomationChange, NativeThread, NativeThreadRefresh, automations, summary};
 use crate::app::{
     AppClient,
     forks::branch_thread,
@@ -27,6 +27,8 @@ pub enum NativeThreadAction {
     Fork,
     Archive,
     Delete,
+    /// Apply to every automation on this thread.
+    Automations(NativeAutomationChange),
     /// Absolute destination directory for a local project.
     Move(String),
 }
@@ -38,6 +40,7 @@ pub enum NativeThreadOutcome {
     Forked(NativeThread),
     Archived,
     Deleted,
+    AutomationsUpdated,
     Moved,
 }
 
@@ -169,6 +172,10 @@ async fn execute(
                 "Could not delete this thread"
             );
             Ok(NativeThreadOutcome::Deleted)
+        }
+        NativeThreadAction::Automations(change) => {
+            automations::change(client, &thread_id, change).await?;
+            Ok(NativeThreadOutcome::AutomationsUpdated)
         }
         NativeThreadAction::Move(cwd) => {
             ensure!(

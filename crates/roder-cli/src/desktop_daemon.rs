@@ -1,5 +1,6 @@
 //! One persistent app-server per workspace and backend. Clients use the same
 //! pinned mTLS RPC transport as remote agent nodes, bound to loopback.
+mod automations;
 pub mod browser;
 mod codex;
 #[cfg(target_os = "macos")]
@@ -133,7 +134,7 @@ pub(crate) enum Frontend {
 
 pub(crate) async fn serve(args: &[String], frontend: Frontend) -> Result<()> {
     let project = std::env::current_dir()?;
-    let (options, cfg, dir) = match frontend {
+    let (mut options, cfg, dir) = match frontend {
         Frontend::Flash => config(args, &project)?,
         Frontend::Terminal => terminal::config(args, &project)?,
     };
@@ -145,11 +146,16 @@ pub(crate) async fn serve(args: &[String], frontend: Frontend) -> Result<()> {
     let resume_backend = backend
         .as_ref()
         .is_some_and(|b| b.supports_thread_lifecycle());
+    let features = resolve_local_app_server_feature_config()?;
+    // One Flash daemon owns each project's Roder threads, so it can wake them
+    // without racing another scheduler. Other backends run their own tools.
+    if frontend == Frontend::Flash && options.backend == crate::args::Backend::Roder {
+        options.thread_automations = Some(features.automations.store_path.clone());
+    }
     let (runtime, model) = crate::build_runtime_with_config(options.clone(), cfg).await?;
-    let mut server =
-        AppServer::with_feature_config(runtime, resolve_local_app_server_feature_config()?)
-            .with_automatic_thread_titles()
-            .with_user_config_persistence();
+    let mut server = AppServer::with_feature_config(runtime, features)
+        .with_automatic_thread_titles()
+        .with_user_config_persistence();
     if let Some(backend) = backend {
         server = server.with_agent_backend(backend);
     }
@@ -205,6 +211,7 @@ pub(crate) async fn serve(args: &[String], frontend: Frontend) -> Result<()> {
         let replacement = tokio::select! {
             result = upgrade::wait(&dir, info.build.as_deref(), &server, &controller, &pairing) => result?,
             result = pairing.queue.run(resume_backend) => { result?; None }
+            _ = automations::run(&pairing.queue, options.thread_automations.as_deref(), &project) => None,
             _ = pairing.restart.notified() => {
                 // Let the acknowledgement reach the client before closing.
                 tokio::time::sleep(Duration::from_millis(200)).await;

@@ -186,6 +186,8 @@ impl Workspace {
         let work = key
             .as_ref()
             .map_or(&[][..], |key| self.labels.work(&p.target, key));
+        let automations = key.as_ref().map_or(&[][..], |key| self.automations(p, key));
+        let paused = !automations.is_empty() && automations.iter().all(|a| a.paused);
         // Group hover styles are applied after layout. Decide which controls
         // need space before measuring the title, including during a drag.
         let row_id = (project, index);
@@ -247,8 +249,15 @@ impl Workspace {
                 |d| d.aria_active_descendant().border_1().border_color(ink),
             )
             .map(|d| {
-                let tip = shortcut
+                let mut tip = shortcut
                     .map(|n| format!("{title} · {}{n}", crate::input::shortcut("⌥⌘", "Ctrl+Alt+")));
+                for automation in automations {
+                    let state = if automation.paused { " (paused)" } else { "" };
+                    tip.get_or_insert_with(|| title.clone()).push_str(&format!(
+                        "\n{}: {}{state}",
+                        automation.name, automation.cadence
+                    ));
+                }
                 thread_details(
                     d,
                     tip.as_deref().unwrap_or(&title),
@@ -262,7 +271,14 @@ impl Workspace {
             .when(open.is_some_and(Tab::is_terminal), |d| {
                 d.child(Icon::Terminal.draw(ink).size(px(14.)))
             })
+            .when(!automations.is_empty(), |d| {
+                let ink = if paused { c.muted } else { ink };
+                d.child(Icon::Clock.draw(ink).size(px(14.)))
+            })
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
+            .when(paused && !hovered && alert.is_none(), |d| {
+                d.child(secondary("Paused".into(), c))
+            })
             .when(working && !matches!(alert, Some(Alert::Request(_))), |d| {
                 d.child(crate::workspace::activity::Activity(ink))
             });
@@ -332,9 +348,10 @@ impl Workspace {
         }
         let item = if let Some(tab) = open {
             let id = tab.id;
-            item.when(draft && !active && !hovered && alert.is_none(), |d| {
-                d.child(secondary("Draft".into(), c))
-            })
+            item.when(
+                draft && !paused && !active && !hovered && alert.is_none(),
+                |d| d.child(secondary("Draft".into(), c)),
+            )
             .child(
                 button(
                     ("close-thread", id),
@@ -365,9 +382,10 @@ impl Workspace {
             )
             .on_click(cx.listener(move |app, _, w, cx| app.open_thread_row(id, w, cx)))
         } else if let Some(thread) = recent {
-            item.when(thread.updated_at > 0 && !hovered && alert.is_none(), |d| {
-                d.child(secondary(elapsed(thread.updated_at), c))
-            })
+            item.when(
+                thread.updated_at > 0 && !paused && !hovered && alert.is_none(),
+                |d| d.child(secondary(elapsed(thread.updated_at), c)),
+            )
             .on_click(
                 cx.listener(move |app, _, w, cx| app.open_history_thread(project, &thread, w, cx)),
             )

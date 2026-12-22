@@ -18,6 +18,9 @@ pub struct AutomationDefinition {
     pub id: AutomationId,
     pub name: String,
     pub project: AutomationProject,
+    /// Wake this existing thread on schedule instead of creating a thread per run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
     pub schedule: AutomationSchedule,
     pub prompt: String,
     pub enabled: bool,
@@ -58,6 +61,41 @@ pub enum AutomationSchedule {
         #[serde(with = "time::serde::rfc3339")]
         run_at: OffsetDateTime,
     },
+}
+
+impl AutomationSchedule {
+    /// Short cadence for people, such as "Every 5 hours" or "Weekdays at 09:00".
+    pub fn label(&self) -> String {
+        match self {
+            Self::Interval { seconds } => {
+                let (count, unit) = [(86_400, "day"), (3_600, "hour"), (60, "minute")]
+                    .into_iter()
+                    .find(|(size, _)| *seconds >= *size && seconds % size == 0)
+                    .map_or((*seconds, "second"), |(size, unit)| (seconds / size, unit));
+                if count == 1 {
+                    format!("Every {unit}")
+                } else {
+                    format!("Every {count} {unit}s")
+                }
+            }
+            Self::Cron { expression, .. } => {
+                let fields: Vec<_> = expression.split_whitespace().collect();
+                if let [minute, hour, "*", "*", days] = fields[..]
+                    && let (Ok(minute), Ok(hour)) = (minute.parse::<u8>(), hour.parse::<u8>())
+                    && let Some(days) = match days {
+                        "*" => Some("Daily"),
+                        "1-5" => Some("Weekdays"),
+                        _ => None,
+                    }
+                {
+                    format!("{days} at {hour:02}:{minute:02}")
+                } else {
+                    format!("Cron {expression}")
+                }
+            }
+            Self::OneShot { .. } => "Once".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -286,6 +324,7 @@ mod tests {
                 cwd: "/repo".to_string(),
                 display_name: Some("repo".to_string()),
             },
+            thread_id: None,
             schedule: AutomationSchedule::Cron {
                 expression: "0 2 * * *".to_string(),
                 timezone: "Europe/London".to_string(),
@@ -314,6 +353,29 @@ mod tests {
 
         let round_trip: AutomationDefinition = serde_json::from_value(value).unwrap();
         assert_eq!(round_trip, definition);
+    }
+
+    #[test]
+    fn schedule_labels_read_as_a_cadence() {
+        for (seconds, label) in [
+            (60, "Every minute"),
+            (5_400, "Every 90 minutes"),
+            (18_000, "Every 5 hours"),
+            (86_400, "Every day"),
+        ] {
+            assert_eq!(AutomationSchedule::Interval { seconds }.label(), label);
+        }
+        for (expression, label) in [
+            ("0 9 * * *", "Daily at 09:00"),
+            ("30 17 * * 1-5", "Weekdays at 17:30"),
+            ("0 9 * * 1", "Cron 0 9 * * 1"),
+        ] {
+            let schedule = AutomationSchedule::Cron {
+                expression: expression.into(),
+                timezone: "UTC".into(),
+            };
+            assert_eq!(schedule.label(), label);
+        }
     }
 
     #[test]

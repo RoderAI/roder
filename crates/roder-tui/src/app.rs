@@ -26,10 +26,11 @@ pub use plan_panel::{PlanItem, PlanStatus};
 pub use roder_api::goals::MAX_THREAD_GOAL_OBJECTIVE_CHARS;
 pub use roder_protocol::{ThreadGoal as NativeGoal, ThreadGoalStatus as NativeGoalStatus};
 pub use surface::{
-    NativeAttention, NativeCompletedReply, NativeDictation, NativeInput, NativeLivePatch,
-    NativeMessage, NativePalette, NativePrompt, NativeQueueAction, NativeSurface,
-    NativeTabLocation, NativeThread, NativeThreadAction, NativeThreadHistory, NativeThreadOutcome,
-    NativeThreadRefresh, NativeToolCall, NativeViewState, NativeWindowPort,
+    NativeAttention, NativeAutomation, NativeAutomationChange, NativeCompletedReply,
+    NativeDictation, NativeInput, NativeLivePatch, NativeMessage, NativePalette, NativePrompt,
+    NativeQueueAction, NativeSurface, NativeTabLocation, NativeThread, NativeThreadAction,
+    NativeThreadHistory, NativeThreadOutcome, NativeThreadRefresh, NativeToolCall, NativeViewState,
+    NativeWindowPort,
 };
 pub use tool_timeline::ToolTimelineStatus;
 mod drafts;

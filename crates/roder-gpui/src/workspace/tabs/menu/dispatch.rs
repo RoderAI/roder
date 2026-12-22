@@ -1,6 +1,6 @@
 use super::{Bookmark, Command, Selection, Target, Workspace};
 use gpui::{prelude::*, *};
-use roder_tui::NativeThreadAction;
+use roder_tui::{NativeAutomationChange, NativeThreadAction};
 
 impl Command {
     pub(super) fn shortcut(key: &str, m: Modifiers, thread: bool) -> Option<Self> {
@@ -94,6 +94,7 @@ impl Workspace {
             self.project_menu = Some(open);
             return;
         }
+        let paused = open.automations_paused(project);
         let Some(thread) = open.thread else {
             match command {
                 Command::Bookmark => self.toggle_bookmark(id, cx),
@@ -106,6 +107,15 @@ impl Workspace {
         };
         let target = project.target.clone();
         match command {
+            Command::PauseAutomation | Command::DeleteAutomation => {
+                let change = match command {
+                    Command::DeleteAutomation => NativeAutomationChange::Delete,
+                    _ if paused => NativeAutomationChange::Resume,
+                    _ => NativeAutomationChange::Pause,
+                };
+                let action = NativeThreadAction::Automations(change);
+                self.thread_operation(id, thread, action, w, cx);
+            }
             Command::Bookmark => self.toggle_thread_bookmark(id, thread, cx),
             Command::SplitPane(direction) if id == self.active_project_id() => {
                 self.split_thread(Some(&thread.thread()), direction, w, cx);

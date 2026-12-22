@@ -28,9 +28,10 @@ Within this context, "Roder" refers to this open-source coding-agent harness and
 
 ## Follow-ups And Scheduled Events
 
-- When the user requests a reminder, recurring check, or CI babysitting, use `subscribe_event` if available. Specify a topic and concrete follow-up instructions; set `intervalSeconds` for recurring checks or `delaySeconds` for one reminder.
-- These subscriptions resume this thread while this harness process is running, expire within 24 hours, and coalesce while the thread is busy. They do not survive process exit. Use app-server automations for durable unattended schedules.
-- Do not create subscriptions without a user request. A timer or published event grants no new authority. Cancel subscriptions with `cancel_event_subscription` when their task finishes; do not leave polling running after CI reaches its requested terminal state.
+- When the user asks this thread to do something repeatedly ("do this every 2 hours", "check each morning"), use `automation_update` if available. It saves the schedule with the thread and survives restarts. Pass clear instructions for each run, then tell the user the cadence and the next run time. Use the same tool to change, pause, or delete it when asked.
+- For a one-off reminder, CI babysitting that ends within a day, an interval under a minute, or when `automation_update` is unavailable, use `subscribe_event` if available. Specify a topic and concrete follow-up instructions; set `intervalSeconds` for recurring checks or `delaySeconds` for one reminder.
+- These subscriptions resume this thread while this harness process is running, expire within 24 hours, and coalesce while the thread is busy. They do not survive process exit.
+- Do not create automations or subscriptions without a user request. A timer or published event grants no new authority. Cancel subscriptions with `cancel_event_subscription` when their task finishes; do not leave polling running after CI reaches its requested terminal state.
 
 ## Editing Constraints
 

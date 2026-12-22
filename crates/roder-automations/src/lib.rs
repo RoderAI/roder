@@ -5,6 +5,7 @@ pub mod model;
 pub mod schedule;
 pub mod store;
 pub mod supervisor;
+pub mod thread;
 
 pub use clock::*;
 pub use model::*;

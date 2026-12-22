@@ -50,6 +50,7 @@ impl Bookmark {
             backend: self.key.backend.clone(),
             title: self.title.clone(),
             attention: None,
+            automations: Vec::new(),
             working: false,
             updated_at: 0,
         }
@@ -145,6 +146,31 @@ fn group_panes(rows: &[Row], panes: &[usize]) -> Rc<[Row]> {
             }
         }
     }
+    result.into()
+}
+
+/// Collect automated threads under their own heading. Like the pane group, this
+/// only changes what is shown. Bookmarks and manual order return with the thread
+/// when its last automation is deleted.
+pub(super) fn group_automations(rows: &[Row], automated: impl Fn(Row) -> bool) -> Rc<[Row]> {
+    let mut result = vec![Row::Section("Automations")];
+    let mut rest = Vec::with_capacity(rows.len());
+    let mut heading = None;
+    for &row in rows {
+        if let Row::Section(_) = row {
+            heading = Some(row);
+        } else if automated(row) {
+            result.push(row);
+        } else {
+            rest.extend(heading.take());
+            rest.push(row);
+        }
+    }
+    // Plain open threads have no heading unless a section comes before them.
+    if !matches!(rest.first(), None | Some(Row::Section(_))) {
+        result.push(Row::Section("Threads"));
+    }
+    result.extend(rest);
     result.into()
 }
 

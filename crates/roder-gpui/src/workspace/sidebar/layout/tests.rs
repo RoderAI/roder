@@ -1,4 +1,4 @@
-use super::{Bookmark, Layout, Layouts, Row, RowCache, Target, ThreadKey};
+use super::{Bookmark, Layout, Layouts, Row, RowCache, Target, ThreadKey, group_automations};
 use std::{rc::Rc, sync::Arc};
 
 fn key(id: &str) -> ThreadKey {
@@ -43,6 +43,45 @@ fn split_group_follows_pane_order_without_displacing_saved_bookmarks() {
     let replaced = cache.grouped(vec![2, 3], rows.clone());
     assert_eq!(&replaced[3..5], &[Row::Section("Bookmarked"), Row::Open(1)]);
     assert!(Rc::ptr_eq(&rows, &cache.rows(live, &history, &layout)));
+}
+
+#[test]
+fn automations_get_one_section_and_leave_no_empty_headings() {
+    let rows = [
+        Row::Section("Bookmarked"),
+        Row::Open(1),
+        Row::Section("Threads"),
+        Row::Open(2),
+        Row::Section("Recent"),
+        Row::Recent(3),
+        Row::Recent(4),
+    ];
+    let grouped = group_automations(&rows, |row| matches!(row, Row::Open(1) | Row::Recent(3)));
+    assert_eq!(
+        &*grouped,
+        &[
+            Row::Section("Automations"),
+            Row::Open(1),
+            Row::Recent(3),
+            Row::Section("Threads"),
+            Row::Open(2),
+            Row::Section("Recent"),
+            Row::Recent(4),
+        ]
+    );
+    // Open threads normally start the list without a heading.
+    let grouped = group_automations(&[Row::Open(1), Row::Open(2)], |row| row == Row::Open(2));
+    assert_eq!(
+        &*grouped,
+        &[
+            Row::Section("Automations"),
+            Row::Open(2),
+            Row::Section("Threads"),
+            Row::Open(1),
+        ]
+    );
+    let all = group_automations(&rows[4..6], |_| true);
+    assert_eq!(&*all, &[Row::Section("Automations"), Row::Recent(3)]);
 }
 
 #[test]
