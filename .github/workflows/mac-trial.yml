@@ -1,0 +1,62 @@
+name: Mac build trial
+on:
+  push:
+    branches: [ci/fast-mac-builds]
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on:
+      - nscloud-macos-tahoe-arm64-12x28-with-cache
+      - nscloud-cache-tag-roder-mac-trial
+      - nscloud-cache-size-50gb
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu; xcodebuild -version
+          command -v rustup || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1 && rustup target add aarch64-apple-darwin
+      - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+      - name: Build Roder CLI
+        run: cargo build --release -p roder --bin roder --target aarch64-apple-darwin --timings
+      - run: |
+          target/aarch64-apple-darwin/release/roder --version
+          otool -L target/aarch64-apple-darwin/release/roder | head -40
+          du -sh target/ ~/.cargo/registry/ ~/.cargo/git/
+          df -h target/
+  warm:
+    needs: cold
+    runs-on:
+      - nscloud-macos-tahoe-arm64-12x28-with-cache
+      - nscloud-cache-tag-roder-mac-trial
+      - nscloud-cache-size-50gb
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu; xcodebuild -version
+          command -v rustup || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1 && rustup target add aarch64-apple-darwin
+      - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+      - name: Build Roder CLI
+        run: cargo build --release -p roder --bin roder --target aarch64-apple-darwin --timings
+      - run: |
+          target/aarch64-apple-darwin/release/roder --version
+          otool -L target/aarch64-apple-darwin/release/roder | head -40
+          du -sh target/ ~/.cargo/registry/ ~/.cargo/git/
+          df -h target/
