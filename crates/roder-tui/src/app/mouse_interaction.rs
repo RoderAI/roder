@@ -1,4 +1,3 @@
-use super::media::ImageAction;
 use super::*;
 
 pub(in crate::app) fn rect_contains(area: Rect, column: u16, row: u16) -> bool {
@@ -214,39 +213,8 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    /// Transcript mouse handling, for events no button, menu or dialog claimed.
     pub(in crate::app) fn handle_mouse(&mut self, mouse: MouseEvent) {
-        if self.timeline.patches_open() {
-            match mouse.kind {
-                MouseEventKind::ScrollUp => self.timeline.patch_key(KeyCode::Up),
-                MouseEventKind::ScrollDown => self.timeline.patch_key(KeyCode::Down),
-                _ => {}
-            }
-            return;
-        }
-        if self.agent_activity.is_open() {
-            return;
-        }
-        self.update_context_counter_hover(&mouse);
-        self.update_queued_prompt_button_hover(&mouse);
-        if let Some(modal) = self.tool_detail_modal.as_mut() {
-            modal.handle_mouse(mouse);
-            return;
-        }
-        if self.confirm_dialog.is_some() || self.show_provider_popup {
-            return;
-        }
-        if self.handle_image_attachment_mouse(mouse) {
-            return;
-        }
-        if self.handle_queued_prompt_mouse(mouse) {
-            return;
-        }
-        if self.handle_plan_counter_mouse(mouse) {
-            return;
-        }
-        if self.handle_image_preview_mouse(mouse) {
-            return;
-        }
         if self.handle_transcript_link(mouse, browser::open_url_detached) {
             return;
         }
@@ -288,100 +256,6 @@ where
         if let Err(error) = open(&url) {
             self.push_event(format!("{error}"));
         }
-        true
-    }
-
-    fn handle_image_preview_mouse(&mut self, mouse: MouseEvent) -> bool {
-        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
-            || !self.transcript_unobscured()
-        {
-            return false;
-        }
-        let Some(action) = self.timeline.image_action_at(mouse.column, mouse.row) else {
-            return false;
-        };
-        self.mouse_selection = None;
-        match action {
-            ImageAction::Open(path) => {
-                // An absolute path cannot be mistaken for a command-line option.
-                let opened = std::path::absolute(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|path| browser::open_url_detached(&path.to_string_lossy()));
-                if let Err(error) = opened {
-                    self.push_event(format!("Could not open image: {error}"));
-                }
-            }
-            ImageAction::Copy(path) => self.start_image_copy(path),
-        }
-        true
-    }
-
-    pub(in crate::app) fn handle_image_attachment_mouse(&mut self, mouse: MouseEvent) -> bool {
-        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-            return false;
-        }
-        let Some(button) = self
-            .last_image_attachment_remove_buttons
-            .iter()
-            .find(|button| rect_contains(button.area, mouse.column, mouse.row))
-            .copied()
-        else {
-            return false;
-        };
-        if button.index >= self.image_attachments.len() {
-            return false;
-        }
-        let attachment = self.image_attachments.remove(button.index);
-        self.last_image_attachment_remove_buttons.clear();
-        self.push_event(format!("detached image {}", attachment.label()));
-        true
-    }
-
-    pub(in crate::app) fn update_queued_prompt_button_hover(&mut self, mouse: &MouseEvent) {
-        self.hovered_queued_prompt_button = self
-            .last_queued_prompt_buttons
-            .iter()
-            .find(|button| rect_contains(button.area, mouse.column, mouse.row))
-            .map(|button| (button.index, button.action));
-    }
-
-    pub(in crate::app) fn handle_queued_prompt_mouse(&mut self, mouse: MouseEvent) -> bool {
-        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-            return false;
-        }
-        let Some(button) = self
-            .last_queued_prompt_buttons
-            .iter()
-            .find(|button| rect_contains(button.area, mouse.column, mouse.row))
-            .copied()
-        else {
-            return false;
-        };
-        match button.action {
-            QueuedPromptAction::Edit => {
-                self.edit_queued_prompt_by_index(button.index);
-            }
-            QueuedPromptAction::Delete => {
-                self.delete_queued_prompt(button.index);
-            }
-            QueuedPromptAction::Steer => {
-                self.steer_queued_prompt(button.index);
-            }
-        }
-        true
-    }
-
-    pub(in crate::app) fn handle_plan_counter_mouse(&mut self, mouse: MouseEvent) -> bool {
-        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-            return false;
-        }
-        let Some(area) = self.last_plan_counter_area else {
-            return false;
-        };
-        if !rect_contains(area, mouse.column, mouse.row) {
-            return false;
-        }
-        self.toggle_plan_panel();
         true
     }
 

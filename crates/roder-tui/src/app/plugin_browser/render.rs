@@ -5,6 +5,7 @@ pub(in crate::app) fn render_plugin_browser(
     area: Rect,
     state: &mut PluginBrowserState,
     theme: Theme,
+    mouse: &mut MouseLayer,
 ) {
     let dialog_area = ninety_percent_rect(area);
     f.render_widget(Clear, dialog_area);
@@ -34,11 +35,24 @@ pub(in crate::app) fn render_plugin_browser(
             Constraint::Percentage(67),
         ])
         .split(inner);
-    render_plugin_list(f, columns[0], state, theme);
-    render_plugin_details(f, columns[2], state, theme);
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        "plugins",
+        Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+    );
+    render_plugin_list(f, columns[0], state, theme, mouse);
+    render_plugin_details(f, columns[2], state, theme, mouse);
 }
 
-fn render_plugin_list(f: &mut Frame<'_>, area: Rect, state: &mut PluginBrowserState, theme: Theme) {
+fn render_plugin_list(
+    f: &mut Frame<'_>,
+    area: Rect,
+    state: &mut PluginBrowserState,
+    theme: Theme,
+    mouse: &mut MouseLayer,
+) {
     let block = panel_block(" Plugins ", theme);
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -82,9 +96,22 @@ fn render_plugin_list(f: &mut Frame<'_>, area: Rect, state: &mut PluginBrowserSt
         .highlight_style(theme.selected())
         .highlight_symbol("› ");
     f.render_stateful_widget(list, inner, &mut state.list_state);
+    mouse.list(
+        inner,
+        MenuList::Plugins,
+        state.list_state.offset(),
+        state.plugins.len(),
+        |_| 2,
+    );
 }
 
-fn render_plugin_details(f: &mut Frame<'_>, area: Rect, state: &PluginBrowserState, theme: Theme) {
+fn render_plugin_details(
+    f: &mut Frame<'_>,
+    area: Rect,
+    state: &PluginBrowserState,
+    theme: Theme,
+    mouse: &mut MouseLayer,
+) {
     let block = panel_block(" Details ", theme);
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -112,6 +139,16 @@ fn render_plugin_details(f: &mut Frame<'_>, area: Rect, state: &PluginBrowserSta
     );
     f.render_widget(status_line(&state.status, theme), chunks[1]);
     f.render_widget(action_line(state.selected_plugin(), theme), chunks[2]);
+    mouse.keys(
+        f.buffer_mut(),
+        chunks[2],
+        &[
+            (" Install now ", KeyCode::Enter),
+            (" Reinstall selected ", KeyCode::Enter),
+            ("A all variants", KeyCode::Char('a')),
+            ("Esc close", KeyCode::Esc),
+        ],
+    );
 }
 
 fn panel_block(title: &'static str, theme: Theme) -> Block<'static> {

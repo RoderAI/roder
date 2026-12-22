@@ -67,6 +67,7 @@ pub(super) fn render_chrome_panel(
     state: &ChromePanelState,
     remote: &super::super::remote::RemotePanelSnapshot,
     theme: Theme,
+    mouse: &mut MouseLayer,
 ) {
     let dialog_area = chrome_dialog_rect(area);
     f.render_widget(Clear, dialog_area);
@@ -88,13 +89,70 @@ pub(super) fn render_chrome_panel(
     let inner = block.inner(dialog_area);
     f.render_widget(block, dialog_area);
 
-    let text = Text::from(chrome_panel_lines(state, remote, theme));
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        "chrome",
+        Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+    );
+    let title = Rect {
+        height: 1,
+        ..dialog_area
+    };
+    mouse.keys(
+        f.buffer_mut(),
+        title,
+        &[
+            ("p pair", KeyCode::Char('p')),
+            ("o open", KeyCode::Char('o')),
+            ("e enable", KeyCode::Char('e')),
+            ("d disable", KeyCode::Char('d')),
+            ("m mode", KeyCode::Char('m')),
+            ("r reconnect", KeyCode::Char('r')),
+            ("t tabs", KeyCode::Char('t')),
+            ("Esc close", KeyCode::Esc),
+        ],
+    );
+
+    let lines = chrome_panel_lines(state, remote, theme);
+    register_tabs(state, &lines, inner, mouse);
     f.render_widget(
-        Paragraph::new(text)
+        Paragraph::new(Text::from(lines))
             .style(theme.dialog_surface())
             .wrap(Wrap { trim: false }),
         inner,
     );
+}
+
+/// Clicking a tab does what its number key does.
+fn register_tabs(state: &ChromePanelState, lines: &[Line<'_>], area: Rect, mouse: &mut MouseLayer) {
+    let Some(tabs) = &state.tabs else {
+        return;
+    };
+    let Some(heading) = lines
+        .iter()
+        .position(|line| line.to_string() == format!("Tabs ({})", tabs.count))
+    else {
+        return;
+    };
+    let mut y = area.y;
+    for (index, line) in lines.iter().enumerate() {
+        let height = wrapped_rows(line, area.width);
+        if y.saturating_add(height) > area.bottom() {
+            return;
+        }
+        if let Some(tab) = index.checked_sub(heading + 1)
+            && tab < tabs.ids.len()
+            && let Some(digit) = char::from_digit(tab as u32 + 1, 10)
+        {
+            mouse.button(
+                Rect::new(area.x, y, area.width, height),
+                MouseAction::key(KeyCode::Char(digit)),
+            );
+        }
+        y += height;
+    }
 }
 
 fn chrome_panel_lines<'a>(

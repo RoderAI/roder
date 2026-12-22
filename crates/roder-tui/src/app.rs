@@ -46,7 +46,9 @@ mod media;
 mod memories;
 mod mention;
 mod modes;
+mod mouse_actions;
 mod mouse_interaction;
+mod mouse_layer;
 mod palette_ui;
 mod pickers;
 #[cfg(test)]

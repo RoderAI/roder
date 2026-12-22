@@ -13,6 +13,7 @@ use roder_protocol::{
 mod approvals_and_dialogs;
 mod completions_and_slash;
 mod context_and_usage;
+mod mouse;
 mod picker_and_models;
 mod project_paths;
 mod prompt_and_resume;
@@ -72,6 +73,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         selectable_lines: Vec::new(),
         transcript_links: transcript_hyperlinks::LinkHits::default(),
         command_key: transcript_hyperlinks::CommandKey::default(),
+        mouse: Default::default(),
         mouse_selection: None,
         copied_helper: None,
         reasoning_effort: "medium".to_string(),
@@ -86,7 +88,6 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         exec_session_tools: HashMap::new(),
         stdin_tool_sessions: HashMap::new(),
         hidden_stdin_tools: HashSet::new(),
-        last_plan_counter_area: None,
         events: Vec::new(),
         animation_frame: 0,
         welcome: welcome::Welcome::default(),
@@ -137,9 +138,6 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         swarm_mode: false,
         ultra_mode: false,
         image_attachments: Vec::new(),
-        last_image_attachment_remove_buttons: Vec::new(),
-        last_queued_prompt_buttons: Vec::new(),
-        hovered_queued_prompt_button: None,
         desktop_queue: Default::default(),
         queued_prompts: PromptQueue::default(),
         drafts: Default::default(),

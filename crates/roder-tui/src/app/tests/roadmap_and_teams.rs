@@ -261,7 +261,10 @@ fn composer_info_and_working_footer_use_two_rows_without_duplicate_hints() {
         .iter()
         .map(|cell| cell.symbol.as_str())
         .collect::<String>();
-    assert_eq!(idle_footer.trim(), "ready");
+    assert_eq!(
+        idle_footer.split_whitespace().collect::<Vec<_>>(),
+        ["ready", "\u{2699}", "Menu"]
+    );
 }
 
 #[test]

@@ -6,6 +6,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Padding, Paragraph, Wrap},
 };
 
+use super::mouse_layer::{Dismiss, MouseAction, MouseLayer};
 use super::scroll_accel::{ScrollAccelState, ScrollDirection, ScrollSettings};
 use super::tool_timeline::{ToolDetail, command_display_lines};
 use super::{Theme, centered_rect};
@@ -151,6 +152,7 @@ pub(super) fn render_tool_detail_modal(
     area: Rect,
     modal: &ToolDetailModal,
     theme: Theme,
+    mouse: &mut MouseLayer,
 ) {
     let modal_area = tool_modal_area(area);
     f.render_widget(Clear, modal_area);
@@ -188,6 +190,24 @@ pub(super) fn render_tool_detail_modal(
 
     f.render_widget(body_text(modal, theme), chunks[0]);
     f.render_widget(controls_line(modal, theme), chunks[1]);
+    mouse.modal(
+        f,
+        modal_area,
+        theme,
+        "tool detail",
+        Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+    );
+    mouse.keys(
+        f.buffer_mut(),
+        chunks[1],
+        &[
+            ("Esc close", KeyCode::Esc),
+            ("o details", KeyCode::Char('o')),
+            ("o output", KeyCode::Char('o')),
+            ("w unwrap", KeyCode::Char('w')),
+            ("w wrap", KeyCode::Char('w')),
+        ],
+    );
 }
 
 fn tool_modal_area(area: Rect) -> Rect {
@@ -380,7 +400,9 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(44, 23)).unwrap();
         let mut draw = |modal: &ToolDetailModal| {
             terminal
-                .draw(|f| render_tool_detail_modal(f, f.area(), modal, theme))
+                .draw(|f| {
+                    render_tool_detail_modal(f, f.area(), modal, theme, &mut MouseLayer::default())
+                })
                 .unwrap();
             terminal
                 .backend()

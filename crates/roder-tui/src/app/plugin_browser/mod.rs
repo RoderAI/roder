@@ -18,6 +18,7 @@ use roder_protocol::{
     PluginInstallResult,
 };
 
+use super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use super::{AppClient, Theme, TuiApp, decode_response, truncate};
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -62,6 +63,10 @@ impl PluginBrowserState {
             ("Install all variants", KeyCode::Char('a')),
         ])
     }
+    pub(super) fn position(&self) -> (usize, usize) {
+        (self.list_state.selected().unwrap_or(0), self.plugins.len())
+    }
+
     pub(super) fn select_native(&mut self, index: usize) {
         self.list_state.select(Some(index));
         self.pending_install_all_key = None;
@@ -355,11 +360,16 @@ where
         decode_response(res)
     }
 
-    pub(super) fn render_plugin_browser(&mut self, f: &mut Frame<'_>, area: Rect) {
+    pub(super) fn render_plugin_browser(
+        &mut self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let Some(browser) = self.plugin_browser.as_mut() else {
             return;
         };
-        render_plugin_browser(f, area, browser, self.theme);
+        render_plugin_browser(f, area, browser, self.theme, mouse);
     }
 }
 

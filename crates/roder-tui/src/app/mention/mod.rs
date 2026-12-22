@@ -149,6 +149,12 @@ where
         }
     }
 
+    pub(super) fn select_mention(&mut self, index: usize) {
+        if let Some(popup) = self.mention.popup.as_mut() {
+            popup.selection = index;
+        }
+    }
+
     fn move_mention_selection(&mut self, delta: isize) {
         let Some(popup) = self.mention.popup.as_mut() else {
             return;

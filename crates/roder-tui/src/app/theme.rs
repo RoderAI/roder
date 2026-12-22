@@ -413,6 +413,22 @@ impl Theme {
             .add_modifier(Modifier::BOLD)
     }
 
+    pub(in crate::app) fn button(self) -> Style {
+        Style::default().fg(self.text).bg(self.dialog_key_bg)
+    }
+
+    /// Swaps the page's own text and background, which contrast in every theme.
+    pub(in crate::app) fn button_hovered(self) -> Style {
+        self.strong()
+            .bg(self.body_background.unwrap_or(Color::Reset))
+            .add_modifier(Modifier::REVERSED)
+    }
+
+    /// Tints a row under the pointer without looking selected.
+    pub(in crate::app) fn row_hovered(self) -> Style {
+        Style::default().bg(self.dialog_key_bg)
+    }
+
     pub(in crate::app) fn selected(self) -> Style {
         Style::default().fg(self.selection_fg).bg(self.selection_bg)
     }

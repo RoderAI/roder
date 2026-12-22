@@ -43,9 +43,8 @@ use roder_api::trace::{
 };
 use serde_json::Value;
 
-use super::media::{
-    ImageAction, ImageOrigin, ImagePreviews, is_media_output_tool, tool_image_paths,
-};
+use super::media::{ImageOrigin, ImagePreviews, is_media_output_tool, tool_image_paths};
+use super::mouse_layer::MouseLayer;
 use super::plan_review::PlanReviewRow;
 use super::scroll_accel::{ScrollAccelState, ScrollDirection, ScrollSettings};
 use super::stream_animation::StreamAnimator;

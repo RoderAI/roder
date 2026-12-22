@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crossterm::event::KeyCode;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -10,6 +11,7 @@ use ratatui::{
 use roder_roadmap::DiagnosticSeverity;
 
 use super::Theme;
+use super::mouse_layer::{MouseAction, MouseLayer};
 use crate::roadmap::{RoadmapModeState, RoadmapPaneFocus};
 
 mod chrome;
@@ -36,6 +38,7 @@ pub(super) fn render_roadmap_workspace(
     theme: Theme,
     meta: RoadmapWorkspaceMeta,
     activity: Text<'static>,
+    mouse: &mut MouseLayer,
 ) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -86,6 +89,31 @@ pub(super) fn render_roadmap_workspace(
             state.focused_pane == RoadmapPaneFocus::Activity,
         ),
         right[2],
+    );
+
+    for (pane, area) in [
+        (RoadmapPaneFocus::Plans, body[0]),
+        (RoadmapPaneFocus::Tasks, middle[0]),
+        (RoadmapPaneFocus::TaskDetail, middle[1]),
+        (RoadmapPaneFocus::Agents, right[0]),
+        (RoadmapPaneFocus::Validation, right[1]),
+        (RoadmapPaneFocus::Activity, right[2]),
+    ] {
+        mouse.area(area, MouseAction::RoadmapPane(pane));
+    }
+    mouse.keys(
+        f.buffer_mut(),
+        chunks[2],
+        &[
+            (" tab  panes", KeyCode::Tab),
+            (" s  spawn", KeyCode::Char('s')),
+            (" S  fan-out", KeyCode::Char('S')),
+            (" e  exec", KeyCode::Char('e')),
+            (" v  validate", KeyCode::Char('v')),
+            (" enter  open", KeyCode::Enter),
+            (" t  worker", KeyCode::Char('t')),
+            (" esc  leave", KeyCode::Esc),
+        ],
     );
 }
 

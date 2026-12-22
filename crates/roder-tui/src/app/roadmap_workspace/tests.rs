@@ -21,7 +21,15 @@ fn roadmap_side_panels_paint_the_themed_surface() {
     let mut terminal = Terminal::new(TestBackend::new(90, 24)).unwrap();
     terminal
         .draw(|frame| {
-            render_roadmap_workspace(frame, frame.area(), &state, theme, meta(), Text::default());
+            render_roadmap_workspace(
+                frame,
+                frame.area(),
+                &state,
+                theme,
+                meta(),
+                Text::default(),
+                &mut MouseLayer::default(),
+            );
         })
         .unwrap();
 

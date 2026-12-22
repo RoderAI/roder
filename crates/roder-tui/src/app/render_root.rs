@@ -1,3 +1,4 @@
+use super::mouse_layer::{MenuList, MouseAction, MouseLayer};
 use super::*;
 
 pub(in crate::app) fn truncate(value: &str, max_chars: usize) -> String {
@@ -48,6 +49,16 @@ pub(in crate::app) fn centered_rect(area: Rect, width: u16, height: u16) -> Rect
     )
 }
 
+/// Completion menus have a heading above their rows.
+fn completion_rows(mouse: &mut MouseLayer, area: Rect, list: MenuList, len: usize) {
+    let rows = Rect {
+        y: area.y.saturating_add(1),
+        height: area.height.saturating_sub(1),
+        ..area
+    };
+    mouse.list(rows, list, 0, len, |_| 1);
+}
+
 pub(in crate::app) fn short_id(id: &str) -> &str {
     id.get(..8).unwrap_or(id)
 }
@@ -57,6 +68,15 @@ where
     C: AppClient,
 {
     pub(in crate::app) fn render(&mut self, f: &mut Frame<'_>) {
+        // Moved out so renderers can borrow the app and register mouse targets together.
+        let mut mouse = std::mem::take(&mut self.mouse);
+        mouse.begin_frame();
+        self.render_frame(f, &mut mouse);
+        mouse.end_frame(f.buffer_mut(), self.theme);
+        self.mouse = mouse;
+    }
+
+    fn render_frame(&mut self, f: &mut Frame<'_>, mouse: &mut MouseLayer) {
         self.transcript_links.clear();
         let area = f.area();
         self.last_frame_size = area.as_size();
@@ -89,8 +109,9 @@ where
                         .to_string(),
                 },
                 activity,
+                mouse,
             );
-            self.render_overlays(f, area);
+            self.render_overlays(f, area, mouse);
             return;
         }
         let active_agent_mode = self.active_agent_mode_label();
@@ -226,7 +247,8 @@ where
         if !self.transcript_unobscured() {
             self.transcript_links.clear();
         }
-        self.timeline.render_image_previews(f, transcript_area);
+        self.timeline
+            .render_image_previews(f, transcript_area, mouse);
         if self.show_welcome() {
             self.welcome.render(
                 f,
@@ -243,17 +265,12 @@ where
             transcript_index + 1
         };
         if attachment_height > 0 {
-            self.render_image_attachment_bar(f, chunks[composer_index]);
+            self.render_image_attachment_bar(f, chunks[composer_index], mouse);
             composer_index += 1;
-        } else {
-            self.last_image_attachment_remove_buttons.clear();
         }
         if queue_height > 0 {
-            self.render_queued_prompt_bar(f, chunks[composer_index]);
+            self.render_queued_prompt_bar(f, chunks[composer_index], mouse);
             composer_index += 1;
-        } else {
-            self.last_queued_prompt_buttons.clear();
-            self.hovered_queued_prompt_button = None;
         }
         if plan_height > 0 {
             f.render_widget(
@@ -267,12 +284,26 @@ where
                 self.workflows.trigger_line(self.theme),
                 chunks[composer_index],
             );
+            mouse.keys(
+                f.buffer_mut(),
+                chunks[composer_index],
+                &[
+                    ("Enter plans a workflow", KeyCode::Enter),
+                    ("Esc ignores once", KeyCode::Esc),
+                ],
+            );
             composer_index += 1;
         }
         if inline_height > 0 {
             f.render_widget(
                 self.inline_completion_menu(inline_matches.as_deref()),
                 chunks[composer_index],
+            );
+            completion_rows(
+                mouse,
+                chunks[composer_index],
+                MenuList::Inline,
+                inline_matches.as_ref().map_or(0, Vec::len),
             );
             composer_index += 1;
         }
@@ -304,7 +335,8 @@ where
             &composer_hints,
         );
         self.render_voice_transcribing_helper(f, chunks[composer_index]);
-        self.render_plan_counter(f, chunks[composer_index]);
+        self.render_plan_counter(f, chunks[composer_index], mouse);
+        self.register_composer_hints(f, chunks[composer_index], &model_label, mouse);
         composer_index += 1;
         if below_height > 0 {
             f.render_widget(below_widget, chunks[composer_index]);
@@ -324,6 +356,12 @@ where
                 self.slash_command_menu(slash_matches.as_deref()),
                 chunks[composer_index],
             );
+            completion_rows(
+                mouse,
+                chunks[composer_index],
+                MenuList::Slash,
+                slash_matches.as_ref().map_or(0, Vec::len),
+            );
             composer_index += 1;
         }
         if mention_height > 0 {
@@ -332,58 +370,69 @@ where
                     mention::mention_menu(*kind, matches, *selection, self.theme),
                     chunks[composer_index],
                 );
+                completion_rows(
+                    mouse,
+                    chunks[composer_index],
+                    MenuList::Mention,
+                    matches.len(),
+                );
             }
             composer_index += 1;
         }
-        f.render_widget(self.footer(), chunks[composer_index]);
+        self.render_footer(f, chunks[composer_index], mouse);
 
-        self.render_overlays(f, area);
+        self.render_overlays(f, area, mouse);
     }
 
-    pub(in crate::app) fn render_overlays(&mut self, f: &mut Frame<'_>, area: Rect) {
-        self.render_source_copy(f, area);
-        self.timeline.render_patches(f, area, self.theme);
+    pub(in crate::app) fn render_overlays(
+        &mut self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
+        self.render_source_copy(f, area, mouse);
+        self.timeline.render_patches(f, area, self.theme, mouse);
         if self.agent_activity.is_open() {
             self.agent_activity
-                .render(f, area, self.theme, self.animation_frame);
+                .render(f, area, self.theme, self.animation_frame, mouse);
         }
         if self.show_palette {
-            self.render_palette_popup(f, area);
+            self.render_palette_popup(f, area, mouse);
         }
         if self.show_provider_popup {
-            self.render_provider_popup(f, area);
+            self.render_provider_popup(f, area, mouse);
         }
-        self.workflows.render_overlay(f, area, self.theme);
+        self.workflows.render_overlay(f, area, self.theme, mouse);
         if let Some(menu) = &self.claude_menu {
-            menu.render(f, area, self.theme);
+            menu.render(f, area, self.theme, mouse);
         }
         if self.plugin_browser.is_some() {
-            self.render_plugin_browser(f, area);
+            self.render_plugin_browser(f, area, mouse);
         }
         if self.chrome_panel.is_some() {
-            self.render_chrome_panel(f, area);
+            self.render_chrome_panel(f, area, mouse);
         }
         if self.review_panel.is_some() {
-            self.render_review_panel(f, area);
+            self.render_review_panel(f, area, mouse);
         }
         if let Some(dialog) = self.confirm_dialog.as_ref() {
-            self.render_confirm_dialog(f, area, dialog);
+            dialog::render_confirm_dialog(f, area, dialog, self.theme, mouse);
         }
         if let Some(dialog) = self.user_input_dialog.as_ref() {
-            dialog::render_user_input_dialog(f, area, dialog, self.theme);
+            dialog::render_user_input_dialog(f, area, dialog, self.theme, mouse);
         }
         if self.show_shortcuts_dialog {
-            shortcuts::render_shortcuts_dialog(f, area, self.theme);
+            shortcuts::render_shortcuts_dialog(f, area, self.theme, mouse);
         }
         if let Some(modal) = &self.tool_detail_modal {
-            render_tool_detail_modal(f, area, modal, self.theme);
+            render_tool_detail_modal(f, area, modal, self.theme, mouse);
         }
         if self.context_counter_hovered {
             if let Some(counter) = self.context_window_counter() {
                 render_context_window_popup(f, area, counter, self.context_breakdown, self.theme);
             }
         }
-        self.render_goal_editor(f, area);
+        self.render_goal_editor(f, area, mouse);
     }
 
     pub(in crate::app) fn render_copied_helper(
@@ -421,13 +470,17 @@ where
         );
     }
 
-    pub(in crate::app) fn render_plan_counter(&mut self, f: &mut Frame<'_>, composer_area: Rect) {
+    pub(in crate::app) fn render_plan_counter(
+        &self,
+        f: &mut Frame<'_>,
+        composer_area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let Some(area) = plan_counter_area(composer_area, &self.plan_panel) else {
-            self.last_plan_counter_area = None;
             return;
         };
-        self.last_plan_counter_area = Some(area);
         f.render_widget(render_plan_counter(&self.plan_panel, self.theme), area);
+        mouse.button(area, MouseAction::TogglePlan);
     }
 
     pub(in crate::app) fn header(&self, width: u16) -> Paragraph<'static> {

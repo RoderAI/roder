@@ -1,3 +1,4 @@
+use super::mouse_layer::{MouseAction, MouseLayer};
 use super::*;
 
 pub(in crate::app) fn image_attachment_height(count: usize) -> u16 {
@@ -113,17 +114,11 @@ pub(in crate::app) fn queued_prompt_action_label(action: QueuedPromptAction) -> 
 pub(in crate::app) fn queued_prompt_action_style(
     action: QueuedPromptAction,
     theme: Theme,
-    hovered: bool,
 ) -> Style {
-    let base = match action {
+    match action {
         QueuedPromptAction::Edit => theme.subtle(),
         QueuedPromptAction::Steer => theme.accent_soft(),
         QueuedPromptAction::Delete => theme.error(),
-    };
-    if hovered {
-        base.bg(theme.dialog_key_bg)
-    } else {
-        base
     }
 }
 
@@ -207,13 +202,17 @@ where
             )
             .wrap(Wrap { trim: false })
     }
-    pub(in crate::app) fn render_image_attachment_bar(&mut self, f: &mut Frame<'_>, area: Rect) {
+    pub(in crate::app) fn render_image_attachment_bar(
+        &self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         f.render_widget(self.image_attachment_bar(), area);
-        self.last_image_attachment_remove_buttons =
-            image_attachment_remove_buttons(area, self.image_attachments.len());
-        for button in &self.last_image_attachment_remove_buttons {
+        for button in image_attachment_remove_buttons(area, self.image_attachments.len()) {
             f.render_widget(Clear, button.area);
             f.render_widget(Paragraph::new("[x]").style(self.theme.error()), button.area);
+            mouse.button(button.area, MouseAction::DetachImage(button.index));
         }
     }
 
@@ -254,24 +253,27 @@ where
             .wrap(Wrap { trim: false })
     }
 
-    pub(in crate::app) fn render_queued_prompt_bar(&mut self, f: &mut Frame<'_>, area: Rect) {
+    pub(in crate::app) fn render_queued_prompt_bar(
+        &self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         f.render_widget(self.queued_prompt_bar(), area);
         let indices = self
             .visible_queued_prompts()
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        self.last_queued_prompt_buttons = queued_prompt_buttons(area, indices.len());
-        for button in &mut self.last_queued_prompt_buttons {
-            button.index = indices[button.index];
-        }
-        for button in &self.last_queued_prompt_buttons {
-            let hovered = self.hovered_queued_prompt_button == Some((button.index, button.action));
+        for button in queued_prompt_buttons(area, indices.len()) {
             f.render_widget(Clear, button.area);
             f.render_widget(
-                Paragraph::new(queued_prompt_action_label(button.action)).style(
-                    queued_prompt_action_style(button.action, self.theme, hovered),
-                ),
+                Paragraph::new(queued_prompt_action_label(button.action))
+                    .style(queued_prompt_action_style(button.action, self.theme)),
                 button.area,
+            );
+            mouse.button(
+                button.area,
+                MouseAction::QueuedPrompt(indices[button.index], button.action),
             );
         }
     }

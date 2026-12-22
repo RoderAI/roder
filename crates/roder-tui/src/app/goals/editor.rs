@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::mouse_layer::{Dismiss, MouseAction, MouseLayer};
 use crate::app::{
     Event, KeyCode, KeyModifiers, TextArea, centered_rect, composer_text, should_handle_key_event,
 };
@@ -104,7 +105,12 @@ impl<C: AppClient> TuiApp<C> {
         Ok(())
     }
 
-    pub(in crate::app) fn render_goal_editor(&self, f: &mut Frame<'_>, area: Rect) {
+    pub(in crate::app) fn render_goal_editor(
+        &self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let Some(editor) = &self.goal_editor else {
             return;
         };
@@ -130,6 +136,27 @@ impl<C: AppClient> TuiApp<C> {
         f.render_widget(block, area);
         if !inner.is_empty() {
             f.render_widget(&editor.input, inner);
+        }
+        mouse.modal(
+            f,
+            area,
+            self.theme,
+            "goal",
+            Dismiss::Button(MouseAction::key(KeyCode::Esc)),
+        );
+        if editor.error.is_none() && area.height > 0 {
+            let hints = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+            mouse.keys(
+                f.buffer_mut(),
+                hints,
+                &[("Enter save", KeyCode::Enter), ("Esc cancel", KeyCode::Esc)],
+            );
+            mouse.label(
+                f.buffer_mut(),
+                hints,
+                "Ctrl+J newline",
+                MouseAction::ctrl('j'),
+            );
         }
     }
 }

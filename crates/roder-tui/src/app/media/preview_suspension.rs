@@ -51,6 +51,7 @@ fn sixel_clear_sequence(areas: &[Rect]) -> String {
 mod tests {
     use super::*;
     use crate::app::media::image::{self, TerminalImages};
+    use crate::app::mouse_layer::MouseLayer;
     use ratatui::{Terminal, backend::TestBackend, widgets::Paragraph};
     use ratatui_image::{FontSize, picker::ProtocolType};
 
@@ -82,18 +83,18 @@ mod tests {
             previews.attach(0, [path.clone()]);
             previews.entries.get_mut(&0).unwrap()[0]
                 .set_image(image::load(&path, 20, terminal_images).unwrap());
-            let last_row = |item| (item == 0).then_some(9);
+            let last_row = |item| (item == 0).then_some(10);
             let area = Rect::new(0, 0, 20, 5);
             let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
             terminal
-                .draw(|frame| previews.render(frame, area, 3, last_row))
+                .draw(|frame| previews.render(frame, area, 3, &mut MouseLayer::default(), last_row))
                 .unwrap();
             assert!(previews.set_visible(false));
             assert!(!previews.set_visible(false));
             assert!(previews.last_sixel_areas.borrow().is_empty());
             terminal
                 .draw(|frame| {
-                    previews.render(frame, area, 3, last_row);
+                    previews.render(frame, area, 3, &mut MouseLayer::default(), last_row);
                     frame.render_widget(Paragraph::new("permission dialog"), area);
                 })
                 .unwrap();

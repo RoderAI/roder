@@ -8,6 +8,7 @@ use ratatui::{
 };
 use tui_textarea::{CursorMove, TextArea};
 
+use super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer, wrapped_rows};
 use super::{
     ConfirmChoice, ConfirmDialogState, Theme, UserInputDialogState, UserInputKeyAction,
     UserInputQuestion, centered_rect,
@@ -26,6 +27,7 @@ pub(super) fn render_confirm_dialog(
     area: Rect,
     state: &ConfirmDialogState,
     theme: Theme,
+    mouse: &mut MouseLayer,
 ) {
     let dialog_area = centered_rect(area, dialog_width(area), 9.min(area.height));
     let shadow_area = shadow_rect(dialog_area, area);
@@ -69,6 +71,27 @@ pub(super) fn render_confirm_dialog(
         chunks[3],
     );
     f.render_widget(controls_line(theme), chunks[4]);
+
+    let answer = |yes| MouseAction::Confirm {
+        dialog: state.dialog.clone(),
+        yes,
+    };
+    // A tool waiting for approval must never be answered by a stray click.
+    let dismiss = if matches!(state.dialog, ConfirmDialog::ToolApproval { .. }) {
+        Dismiss::Never
+    } else {
+        Dismiss::Outside(answer(false))
+    };
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        format!("confirm {:?}", state.dialog),
+        dismiss,
+    );
+    let [yes, no] = action_labels(&copy.confirm_label);
+    mouse.label(f.buffer_mut(), chunks[3], &yes, answer(true));
+    mouse.label(f.buffer_mut(), chunks[3], &no, answer(false));
 }
 
 fn context_line(context: &str, theme: Theme) -> Paragraph<'static> {
@@ -96,13 +119,17 @@ fn detail_text(detail: &str, theme: Theme) -> Paragraph<'static> {
     .wrap(Wrap { trim: true })
 }
 
+/// Labels double as the click targets, so both come from here.
+fn action_labels(confirm_label: &str) -> [String; 2] {
+    [format!("  {confirm_label}  "), "  Cancel  ".to_string()]
+}
+
 fn action_line(confirm_label: &str, selected: ConfirmChoice, theme: Theme) -> Paragraph<'static> {
+    let [yes, no] = action_labels(confirm_label);
     Paragraph::new(Line::from(vec![
-        choice_chip("Yes", selected == ConfirmChoice::Yes, theme),
-        Span::styled(format!(" {confirm_label}  "), theme.accent()),
-        Span::styled("    ", theme.dialog_surface()),
-        choice_chip("No", selected == ConfirmChoice::No, theme),
-        Span::styled(" Cancel", theme.muted()),
+        choice_button(yes, selected == ConfirmChoice::Yes, theme),
+        Span::styled("  ", theme.dialog_surface()),
+        choice_button(no, selected == ConfirmChoice::No, theme),
     ]))
     .style(theme.dialog_surface())
 }
@@ -122,15 +149,13 @@ fn controls_line(theme: Theme) -> Paragraph<'static> {
     .style(theme.dialog_surface())
 }
 
-fn choice_chip(label: &'static str, selected: bool, theme: Theme) -> Span<'static> {
+fn choice_button(label: String, selected: bool, theme: Theme) -> Span<'static> {
     let style = if selected {
-        theme.dialog_key()
+        theme.selected()
     } else {
-        theme.muted()
+        theme.button()
     };
-    let marker = if selected { ">" } else { " " };
-
-    Span::styled(format!("{marker} {label} "), style)
+    Span::styled(label, style)
 }
 
 fn key_hint(label: &'static str, theme: Theme) -> Span<'static> {
@@ -265,6 +290,7 @@ pub(super) fn render_user_input_dialog(
     area: Rect,
     state: &UserInputDialogState,
     theme: Theme,
+    mouse: &mut MouseLayer,
 ) {
     let question = state.current_question();
     // Each option occupies two lines (label + wrapped description); leave room
@@ -334,8 +360,18 @@ pub(super) fn render_user_input_dialog(
         f.render_widget(&editor, chunks[2]);
     }
 
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        format!("input {} {}", state.request_id, state.current),
+        Dismiss::Never,
+    );
+
     let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut heights = Vec::with_capacity(question.options.len());
     for (index, option) in question.options.iter().enumerate() {
+        let first_line = lines.len();
         let selected = index == state.selected;
         let marker = if selected { "›" } else { " " };
         let label_style = if selected {
@@ -353,8 +389,17 @@ pub(super) fn render_user_input_dialog(
                 theme.dialog_surface(),
             )));
         }
+        heights.push(
+            lines[first_line..]
+                .iter()
+                .map(|line| wrapped_rows(line, chunks[2].width))
+                .sum::<u16>(),
+        );
     }
     if state.editor.is_none() {
+        mouse.list(chunks[2], MenuList::UserInput, 0, heights.len(), |index| {
+            heights[index]
+        });
         f.render_widget(
             Paragraph::new(Text::from(lines))
                 .wrap(Wrap { trim: true })
@@ -375,6 +420,19 @@ pub(super) fn render_user_input_dialog(
             .style(theme.dialog_surface()),
         chunks[3],
     );
+    for (hint, code) in [
+        ("Enter select", KeyCode::Enter),
+        ("Enter send", KeyCode::Enter),
+        ("F2 send", KeyCode::F(2)),
+        ("Esc skip", KeyCode::Esc),
+    ] {
+        mouse.label(
+            f.buffer_mut(),
+            chunks[3],
+            hint,
+            MouseAction::UserInput(code),
+        );
+    }
 }
 
 fn dialog_width(area: Rect) -> u16 {
@@ -437,21 +495,12 @@ mod tests {
     }
 
     #[test]
-    fn selected_choice_chip_uses_the_dialog_key_style() {
-        let theme = Theme::for_dark_background(true);
-        let chip = choice_chip("Yes", true, theme);
-
-        assert_eq!(chip.content.as_ref(), "> Yes ");
-        assert_eq!(chip.style, theme.dialog_key());
-    }
-
-    #[test]
-    fn unselected_choice_chip_is_muted() {
-        let theme = Theme::for_dark_background(true);
-        let chip = choice_chip("No", false, theme);
-
-        assert_eq!(chip.content.as_ref(), "  No ");
-        assert_eq!(chip.style, theme.muted());
+    fn choice_buttons_are_filled_and_mark_the_selection() {
+        let theme = Theme::for_terminal();
+        let button = |selected| choice_button("  Exit  ".into(), selected, theme).style;
+        assert_eq!(button(true), theme.selected());
+        assert_eq!(button(false), theme.button());
+        assert_ne!(button(true), button(false));
     }
 
     #[test]

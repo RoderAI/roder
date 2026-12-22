@@ -26,7 +26,15 @@ fn record(state: &mut AgentActivityState, event: &RoderEvent) {
 fn screen(state: &mut AgentActivityState, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
-        .draw(|f| state.render(f, f.area(), Theme::for_terminal(), 0))
+        .draw(|f| {
+            state.render(
+                f,
+                f.area(),
+                Theme::for_terminal(),
+                0,
+                &mut MouseLayer::default(),
+            )
+        })
         .unwrap();
     let buffer = terminal.backend().buffer();
     (0..height)
@@ -149,7 +157,7 @@ fn overview_selection_is_full_width_in_light_and_dark_themes() {
         state.open();
         let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
         terminal
-            .draw(|f| state.render(f, f.area(), theme, 0))
+            .draw(|f| state.render(f, f.area(), theme, 0, &mut MouseLayer::default()))
             .unwrap();
         let buffer = terminal.backend().buffer();
         assert_eq!(buffer[(79, 2)].bg, theme.selection_bg);

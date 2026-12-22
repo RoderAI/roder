@@ -26,6 +26,7 @@ use roder_api::review::{ReviewFinding, ReviewOutput, ReviewPriority};
 use roder_app_client::AppClient;
 use roder_protocol::{JsonRpcRequest, ReviewPublishParams, ReviewPublishResult};
 
+use super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use super::{Theme, TuiApp, decode_response, truncate};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -95,6 +96,13 @@ impl ReviewPanelState {
             ("Publish kept findings", KeyCode::Char('p')),
         ])
     }
+    pub(super) fn position(&self) -> (usize, usize) {
+        (
+            self.list_state.selected().unwrap_or(0),
+            self.output.findings.len(),
+        )
+    }
+
     pub(super) fn select_native(&mut self, index: usize) {
         self.list_state.select(Some(index));
     }
@@ -297,12 +305,17 @@ where
         }
     }
 
-    pub(super) fn render_review_panel(&mut self, f: &mut Frame<'_>, area: Rect) {
+    pub(super) fn render_review_panel(
+        &mut self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let theme = self.theme;
         let Some(panel) = self.review_panel.as_mut() else {
             return;
         };
-        render_review_panel(f, area, panel, theme);
+        render_review_panel(f, area, panel, theme, mouse);
     }
 }
 
@@ -382,6 +395,7 @@ pub(super) fn render_review_panel(
     area: Rect,
     state: &mut ReviewPanelState,
     theme: Theme,
+    mouse: &mut MouseLayer,
 ) {
     let dialog_area = centered_rect(area);
     f.render_widget(Clear, dialog_area);
@@ -403,18 +417,48 @@ pub(super) fn render_review_panel(
     let inner = block.inner(dialog_area);
     f.render_widget(block, dialog_area);
 
+    mouse.modal(
+        f,
+        dialog_area,
+        theme,
+        "review",
+        Dismiss::Outside(MouseAction::key(KeyCode::Esc)),
+    );
+    let title = Rect {
+        height: 1,
+        ..dialog_area
+    };
+    mouse.keys(
+        f.buffer_mut(),
+        title,
+        &[
+            ("Space keep/drop", KeyCode::Char(' ')),
+            ("a all", KeyCode::Char('a')),
+            ("d none", KeyCode::Char('d')),
+            ("Enter detail", KeyCode::Enter),
+            ("p publish", KeyCode::Char('p')),
+            ("Esc close", KeyCode::Esc),
+        ],
+    );
+
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(3), Constraint::Length(1)])
         .split(inner);
     match state.view {
-        ReviewPanelView::List => render_finding_list(f, chunks[0], state, theme),
+        ReviewPanelView::List => render_finding_list(f, chunks[0], state, theme, mouse),
         ReviewPanelView::Detail => render_finding_detail(f, chunks[0], state, theme),
     }
     f.render_widget(status_line(state, theme), chunks[1]);
 }
 
-fn render_finding_list(f: &mut Frame<'_>, area: Rect, state: &mut ReviewPanelState, theme: Theme) {
+fn render_finding_list(
+    f: &mut Frame<'_>,
+    area: Rect,
+    state: &mut ReviewPanelState,
+    theme: Theme,
+    mouse: &mut MouseLayer,
+) {
     if state.output.findings.is_empty() {
         f.render_widget(
             Paragraph::new(Line::from(Span::styled(
@@ -460,6 +504,13 @@ fn render_finding_list(f: &mut Frame<'_>, area: Rect, state: &mut ReviewPanelSta
         .highlight_style(theme.selected())
         .highlight_symbol("› ");
     f.render_stateful_widget(list, area, &mut state.list_state);
+    let (first, len) = (state.list_state.offset(), state.kept.len());
+    mouse.list(area, MenuList::Review, first, len, |_| 2);
+    for (index, y) in (first..len).zip((area.y..area.bottom().saturating_sub(1)).step_by(2)) {
+        // The checkbox follows the two-column selection marker.
+        let checkbox = Rect::new(area.x + 2, y, 3, 1).intersection(area);
+        mouse.button(checkbox, MouseAction::ToggleFinding(index));
+    }
 }
 
 fn render_finding_detail(f: &mut Frame<'_>, area: Rect, state: &ReviewPanelState, theme: Theme) {
