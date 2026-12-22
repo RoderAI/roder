@@ -169,7 +169,7 @@ roder-ext-runner-e2b = { path = "crates/roder-ext-runner-e2b", version = "0.3.0"
 roder-ext-runner-hosted-common = { path = "crates/roder-ext-runner-hosted-common", version = "0.3.2" }
 roder-ext-runner-modal = { path = "crates/roder-ext-runner-modal", version = "0.3.0" }
 roder-ext-runner-runloop = { path = "crates/roder-ext-runner-runloop", version = "0.3.0" }
-roder-ext-runner-sprites = { path = "crates/roder-ext-runner-sprites", version = "0.4.4" }
+roder-ext-runner-sprites = { path = "crates/roder-ext-runner-sprites", version = "0.4.5" }
 roder-ext-runner-unix-local = { path = "crates/roder-ext-runner-unix-local", version = "0.3.0" }
 roder-ext-runner-vercel = { path = "crates/roder-ext-runner-vercel", version = "0.3.0" }
 roder-ext-subagents = { path = "crates/roder-ext-subagents", version = "0.3.4" }
@@ -193,7 +193,7 @@ roder-search = { path = "crates/roder-search", version = "0.1.2" }
 roder-skills = { path = "crates/roder-skills", version = "0.3.5" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
-roder-tools = { path = "crates/roder-tools", version = "0.4.1" }
+roder-tools = { path = "crates/roder-tools", version = "0.4.2" }
 roder-tui = { path = "crates/roder-tui", version = "0.5.23" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 

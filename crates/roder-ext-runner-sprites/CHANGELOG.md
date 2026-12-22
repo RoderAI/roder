@@ -1,3 +1,9 @@
+## 0.4.5 (2026-12-22)
+
+### Fixes
+
+- Keep accented characters and emoji intact in command output that arrives in several pieces.
+
 ## 0.4.4 (2026-12-10)
 
 ### Fixes
