@@ -37,7 +37,7 @@ if [[ -z ${RODER_IN_BUILD_IMAGE:-} ]]; then
 fi
 
 packages=(ca-certificates curl git python3 binutils clang cmake lld pkg-config)
-strip=strip
+strip="strip"
 if [[ $target == aarch64-* && $(uname -m) == x86_64 ]]; then
   packages+=(gcc-aarch64-linux-gnu g++-aarch64-linux-gnu)
   strip=aarch64-linux-gnu-strip
