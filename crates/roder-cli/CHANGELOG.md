@@ -1,3 +1,11 @@
+## 0.7.60 (2026-12-22)
+
+### Fixes
+
+#### Drag a sidebar thread or terminal into a split
+
+Drag any thread or terminal from the Flash sidebar onto a pane to open it in a split. The highlighted half shows whether it opens on the left, right, top or bottom. A thread that is already on screen moves to the new position.
+
 ## 0.7.59 (2026-12-22)
 
 ### Features
