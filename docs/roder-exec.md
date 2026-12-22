@@ -8,6 +8,7 @@ for the turn to complete.
 ```sh
 printf 'Reply with exactly: ok\n' | roder exec --profile eval --mode bypass -
 printf 'Reply with exactly: ok\n' | roder exec --json --profile eval --mode bypass -
+git diff | roder exec 'Review this change'
 roder exec resume --last 'continue'
 roder exec resume THREAD_ID 'continue'
 ```
@@ -19,6 +20,9 @@ Default output is automation-safe:
 - exit 0: turn completed
 - exit 1: turn failed, was interrupted, or the runtime/app-server request failed
 
+Ctrl+C and SIGTERM interrupt the turn. So does closing stdout while a `--json`
+run is still going, for example with `| head -1`.
+
 JSON mode emits one event per stdout line:
 
 ```json
@@ -29,7 +33,25 @@ JSON mode emits one event per stdout line:
 {"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":92,"output_tokens":10,"reasoning_output_tokens":0,"cache_hit_rate":0.92}}
 ```
 
-Supported options:
+## Input
+
+Without a prompt argument, or with `-`, stdin is the prompt. Beside a prompt
+argument, piped input is added after it in a `<stdin>` block; blank input adds
+nothing. Roder reads until stdin closes, so a script that leaves stdin open must
+redirect it with `</dev/null`. After two seconds of waiting, Roder says so on
+stderr.
+
+Unknown options are an error. Put `--` before prompt text that starts with a
+dash: `roder exec -- '--json is broken'`.
+
+## Resuming
+
+`resume --last` continues the newest thread that was started in the current
+directory; add `--all` to pick from every directory. A resumed thread keeps its
+own model unless `--model` is given, and then the new model applies to this turn
+only. Options may come before or after `resume`.
+
+## Options
 
 - `--json`: emit JSONL events to stdout
 - `--output-last-message FILE`: write final assistant text to a file
@@ -39,6 +61,12 @@ Supported options:
 - `--profile eval|non_interactive`: selects an existing runtime profile
 - `--mode default|accept_all|bypass`: selects a policy mode
 - `--image FILE`: attaches a local image input
+- `--model BACKEND/PROVIDER/ID`: selects the model
+- `--effort LEVEL`: reasoning effort for this run
+- `--service-tier TIER`: provider service tier for this run, such as `priority`
+- `--verbosity low|medium|high`: response detail for this run; sent to OpenAI
+  models and ignored by other providers
+- `--browser-use`: enables the browser-use provider for this run
 - `--record-api-transcript FILE`: captures the app-server API transcript
   (header, requests, responses, notifications) as JSONL for debugging harness
   runs; the path is reported on stderr after the turn ends

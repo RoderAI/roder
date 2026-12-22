@@ -15,6 +15,10 @@ where
         event: Event,
         host: Option<&mut NativeSurface>,
     ) -> bool {
+        let event = match event {
+            Event::Key(key) => Event::Key(crate::key_layout::latin_shortcut(key)),
+            other => other,
+        };
         if self.goal_editor.is_some()
             && matches!(event, Event::Key(_) | Event::Paste(_) | Event::Mouse(_))
         {

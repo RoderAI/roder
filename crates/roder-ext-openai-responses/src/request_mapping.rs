@@ -85,6 +85,11 @@ pub(crate) fn map_request_with_options(
     if let Some(format) = request.output.response_format.as_ref() {
         body["text"] = json!({ "format": format });
     }
+    if let Some(verbosity) = request.runtime.verbosity.as_ref()
+        && dialect.supports_text_verbosity()
+    {
+        body["text"]["verbosity"] = json!(verbosity);
+    }
     // Persistent is a picker mode, not a literal wire effort.
     let persistent = persistent_enabled(request, dialect);
     let clock = persistent && request.model.provider == roder_api::PROVIDER_OPENAI;

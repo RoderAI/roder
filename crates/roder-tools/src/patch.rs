@@ -139,11 +139,17 @@ pub(crate) async fn apply_patch_to_workspace(
     workspace: &Workspace,
     patch: &str,
 ) -> anyhow::Result<roder_edit_core::patch::PatchOutcome> {
-    roder_edit_core::patch::apply_codex_patch_to_workspace_with_external_paths(
-        workspace.root(),
-        patch,
-        workspace.path_scope().allows_external_paths(),
-    )
+    let workspace = workspace.clone();
+    let patch = patch.to_string();
+    tokio::task::spawn_blocking(move || {
+        roder_edit_core::patch::apply_codex_patch_to_workspace_with_external_paths(
+            workspace.root(),
+            &patch,
+            workspace.path_scope().allows_external_paths(),
+        )
+    })
+    .await
+    .map_err(|err| anyhow::anyhow!("patch task failed: {err}"))?
 }
 
 #[path = "patch_runner.rs"]

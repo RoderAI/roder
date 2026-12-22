@@ -11,6 +11,7 @@ use roder_api::thread::{
 
 mod checkpoints;
 mod index;
+mod metadata_recovery;
 mod reader;
 mod removal;
 #[cfg(test)]

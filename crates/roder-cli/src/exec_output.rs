@@ -7,11 +7,13 @@ use roder_protocol::{
     TurnCompletedNotification, TurnStartedNotification,
 };
 
+use crate::exec::{OutputState, OutputWriter, print_diagnostic};
 use crate::exec_events::{ExecEvent, ExecItem, ExecUsage};
 
 pub(crate) struct ExecOutput {
     json: bool,
     output_last_message: Option<PathBuf>,
+    writer: OutputWriter,
     message_items: HashMap<String, String>,
     emitted_completed: bool,
     final_message: Option<String>,
@@ -24,6 +26,7 @@ impl ExecOutput {
         Self {
             json,
             output_last_message,
+            writer: OutputWriter::stdout(),
             message_items: HashMap::new(),
             emitted_completed: false,
             final_message: None,
@@ -34,7 +37,8 @@ impl ExecOutput {
 
     pub(crate) fn emit_event(&mut self, event: ExecEvent) -> anyhow::Result<()> {
         if self.json {
-            println!("{}", serde_json::to_string(&event)?);
+            self.writer
+                .write(format!("{}\n", serde_json::to_string(&event)?));
         }
         #[cfg(test)]
         self.captured_events.push(event);
@@ -46,7 +50,7 @@ impl ExecOutput {
         if self.json {
             self.emit_event(ExecEvent::Error { message })
         } else {
-            eprintln!("{message}");
+            print_diagnostic(message);
             Ok(())
         }
     }
@@ -211,7 +215,7 @@ impl ExecOutput {
         }
 
         if !self.json && matches!(terminal, TurnTerminalState::Completed) {
-            print!("{final_message}");
+            self.writer.write(final_message);
         }
 
         if self.json && !self.emitted_completed {
@@ -219,13 +223,23 @@ impl ExecOutput {
                 TurnTerminalState::Completed => self.emit_event(ExecEvent::TurnCompleted {
                     usage: ExecUsage::default(),
                 })?,
-                TurnTerminalState::Failed(error) => self.emit_event(ExecEvent::TurnFailed {
-                    error: error.clone(),
-                    usage: ExecUsage::default(),
-                })?,
+                TurnTerminalState::Failed(error) | TurnTerminalState::Stopped(error) => self
+                    .emit_event(ExecEvent::TurnFailed {
+                        error: error.clone(),
+                        usage: ExecUsage::default(),
+                    })?,
             }
         }
         Ok(())
+    }
+
+    /// Resolves, with the reason, once output can no longer be written.
+    pub(crate) async fn stopped(&self) -> String {
+        self.writer.stopped().await
+    }
+
+    pub(crate) async fn drain(&mut self) -> OutputState {
+        self.writer.drain().await
     }
 }
 
@@ -233,6 +247,8 @@ impl ExecOutput {
 pub(crate) enum TurnTerminalState {
     Completed,
     Failed(String),
+    /// Ended early by a signal or because nothing can read the output.
+    Stopped(String),
 }
 
 #[cfg(test)]

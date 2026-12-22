@@ -14,9 +14,11 @@
 pub mod client;
 pub mod config;
 pub mod extension;
+mod line_reader;
 pub mod stdio;
 pub mod stdio_process;
 pub mod tool;
+mod tool_pages;
 
 pub use client::{
     McpHttpClient, McpRpcError, McpToolAnnotations, McpToolDescriptor, McpToolOutcome,

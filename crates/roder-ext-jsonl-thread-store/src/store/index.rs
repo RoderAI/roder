@@ -161,9 +161,12 @@ impl JsonlThreadStore {
         let mut threads = Vec::new();
         let mut stale = false;
         for entry in index.threads.iter().skip(offset).take(limit) {
-            match self.load_thread_metadata(&entry.thread_id).await? {
-                Some(metadata) => threads.push(metadata),
-                None => stale = true,
+            match self.load_thread_metadata(&entry.thread_id).await {
+                Ok(Some(metadata)) => threads.push(metadata),
+                Ok(None) => stale = true,
+                // One unreadable thread must not hide the others. Opening it
+                // by ID still reports why it cannot be read.
+                Err(_) => {}
             }
         }
         threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
@@ -252,12 +255,18 @@ impl JsonlThreadStore {
             {
                 continue;
             }
-            let metadata = self
-                .load_or_infer_metadata(&entry.path(), &thread_id)
-                .await?;
+            let updated_at = match self.load_or_infer_metadata(&entry.path(), &thread_id).await {
+                Ok(metadata) => metadata.updated_at,
+                // Index it by file time. Pages leave it out while it cannot be
+                // read, and show it again once it can.
+                Err(_) => fs::metadata(entry.path().join("metadata.json"))
+                    .await
+                    .and_then(|file| file.modified())
+                    .map_or(OffsetDateTime::UNIX_EPOCH, OffsetDateTime::from),
+            };
             threads.push(ThreadIndexEntry {
                 thread_id,
-                updated_at: metadata.updated_at,
+                updated_at,
             });
         }
         Ok(threads)

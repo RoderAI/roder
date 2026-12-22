@@ -14,18 +14,25 @@ use std::time::Duration;
 
 use anyhow::Context;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
 use tokio::sync::{Mutex, oneshot};
 
 use crate::client::{
     MCP_PROTOCOL_VERSION, McpToolDescriptor, McpToolOutcome, render_content_text, rpc_result,
 };
+use crate::line_reader::{LineReader, response_id};
 use crate::stdio_process::{self, McpStdioServerConfig, redact_secrets};
+use crate::tool_pages::ToolPages;
 
 const STDERR_TAIL_LINES: usize = 40;
+/// Longest message accepted from a server. Screenshots arrive inline as base64.
+const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_STDERR_LINE_BYTES: usize = 16 * 1024;
 
-type Pending = Arc<StdMutex<HashMap<i64, oneshot::Sender<Value>>>>;
+/// The server's message, or why the one it sent could not be used.
+type Reply = Result<Value, String>;
+type Pending = Arc<StdMutex<HashMap<i64, oneshot::Sender<Reply>>>>;
 type SharedStdin = Arc<Mutex<Option<ChildStdin>>>;
 
 /// A running stdio MCP server and the client connected to it.
@@ -69,6 +76,7 @@ impl McpStdioClient {
             pending.clone(),
             exited.clone(),
             stdin.clone(),
+            MAX_MESSAGE_BYTES,
         ));
         let client = Self {
             config,
@@ -115,9 +123,17 @@ impl McpStdioClient {
     }
 
     pub async fn list_tools(&self, timeout: Duration) -> anyhow::Result<Vec<McpToolDescriptor>> {
-        let result = self.request("tools/list", json!({}), timeout).await?;
-        let tools = result.get("tools").cloned().unwrap_or_else(|| json!([]));
-        serde_json::from_value(tools).context("parse tools/list result")
+        // One deadline for the whole list, however many pages it has.
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut pages = ToolPages::default();
+        let mut params = json!({});
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            match pages.add(self.request("tools/list", params, left).await?)? {
+                Some(next) => params = next,
+                None => return Ok(pages.into_tools()),
+            }
+        }
     }
 
     /// Calls a tool and returns the raw MCP `CallToolResult`.
@@ -198,7 +214,13 @@ impl McpStdioClient {
             return Err(error);
         }
         match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(response)) => rpc_result(response),
+            Ok(Ok(Ok(response))) => rpc_result(response),
+            Ok(Ok(Err(reason))) => {
+                anyhow::bail!(
+                    "MCP server {} answered {method} with {reason}",
+                    self.config.name
+                )
+            }
             Ok(Err(_)) => anyhow::bail!(self.failure(&format!("exited during {method}"))),
             Err(_) => {
                 self.forget(id);
@@ -269,15 +291,28 @@ impl Drop for McpStdioClient {
 }
 
 async fn read_stdout(
-    stdout: tokio::process::ChildStdout,
+    stdout: impl AsyncRead + Unpin,
     pending: Pending,
     exited: Arc<AtomicBool>,
     stdin: SharedStdin,
+    max_message_bytes: usize,
 ) {
-    let mut lines = BufReader::new(stdout).lines();
+    let mut lines = LineReader::new(BufReader::new(stdout), max_message_bytes);
     while let Ok(Some(line)) = lines.next_line().await {
-        let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
-            continue;
+        // Undecodable bytes become replacement characters, so a stray byte in
+        // one string costs that character and not the message.
+        let text = String::from_utf8_lossy(line.bytes);
+        let parsed = if line.truncated {
+            Err(format!("a message over {max_message_bytes} bytes"))
+        } else {
+            serde_json::from_str::<Value>(text.trim()).map_err(|_| "invalid JSON".to_string())
+        };
+        let message = match parsed {
+            Ok(message) => message,
+            Err(reason) => {
+                fail_affected_request(&pending, &text, reason);
+                continue;
+            }
         };
         let is_response = message.get("result").is_some() || message.get("error").is_some();
         if !is_response {
@@ -291,12 +326,33 @@ async fn read_stdout(
         };
         let sender = pending.lock().ok().and_then(|mut map| map.remove(&id));
         if let Some(sender) = sender {
-            let _ = sender.send(message);
+            let _ = sender.send(Ok(message));
         }
     }
     exited.store(true, Ordering::SeqCst);
     if let Ok(mut pending) = pending.lock() {
         pending.clear();
+    }
+}
+
+/// Fails only the request an unusable message was answering. Without an ID in
+/// what was read, a single waiting request must be the one; otherwise none is
+/// blamed and each keeps its own timeout.
+fn fail_affected_request(pending: &Pending, text: &str, reason: String) {
+    // Servers also print plain log lines here; those answer nothing.
+    if !text.trim_start().starts_with('{') {
+        return;
+    }
+    let Ok(mut pending) = pending.lock() else {
+        return;
+    };
+    let id = match response_id(text) {
+        Some(id) => id,
+        None if pending.len() == 1 => pending.keys().copied().next(),
+        None => None,
+    };
+    if let Some(sender) = id.and_then(|id| pending.remove(&id)) {
+        let _ = sender.send(Err(reason));
     }
 }
 
@@ -326,14 +382,22 @@ async fn answer_server_request(stdin: &SharedStdin, id: Option<Value>, method: &
     }
 }
 
-async fn read_stderr(stderr: tokio::process::ChildStderr, tail: Arc<StdMutex<VecDeque<String>>>) {
-    let mut lines = BufReader::new(stderr).lines();
+async fn read_stderr(stderr: impl AsyncRead + Unpin, tail: Arc<StdMutex<VecDeque<String>>>) {
+    let mut lines = LineReader::new(BufReader::new(stderr), MAX_STDERR_LINE_BYTES);
     while let Ok(Some(line)) = lines.next_line().await {
+        let mut text = String::from_utf8_lossy(line.bytes).into_owned();
+        if line.truncated {
+            text.push('…');
+        }
         if let Ok(mut tail) = tail.lock() {
             if tail.len() == STDERR_TAIL_LINES {
                 tail.pop_front();
             }
-            tail.push_back(line);
+            tail.push_back(text);
         }
     }
 }
+
+#[cfg(test)]
+#[path = "stdio_tests.rs"]
+mod tests;

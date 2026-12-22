@@ -3,6 +3,7 @@ pub mod hunks;
 pub mod patch;
 pub mod post_edit;
 pub mod read;
+pub mod regular_file;
 pub mod replace;
 pub mod write;
 

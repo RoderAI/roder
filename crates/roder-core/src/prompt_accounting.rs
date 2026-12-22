@@ -1,5 +1,6 @@
+use crate::image_tokens::{UNKNOWN_IMAGE_TOKENS, image_tokens};
 use crate::tool_result_images::{IMAGE_WITHHELD_NOTICE, ToolImages, carries_image};
-use roder_api::transcript::TranscriptItem;
+use roder_api::transcript::{TranscriptItem, VIEW_IMAGE_DISPLAY_KEY};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -18,11 +19,17 @@ pub(crate) fn extra_prompt_tokens(items: &[TranscriptItem], images: ToolImages) 
     for item in items {
         match item {
             TranscriptItem::UserMessage(message) => {
-                tokens = tokens.saturating_add((message.images.len() as u32).saturating_mul(1_600));
+                tokens = message.images.iter().fold(tokens, |sum, image| {
+                    sum.saturating_add(image_tokens(&image.image_url, None))
+                });
             }
             TranscriptItem::ToolResult(result) if carries_image(result) => {
                 tokens = tokens.saturating_add(match images {
-                    ToolImages::Forwarded => 1_600,
+                    ToolImages::Forwarded => result
+                        .display_payload
+                        .as_ref()
+                        .and_then(|payload| payload.get(VIEW_IMAGE_DISPLAY_KEY))
+                        .map_or(UNKNOWN_IMAGE_TOKENS, image_object_tokens),
                     ToolImages::Withheld => WITHHELD_NOTICE_TOKENS,
                 });
             }
@@ -68,15 +75,28 @@ pub(crate) fn value_tokens(value: &Value) -> u32 {
         Value::Array(items) => items
             .iter()
             .fold(0u32, |sum, item| sum.saturating_add(value_tokens(item))),
-        Value::Object(fields) => fields.iter().fold(0u32, |sum, (key, value)| {
+        Value::Object(fields) => fields.iter().fold(0u32, |sum, (key, field)| {
             sum.saturating_add(if key == "image_url" {
-                1_600
+                image_object_tokens(value)
             } else {
-                value_tokens(value)
+                value_tokens(field)
             })
         }),
         _ => 0,
     }
+}
+
+/// `image` holds `image_url`, either the URL or an object with a `url`, and an
+/// optional `detail` beside whichever it is.
+fn image_object_tokens(image: &Value) -> u32 {
+    let source = &image["image_url"];
+    let holder = if source.is_object() { source } else { image };
+    source
+        .as_str()
+        .or_else(|| source["url"].as_str())
+        .map_or(UNKNOWN_IMAGE_TOKENS, |url| {
+            image_tokens(url, holder["detail"].as_str())
+        })
 }
 
 #[cfg(test)]
@@ -164,5 +184,29 @@ mod tests {
             ),
             1_603
         );
+    }
+    #[test]
+    fn a_known_image_size_replaces_the_flat_estimate_everywhere() {
+        // The first 24 bytes of a 1000x1000 PNG.
+        let url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAA+gAAAPo";
+        let items = [
+            TranscriptItem::UserMessage(roder_api::transcript::UserMessage::with_images(
+                "",
+                vec![roder_api::transcript::InputImage {
+                    image_url: url.into(),
+                }],
+            )),
+            tool_result(
+                "shot",
+                Some(json!({"__view_image": {"image_url": url}})),
+                false,
+            ),
+        ];
+        assert_eq!(
+            extra_prompt_tokens(&items, ToolImages::Forwarded),
+            2 * 1_296
+        );
+        assert_eq!(value_tokens(&json!({"image_url": url})), 1_296);
+        assert_eq!(value_tokens(&json!({"image_url": {"url": url}})), 1_296);
     }
 }

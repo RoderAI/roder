@@ -1,8 +1,9 @@
 mod args;
+mod io;
 
-use std::io::{IsTerminal, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use roder_api_transcript::{ApiTranscriptHeader, ApiTranscriptRecord, SUPPORTED_SCHEMA_VERSION};
 use roder_app_server::transcript::{RecordingAppClient, TranscriptRecorder};
@@ -17,18 +18,26 @@ use tokio::sync::broadcast;
 use crate::decode_response;
 use crate::exec_events::ExecEvent;
 use crate::exec_output::{ExecOutput, TurnTerminalState};
+use crate::resume_picker::normalize_path;
 
 pub(crate) use args::{ExecCli, ExecResume, parse_exec_cli};
+use io::StopSignals;
+pub(crate) use io::{OutputState, OutputWriter, print_diagnostic};
+
+/// After a stop, how long the turn gets to wind down and output gets to drain.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+const THREAD_PAGE_SIZE: usize = 100;
 
 pub(crate) async fn run_exec_cli(args: &[String]) -> anyhow::Result<()> {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+    if args::wants_help(args) {
         args::print_exec_help();
         return Ok(());
     }
 
     let mut options = parse_exec_cli(args)?;
     let _skip_git_repo_check = options.skip_git_repo_check;
-    let prompt = resolve_prompt(options.prompt.clone())?;
+    let resume_model = resume_model_override(&options)?;
+    let prompt = io::resolve_prompt(options.prompt.take(), options.prompt_from_stdin)?;
     let cfg = roder_config::load_config()?;
     crate::args::resolve_effective_backend_and_model(&mut options.cli_options, &cfg)?;
     crate::require_native_backend(options.cli_options.backend, "exec")?;
@@ -44,12 +53,12 @@ pub(crate) async fn run_exec_cli(args: &[String]) -> anyhow::Result<()> {
         let recorder = TranscriptRecorder::default();
         push_exec_transcript_header(&recorder)?;
         let client = RecordingAppClient::new(client, recorder.clone(), "exec");
-        let result = run_exec_session(&client, &options, prompt, default_model).await;
+        let result = run_exec_session(&client, &options, prompt, default_model, resume_model).await;
         crate::write_transcript(&path, &recorder)?;
-        eprintln!("API transcript: {}", path.display());
+        print_diagnostic(format_args!("API transcript: {}", path.display()));
         return result;
     }
-    run_exec_session(&client, &options, prompt, default_model).await
+    run_exec_session(&client, &options, prompt, default_model, resume_model).await
 }
 
 async fn run_exec_session<C: AppClient>(
@@ -57,7 +66,9 @@ async fn run_exec_session<C: AppClient>(
     options: &ExecCli,
     prompt: Option<String>,
     default_model: String,
+    resume_model: Option<String>,
 ) -> anyhow::Result<()> {
+    let mut signals = StopSignals::listen()?;
     let mut notifications = client.subscribe_notifications();
     let mut output = ExecOutput::new(options.json, options.output_last_message.clone());
     let cwd = std::env::current_dir()?.display().to_string();
@@ -106,7 +117,10 @@ async fn run_exec_session<C: AppClient>(
             ensure_thread_exists(client, thread_id).await?;
             thread_id.clone()
         }
-        ExecResume::Last => last_thread_id(client).await?,
+        ExecResume::Last { all_directories } => {
+            let directory = (!all_directories).then(|| Path::new(&cwd));
+            last_thread_id(client, directory).await?
+        }
     };
 
     output.emit_event(ExecEvent::ThreadStarted {
@@ -123,9 +137,9 @@ async fn run_exec_session<C: AppClient>(
                 input: turn_input_items(&options.images),
                 prompt,
                 model_provider: None,
-                model: None,
-                reasoning: None,
-                service_tier: None,
+                model: resume_model,
+                reasoning: options.effort.clone(),
+                service_tier: options.service_tier.clone(),
                 supports_a2ui: false,
                 developer_context: None,
                 mcp_auth_token: None,
@@ -139,6 +153,7 @@ async fn run_exec_session<C: AppClient>(
     let terminal = wait_for_turn(
         client,
         &mut notifications,
+        &mut signals,
         &mut output,
         &thread_id,
         &turn_id,
@@ -150,10 +165,37 @@ async fn run_exec_session<C: AppClient>(
     }
     output.finish(&terminal)?;
 
-    if let TurnTerminalState::Failed(error) = terminal {
+    let stopped = matches!(terminal, TurnTerminalState::Stopped(_));
+    let written = tokio::select! {
+        written = output.drain() => written,
+        // A reader may be slow, so wait for it, but never past a stop.
+        () = signals.received() => OutputState::Closed,
+        () = tokio::time::sleep(STOP_GRACE), if stopped => OutputState::Closed,
+    };
+    if let TurnTerminalState::Failed(error) | TurnTerminalState::Stopped(error) = terminal {
         anyhow::bail!("{error}");
     }
+    if let OutputState::Failed(error) = written {
+        anyhow::bail!("could not write output: {error}");
+    }
     Ok(())
+}
+
+/// A resumed thread keeps its own model unless `--model` was given.
+fn resume_model_override(options: &ExecCli) -> anyhow::Result<Option<String>> {
+    if options.resume == ExecResume::New {
+        return Ok(None);
+    }
+    let Some(model) = &options.model else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        !model
+            .model_id
+            .eq_ignore_ascii_case(roder_api::catalog::MODEL_AUTO),
+        "--model auto cannot be used with resume; name a model, or leave --model out to keep the thread's own"
+    );
+    Ok(Some(model.to_string()))
 }
 
 pub(super) fn push_exec_transcript_header(recorder: &TranscriptRecorder) -> anyhow::Result<()> {
@@ -194,21 +236,6 @@ async fn create_single_root_workspace<C: AppClient>(
     Ok((result.workspace.id, root_id))
 }
 
-fn resolve_prompt(prompt: Option<String>) -> anyhow::Result<Option<String>> {
-    match prompt.as_deref() {
-        Some("-") => read_stdin_prompt().map(Some),
-        Some(_) => Ok(prompt),
-        None if !std::io::stdin().is_terminal() => read_stdin_prompt().map(Some),
-        None => Ok(None),
-    }
-}
-
-fn read_stdin_prompt() -> anyhow::Result<String> {
-    let mut prompt = String::new();
-    std::io::stdin().read_to_string(&mut prompt)?;
-    Ok(prompt)
-}
-
 fn turn_input_items(images: &[PathBuf]) -> Vec<TurnInputItem> {
     images
         .iter()
@@ -240,35 +267,57 @@ async fn ensure_thread_exists<C: AppClient>(client: &C, thread_id: &str) -> anyh
     Ok(())
 }
 
-async fn last_thread_id<C: AppClient>(client: &C) -> anyhow::Result<String> {
-    let res = client
-        .send_request(JsonRpcRequest {
-            jsonrpc: "2.0".to_string(),
-            id: Some(serde_json::json!("exec-thread-list")),
-            method: "thread/list".to_string(),
-            params: Some(serde_json::to_value(ThreadListParams {
-                limit: Some(1),
-                cursor: None,
-            })?),
-        })
-        .await;
-    let result = decode_response::<ThreadListResult>(res)?;
-    result
-        .data
-        .into_iter()
-        .next()
-        .map(|thread| thread.id)
-        .ok_or_else(|| anyhow::anyhow!("no previous thread found"))
+/// The most recently updated thread, only from `directory` when given.
+async fn last_thread_id<C: AppClient>(
+    client: &C,
+    directory: Option<&Path>,
+) -> anyhow::Result<String> {
+    let directory = directory.map(normalize_path);
+    let mut cursor = None;
+    loop {
+        let res = client
+            .send_request(JsonRpcRequest {
+                jsonrpc: "2.0".to_string(),
+                id: Some(serde_json::json!("exec-thread-list")),
+                method: "thread/list".to_string(),
+                params: Some(serde_json::to_value(ThreadListParams {
+                    limit: Some(THREAD_PAGE_SIZE),
+                    cursor: cursor.clone(),
+                })?),
+            })
+            .await;
+        let page = decode_response::<ThreadListResult>(res)?;
+        let found = page.data.into_iter().find(|thread| {
+            directory
+                .as_deref()
+                .is_none_or(|directory| normalize_path(Path::new(&thread.cwd)) == directory)
+        });
+        if let Some(thread) = found {
+            return Ok(thread.id);
+        }
+        if page.next_cursor.is_none() || page.next_cursor == cursor {
+            break;
+        }
+        cursor = page.next_cursor;
+    }
+    match directory {
+        Some(directory) => anyhow::bail!(
+            "no previous thread found in {}; use --all to look in every directory",
+            directory.display()
+        ),
+        None => anyhow::bail!("no previous thread found"),
+    }
 }
 
 async fn wait_for_turn<C: AppClient>(
     client: &C,
     notifications: &mut C::NotificationReceiver,
+    signals: &mut StopSignals,
     output: &mut ExecOutput,
     thread_id: &str,
     turn_id: &str,
 ) -> anyhow::Result<TurnTerminalState> {
-    loop {
+    let stopped = loop {
         tokio::select! {
             recv = notifications.recv() => {
                 match recv {
@@ -285,22 +334,22 @@ async fn wait_for_turn<C: AppClient>(
                     }
                 }
             }
-            _ = tokio::signal::ctrl_c() => {
-                let _ = client
-                    .send_request(JsonRpcRequest {
-                        jsonrpc: "2.0".to_string(),
-                        id: Some(serde_json::json!("exec-turn-interrupt")),
-                        method: "turn/interrupt".to_string(),
-                        params: Some(serde_json::to_value(TurnInterruptParams {
-                            thread_id: thread_id.to_string(),
-                            turn_id: Some(turn_id.to_string()),
-                        })?),
-                    })
-                    .await;
-                return Ok(TurnTerminalState::Failed("interrupted".to_string()));
-            }
+            () = signals.received() => break "interrupted".to_string(),
+            // Nobody can see the rest of the turn, so do not pay for it.
+            reason = output.stopped() => break reason,
         }
-    }
+    };
+    let interrupt = client.send_request(JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        id: Some(serde_json::json!("exec-turn-interrupt")),
+        method: "turn/interrupt".to_string(),
+        params: Some(serde_json::to_value(TurnInterruptParams {
+            thread_id: thread_id.to_string(),
+            turn_id: Some(turn_id.to_string()),
+        })?),
+    });
+    let _ = tokio::time::timeout(STOP_GRACE, interrupt).await;
+    Ok(TurnTerminalState::Stopped(stopped))
 }
 
 async fn read_turn_items<C: AppClient>(

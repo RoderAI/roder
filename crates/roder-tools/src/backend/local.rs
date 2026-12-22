@@ -1,10 +1,17 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use roder_edit_core::regular_file;
 use roder_search::{SearchMetadata, SearchOptions};
 
 use super::{EditOutcome, TextEdit, WorkspaceBackend};
 use crate::workspace::Workspace;
+
+const EXACT_EDIT: roder_edit_core::EditOptions = roder_edit_core::EditOptions {
+    fuzzy: roder_edit_core::EditMatchMode::Off,
+    strip_line_numbers: false,
+    reindent_inserted: false,
+};
 
 #[derive(Debug)]
 pub(crate) struct LocalWorkspaceBackend {
@@ -30,45 +37,73 @@ impl LocalWorkspaceBackend {
             .invalidate();
         Ok(())
     }
+
+    /// Runs file access off the async threads, so a slow disk or network mount
+    /// holds up only its own call.
+    async fn blocking<T: Send + 'static>(
+        &self,
+        path: &str,
+        access: impl FnOnce(&Workspace, &str) -> anyhow::Result<T> + Send + 'static,
+    ) -> anyhow::Result<T> {
+        let workspace = self.workspace.clone();
+        let path = path.to_string();
+        tokio::task::spawn_blocking(move || access(&workspace, &path))
+            .await
+            .map_err(|err| anyhow::anyhow!("file access task failed: {err}"))?
+    }
 }
 
 #[async_trait]
 impl WorkspaceBackend for LocalWorkspaceBackend {
     async fn read_text(&self, path: &str) -> anyhow::Result<(String, String)> {
-        let path = self.workspace.resolve_existing(path)?;
-        let text = std::fs::read_to_string(&path)?;
-        Ok((self.workspace.display(&path), text))
+        self.blocking(path, |workspace, path| {
+            let path = workspace.resolve_existing(path)?;
+            let text = regular_file::read_to_string(&path)?;
+            Ok((workspace.display(&path), text))
+        })
+        .await
     }
 
     async fn read_bytes(&self, path: &str) -> anyhow::Result<(String, Vec<u8>)> {
-        let path = self.workspace.resolve_existing(path)?;
-        let bytes = std::fs::read(&path)?;
-        Ok((self.workspace.display(&path), bytes))
+        self.blocking(path, |workspace, path| {
+            let path = workspace.resolve_existing(path)?;
+            let bytes = regular_file::read(&path)?;
+            Ok((workspace.display(&path), bytes))
+        })
+        .await
     }
 
     async fn list_files(&self, path: &str) -> anyhow::Result<(String, Vec<String>)> {
-        let path = self.workspace.resolve_existing(path)?;
-        let mut names = Vec::new();
-        for entry in std::fs::read_dir(&path)? {
-            let entry = entry?;
-            let mut name = entry.file_name().to_string_lossy().to_string();
-            if entry.file_type()?.is_dir() {
-                name.push('/');
+        self.blocking(path, |workspace, path| {
+            let path = workspace.resolve_existing(path)?;
+            let mut names = Vec::new();
+            for entry in std::fs::read_dir(&path)? {
+                let entry = entry?;
+                let mut name = entry.file_name().to_string_lossy().to_string();
+                if entry.file_type()?.is_dir() {
+                    name.push('/');
+                }
+                names.push(name);
             }
-            names.push(name);
-        }
-        names.sort();
-        Ok((self.workspace.display(&path), names))
+            names.sort();
+            Ok((workspace.display(&path), names))
+        })
+        .await
     }
 
     async fn write_text(&self, path: &str, content: String) -> anyhow::Result<String> {
-        let path = self.workspace.resolve_for_write(path)?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&path, content)?;
+        let written = self
+            .blocking(path, move |workspace, path| {
+                let path = workspace.resolve_for_write(path)?;
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                regular_file::write(&path, content)?;
+                Ok(workspace.display(&path))
+            })
+            .await?;
         self.invalidate_search_index()?;
-        Ok(self.workspace.display(&path))
+        Ok(written)
     }
 
     async fn edit_text(
@@ -77,29 +112,31 @@ impl WorkspaceBackend for LocalWorkspaceBackend {
         old_string: &str,
         new_string: &str,
     ) -> anyhow::Result<Option<EditOutcome>> {
-        let path = self.workspace.resolve_existing(path)?;
-        let text = std::fs::read_to_string(&path)?;
-        let rel = self.workspace.display(&path);
-        let (updated, outcome) = match roder_edit_core::apply_edit(
-            rel.clone(),
-            &text,
-            old_string,
-            new_string,
-            roder_edit_core::EditOptions {
-                fuzzy: roder_edit_core::EditMatchMode::Off,
-                strip_line_numbers: false,
-                reindent_inserted: false,
-            },
-        ) {
-            Ok(result) => result,
-            Err(_) => return Ok(None),
-        };
-        std::fs::write(&path, updated)?;
-        self.invalidate_search_index()?;
-        Ok(Some(EditOutcome {
-            path: outcome.path,
-            replacements: outcome.replacements,
-        }))
+        let (old_string, new_string) = (old_string.to_string(), new_string.to_string());
+        let outcome = self
+            .blocking(path, move |workspace, path| {
+                let path = workspace.resolve_existing(path)?;
+                let text = regular_file::read_to_string(&path)?;
+                let Ok((updated, outcome)) = roder_edit_core::apply_edit(
+                    workspace.display(&path),
+                    &text,
+                    &old_string,
+                    &new_string,
+                    EXACT_EDIT,
+                ) else {
+                    return Ok(None);
+                };
+                regular_file::write(&path, updated)?;
+                Ok(Some(EditOutcome {
+                    path: outcome.path,
+                    replacements: outcome.replacements,
+                }))
+            })
+            .await?;
+        if outcome.is_some() {
+            self.invalidate_search_index()?;
+        }
+        Ok(outcome)
     }
 
     async fn multi_edit_text(
@@ -107,40 +144,40 @@ impl WorkspaceBackend for LocalWorkspaceBackend {
         path: &str,
         edits: Vec<TextEdit>,
     ) -> anyhow::Result<Result<EditOutcome, usize>> {
-        let path = self.workspace.resolve_existing(path)?;
-        let text = std::fs::read_to_string(&path)?;
-        let rel = self.workspace.display(&path);
-        let core_edits = edits
-            .iter()
-            .map(|edit| roder_edit_core::TextEdit {
-                old_string: edit.old_string.clone(),
-                new_string: edit.new_string.clone(),
+        let outcome = self
+            .blocking(path, move |workspace, path| {
+                let path = workspace.resolve_existing(path)?;
+                let text = regular_file::read_to_string(&path)?;
+                let core_edits = edits
+                    .into_iter()
+                    .map(|edit| roder_edit_core::TextEdit {
+                        old_string: edit.old_string,
+                        new_string: edit.new_string,
+                    })
+                    .collect::<Vec<_>>();
+                let (updated, outcome) = match roder_edit_core::apply_multi_edit(
+                    workspace.display(&path),
+                    &text,
+                    &core_edits,
+                    EXACT_EDIT,
+                ) {
+                    Ok(result) => result,
+                    Err(
+                        roder_edit_core::EditApplyError::OldStringNotFound { edit, .. }
+                        | roder_edit_core::EditApplyError::OldStringAmbiguous { edit, .. },
+                    ) => return Ok(Err(edit.unwrap_or(0))),
+                };
+                regular_file::write(&path, updated)?;
+                Ok(Ok(EditOutcome {
+                    path: outcome.path,
+                    replacements: outcome.replacements,
+                }))
             })
-            .collect::<Vec<_>>();
-        let (updated, outcome) = match roder_edit_core::apply_multi_edit(
-            rel.clone(),
-            &text,
-            &core_edits,
-            roder_edit_core::EditOptions {
-                fuzzy: roder_edit_core::EditMatchMode::Off,
-                strip_line_numbers: false,
-                reindent_inserted: false,
-            },
-        ) {
-            Ok(result) => result,
-            Err(roder_edit_core::EditApplyError::OldStringNotFound { edit, .. }) => {
-                return Ok(Err(edit.unwrap_or(0)));
-            }
-            Err(roder_edit_core::EditApplyError::OldStringAmbiguous { edit, .. }) => {
-                return Ok(Err(edit.unwrap_or(0)));
-            }
-        };
-        std::fs::write(&path, updated)?;
-        self.invalidate_search_index()?;
-        Ok(Ok(EditOutcome {
-            path: outcome.path,
-            replacements: outcome.replacements,
-        }))
+            .await?;
+        if outcome.is_ok() {
+            self.invalidate_search_index()?;
+        }
+        Ok(outcome)
     }
 
     async fn grep_search(

@@ -7961,6 +7961,7 @@ name = "roder-edit-core"
 version = "0.2.4"
 dependencies = [
  "anyhow",
+ "libc",
  "memchr",
  "serde",
  "serde_json",

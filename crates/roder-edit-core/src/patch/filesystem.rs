@@ -1,4 +1,5 @@
 use super::{ApplyPatchFileUpdateMode, Hunk, derive_new_contents, parse_patch, verify_update};
+use crate::regular_file;
 use anyhow::{Context, bail};
 use std::path::{Component, Path, PathBuf};
 
@@ -44,7 +45,7 @@ pub fn apply_codex_patch_to_workspace_with_external_paths(
         let target = match &hunk {
             Hunk::AddFile { .. } => None,
             Hunk::DeleteFile { .. } => {
-                std::fs::read_to_string(&path)
+                regular_file::read_to_string(&path)
                     .with_context(|| format!("Failed to read {}", path.display()))?;
                 None
             }
@@ -87,7 +88,7 @@ pub fn apply_codex_patch_to_workspace_with_external_paths(
                     });
                 }
                 Hunk::DeleteFile { .. } => {
-                    let old_content = std::fs::read_to_string(&path)?;
+                    let old_content = regular_file::read_to_string(&path)?;
                     std::fs::remove_file(&path)
                         .with_context(|| format!("Failed to delete file {}", path.display()))?;
                     outcome.changes.push(super::PatchFileChange {
@@ -169,12 +170,12 @@ pub fn apply_codex_patch_to_workspace_with_external_paths(
 }
 
 fn read_update(path: &Path) -> anyhow::Result<String> {
-    std::fs::read_to_string(path)
+    regular_file::read_to_string(path)
         .with_context(|| format!("Failed to read file to update {}", path.display()))
 }
 
 fn optional_text(path: &Path) -> (Option<String>, bool) {
-    match std::fs::read_to_string(path) {
+    match regular_file::read_to_string(path) {
         Ok(text) => (Some(text), true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, true),
         Err(_) => (None, false),
@@ -183,13 +184,13 @@ fn optional_text(path: &Path) -> (Option<String>, bool) {
 
 fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
     // Codex retries a missing-parent write after creating directories.
-    match std::fs::write(path, contents) {
+    match regular_file::write(path, contents) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(path, contents)
+            regular_file::write(path, contents)
                 .with_context(|| format!("Failed to write file {}", path.display()))
         }
         Err(err) => Err(err).with_context(|| format!("Failed to write file {}", path.display())),

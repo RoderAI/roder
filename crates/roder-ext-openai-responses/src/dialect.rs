@@ -82,6 +82,11 @@ pub trait ResponsesDialect: Send + Sync + Debug {
         false
     }
 
+    /// Whether `runtime.verbosity` is forwarded as `text.verbosity`.
+    fn supports_text_verbosity(&self) -> bool {
+        false
+    }
+
     /// Whether the engine accepts a configured default `service_tier`.
     fn supports_default_service_tier(&self, provider_id: &str) -> bool {
         provider_id == PROVIDER_OPENAI
@@ -207,6 +212,10 @@ impl ResponsesDialect for OpenAiDialect {
                 body["include"] = json!(["reasoning.encrypted_content"]);
             }
         }
+    }
+
+    fn supports_text_verbosity(&self) -> bool {
+        true
     }
 
     fn supports_request_service_tier(&self) -> bool {
