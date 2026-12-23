@@ -62,7 +62,16 @@ impl Frames {
 }
 
 /// Returns frames that revealed text, and frames that only advanced the animation.
-fn stream(history: &str, reply: &str, animation: StreamAnimation, area: Rect) -> [Frames; 2] {
+///
+/// `speed` is how many characters arrive per second. The reply ends, and reveals whatever is still
+/// waiting, one frame after its last characters arrive.
+fn stream(
+    history: &str,
+    reply: &str,
+    animation: StreamAnimation,
+    area: Rect,
+    speed: f64,
+) -> [Frames; 2] {
     let bytes = ByteCount::default();
     let options = TerminalOptions {
         viewport: Viewport::Fixed(area),
@@ -83,8 +92,16 @@ fn stream(history: &str, reply: &str, animation: StreamAnimation, area: Rect) ->
 
     let mut chars = reply.chars().peekable();
     let mut frames = [Frames::default(), Frames::default()];
-    while chars.peek().is_some() || timeline.has_streaming_animation() {
-        let chunk = chars.by_ref().take(6).collect::<String>();
+    let mut arrived = 0.0;
+    let mut ended = false;
+    while !ended || timeline.has_streaming_animation() {
+        if chars.peek().is_none() && !ended {
+            ended = true;
+            timeline.flush_streaming_animation();
+        }
+        arrived += speed * STREAM_ANIMATION_FRAME_TIME.as_secs_f64();
+        let chunk = chars.by_ref().take(arrived as usize).collect::<String>();
+        arrived = arrived.fract();
         if !chunk.is_empty() {
             timeline.push_assistant_delta_streaming_at(&chunk, None, now);
         }
@@ -134,8 +151,29 @@ fn stream_animation_frame_cost() {
     ] {
         println!("{name}");
         for animation in StreamAnimation::ALL {
-            let [new_text, effect] = stream(history, &reply, animation, area).map(Frames::report);
+            let [new_text, effect] =
+                stream(history, &reply, animation, area, 180.0).map(Frames::report);
             println!("  {:<24}{new_text}{effect}", animation.label());
         }
+    }
+
+    println!("Ember by arrival speed, after 30 KB, 120x50");
+    let fast = [PARAGRAPH, CODE].concat().repeat(20);
+    let area = Rect::new(0, 0, 120, 50);
+    for (name, reply, speed) in [
+        ("10 characters/s", PARAGRAPH, 10.0),
+        ("200 characters/s", fast.as_str(), 200.0),
+        ("1,000 characters/s", fast.as_str(), 1_000.0),
+        ("5,000 characters/s", fast.as_str(), 5_000.0),
+        ("10 KB all at once", fast.as_str(), f64::from(u32::MAX)),
+    ] {
+        let frames = stream(&long, reply, StreamAnimation::Ember, area, speed);
+        let slowest = frames
+            .iter()
+            .flat_map(|frames| &frames.0)
+            .map(|frame| frame.0);
+        let slowest = slowest.max().unwrap_or_default().as_secs_f64() * 1e6;
+        let [new_text, effect] = frames.map(Frames::report);
+        println!("  {name:<24}{new_text}{effect}   slowest {slowest:.0} us");
     }
 }

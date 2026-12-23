@@ -21,9 +21,18 @@ Animations never move text, and copied text is always the real text. Terminals w
 
 ## Cost
 
-Run `make bench-stream-animation` to measure frame time and terminal output. On an Apple silicon Mac, a frame takes under 1 ms of the 33 ms between frames, including with a 30 KB reply. That is about the same as with animation off.
+Run `make bench-stream-animation` to measure frame time and terminal output. On an Apple silicon Mac, a frame takes under 1 ms of the 33 ms between frames, including after a 30 KB reply. That is about the same as with animation off.
 
-While text streams, animations send roughly 70 to 280 KB/s to the terminal, and nothing once the text has settled. On a slow SSH connection, use Off.
+Arrival speed changes little, because Roder draws at a steady rate and limits how fast it reveals text. With Ember, after a 30 KB reply in a 120x50 pane:
+
+| Text arrives at | Typical frame | Slowest frame | Terminal output |
+|---|---|---|---|
+| 10 characters/s | 0.23 ms | 0.65 ms | 37 KB/s |
+| 200 characters/s | 0.28 ms | 0.74 ms | 200 KB/s |
+| 1,000 characters/s | 0.35 ms | 0.62 ms | 750 KB/s |
+| 5,000 characters/s | 0.35 ms | 0.62 ms | 940 KB/s |
+
+Nothing is sent once the text has settled. On a slow SSH connection, use Off.
 
 ## How it works
 
