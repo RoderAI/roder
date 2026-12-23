@@ -11,6 +11,7 @@ fn fixture(directory: &Path) -> Session {
 stty -echo
 state=$RODER_CLAUDE_TERMINAL_STATE
 printf '%s\n' "$@" > "$state/argv"
+printf '%s' "$CLAUDE_CODE_AUTO_COMPACT_WINDOW" > "$state/window"
 printf '\033[2J\033[H────────\r\n❯\r\n────────\r\n'
 IFS= read -r prompt || exit
 printf '\033[2J\033[H────────\r\n❯\r\n────────\r\nesc to interrupt\r\n'
@@ -117,5 +118,32 @@ async fn applies_an_idle_selection_with_effort_and_resumes_native_context() {
     let record = session.store.read(session.record.id).unwrap();
     assert_eq!(record.model, "fable");
     assert_eq!(record.effort.as_deref(), Some("xhigh"));
+    session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_new_context_window_restarts_the_cli_once_with_the_next_turn() {
+    if std::env::var_os("CLAUDE_CODE_AUTO_COMPACT_WINDOW").is_some() {
+        return; // The user's own value wins.
+    }
+    async fn launched_with(session: &Session, expected: &str) {
+        let path = session.pane.state_dir().join("window");
+        wait_until(|| fs::read_to_string(&path).as_deref().ok() == Some(expected)).await;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = fixture(dir.path());
+    launched_with(&session, "500000").await;
+    let first = session.pane.state_dir().to_owned();
+    session.set_context_budget(500_000, 450_000).await.unwrap();
+    session.select_model(None, None).await.unwrap();
+    assert_eq!(session.pane.state_dir(), first, "nothing changed");
+
+    session
+        .set_context_budget(1_000_000, 900_000)
+        .await
+        .unwrap();
+    assert_eq!(session.pane.state_dir(), first, "waits for the next turn");
+    session.select_model(None, None).await.unwrap();
+    launched_with(&session, "1000000").await;
     session.shutdown().await.unwrap();
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::store::Record;
 use anyhow::{Context, ensure};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use roder_api::backend::{BackendTerminalCursor, BackendTerminalFrame, BackendTerminalInput};
@@ -30,19 +31,18 @@ pub(crate) struct Pane {
 impl Pane {
     pub fn start(
         claude: &Path,
-        cwd: &Path,
-        model: &str,
-        effort: Option<&str>,
+        record: &Record,
         mode: &str,
         session: (&str, &str),
         settings: &str,
+        context_window: u32,
     ) -> anyhow::Result<Self> {
         let dir = tempfile::Builder::new().prefix("roder-claude-").tempdir()?;
         let pair = native_pty_system().openpty(START_SIZE)?;
         let mut reader = pair.master.try_clone_reader()?;
         let writer = Arc::new(Mutex::new(pair.master.take_writer()?));
         let mut command = CommandBuilder::new(claude);
-        command.cwd(cwd);
+        command.cwd(&record.cwd);
         for var in [
             "CLAUDECODE",
             "CLAUDE_CODE_ENTRYPOINT",
@@ -57,15 +57,22 @@ impl Pane {
         // composer so the empty-draft check cannot mistake them for input.
         command.env("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false");
         command.env("RODER_CLAUDE_TERMINAL_STATE", dir.path());
+        // Claude Code caps this at what the model supports.
+        if std::env::var_os("CLAUDE_CODE_AUTO_COMPACT_WINDOW").is_none() {
+            command.env(
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+                context_window.to_string(),
+            );
+        }
         command.args([
-            &format!("--model={model}"),
+            &format!("--model={}", record.model),
             &format!("--permission-mode={mode}"),
             session.0,
             session.1,
             "--settings",
             settings,
         ]);
-        if let Some(effort) = effort {
+        if let Some(effort) = &record.effort {
             command.arg(format!("--effort={effort}"));
         }
         let parser = Arc::new(Mutex::new(vt100::Parser::new(

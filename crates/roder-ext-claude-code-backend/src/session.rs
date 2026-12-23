@@ -9,6 +9,9 @@ use roder_api::backend::{
     AgentBackendSession, BackendEvent, BackendHistoryItem, BackendHistoryTurn,
     BackendTerminalFrame, BackendTerminalInput, BackendThreadSnapshot,
 };
+use roder_api::catalog::{
+    DEFAULT_CONTEXT_WINDOW, PROVIDER_CLAUDE_CODE, effective_model_context_window,
+};
 use roder_api::policy_mode::PolicyMode;
 use roder_api::transcript::UserMessage;
 use serde::Deserialize;
@@ -38,11 +41,20 @@ pub(crate) struct Session {
     _lock: File,
     id: String,
     mode: PolicyMode,
+    /// Window the running CLI was started with, and the one to use next.
+    launched_window: u32,
+    context_window: u32,
     history: Vec<BackendHistoryTurn>,
     turn: Option<ActiveTurn>,
     events: VecDeque<BackendEvent>,
     requests: HashMap<String, Request>,
     poll: Interval,
+}
+
+/// Used until the host sends a budget. CLI-only model names are not catalogued.
+fn default_context_window(model: &str) -> u32 {
+    effective_model_context_window(PROVIDER_CLAUDE_CODE, model, None)
+        .unwrap_or(DEFAULT_CONTEXT_WINDOW)
 }
 
 #[derive(Deserialize)]
@@ -59,7 +71,8 @@ impl Session {
         mode: PolicyMode,
     ) -> anyhow::Result<Self> {
         let history = store.history(record.id)?;
-        let pane = Self::launch_pane(cli, &record, mode)?;
+        let context_window = default_context_window(&record.model);
+        let pane = Self::launch_pane(cli, &record, mode, context_window)?;
         record.updated_at = now();
         store.save(&record)?;
         let mut poll = tokio::time::interval(Duration::from_millis(110));
@@ -72,6 +85,8 @@ impl Session {
             record,
             _lock: lock,
             mode,
+            launched_window: context_window,
+            context_window,
             history,
             turn: None,
             events: VecDeque::new(),
@@ -80,7 +95,12 @@ impl Session {
         })
     }
 
-    fn launch_pane(cli: &Path, record: &Record, mode: PolicyMode) -> anyhow::Result<Pane> {
+    fn launch_pane(
+        cli: &Path,
+        record: &Record,
+        mode: PolicyMode,
+        context_window: u32,
+    ) -> anyhow::Result<Pane> {
         let native = record
             .native
             .as_ref()
@@ -95,12 +115,11 @@ impl Session {
         };
         Pane::start(
             cli,
-            &record.cwd,
-            &record.model,
-            record.effort.as_deref(),
+            record,
             permission_mode(mode),
             (flag, &session_id),
             &hooks::settings(),
+            context_window,
         )
     }
 
@@ -218,6 +237,13 @@ impl AgentBackendSession for Session {
         }
     }
 
+    /// The CLI reads its window at startup, so a change restarts it with the
+    /// next turn, together with any model change.
+    async fn set_context_budget(&mut self, window: u32, _: u32) -> anyhow::Result<()> {
+        self.context_window = window;
+        Ok(())
+    }
+
     async fn select_model(
         &mut self,
         model: Option<String>,
@@ -239,7 +265,10 @@ impl AgentBackendSession for Session {
             );
             next.effort = (reasoning != "auto").then_some(reasoning);
         }
-        if next.model == self.record.model && next.effort == self.record.effort {
+        if next.model == self.record.model
+            && next.effort == self.record.effort
+            && self.context_window == self.launched_window
+        {
             return Ok(());
         }
         ensure!(
@@ -273,17 +302,20 @@ impl AgentBackendSession for Session {
         next.native = self.record.native.clone();
         next.updated_at = now();
         self.pane.stop().await?;
-        match Self::launch_pane(&self.cli, &next, self.mode).and_then(|pane| {
+        match Self::launch_pane(&self.cli, &next, self.mode, self.context_window).and_then(|pane| {
             self.store.save(&next)?;
             Ok(pane)
         }) {
             Ok(pane) => {
                 self.pane = pane;
+                self.launched_window = self.context_window;
                 self.record = next;
                 Ok(())
             }
             Err(err) => {
-                if let Ok(pane) = Self::launch_pane(&self.cli, &self.record, self.mode) {
+                if let Ok(pane) =
+                    Self::launch_pane(&self.cli, &self.record, self.mode, self.launched_window)
+                {
                     self.pane = pane;
                 }
                 Err(err)

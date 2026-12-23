@@ -46,13 +46,21 @@ pub(super) const fn openai_model(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Claude models work to a 500K window by default. Up to `max` stays available
+/// through the `model_context_window` setting.
+const fn claude_context_window(max: u32) -> u32 {
+    if max < DEFAULT_CONTEXT_WINDOW {
+        max
+    } else {
+        DEFAULT_CONTEXT_WINDOW
+    }
+}
+
 pub(super) const fn anthropic_model(
     id: &'static str,
     display_name: &'static str,
     description: &'static str,
-    context_window: u32,
-    auto_compact_token_limit: u32,
+    max_context_window: u32,
     default_reasoning: &'static str,
     supported_reasoning: &'static [ReasoningOption],
     // The direct Anthropic API supports native server-side compaction
@@ -67,6 +75,7 @@ pub(super) const fn anthropic_model(
     // compaction at `auto_compact_token_limit`.
     supports_compaction: bool,
 ) -> ModelCatalogEntry {
+    let context_window = claude_context_window(max_context_window);
     ModelCatalogEntry {
         id,
         display_name,
@@ -75,8 +84,8 @@ pub(super) const fn anthropic_model(
         default_reasoning,
         supported_reasoning,
         context_window,
-        max_context_window: context_window,
-        auto_compact_token_limit,
+        max_context_window,
+        auto_compact_token_limit: context_window / 10 * 9,
         supports_compaction,
         supports_images: false,
         supports_tools: true,
@@ -93,11 +102,11 @@ pub(super) const fn claude_code_model(
     id: &'static str,
     display_name: &'static str,
     description: &'static str,
-    context_window: u32,
-    auto_compact_token_limit: u32,
+    max_context_window: u32,
     default_reasoning: &'static str,
     supported_reasoning: &'static [ReasoningOption],
 ) -> ModelCatalogEntry {
+    let context_window = claude_context_window(max_context_window);
     ModelCatalogEntry {
         id,
         display_name,
@@ -106,8 +115,8 @@ pub(super) const fn claude_code_model(
         default_reasoning,
         supported_reasoning,
         context_window,
-        max_context_window: context_window,
-        auto_compact_token_limit,
+        max_context_window,
+        auto_compact_token_limit: context_window / 10 * 9,
         // The Claude Code provider re-sends the full Roder transcript every turn
         // and does not reuse CLI sessions, so there is no server-side compaction
         // to rely on. Keep this `false` so Roder proactively compacts the

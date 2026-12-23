@@ -57,7 +57,7 @@ async fn providers_list_exposes_claude_code_models_without_api_key() {
         .iter()
         .find(|model| model.id == "sonnet")
         .expect("claude-code sonnet model should be listed");
-    assert_eq!(sonnet.context_window, Some(1_000_000));
+    assert_eq!(sonnet.context_window, Some(500_000));
     assert!(
         claude_code
             .models

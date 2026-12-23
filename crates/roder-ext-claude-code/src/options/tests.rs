@@ -526,3 +526,25 @@ fn maps_claude_native_alias_inputs_to_roder_arguments() {
         serde_json::json!({"path": "README.md"})
     );
 }
+
+#[test]
+fn the_cli_compacts_at_roders_context_window() {
+    if std::env::var_os(AUTO_COMPACT_WINDOW_ENV).is_some() {
+        return; // The user's own value wins.
+    }
+    let window = |model: &str, hint: Option<u32>| {
+        let mut request = base_request(model, ToolChoice::Auto);
+        request.runtime.context_window = hint;
+        build_options(&ClaudeCodeConfig::default(), &request, None, None, None)
+            .unwrap()
+            .env
+            .get(AUTO_COMPACT_WINDOW_ENV)
+            .cloned()
+    };
+    assert_eq!(window("claude-opus-5-6", None).as_deref(), Some("500000"));
+    assert_eq!(
+        window("claude-opus-5-6", Some(1_000_000)).as_deref(),
+        Some("1000000")
+    );
+    assert_eq!(window("not-in-the-catalog", None), None);
+}

@@ -343,8 +343,14 @@ impl Runtime {
             .saturating_sub(state.provider_stream_retry_attempts)
             .max(1);
 
+        // The context setting can change while a turn is running.
+        let live_cfg = self.status().await;
+        let context_window = roder_api::catalog::effective_model_context_window(
+            &state.provider,
+            &state.model,
+            live_cfg.model_context_window,
+        );
         let auto_compact_token_limit = if state.provider == roder_api::catalog::PROVIDER_OPENAI {
-            let live_cfg = self.status().await;
             if let Some((_, threshold)) = crate::context_window::model_context_budgets(
                 &live_cfg,
                 &state.provider,
@@ -355,7 +361,7 @@ impl Runtime {
                 server_side_compaction_threshold(&live_cfg, &state.provider, &state.model)
             }
         } else if state.provider != roder_api::catalog::PROVIDER_CODEX {
-            server_side_compaction_threshold(&state.cfg, &state.provider, &state.model)
+            server_side_compaction_threshold(&live_cfg, &state.provider, &state.model)
         } else {
             None
         };
@@ -372,6 +378,7 @@ impl Runtime {
             reasoning: request_reasoning,
             output: OutputConfig::default(),
             runtime: RuntimeHints {
+                context_window,
                 auto_compact_token_limit,
                 profile: state.runtime_profile,
                 parallel_tool_calls: Some(parallel_tool_calls),

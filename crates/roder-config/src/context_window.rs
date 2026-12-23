@@ -1,6 +1,6 @@
 use std::path::Path;
 
-/// Persist the GPT/Codex context override without changing unrelated settings.
+/// Persist the GPT and Claude context override without changing unrelated settings.
 pub fn save_model_context_window(window: Option<u32>) -> anyhow::Result<()> {
     save_model_context_window_to_path(crate::config_path(), window)
 }

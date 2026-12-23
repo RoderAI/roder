@@ -90,6 +90,10 @@ pub(super) fn server_side_compaction_threshold(
     if !entry.supports_compaction {
         return None;
     }
+    if let Some((_, threshold)) = crate::context_window::model_context_budgets(cfg, provider, model)
+    {
+        return (threshold > 0).then_some(threshold);
+    }
     cfg.auto_compact_token_limit
         .or_else(|| {
             model_profile_for_provider_model(cfg, provider, model)

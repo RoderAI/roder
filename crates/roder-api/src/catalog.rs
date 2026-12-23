@@ -26,7 +26,9 @@ mod tests;
 mod xiaomi_mimo;
 
 use constructors::*;
-pub use context_window::effective_model_context_window;
+pub use context_window::{
+    DEFAULT_CONTEXT_WINDOW, context_window_is_configurable, effective_model_context_window,
+};
 pub use deepseek::{DEEPSEEK_DEFAULT_BASE_URL, DEEPSEEK_DEFAULT_MODEL, DEEPSEEK_ENV_ALIASES};
 pub use hopper::{HOPPER_DEFAULT_BASE_URL, HOPPER_DEFAULT_MODEL, HOPPER_ENV_ALIASES};
 pub use image_models::{

@@ -76,7 +76,7 @@ where
                 " Reasoning effort (Enter select, Esc back) ".to_string()
             }
             ProviderPopupScreen::Settings => " Settings (Enter select, Esc back) ".to_string(),
-            ProviderPopupScreen::ContextWindow => " GPT/Codex context window ".to_string(),
+            ProviderPopupScreen::ContextWindow => " Context window ".to_string(),
             ProviderPopupScreen::Runners => " Runners (Enter select, Esc back) ".to_string(),
             ProviderPopupScreen::Spinner => {
                 " Working spinner (Enter select, Esc back) ".to_string()

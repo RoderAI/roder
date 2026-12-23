@@ -55,6 +55,13 @@ pub(super) async fn run_session(
                             .as_deref()
                             .map(|selected| split_backend_model(backend_id, selected, &[]))
                             .unwrap_or_else(|| split_backend_model(backend_id, session.model(), &[]));
+                        // Claude Code's own aliases, such as `opus`, are only
+                        // catalogued under its provider.
+                        let budget_provider = if backend_id == roder_api::BACKEND_CLAUDE_CODE {
+                            roder_api::catalog::PROVIDER_CLAUDE_CODE.to_owned()
+                        } else {
+                            budget_provider
+                        };
                         // Pi cannot enforce the other modes. For an omitted
                         // override, use the current policy rather than the one
                         // captured when the process was started.

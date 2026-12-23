@@ -77,6 +77,7 @@ mod tests {
         let before = server.provider_descriptors().await;
         let anthropic = before.iter().find(|p| p.id == "anthropic").unwrap();
         let original = anthropic.models[0].context_window;
+        assert_eq!(original, Some(500_000));
         let result = server
             .handle_settings_set_model_context_window(SettingsSetModelContextWindowParams {
                 model_context_window: Some(200_000),
@@ -110,7 +111,7 @@ mod tests {
                 .unwrap()
                 .models[0]
                 .context_window,
-            original
+            Some(200_000)
         );
         let error = server
             .handle_settings_set_model_context_window(SettingsSetModelContextWindowParams {

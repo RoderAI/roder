@@ -94,7 +94,7 @@ pub struct Config {
     pub reasoning: Option<String>,
     pub runtime_profile: Option<String>,
     pub auto_compact_token_limit: Option<u32>,
-    /// Optional GPT/Codex context window; absent uses the model catalog default.
+    /// Optional GPT and Claude context window; absent uses the model catalog default.
     pub model_context_window: Option<u32>,
     pub reliability: Option<ReliabilityConfig>,
     pub speed_policy: Option<SpeedPolicyConfig>,

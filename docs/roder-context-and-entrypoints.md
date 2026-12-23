@@ -10,13 +10,18 @@ Roder treats context as a measured runtime resource. Context assembly emits trac
 - `context.compaction_recorded` records original versus compacted item counts and estimated tokens, including whether file-backed context artifacts were used.
 - `tool.output_truncated` records original tool output line/character counts, inline character count, and whether the output was moved to a context artifact.
 
-## OpenAI and Codex Context Windows
+## GPT and Claude Context Windows
 
 The OpenAI and Codex model pickers include `gpt-6.2-sol` (GPT-6.2 Sol) and
 `gpt-6.3-astra` (GPT-6.3 Astra). Native GPT-6 and GPT-5.6 models default to a
 500,000-token context window and support a configured window up to 872,000
 tokens. These defaults match the local Codex model catalog; they are not a
 guarantee that an account has access to a particular model.
+
+Claude models on the Anthropic and Claude Code providers also default to 500,000
+tokens. Models that support more accept a configured window up to 1,000,000.
+Smaller models, such as Claude Haiku 4.5 on the Anthropic API, keep their own
+limit (200,000).
 
 To choose a different window, add this root-level setting to
 `~/.roder/config.toml`, before any TOML section headers:
@@ -25,14 +30,15 @@ To choose a different window, add this root-level setting to
 model_context_window = 500000
 ```
 
-The override applies only to GPT models on the native OpenAI and Codex
-providers. Other providers keep their own context-window behavior. The effective
+The override applies to GPT models on the native OpenAI and Codex providers and
+to Claude models on Anthropic and Claude Code. Other providers, including
+OpenRouter, Cursor and Bedrock, keep their own context-window behavior. The effective
 window is capped at the selected model's supported maximum, so a large value
 does not increase the limits of smaller-window models such as GPT-5.5
 (272,000 tokens). Remove the setting to restore the selected model's catalog
 default.
 
-In the TUI, press **Ctrl+P**, choose **Settings**, then select **GPT/Codex context
+In the TUI, press **Ctrl+P**, choose **Settings**, then select **Context
 window**. Enter a positive token count and press **Enter** to save. Press
 **Ctrl+R** to reset to the model default, or clear the input with **Ctrl+U** and
 press **Enter**. **Esc** returns without saving. The editor shows the current
@@ -47,6 +53,12 @@ watermark: a 500,000-token window compacts at approximately 450,000 tokens, not
 at the model's maximum supported window. An explicit `auto_compact_token_limit`
 or model-profile compaction limit still takes precedence, capped at the
 effective context window.
+
+Claude Code keeps its own conversation and compacts it itself, so Roder passes
+the window to the `claude` CLI as `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. This covers
+both the `claude-code` provider and the Claude Code backend, where a changed
+window restarts the CLI with the next turn. If you set that variable yourself,
+your value is used and Roder's context counter does not reflect it.
 
 ## Idle compaction before prompt-cache expiry
 

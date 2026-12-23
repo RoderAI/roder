@@ -241,29 +241,29 @@ fn synthetic_catalog_defaults_to_large_text_alias() {
 }
 
 #[test]
-fn claude_code_catalog_uses_long_context_windows() {
+fn claude_routes_share_the_default_context_window() {
     let direct = lookup_provider_model(PROVIDER_ANTHROPIC, "claude-sonnet-4-6").unwrap();
     let claude_code = lookup_provider_model(PROVIDER_CLAUDE_CODE, "claude-sonnet-4-6").unwrap();
 
-    assert_eq!(direct.context_window, 1_000_000);
-    assert_eq!(claude_code.context_window, 1_000_000);
-    assert_eq!(claude_code.auto_compact_token_limit, 900_000);
+    assert_eq!(direct.context_window, 500_000);
+    assert_eq!(claude_code.context_window, 500_000);
+    assert_eq!(claude_code.auto_compact_token_limit, 450_000);
     assert!(!claude_code.supports_compaction);
     assert!(direct.supports_compaction);
-    assert_eq!(direct.auto_compact_token_limit, 900_000);
+    assert_eq!(direct.auto_compact_token_limit, 450_000);
 }
 
 #[test]
-fn claude_haiku_5_5_has_a_one_million_token_window() {
+fn claude_haiku_5_5_uses_the_large_claude_window() {
     for (provider, model) in [
         (PROVIDER_ANTHROPIC, "claude-haiku-5-5"),
         (PROVIDER_CLAUDE_CODE, "claude-haiku-5-5"),
         (PROVIDER_CLAUDE_CODE, "haiku"),
     ] {
         let entry = lookup_provider_model(provider, model).unwrap();
-        assert_eq!(entry.context_window, 1_000_000, "{provider}/{model}");
+        assert_eq!(entry.context_window, 500_000, "{provider}/{model}");
         assert_eq!(
-            entry.auto_compact_token_limit, 900_000,
+            entry.auto_compact_token_limit, 450_000,
             "{provider}/{model}"
         );
     }
@@ -282,9 +282,15 @@ fn claude_5_6_models_are_offered_on_every_claude_route() {
         (PROVIDER_OPENROUTER, "anthropic/claude-sonnet-5.6"),
     ] {
         let entry = lookup_provider_model(provider, model).unwrap();
-        assert_eq!(entry.context_window, 1_000_000, "{provider}/{model}");
+        let window = if provider == PROVIDER_OPENROUTER {
+            1_000_000
+        } else {
+            500_000
+        };
+        assert_eq!(entry.context_window, window, "{provider}/{model}");
         assert_eq!(
-            entry.auto_compact_token_limit, 900_000,
+            entry.auto_compact_token_limit,
+            window / 10 * 9,
             "{provider}/{model}"
         );
         assert_eq!(
@@ -298,8 +304,8 @@ fn claude_5_6_models_are_offered_on_every_claude_route() {
 fn claude_fable_5_1_is_offered_directly_and_through_the_claude_code_harness() {
     let direct = lookup_provider_model(PROVIDER_ANTHROPIC, "claude-fable-5-1").unwrap();
     assert_eq!(direct.display_name, "Claude Fable 5.1");
-    assert_eq!(direct.context_window, 1_000_000);
-    assert_eq!(direct.auto_compact_token_limit, 900_000);
+    assert_eq!(direct.context_window, 500_000);
+    assert_eq!(direct.auto_compact_token_limit, 450_000);
     assert_eq!(direct.default_reasoning, REASONING_HIGH);
     assert!(direct.supports_compaction);
     assert_eq!(
@@ -319,12 +325,12 @@ fn claude_fable_5_1_is_offered_directly_and_through_the_claude_code_harness() {
 
     let harness = lookup_provider_model(PROVIDER_CLAUDE_CODE, "claude-fable-5-1").unwrap();
     assert_eq!(harness.provider, PROVIDER_CLAUDE_CODE);
-    assert_eq!(harness.context_window, 1_000_000);
+    assert_eq!(harness.context_window, 500_000);
     assert!(!harness.supports_compaction);
 
     let direct_52 = lookup_provider_model(PROVIDER_ANTHROPIC, "claude-fable-5-2").unwrap();
     assert_eq!(direct_52.display_name, "Claude Fable 5.2");
-    assert_eq!(direct_52.context_window, 1_000_000);
+    assert_eq!(direct_52.context_window, 500_000);
     assert!(direct_52.supports_compaction);
     assert!(
         direct_52
@@ -340,7 +346,7 @@ fn claude_fable_5_1_is_offered_directly_and_through_the_claude_code_harness() {
     );
 
     let harness_52 = lookup_provider_model(PROVIDER_CLAUDE_CODE, "claude-fable-5-2").unwrap();
-    assert_eq!(harness_52.context_window, 1_000_000);
+    assert_eq!(harness_52.context_window, 500_000);
     assert!(harness_52.supports_images);
     assert!(!harness_52.supports_compaction);
 }

@@ -1,5 +1,7 @@
 use roder_api::ModelRef;
-use roder_api::catalog::{effective_model_context_window, lookup_provider_model};
+use roder_api::catalog::{
+    context_window_is_configurable, effective_model_context_window, lookup_provider_model,
+};
 
 use crate::{Runtime, RuntimeConfig};
 
@@ -16,14 +18,14 @@ impl Runtime {
 }
 
 /// Return context and compaction budgets using the same policy for native and
-/// delegated GPT runtimes. Explicit compaction settings remain authoritative,
+/// delegated GPT and Claude runtimes. Explicit compaction settings remain authoritative,
 /// but cannot put compaction beyond the effective context window.
 pub fn model_context_budgets(
     cfg: &RuntimeConfig,
     provider: &str,
     model: &str,
 ) -> Option<(u32, u32)> {
-    if !matches!(provider, "openai" | "codex") || !model.starts_with("gpt-") {
+    if !context_window_is_configurable(provider, model) {
         return None;
     }
     let model_ref = ModelRef::roder(provider, model);
@@ -86,12 +88,22 @@ mod tests {
             None
         );
         assert_eq!(model_context_budgets(&cfg, "openai", "o3"), None);
+        assert_eq!(
+            model_context_budgets(&cfg, "claude-code", "claude-opus-5-6"),
+            Some((1_000_000, 900_000))
+        );
         cfg.model_context_window = None;
         cfg.auto_compact_token_limit = None;
         assert_eq!(
             model_context_budgets(&cfg, "codex", "gpt-6.3-astra"),
             Some((500_000, 450_000))
         );
+        for provider in ["anthropic", "claude-code"] {
+            assert_eq!(
+                model_context_budgets(&cfg, provider, "claude-opus-5-6"),
+                Some((500_000, 450_000))
+            );
+        }
     }
 
     #[test]

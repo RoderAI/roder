@@ -4,6 +4,7 @@ use std::sync::Arc;
 use claude_code_sdk_rust::{
     ClaudeAgentOptions, EffortLevel, PermissionMode, PermissionResult, SettingSource,
 };
+use roder_api::catalog::{PROVIDER_CLAUDE_CODE, effective_model_context_window};
 use roder_api::inference::{AgentInferenceRequest, TurnToolExecutor};
 use roder_api::tools::ToolChoice;
 
@@ -21,6 +22,8 @@ use tools::{allowed_claude_tool_names, roder_sdk_mcp_server};
 /// decoder. The upstream SDK defaults to 1 MiB, which fails mid-turn when a
 /// tool call produces large diffs or structured command output.
 pub(crate) const CLAUDE_CODE_STDOUT_MAX_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+
+const AUTO_COMPACT_WINDOW_ENV: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
 
 pub fn build_options(
     config: &ClaudeCodeConfig,
@@ -104,6 +107,16 @@ pub(crate) fn build_options_with_config_dir(
     }
     if std::env::var_os("CLAUDE_CODE_DISABLE_TERMINAL_TITLE").is_none() {
         builder = builder.env_var("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1");
+    }
+    // The CLI owns the resumed session, so only it can keep the conversation
+    // inside Roder's window. Its own default differs by model. It caps the
+    // value at what the model supports.
+    if std::env::var_os(AUTO_COMPACT_WINDOW_ENV).is_none()
+        && let Some(window) = request.runtime.context_window.or_else(|| {
+            effective_model_context_window(PROVIDER_CLAUDE_CODE, &request.model.model, None)
+        })
+    {
+        builder = builder.env_var(AUTO_COMPACT_WINDOW_ENV, window.to_string());
     }
     // When the Claude-in-Chrome integration is enabled, force the CLI to wire
     // its browser MCP server even in the SDK's headless/streaming mode and blank
