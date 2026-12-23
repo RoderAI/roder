@@ -1,5 +1,25 @@
-//! Display-only recognition of common inspection commands. Never used for
-//! execution, policy, or approvals; anything ambiguous stays a generic Run.
+//! Short names for shell commands in the timeline. Display only: never used for
+//! execution, policy or approvals. A command that may change something is never
+//! named as a read or a search.
+
+use std::collections::BTreeMap;
+
+mod arguments;
+mod lexer;
+mod programs;
+#[cfg(test)]
+mod tests;
+mod variables;
+
+use arguments::{Sed, operands};
+use lexer::{Command, SUBSTITUTED, Script, is_keyword};
+use programs::{after_git_options, is_setup, run_label, wrapped};
+use variables::{mentions, substitute};
+
+const UNNAMED: &str = "shell command";
+/// Loops over more files than this keep the variable's name.
+const MAX_LOOP_VALUES: usize = 12;
+const MAX_NESTING: usize = 3;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ShellSummary {
@@ -7,131 +27,454 @@ pub(super) struct ShellSummary {
     pub(super) detail: String,
 }
 
+/// One thing a script does. Setup such as `cd` and `echo` has no step.
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Read(String),
+    Search { pattern: String, scope: Vec<String> },
+    List(String),
+    Write(String),
+    Edit(String),
+    Run(String),
+}
+
 pub(super) fn summarize(command: &str) -> ShellSummary {
-    let Some(commands) = simple_commands(command.trim(), |_| {}) else {
-        return summary("Run", "shell command");
+    let Some(script) = lexer::lex(command.trim(), |_| {}) else {
+        return summary("Run", UNNAMED);
     };
+    let mut steps = Steps::default();
+    steps.add_script(script, 0);
+    steps.summary()
+}
+
+#[derive(Default)]
+struct Steps {
+    steps: Vec<Step>,
+    /// Shell variables with known values, including `for` loops.
+    variables: BTreeMap<String, Vec<String>>,
+    /// The last `cd`, which is what a search without paths covers.
+    directory: Option<String>,
+    /// The step a following `| sed -n 1,20p` narrows down.
+    narrowable: Option<usize>,
+    /// Shown when a script only does setup.
+    setup: Option<String>,
+}
+
+impl Steps {
+    fn add_script(&mut self, script: Script, nesting: usize) {
+        for command in script.commands {
+            self.add_command(command, &script.functions, nesting);
+        }
+    }
+
+    fn add_command(&mut self, command: Command, functions: &[String], nesting: usize) {
+        let words = self.expand(&command.words);
+        let mut words = words.as_slice();
+        let mut piped = command.piped;
+        loop {
+            words = match words {
+                [word, rest @ ..] if is_keyword(word) => rest,
+                [word, rest @ ..] if self.assign(word) => rest,
+                [word, rest @ ..] => match wrapped(word, rest) {
+                    Some((inner, reads_input)) => {
+                        piped |= reads_input;
+                        inner
+                    }
+                    None => break,
+                },
+                [] => break,
+            };
+        }
+        let outputs = command.outputs.iter().map(|path| display_name(path));
+        let Some((program, args)) = words.split_first() else {
+            self.steps.extend(outputs.map(Step::Write));
+            return;
+        };
+        let name = file_name(program);
+        if functions.contains(program) {
+            return;
+        }
+        if let ("bash" | "sh" | "zsh", [flag, inner, ..]) = (name, args)
+            && flag.starts_with('-')
+            && flag.ends_with('c')
+            && nesting < MAX_NESTING
+            && let Some(script) = lexer::lex(inner, |_| {})
+        {
+            return self.add_script(script, nesting + 1);
+        }
+        if name == "for" {
+            if let [variable, keyword, values @ ..] = args
+                && keyword == "in"
+                && values.len() <= MAX_LOOP_VALUES
+                && !values.iter().any(|value| value.contains(SUBSTITUTED))
+            {
+                self.variables.insert(variable.clone(), values.to_vec());
+            }
+            return;
+        }
+        let narrowable = self.narrowable.take();
+        let before = self.steps.len();
+        let known = if is_setup(name) {
+            if name == "cd" {
+                self.directory = args.last().map(|path| display_name(path));
+            }
+            if !matches!(name, "cd" | "set" | "export" | "echo" | "[" | "[[")
+                || self.setup.is_none()
+            {
+                self.setup = Some(name.to_owned());
+            }
+            true
+        } else {
+            self.inspect(name, args, &command.inputs, piped, narrowable)
+        };
+        if !known {
+            self.steps.push(Step::Run(run_label(program, args)));
+        } else if command.outputs.is_empty() {
+            return;
+        } else {
+            // `cat a > b` is about `b`.
+            self.steps.truncate(before);
+            self.steps.extend(outputs.map(Step::Write));
+        }
+        self.narrowable = None;
+    }
+
+    /// Returns false for a command that may do more than print.
+    fn inspect(
+        &mut self,
+        name: &str,
+        args: &[String],
+        inputs: &[String],
+        piped: bool,
+        narrowable: Option<usize>,
+    ) -> bool {
+        let inputs = inputs.iter().map(String::as_str);
+        match name {
+            "cat" | "nl" | "tac" | "less" | "more" | "bat" | "head" | "tail" => {
+                let valued: &[&str] = match name {
+                    "head" | "tail" => &["-n", "-c", "--lines", "--bytes"],
+                    _ => &[],
+                };
+                let mut files = operands(args, valued);
+                files.retain(|file| *file != "-" && !file.starts_with('+'));
+                files.extend(inputs);
+                self.read(files, None, piped)
+            }
+            "sed" => match arguments::sed(args) {
+                Some(Sed::Edit(files)) => {
+                    if files.is_empty() {
+                        return false;
+                    }
+                    let files = files.into_iter().map(display_name);
+                    self.steps.extend(files.map(Step::Edit));
+                    true
+                }
+                Some(Sed::Print { range, mut files }) => {
+                    files.extend(inputs);
+                    if files.is_empty()
+                        && let Some(range) = &range
+                        && let Some(Step::Read(file)) =
+                            narrowable.and_then(|index| self.steps.get_mut(index))
+                    {
+                        file.push(':');
+                        file.push_str(range);
+                    }
+                    self.read(files, range, piped)
+                }
+                None => false,
+            },
+            "jq" => {
+                let mut files = operands(args, &["--indent"]);
+                if args
+                    .iter()
+                    .any(|arg| arg.starts_with("--arg") || arg.starts_with("--slurpf"))
+                {
+                    files.clear();
+                } else if !files.is_empty() {
+                    files.remove(0);
+                }
+                files.extend(inputs);
+                self.read(files, None, piped)
+            }
+            "awk" if arguments::awk_only_prints(args) => {
+                let mut files = operands(args, &["-F", "-v"]);
+                if !files.is_empty() {
+                    files.remove(0);
+                }
+                files.extend(inputs);
+                self.read(files, None, piped)
+            }
+            "rg" | "grep" | "egrep" | "fgrep" => {
+                let Some(mut search) = arguments::search(name, args) else {
+                    return false;
+                };
+                search.paths.retain(|path| *path != "-");
+                search.paths.extend(inputs);
+                if piped && search.paths.is_empty() {
+                    return true;
+                }
+                match search.pattern {
+                    Some(pattern) => self.search(pattern, search.paths),
+                    None => self.list(search.paths),
+                }
+                true
+            }
+            "ls" | "tree" | "du" | "stat" | "file" | "wc" => {
+                let valued: &[&str] = match name {
+                    "tree" => &["-L", "-I", "-P"],
+                    "du" => &["-d"],
+                    "stat" => &["-f", "-c", "-t"],
+                    _ => &[],
+                };
+                let mut paths = operands(args, valued);
+                paths.extend(inputs);
+                if !(paths.is_empty() && (piped || name == "wc")) {
+                    self.list(paths);
+                }
+                true
+            }
+            "find" => {
+                if args.iter().any(|arg| {
+                    ["-exec", "-ok", "-delete", "-fprint", "-fls"]
+                        .iter()
+                        .any(|action| arg.starts_with(action))
+                }) {
+                    return false;
+                }
+                let paths = args
+                    .iter()
+                    .map(String::as_str)
+                    .take_while(|arg| !arg.starts_with(['-', '(', '!']))
+                    .collect();
+                self.list(paths);
+                true
+            }
+            "git" => self.inspect_git(args),
+            // Filters: they only reshape the output of the step before.
+            "sort" | "uniq" | "cut" | "tr" | "column" | "paste" | "rev" | "fold" | "fmt"
+            | "strings" => piped && !args.iter().any(|arg| arg.starts_with("-o")),
+            "tee" => {
+                let files = operands(args, &[]);
+                let files = files.into_iter().filter(|file| !file.starts_with("/dev/"));
+                self.steps.extend(files.map(display_name).map(Step::Write));
+                true
+            }
+            "xargs" => piped,
+            _ => false,
+        }
+    }
+
+    fn inspect_git(&mut self, args: &[String]) -> bool {
+        let args = after_git_options(args);
+        let Some((subcommand, args)) = args.split_first() else {
+            return false;
+        };
+        match subcommand.as_str() {
+            "show" => {
+                // `git show <commit>:<path>` prints a file.
+                let files = operands(args, &[]);
+                let paths = files
+                    .iter()
+                    .filter_map(|file| file.split_once(':'))
+                    .map(|(_, path)| path)
+                    .filter(|path| !path.is_empty())
+                    .collect::<Vec<_>>();
+                !paths.is_empty() && paths.len() == files.len() && self.read(paths, None, false)
+            }
+            "grep" => {
+                let args = args.split(|arg| arg == "--").next().unwrap_or_default();
+                let Some(search) = arguments::search("grep", args) else {
+                    return false;
+                };
+                // What follows the pattern is a commit, so the scope is the repository.
+                if let Some(pattern) = search.pattern {
+                    self.search(pattern, Vec::new());
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn read(&mut self, files: Vec<&str>, range: Option<String>, piped: bool) -> bool {
+        if files.is_empty() {
+            // Without a file it is a filter, or prints a heredoc.
+            return true;
+        }
+        if files.len() == 1 && range.is_none() && !piped {
+            self.narrowable = Some(self.steps.len());
+        }
+        self.steps.extend(files.into_iter().map(|file| {
+            let file = display_name(file);
+            Step::Read(match &range {
+                Some(range) => format!("{file}:{range}"),
+                None => file,
+            })
+        }));
+        true
+    }
+
+    fn search(&mut self, pattern: &str, paths: Vec<&str>) {
+        let scope = if paths.is_empty() {
+            vec![self.directory.clone().unwrap_or("workspace".into())]
+        } else {
+            paths.into_iter().map(display_path).collect()
+        };
+        self.steps.push(Step::Search {
+            pattern: format!("“{}”", abbreviate(pattern, 32)),
+            scope,
+        });
+    }
+
+    fn list(&mut self, paths: Vec<&str>) {
+        if paths.is_empty() {
+            let here = self.directory.clone().unwrap_or(".".into());
+            self.steps.push(Step::List(here));
+        } else {
+            self.steps
+                .extend(paths.into_iter().map(display_path).map(Step::List));
+        }
+    }
+
+    /// Records `NAME=value` and returns whether `word` was one.
+    fn assign(&mut self, word: &str) -> bool {
+        let Some((name, value)) = word.split_once('=') else {
+            return false;
+        };
+        let valid = !name.is_empty()
+            && !name.starts_with(|ch: char| ch.is_ascii_digit())
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if valid {
+            if value.contains(SUBSTITUTED) {
+                self.variables.remove(name);
+            } else {
+                self.variables.insert(name.into(), vec![value.into()]);
+            }
+        }
+        valid
+    }
+
+    /// Replaces known variables, repeating a word for each value of a loop.
+    fn expand(&self, words: &[String]) -> Vec<String> {
+        let mut expanded = Vec::with_capacity(words.len());
+        for word in words {
+            let mut values = vec![word.clone()];
+            if word.contains('$') {
+                for (name, replacements) in &self.variables {
+                    if !values.iter().any(|value| mentions(value, name)) {
+                        continue;
+                    }
+                    values = values
+                        .iter()
+                        .flat_map(|value| {
+                            replacements.iter().map(|new| substitute(value, name, new))
+                        })
+                        .take(MAX_LOOP_VALUES)
+                        .collect();
+                }
+            }
+            expanded.extend(values);
+        }
+        expanded
+    }
+
+    fn summary(self) -> ShellSummary {
+        let changes = |step: &Step| matches!(step, Step::Write(_) | Step::Edit(_) | Step::Run(_));
+        if self.steps.is_empty() {
+            return summary("Run", self.setup.unwrap_or(UNNAMED.into()));
+        }
+        if !self.steps.iter().any(changes) {
+            return inspection_summary(&self.steps);
+        }
+        if self.steps.iter().all(|step| matches!(step, Step::Write(_))) {
+            return summary(
+                "Write",
+                compact_list(self.steps.iter().map(Step::target), 2),
+            );
+        }
+        if self.steps.iter().all(|step| matches!(step, Step::Edit(_))) {
+            return summary("Edit", compact_list(self.steps.iter().map(Step::target), 2));
+        }
+        // Lead with what the script changes or runs, not what it looks at.
+        let unnamed = |step: &&Step| matches!(step, Step::Run(label) if label == UNNAMED);
+        let labels = self
+            .steps
+            .iter()
+            .filter(|step| changes(step) && !unnamed(step))
+            .chain(self.steps.iter().filter(unnamed))
+            .chain(self.steps.iter().filter(|step| !changes(step)))
+            .map(Step::label)
+            .collect::<Vec<_>>();
+        let single = labels.iter().all(|label| *label == labels[0]);
+        summary(
+            if single { "Run" } else { "Run commands" },
+            compact_list(labels.iter().map(String::as_str), 3),
+        )
+    }
+}
+
+impl Step {
+    fn target(&self) -> &str {
+        match self {
+            Self::Read(name)
+            | Self::List(name)
+            | Self::Write(name)
+            | Self::Edit(name)
+            | Self::Run(name)
+            | Self::Search { pattern: name, .. } => name,
+        }
+    }
+
+    /// Names the step in a list with others.
+    fn label(&self) -> String {
+        let verb = match self {
+            Self::Read(_) => "read",
+            Self::Search { .. } => "search",
+            Self::List(_) => "list",
+            Self::Write(_) => "write",
+            Self::Edit(_) => "edit",
+            Self::Run(label) => return label.clone(),
+        };
+        format!("{verb} {}", self.target())
+    }
+}
+
+fn inspection_summary(steps: &[Step]) -> ShellSummary {
     let mut reads = Vec::new();
     let mut searches = Vec::new();
     let mut listing = Vec::new();
-    let mut previous = None;
-    for (piped, words) in &commands {
-        let Some((program, args)) = words.split_first() else {
-            return summary("Run", "shell command");
-        };
-        if *piped {
-            match program.as_str() {
-                "head" | "tail" if line_files(args) == Some(&[]) => continue,
-                "sed" if let Some((range, [])) = sed_files(args) => {
-                    if let Some(index) = previous
-                        && !range.is_empty()
-                    {
-                        let path: &mut String = &mut reads[index];
-                        path.push(':');
-                        path.push_str(&range);
-                    }
-                    continue;
-                }
-                _ => return run_summary(&commands),
-            }
-        }
-        previous = None;
-        match program.as_str() {
-            "rg" | "grep" => match find_args(args) {
-                Some((Some(pattern), paths)) => searches.push((pattern, paths)),
-                Some((None, paths)) => listing.push(paths),
-                None => return run_summary(&commands),
-            },
-            "cat" | "head" | "tail" | "sed" => {
-                let (range, files) = match program.as_str() {
-                    "cat" => (None, args),
-                    "head" | "tail" => match line_files(args) {
-                        Some(files) => (None, files),
-                        None => return run_summary(&commands),
-                    },
-                    _ => match sed_files(args) {
-                        Some((range, files)) => (Some(range), files),
-                        None => return run_summary(&commands),
-                    },
-                };
-                let Some(files) = operands(files).filter(|files| !files.is_empty()) else {
-                    return run_summary(&commands);
-                };
-                if files.len() == 1 && range.is_none() {
-                    previous = Some(reads.len());
-                }
-                reads.extend(files.iter().map(|file| match &range {
-                    Some(range) if !range.is_empty() => format!("{}:{range}", file_name(file)),
-                    _ => file_name(file).to_owned(),
-                }));
-            }
-            "ls" => {
-                let start = args
-                    .iter()
-                    .take_while(|arg| {
-                        arg.strip_prefix('-').is_some_and(|flags| {
-                            !flags.is_empty() && flags.bytes().all(|b| b"alhdAF1".contains(&b))
-                        })
-                    })
-                    .count();
-                let Some(paths) = operands(&args[start..]) else {
-                    return run_summary(&commands);
-                };
-                listing.push(paths.iter().map(String::as_str).collect());
-            }
-            _ => return run_summary(&commands),
+    for step in steps {
+        match step {
+            Step::Search { pattern, scope } => searches.push((pattern, scope)),
+            Step::List(path) => listing.push(path.as_str()),
+            step => reads.push(step.target()),
         }
     }
-    match (reads.is_empty(), searches.is_empty(), listing.is_empty()) {
-        (false, true, true) => summary("Read", compact_list(reads.iter().map(String::as_str), 2)),
+    let action = match (reads.is_empty(), searches.is_empty(), listing.is_empty()) {
+        (_, true, true) => return summary("Read", compact_list(reads.into_iter(), 2)),
+        (true, true, false) => return summary("List files", compact_list(listing.into_iter(), 2)),
         (true, false, true) => {
-            let (pattern, paths) = &searches[0];
-            let scope = if paths.is_empty() {
-                "workspace".to_owned()
-            } else {
-                compact_list(paths.iter().copied(), 1)
-            };
-            let mut detail = format!("“{}” in {scope}", abbreviate(pattern, 32));
+            let (pattern, scope) = searches[0];
+            let scope = compact_list(scope.iter().map(String::as_str), 1);
+            let mut detail = format!("{pattern} in {scope}");
             if searches.len() > 1 {
                 detail.push_str(&format!(" · +{} more", searches.len() - 1));
             }
-            summary("Search", detail)
+            return summary("Search", detail);
         }
-        (true, true, false) => {
-            let paths = compact_list(listing.into_iter().flatten(), 2);
-            summary(
-                "List files",
-                if paths.is_empty() { ".".into() } else { paths },
-            )
-        }
-        _ => {
-            let action = if searches.is_empty() {
-                "Read & list"
-            } else if reads.is_empty() {
-                "Search & list"
-            } else if listing.is_empty() {
-                "Read & search"
-            } else {
-                "Inspect files"
-            };
-            summary(
-                action,
-                compact_list(
-                    reads
-                        .iter()
-                        .map(String::as_str)
-                        .chain(searches.iter().flat_map(|(_, paths)| {
-                            paths
-                                .iter()
-                                .copied()
-                                .chain(paths.is_empty().then_some("workspace"))
-                        }))
-                        .chain(listing.into_iter().flatten()),
-                    2,
-                ),
-            )
-        }
-    }
+        (false, true, false) => "Read & list",
+        (true, false, false) => "Search & list",
+        (false, false, true) => "Read & search",
+        (false, false, false) => "Inspect files",
+    };
+    let scopes = searches.iter().flat_map(|(_, scope)| scope.iter());
+    let names = reads
+        .into_iter()
+        .chain(scopes.map(String::as_str))
+        .chain(listing);
+    summary(action, compact_list(names, 2))
 }
 
 fn summary(action: &'static str, detail: impl Into<String>) -> ShellSummary {
@@ -141,35 +484,22 @@ fn summary(action: &'static str, detail: impl Into<String>) -> ShellSummary {
     }
 }
 
-fn run_summary(commands: &[(bool, Vec<String>)]) -> ShellSummary {
-    let words = &commands[0].1;
-    let program = &words[0];
-    if !program
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || "_-./".contains(ch))
-        || matches!(
-            program.as_str(),
-            "if" | "then" | "for" | "while" | "case" | "function"
-        )
-    {
-        return summary("Run", "shell command");
+/// A path to show, unless its last part is only known when the script runs.
+fn display_name(path: &str) -> String {
+    let name = file_name(path);
+    if name.starts_with('$') {
+        "files".into()
+    } else {
+        name.into()
     }
-    if commands.len() > 1 {
-        return summary(
-            "Run commands",
-            compact_list(commands.iter().map(|(_, words)| file_name(&words[0])), 2),
-        );
+}
+
+fn display_path(path: &str) -> String {
+    if path.contains('$') {
+        display_name(path)
+    } else {
+        path.into()
     }
-    let name = file_name(program);
-    // A familiar subcommand is useful; positional shell/script arguments aren't.
-    let subcommand = match (name, words.get(1).map(String::as_str)) {
-        ("cargo", Some("test" | "build" | "check" | "clippy" | "fmt" | "run"))
-        | ("npm" | "pnpm" | "yarn", Some("test" | "build" | "run" | "install"))
-        | ("git", Some("status" | "diff" | "log" | "show" | "branch" | "commit"))
-        | ("make", Some("test" | "build" | "check" | "fmt" | "fmt-check" | "clippy")) => &words[1],
-        _ => return summary("Run", name),
-    };
-    summary("Run", format!("{name} {subcommand}"))
 }
 
 fn file_name(path: &str) -> &str {
@@ -206,187 +536,12 @@ fn compact_list<'a>(values: impl Iterator<Item = &'a str>, max: usize) -> String
     label
 }
 
-fn operands(args: &[String]) -> Option<&[String]> {
-    if let [flag, rest @ ..] = args
-        && flag == "--"
-    {
-        return Some(rest);
-    }
-    args.iter().all(|arg| !arg.starts_with('-')).then_some(args)
-}
-
-fn line_files(args: &[String]) -> Option<&[String]> {
-    let digits = |arg: &str| !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_digit());
-    match args {
-        [flag, count, rest @ ..] if matches!(flag.as_str(), "-n" | "-c") && digits(count) => {
-            operands(rest)
-        }
-        [flag, rest @ ..] if flag.strip_prefix('-').is_some_and(digits) => operands(rest),
-        _ => operands(args),
-    }
-}
-
-fn sed_files(args: &[String]) -> Option<(String, &[String])> {
-    let [flag, script, files @ ..] = args else {
-        return None;
-    };
-    if flag != "-n" {
-        return None;
-    }
-    let range = script.strip_suffix('p')?;
-    let number = |value: &str| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
-    let range = if range.is_empty() || number(range) {
-        range.to_string()
-    } else {
-        let (start, end) = range.split_once(',')?;
-        if !number(start) || !number(end) {
-            return None;
-        }
-        format!("{start}–{end}")
-    };
-    Some((range, operands(files)?))
-}
-
-type SearchArgs<'a> = (Option<&'a str>, Vec<&'a str>);
-
-fn find_args(args: &[String]) -> Option<SearchArgs<'_>> {
-    let mut words = args.iter().map(String::as_str);
-    let mut pattern = None;
-    let mut paths = Vec::new();
-    let mut positional = false;
-    let mut list = false;
-    while let Some(arg) = words.next() {
-        match arg {
-            "--" if !positional => positional = true,
-            "--files" if !positional && pattern.is_none() && paths.is_empty() => list = true,
-            "-g" | "--glob" | "-t" | "--type" | "-T" | "--type-not" | "-m" | "--max-count"
-            | "-A" | "-B" | "-C"
-                if !positional =>
-            {
-                words.next()?;
-            }
-            "-e" | "--regexp" if !positional && !list && pattern.is_none() => {
-                pattern = Some(words.next()?)
-            }
-            "--hidden" | "--no-ignore" | "--line-number" | "--fixed-strings" | "--ignore-case"
-            | "--smart-case" | "--with-filename" | "--no-heading" | "--color=never"
-                if !positional => {}
-            _ if !positional && arg.starts_with('-') => {
-                if !arg.strip_prefix('-').is_some_and(|flags| {
-                    !flags.is_empty() && flags.bytes().all(|b| b"niSFHwlvcru".contains(&b))
-                }) {
-                    return None;
-                }
-            }
-            _ if pattern.is_none() && !list => pattern = Some(arg),
-            _ => paths.push(arg),
-        }
-    }
-    (list || pattern.is_some()).then_some((pattern, paths))
-}
-
-// Lex only simple words and straight-line commands. Quoted metacharacters
-// are part of a word; substitutions, redirections and grouping are opaque.
-fn simple_commands(
-    command: &str,
-    mut command_end: impl FnMut(usize),
-) -> Option<Vec<(bool, Vec<String>)>> {
-    if command.len() > 8192 {
-        return None;
-    }
-    let mut commands = Vec::new();
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let mut in_word = false;
-    let mut quote = None;
-    let mut piped = false;
-    let mut awaiting_command = false;
-    let mut chars = command.char_indices().peekable();
-    while let Some((index, ch)) = chars.next() {
-        let mut separator = None;
-        let mut operator_end = index + ch.len_utf8();
-        match (quote, ch) {
-            (Some(q), ch) if q == ch => quote = None,
-            (Some('\''), _) => word.push(ch),
-            (_, '$' | '`') => return None,
-            (Some('"'), '\\') => {
-                let (_, next) = chars.next()?;
-                match next {
-                    '\n' => {}
-                    '"' | '\\' | '$' | '`' => word.push(next),
-                    _ => {
-                        word.push('\\');
-                        word.push(next);
-                    }
-                }
-            }
-            (Some(_), _) => word.push(ch),
-            (None, '\'' | '"') => {
-                quote = Some(ch);
-                in_word = true;
-            }
-            (None, '\\') => {
-                let (_, next) = chars.next()?;
-                if next != '\n' {
-                    word.push(next);
-                    in_word = true;
-                }
-            }
-            (None, '<' | '>' | '(' | ')') => return None,
-            (None, '#' | '{' | '}' | '!') if !in_word => return None,
-            (None, '|' | '&' | ';' | '\n') => {
-                let doubled =
-                    matches!(ch, '|' | '&') && chars.next_if(|(_, next)| *next == ch).is_some();
-                operator_end += usize::from(doubled);
-                if ch == '&' && !doubled {
-                    return None;
-                }
-                separator = Some(ch == '|' && !doubled);
-                if ch == '\n' && awaiting_command && !in_word && words.is_empty() {
-                    continue;
-                }
-                awaiting_command = doubled || separator == Some(true);
-            }
-            (None, ch) if ch.is_whitespace() => {}
-            (None, _) => {
-                word.push(ch);
-                in_word = true;
-            }
-        }
-        if quote.is_none() && (separator.is_some() || ch.is_whitespace() && ch != '\n') && in_word {
-            words.push(std::mem::take(&mut word));
-            in_word = false;
-        }
-        if let Some(next_pipe) = separator {
-            if !words.is_empty() {
-                commands.push((piped, std::mem::take(&mut words)));
-                command_end(operator_end);
-            } else if ch != '\n' {
-                return None;
-            } else {
-                continue;
-            }
-            piped = next_pipe;
-        }
-    }
-    if quote.is_some() || (awaiting_command && words.is_empty() && !in_word) {
-        return None;
-    }
-    if in_word {
-        words.push(word);
-    }
-    if !words.is_empty() {
-        commands.push((piped, words));
-    }
-    (!commands.is_empty()).then_some(commands)
-}
-
 /// Split simple command chains without rewriting their syntax. Fall back to
 /// the script's original lines for constructs the display lexer doesn't parse.
 pub(in crate::app) fn command_display_lines(command: &str) -> Vec<&str> {
     let mut ends = Vec::new();
     // A script with its own line breaks already supplies its own layout.
-    if command.contains('\n') || simple_commands(command, |end| ends.push(end)).is_none() {
+    if command.contains('\n') || lexer::lex(command, |end| ends.push(end)).is_none() {
         return command.lines().collect();
     }
     let mut start = 0;
@@ -398,66 +553,4 @@ pub(in crate::app) fn command_display_lines(command: &str) -> Vec<&str> {
             (!line.is_empty()).then_some(line)
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn describes_common_reads_and_searches() {
-        for (command, action, detail) in [
-            (
-                "rg -ni 'foo|bar' crates/tui -g '*.rs' | head -60",
-                "Search",
-                "“foo|bar” in crates/tui",
-            ),
-            (
-                "sed -n '340,420p' crates/core/src/turn_driver.rs",
-                "Read",
-                "turn_driver.rs:340–420",
-            ),
-            (
-                "head -n 20 'src/file with spaces.rs'",
-                "Read",
-                "file with spaces.rs",
-            ),
-            ("cat src/main.rs | sed -n '1,12p'", "Read", "main.rs:1–12"),
-            ("rg --files crates/tui", "List files", "crates/tui"),
-            ("rg -n -- '-test' ./src", "Search", "“-test” in ./src"),
-            (
-                "cat a.rs; sed -n '1,8p' b.rs; rg 'task' src | head -50",
-                "Read & search",
-                "a.rs, b.rs:1–8 +1 more",
-            ),
-            ("cat 'a; b.rs' &&\nhead -50 c.rs", "Read", "a; b.rs, c.rs"),
-        ] {
-            assert_eq!(summarize(command), summary(action, detail), "{command}");
-        }
-    }
-
-    #[test]
-    fn does_not_label_scripts_with_other_effects_as_reads() {
-        for command in [
-            "cat one > two",
-            "sed -i 's/foo/bar/' config",
-            "sed -n '1w out.txt' input.txt",
-            "rg --pre ./script 'task' src",
-            "rg \"$(cat test)\" src",
-            "cat readme | tee copy",
-            "cat one; rm two",
-            "cat one &&",
-            "cat 'unterminated",
-        ] {
-            assert!(summarize(command).action.starts_with("Run"), "{command}");
-        }
-        assert_eq!(
-            summarize("cargo test -- --nocapture"),
-            summary("Run", "cargo test")
-        );
-        assert_eq!(
-            summarize("python3 -c 'print(1)'"),
-            summary("Run", "python3")
-        );
-    }
 }
