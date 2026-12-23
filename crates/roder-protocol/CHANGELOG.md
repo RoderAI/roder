@@ -1,3 +1,13 @@
+## 0.6.8 (2026-12-23)
+
+### Features
+
+#### Ask a side question while Roder works
+
+`/side` opens a side chat about the current conversation, even while a turn is running. `/btw` does
+the same. The side chat can read and search files but not change them. The main thread never sees
+it, and Esc closes and deletes it.
+
 ## 0.6.7 (2026-12-23)
 
 ### Features
