@@ -37,7 +37,7 @@ pub(in crate::app) fn top_layout_constraints() -> [Constraint; 2] {
 }
 
 pub(in crate::app) fn spans_width(spans: &[Span<'_>]) -> usize {
-    spans.iter().map(|span| span.content.chars().count()).sum()
+    spans.iter().map(Span::width).sum()
 }
 
 pub(in crate::app) fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
@@ -487,42 +487,6 @@ where
         };
         f.render_widget(render_plan_counter(&self.plan_panel, self.theme), area);
         mouse.button(area, MouseAction::TogglePlan);
-    }
-
-    pub(in crate::app) fn header(&self, width: u16) -> Paragraph<'static> {
-        let model_label = model_ref_label(self.agent_backend.id(), &self.provider, &self.model);
-        let left = vec![
-            Span::styled(" roder", self.theme.accent()),
-            Span::styled(format!("  {model_label}"), self.theme.text()),
-            Span::styled(
-                format!("  reasoning {}", self.reasoning_effort),
-                self.theme.muted(),
-            ),
-            Span::styled(
-                format!("  thread {}", short_id(&self.thread_id)),
-                self.theme.muted(),
-            ),
-        ];
-        let mut left = left;
-        if let Some(label) = self.team_ui.focused_label() {
-            left.push(Span::styled(format!("  {label}"), self.theme.accent_soft()));
-        }
-        let turn = self
-            .active_turn_id
-            .as_deref()
-            .map(short_id)
-            .unwrap_or("idle");
-        let right_style = if self.active_turn_id.is_some() {
-            self.theme.running()
-        } else {
-            self.theme.muted()
-        };
-        let mut right = vec![Span::styled(turn.to_string(), right_style)];
-        if let Some(counter) = self.context_window_counter() {
-            right.push(Span::styled(" ", self.theme.text()));
-            right.extend(counter.spans(self.theme));
-        }
-        Paragraph::new(line_with_gap(left, right, width, self.theme.text()))
     }
 
     pub(in crate::app) fn context_window_counter(&self) -> Option<ContextWindowCounter> {

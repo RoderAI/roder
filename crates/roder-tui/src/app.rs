@@ -37,6 +37,7 @@ mod drafts;
 mod file_context;
 mod forks;
 mod goals;
+mod header;
 mod init;
 mod inline_completions;
 mod input_queue;
