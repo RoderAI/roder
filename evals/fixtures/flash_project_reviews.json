@@ -5,6 +5,8 @@
   {"case":"tool still running", "active":true, "flags":["externalToolPending"], "expected":null},
   {"case":"waiting on permission", "active":true, "flags":["approvalRequired"], "expected":"attention"},
   {"case":"waiting on user", "active":true, "flags":["userInputRequired"], "expected":"attention"},
+  {"case":"approval flag outlives active id", "active":false, "flags":["approvalRequired"], "expected":"attention"},
+  {"case":"question outlives active id", "active":false, "flags":["userInputRequired"], "expected":"attention"},
   {"case":"already escalated", "active":true, "flags":["userInputRequired"], "notified":true, "expected":null},
   {"case":"another coordinator", "active":false, "manager":true, "expected":null},
   {"case":"host-owned worker", "active":false, "external":true, "expected":null}

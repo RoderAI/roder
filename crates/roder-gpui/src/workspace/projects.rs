@@ -6,6 +6,7 @@ mod tests;
 
 /// Project IDs survive moves. Each project remembers its last active conversation.
 pub(super) struct Project {
+    pub git_busy: bool,
     pub home: project_home::Home,
     pub id: usize,
     pub target: Target,
@@ -25,6 +26,7 @@ impl Project {
     fn new(id: usize, target: Target, bookmarked: bool) -> Self {
         Self {
             home: Default::default(),
+            git_busy: false,
             id,
             bookmarked,
             target,

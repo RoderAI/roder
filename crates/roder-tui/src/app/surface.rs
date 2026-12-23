@@ -1,5 +1,6 @@
 //! Frame and input boundary shared by terminal and native window hosts.
 mod history;
+pub(in crate::app) use history::project;
 mod input;
 mod status;
 pub use history::{

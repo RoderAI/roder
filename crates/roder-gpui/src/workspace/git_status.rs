@@ -9,6 +9,7 @@ use std::{
 
 #[derive(Default)]
 pub(super) struct Monitor {
+    pub branch: Option<String>,
     project: Option<usize>,
     task: Option<Task<()>>,
     data: HashMap<PathBuf, Status>,
@@ -71,13 +72,24 @@ impl Workspace {
                 }) else {
                     break;
                 };
-                let Ok(data) = runtime.spawn(scan(root.clone(), paths)).await else {
+                let dir = root.clone();
+                let Ok((data, branch)) = runtime
+                    .spawn(async move {
+                        let branch =
+                            git(&dir, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await;
+                        (scan(dir, paths).await, branch.map(|s| s.trim().to_owned()))
+                    })
+                    .await
+                else {
                     break;
                 };
                 if this
                     .update(cx, |app, cx| {
-                        if app.git.project == Some(id) && app.git.data != data {
+                        if app.git.project == Some(id)
+                            && (app.git.data != data || app.git.branch != branch)
+                        {
                             app.git.data = data;
+                            app.git.branch = branch;
                             cx.notify();
                         }
                     })
@@ -91,7 +103,7 @@ impl Workspace {
     }
 }
 
-async fn git(root: &Path, args: &[&str]) -> Option<String> {
+pub(super) fn command(root: &Path, args: &[&str]) -> tokio::process::Command {
     let mut command = tokio::process::Command::new("git");
     command
         .current_dir(root)
@@ -99,11 +111,19 @@ async fn git(root: &Path, args: &[&str]) -> Option<String> {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
         .env("GIT_NO_LAZY_FETCH", "1")
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
         .args(args);
     #[cfg(windows)]
     command.creation_flags(0x08000000);
+    command
+}
+
+async fn git(root: &Path, args: &[&str]) -> Option<String> {
+    let mut command = command(root, args);
     let result = tokio::time::timeout(Duration::from_secs(3), command.output())
         .await
         .ok()?
@@ -143,28 +163,7 @@ async fn scan(root: PathBuf, paths: Vec<PathBuf>) -> HashMap<PathBuf, Status> {
     if groups.is_empty() {
         return result;
     }
-    let base = git(
-        &root,
-        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
-    )
-    .await;
-    let default = base
-        .as_deref()
-        .map(str::trim)
-        .and_then(|s| s.strip_prefix("refs/remotes/origin/"));
-    let mut base = None;
-    for name in default.map_or_else(|| vec!["main", "master"], |s| vec![s]) {
-        for prefix in ["refs/heads/", "refs/remotes/origin/"] {
-            let reference = format!("{prefix}{name}");
-            if let Some(hash) = git(&root, &["rev-parse", "--verify", &reference]).await {
-                base = Some((name, hash.trim().to_owned()));
-                break;
-            }
-        }
-        if base.is_some() {
-            break;
-        }
-    }
+    let base = base_ref(&root).await;
     for (index, members) in groups {
         let checkout = &roots[index];
         let Some(status) = git(
@@ -195,7 +194,7 @@ async fn scan(root: PathBuf, paths: Vec<PathBuf>) -> HashMap<PathBuf, Status> {
         }
         let mut detail = format!("Git checkout: {branch} · {}", checkout.display());
         if let Some((name, hash)) = &base
-            && branch != *name
+            && branch != name.trim_start_matches("origin/")
             && let Some(count) =
                 git(checkout, &["rev-list", "--count", "HEAD", "--not", hash]).await
             && let Ok(ahead) = count.trim().parse::<usize>()
@@ -220,6 +219,32 @@ async fn scan(root: PathBuf, paths: Vec<PathBuf>) -> HashMap<PathBuf, Status> {
         }
     }
     result
+}
+
+pub(super) async fn base_ref(root: &Path) -> Option<(String, String)> {
+    let base = git(
+        root,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    )
+    .await;
+    let default = base
+        .as_deref()
+        .map(str::trim)
+        .and_then(|s| s.strip_prefix("refs/remotes/origin/"));
+    for name in default.map_or_else(|| vec!["main", "master"], |s| vec![s]) {
+        for prefix in ["refs/heads/", "refs/remotes/origin/"] {
+            let reference = format!("{prefix}{name}");
+            if let Some(hash) = git(root, &["rev-parse", "--verify", &reference]).await {
+                let label = if prefix == "refs/heads/" {
+                    name.to_owned()
+                } else {
+                    format!("origin/{name}")
+                };
+                return Some((label, hash.trim().to_owned()));
+            }
+        }
+    }
+    None
 }
 
 fn unstaged(mut records: std::str::Split<'_, char>) -> usize {

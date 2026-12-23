@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 const BRIEF: &str = include_str!("project/coordinator.txt");
+pub(in crate::app) const AUTONOMY: &str = "Project mode: complete authorized work autonomously. Choose reversible defaults, inspect local evidence, resolve routine failures and verify results without asking for confirmation. Do not request interactive input or enter plan mode for routine decisions. If genuinely blocked by missing authority, a denied action or a pending human decision, leave it untouched, record the blocker and continue independent work. Never expand scope.";
 
 fn tools() -> Vec<ToolSpec> {
     let text = json!({"type":"string"});
@@ -69,7 +70,7 @@ fn tools() -> Vec<ToolSpec> {
     specs
 }
 
-pub(super) fn is_manager(t: &Thread) -> bool {
+pub(in crate::app) fn is_manager(t: &Thread) -> bool {
     t.external_tools
         .iter()
         .any(|tool| tool.name == "project_read")
@@ -146,7 +147,7 @@ async fn start(client: &impl AppClient, id: &str, prompt: &str) -> Result<Value>
     thread_request(
         client,
         "turn/start",
-        json!({"threadId":id,"prompt":prompt,"policyMode":"bypass"}),
+        json!({"threadId":id,"prompt":prompt,"policyMode":"bypass","developerContext":AUTONOMY}),
     )
     .await
 }
@@ -249,6 +250,8 @@ async fn execute(client: &impl AppClient, root: &Path, name: &str, args: Value) 
                 "Worker needs attention; inspect before messaging"
             );
             let receipt: Value = if let Some(turn) = t.status.active_turn_id {
+                // Steering cannot replace the running turn's developer context.
+                let message = format!("{message}\n{AUTONOMY}");
                 thread_request(
                     client,
                     "turn/steer",

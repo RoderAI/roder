@@ -150,6 +150,17 @@ where
             self.welcome = super::welcome::Welcome::default();
         }
         self.thread_id = thread_id.clone();
+        self.prompt_admission.project_manager =
+            (matches!(&self.project, super::state::ProjectRoot::Local(root) if root == &thread.cwd)
+                && self.agent_backend == AgentBackendChoice::Roder
+                && thread.parent_thread_id.is_none()
+                && thread.runner.is_none()
+                && super::surface::project::is_manager(&thread)
+                && thread
+                    .tool_allowlist
+                    .iter()
+                    .all(|name| name.starts_with("project_")))
+            .then(|| thread_id.clone());
         self.thread_checkout = super::surface::checkout(&thread);
         self.active_turn_id = active_turn_id;
         self.last_completed_turn = last_completed_turn(&thread, &lifecycle);

@@ -122,9 +122,15 @@ impl Workspace {
                         .when(home && wide, |d| d.flex_row())
                         .when(home && !wide, |d| {
                             d.child(
-                                self.project_panel(project, tab, colors, cx)
-                                    .h(px(stack))
-                                    .w_full(),
+                                self.project_panel(
+                                    project,
+                                    tab,
+                                    rect.width - 2. * border,
+                                    colors,
+                                    cx,
+                                )
+                                .h(px(stack))
+                                .w_full(),
                             )
                         })
                         .child(
@@ -139,7 +145,7 @@ impl Workspace {
                         )
                         .when(home && wide, |d| {
                             d.child(
-                                self.project_panel(project, tab, colors, cx)
+                                self.project_panel(project, tab, rail, colors, cx)
                                     .w(px(rail))
                                     .h_full(),
                             )

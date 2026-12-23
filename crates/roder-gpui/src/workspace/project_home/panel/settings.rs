@@ -89,6 +89,9 @@ impl Workspace {
             ));
         }
         settings
+            .when_some(tab.frame.as_ref(), |d, f| {
+                d.child(muted(c).mt_2().child(format!("Permissions · {}", f.mode)))
+            })
             .child(muted(c).mt_2().mb_1().child("Automatic reviews"))
             .child(modes)
             .child(muted(c).mt_3().mb_1().child("Daily limit"))

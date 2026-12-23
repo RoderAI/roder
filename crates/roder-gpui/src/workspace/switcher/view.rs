@@ -59,6 +59,8 @@ impl Workspace {
             #[cfg(target_os = "macos")]
             Page::ComputerUse(dialog) => return self.computer_use_view(dialog, c, cx),
             Page::Mobile(dialog) => return self.mobile_view(dialog, c, cx),
+            Page::Git(screen) if !screen.searchable() => return self.git_dialog(screen, c, cx),
+            Page::Git(_) => "Switch Branch · Search local branches",
             Page::Goal(dialog) => return self.goal_view(s, dialog, c, cx),
             Page::Canvas(_, edit) => {
                 let title = if matches!(edit, project_home::Edit::Issue(_)) {
@@ -154,6 +156,7 @@ impl Workspace {
                     Icon::Terminal
                 }
                 Choice::Themes | Choice::Theme(_) => Icon::Theme,
+                Choice::Git(_) => Icon::Branch,
                 Choice::Project(t) if self.bookmarks.contains(t) => Icon::Bookmark,
                 Choice::Restore(..)
                 | Choice::Tab(_)

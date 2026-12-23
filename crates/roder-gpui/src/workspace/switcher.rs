@@ -9,6 +9,7 @@ mod compute;
 #[cfg(target_os = "macos")]
 mod computer_use;
 mod folders;
+mod git;
 mod goal;
 mod input;
 mod mobile;
@@ -39,6 +40,7 @@ enum Page {
     #[cfg(target_os = "macos")]
     ComputerUse(Box<computer_use::Dialog>),
     Canvas(usize, project_home::Edit),
+    Git(git::Screen),
 }
 
 #[derive(Default)]
@@ -56,6 +58,7 @@ type Row = (Choice, String, String);
 
 #[derive(Clone)]
 enum Choice {
+    Git(git::Action),
     Tab(usize),
     History(usize, roder_tui::NativeThread),
     Draft(usize, String, String),
@@ -212,6 +215,9 @@ impl Workspace {
             return Vec::new();
         }
         let q = s.query.trim().to_lowercase();
+        if let Page::Git(screen) = &s.page {
+            return screen.choices(&q);
+        }
         if let Page::Active(entries) = &s.page {
             return active::results(entries, &q);
         }
@@ -333,6 +339,11 @@ impl Workspace {
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let update = None;
         s.add_actions(&q, &mut rows, update);
+        if matches!(s.page, Page::All)
+            && let Some(root) = self.local_checkout()
+        {
+            git::actions(&q, &mut rows, &root);
+        }
         if self
             .projects
             .iter()
@@ -366,6 +377,7 @@ impl Workspace {
             return;
         };
         match choice {
+            Choice::Git(action) => self.git_action(action, picker, w, cx),
             Choice::Status => unreachable!("Disabled status row"),
             Choice::Mobile => self.open_mobile(picker, w, cx),
             Choice::Chrome => self.open_chrome_setup(self.active, false, w, cx),
@@ -482,6 +494,14 @@ impl Workspace {
         }
         if matches!(s.page, Page::Mobile(_)) {
             return self.mobile_key(k, w, cx);
+        }
+        if let Page::Git(screen) = &s.page
+            && !screen.searchable()
+        {
+            if k.key == "escape" {
+                self.dismiss_switcher(w, cx);
+            }
+            return true;
         }
         if matches!(s.page, Page::Goal(_)) {
             return self.goal_key(k, w, cx);
