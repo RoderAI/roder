@@ -78,15 +78,11 @@ class TestBottomStatus:
         await tui.press("?")
         await tui.wait_for_text("shortcuts", timeout=3)
         await tui.wait_for_text("shift+enter", timeout=3)
-        screen_text = "\n".join(tui.screen.row(i) for i in range(tui.screen.rows))
+        screen_text = tui.screen.text
         for hint in ("enter", "shift+enter", "tab", "shift+tab", "ctrl+p"):
             assert hint in screen_text, f"missing core binding {hint!r} in shortcuts modal"
         await tui.press("escape")
-        await tui.wait_for_predicate(
-            lambda s: "show shortcuts" not in "\n".join(s.row(i) for i in range(s.rows)),
-            timeout=3,
-            description="shortcuts modal dismissed",
-        )
+        await tui.wait_for_text_gone("show shortcuts", timeout=3)
 
 
 class TestComposerFrame:

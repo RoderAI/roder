@@ -7,6 +7,8 @@ replaced. The file name is kept for git history.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tuiwright import TuiSession
@@ -14,6 +16,10 @@ from tuiwright import TuiSession
 pytestmark = pytest.mark.asyncio
 
 _STARTUP_TIMEOUT = 12
+
+
+def _selected(label: str) -> re.Pattern[str]:
+    return re.compile(rf"^› . {re.escape(label)}", re.MULTILINE)
 
 
 async def _ready(tui: TuiSession, roder_bin: str, roder_env: dict[str, str]) -> None:
@@ -27,6 +33,7 @@ async def test_ctrl_p_opens_menu(
     await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
     await tui.wait_for_text("Menu", timeout=3)
+    await tui.wait_for_text("Models", region="Menu", timeout=3)
     # The menu header advertises the controls.
     assert "Enter select" in tui.screen.text
     assert "Esc close" in tui.screen.text
@@ -37,9 +44,8 @@ async def test_menu_lists_known_options(
 ) -> None:
     await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
-    await tui.wait_for_text("Menu", timeout=3)
-    for expected in ("Providers", "Models"):
-        assert expected in tui.screen.text, f"missing menu row: {expected}"
+    for expected in ("Models", "Providers", "Settings", "Themes"):
+        await tui.wait_for_text(expected, region="Menu", timeout=3)
 
 
 async def test_escape_closes_menu(
@@ -47,29 +53,18 @@ async def test_escape_closes_menu(
 ) -> None:
     await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
-    await tui.wait_for_text("Menu", timeout=3)
+    await tui.wait_for_text("Models", region="Menu", timeout=3)
     await tui.press("escape")
-    await tui.wait_for_predicate(
-        lambda s: "Menu (Enter select" not in s.text,
-        timeout=3,
-        description="menu closes",
-    )
+    await tui.wait_for_text_gone("Menu (Enter select", timeout=3)
 
 
 async def test_arrow_keys_navigate_menu(
     tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    """The triangle marker (›) sits next to the currently selected row."""
+    """The ``›`` marker sits next to the currently selected row."""
     await _ready(tui, roder_bin, roder_env)
     await tui.press("ctrl+p")
-    await tui.wait_for_text("Menu", timeout=3)
-    # The first item (Providers) starts selected. Move down once.
+    await tui.wait_for_text(_selected("Models"), region="Menu", timeout=3)
     await tui.press("down")
-    await tui.wait_for_stable(quiet_ms=120, timeout=2)
-    # Now the marker should be on Models.
-    # Find the row containing Models and confirm the marker char (›) is there.
-    models_row = tui.screen.row_containing("Models")
-    assert models_row is not None
-    row_text = tui.screen.row(models_row)
-    assert "›" in row_text, f"selection marker not on Models row: {row_text!r}"
-    await tui.press("escape")
+    await tui.wait_for_text(_selected("Agent backend"), region="Menu", timeout=3)
+    assert not tui.region(title="Menu").contains(_selected("Models"))
