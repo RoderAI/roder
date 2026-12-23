@@ -179,8 +179,9 @@ fn registers_roder_tools_as_sdk_mcp_server() {
     .unwrap();
     assert!(options.sdk_mcp_servers.is_empty());
     assert!(options.allowed_tools.is_empty());
-    // With no Roder tools advertised we leave the built-in tool set alone.
-    assert!(!options.tools_set);
+    // No tools offered: Claude Code's own are off too.
+    assert!(options.tools_set);
+    assert!(options.tools.is_empty());
     assert!(options.strict_mcp_config);
 }
 
@@ -282,6 +283,32 @@ fn built_in_tools_stay_disabled_when_every_roder_tool_is_hidden() {
 }
 
 #[test]
+fn a_request_without_tools_gets_none_of_claude_codes_own() {
+    for tool_choice in [ToolChoice::Auto, ToolChoice::None] {
+        let options = build_options(
+            &ClaudeCodeConfig {
+                enable_claude_in_chrome: Some(true),
+                ..ClaudeCodeConfig::default()
+            },
+            &base_request("opus", tool_choice),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(options.tools_set);
+        assert!(options.tools.is_empty());
+        assert!(options.allowed_tools.is_empty());
+        // Nor the browser, though it still signs in the same way.
+        assert!(!options.env.contains_key("CLAUDE_CODE_ENABLE_CFC"));
+        assert_eq!(
+            options.env.get("ANTHROPIC_API_KEY").map(String::as_str),
+            Some("")
+        );
+    }
+}
+
+#[test]
 fn system_prompt_drops_browser_routing_for_hidden_browser_tools() {
     let mut request = base_request("opus", ToolChoice::None);
     request.instructions.system = Some("System.".to_string());
@@ -345,13 +372,19 @@ fn chrome_disabled_sets_no_chrome_env() {
 
 #[tokio::test]
 async fn chrome_enabled_wires_cfc_env_and_authorizes_browser_tools() {
+    let mut request = base_request("opus", ToolChoice::Auto);
+    request.tools = vec![ToolSpec {
+        name: "read_file".to_string(),
+        description: "read_file tool".to_string(),
+        parameters: serde_json::json!({"type": "object", "properties": {}}),
+    }];
     let options = build_options(
         &ClaudeCodeConfig {
             enable_claude_in_chrome: Some(true),
             ..ClaudeCodeConfig::default()
         },
-        &base_request("opus", ToolChoice::None),
-        None,
+        &request,
+        Some(Arc::new(FakeToolExecutor)),
         None,
         None,
     )
