@@ -1,3 +1,15 @@
+## 0.4.16 (2026-12-23)
+
+### Features
+
+#### Use a 500K context window for Claude models
+
+Claude models on Anthropic and Claude Code now work to a 500,000-token context window, the same as
+GPT and Codex models. Before, Roder showed 1M, while Claude Code compacted at its own limit.
+
+The setting in Settings > Context window now covers Claude too. Set it to 1000000 to use the full
+window.
+
 ## 0.4.15 (2026-12-21)
 
 ### Fixes
