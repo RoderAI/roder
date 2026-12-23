@@ -123,14 +123,25 @@ pub(crate) fn build_options_with_config_dir(
     // API-key auth so the CLI falls back to claude.ai subscription auth -- the
     // Chrome integration only connects under subscription auth, and an inherited
     // `ANTHROPIC_API_KEY` would otherwise take precedence and disable it.
-    let chrome_enabled = claude_in_chrome_enabled(config);
-    if chrome_enabled {
+    //
+    // A request that offers no tools (a title, a summary) keeps the same auth
+    // but gets no browser.
+    let tools_forbidden = matches!(request.tool_choice, ToolChoice::None);
+    let chrome_configured = claude_in_chrome_enabled(config);
+    let chrome_enabled = chrome_configured && !tools_forbidden && !request.tools.is_empty();
+    if chrome_configured {
         builder = builder
-            .env_var("CLAUDE_CODE_ENABLE_CFC", "1")
             .env_var("ANTHROPIC_API_KEY", "")
             .env_var("ANTHROPIC_AUTH_TOKEN", "");
     }
-    let external_mcp_servers = discover_external_mcp_servers(config_dir, cwd);
+    if chrome_enabled {
+        builder = builder.env_var("CLAUDE_CODE_ENABLE_CFC", "1");
+    }
+    let external_mcp_servers = if tools_forbidden {
+        Default::default()
+    } else {
+        discover_external_mcp_servers(config_dir, cwd)
+    };
     let external_mcp_prefixes: Vec<String> = external_mcp_servers
         .keys()
         .map(|name| format!("mcp__{name}__"))
@@ -140,9 +151,13 @@ pub(crate) fn build_options_with_config_dir(
     }
 
     let allowed_tool_names = allowed_claude_tool_names(request);
-    if (!request.tools.is_empty() || !external_mcp_prefixes.is_empty())
-        && !matches!(request.tool_choice, ToolChoice::None)
-    {
+    if tools_forbidden || (request.tools.is_empty() && external_mcp_prefixes.is_empty()) {
+        // Without an explicit empty list the CLI turns on all of its own tools
+        // (Bash, Read, Edit, ...) and runs those its settings allow without
+        // asking `can_use_tool`.
+        builder = builder.tools(Vec::new());
+        builder = builder.allowed_tools(Vec::new());
+    } else {
         // Register the Roder server only when some Roder tool survives the
         // Claude Code filter.
         if !allowed_tool_names.is_empty() {
