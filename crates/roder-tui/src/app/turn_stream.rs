@@ -1,6 +1,8 @@
 use super::*;
 
 #[cfg(test)]
+mod message_boundary_tests;
+#[cfg(test)]
 mod status_tests;
 
 impl<C> TuiApp<C>
@@ -444,6 +446,15 @@ where
                 } else {
                     self.timeline
                         .push_assistant_delta_streaming(&delta.text, delta.phase);
+                }
+            }
+            roder_api::inference::InferenceEvent::OutputItemCompleted(item)
+                if item["type"] == "message" =>
+            {
+                if let Some(timeline) = self.team_timeline_for_thread_mut(thread_id) {
+                    timeline.end_assistant_message();
+                } else {
+                    self.timeline.end_assistant_message();
                 }
             }
             roder_api::inference::InferenceEvent::ReasoningDelta(delta) => {

@@ -211,8 +211,7 @@ impl TimelineState {
         if let Some(TimelineItem {
             kind: TimelineItemKind::Assistant(existing),
         }) = self.items.last_mut()
-            && existing.phase == phase
-            && existing.completed_reply.is_none()
+            && existing.accepts_delta(phase.as_deref())
         {
             existing.text.push_str(text);
             existing.sync_animation();
@@ -236,8 +235,7 @@ impl TimelineState {
         if let Some(TimelineItem {
             kind: TimelineItemKind::Assistant(existing),
         }) = self.items.last_mut()
-            && existing.phase == phase
-            && existing.completed_reply.is_none()
+            && existing.accepts_delta(phase.as_deref())
         {
             existing.push_delta(text, now);
             self.refresh_last_message();
@@ -249,6 +247,17 @@ impl TimelineState {
             text, phase, now,
         )));
         self.refresh_last_message();
+    }
+
+    /// Keep the next message out of this row even if nothing visible separates
+    /// them, as with Claude Code's hidden `ToolSearch` calls.
+    pub fn end_assistant_message(&mut self) {
+        if let Some(TimelineItem {
+            kind: TimelineItemKind::Assistant(message),
+        }) = self.items.last_mut()
+        {
+            message.ended = true;
+        }
     }
 
     pub fn push_reasoning_delta(&mut self, text: &str) {

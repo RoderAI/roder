@@ -35,6 +35,9 @@ fn record_timeline_event(timeline: &mut TimelineState, event: &RoderEvent) {
             InferenceEvent::MessageDelta(delta) => {
                 timeline.push_assistant_delta_streaming(&delta.text, delta.phase.clone());
             }
+            InferenceEvent::OutputItemCompleted(item) if item["type"] == "message" => {
+                timeline.end_assistant_message();
+            }
             InferenceEvent::ReasoningDelta(delta) => {
                 timeline.push_reasoning_delta_streaming(&delta.text);
             }

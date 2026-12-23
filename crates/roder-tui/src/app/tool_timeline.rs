@@ -193,10 +193,16 @@ struct AssistantMessage {
     text: String,
     phase: Option<String>,
     completed_reply: Option<NativeCompletedReply>,
+    /// The provider finished this message, so later text starts a new row.
+    ended: bool,
     animator: StreamAnimator,
 }
 
 impl AssistantMessage {
+    fn accepts_delta(&self, phase: Option<&str>) -> bool {
+        !self.ended && self.completed_reply.is_none() && self.phase.as_deref() == phase
+    }
+
     fn mark_completed(&mut self, reply: NativeCompletedReply) {
         // Some providers do not label phases. Never treat commentary as a final answer.
         if matches!(self.phase.as_deref(), None | Some("" | "final_answer"))
@@ -214,6 +220,7 @@ impl AssistantMessage {
             text: text.to_string(),
             phase,
             completed_reply: None,
+            ended: false,
             animator,
         }
     }
@@ -227,6 +234,7 @@ impl AssistantMessage {
             text,
             phase,
             completed_reply: None,
+            ended: false,
             animator,
         }
     }

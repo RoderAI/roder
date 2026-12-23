@@ -116,6 +116,48 @@ fn reused_agent_turns_do_not_concatenate() {
 }
 
 #[test]
+fn completed_agent_messages_do_not_concatenate() {
+    let mut state = AgentActivityState::default();
+    let delta = |text: &str| {
+        InferenceEvent::MessageDelta(roder_api::inference::MessageDelta {
+            text: text.into(),
+            phase: None,
+        })
+    };
+    for event in [
+        delta("FIRST RESPONSE"),
+        InferenceEvent::OutputItemCompleted(serde_json::json!({ "type": "message" })),
+        delta("SECOND RESPONSE"),
+    ] {
+        record(
+            &mut state,
+            &RoderEvent::InferenceEventReceived(InferenceEventReceived {
+                thread_id: "agent".into(),
+                turn_id: "turn".into(),
+                event,
+                timestamp: OffsetDateTime::now_utc(),
+            }),
+        );
+    }
+    record(
+        &mut state,
+        &RoderEvent::TurnCompleted(roder_api::events::TurnCompleted {
+            thread_id: "agent".into(),
+            turn_id: "turn".into(),
+            usage: None,
+            finish_reason: None,
+            timestamp: OffsetDateTime::now_utc(),
+        }),
+    );
+    state.open();
+    state.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let rendered = screen(&mut state, 80, 25);
+    assert!(rendered.contains("FIRST RESPONSE"), "{rendered}");
+    assert!(rendered.contains("SECOND RESPONSE"), "{rendered}");
+    assert!(!rendered.contains("FIRST RESPONSESECOND RESPONSE"));
+}
+
+#[test]
 fn hosted_tool_events_are_kept_in_the_owning_stream() {
     use roder_api::inference::{HostedToolCallCompleted, HostedToolCallStarted};
     let mut state = AgentActivityState::default();
