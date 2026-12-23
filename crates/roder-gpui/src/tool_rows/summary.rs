@@ -39,11 +39,15 @@ pub(super) fn single(call: &NativeToolCall, nested: bool) -> String {
         ("Read", Running) => "Reading",
         ("Read skill", Running) => "Reading skill",
         ("Search", Running) => "Searching",
-        ("Run", Running) => "Running",
+        ("Run" | "Run commands", Running) => "Running",
+        ("Write", Running) => "Writing",
+        ("Edit", Running) => "Editing",
         ("List files", Running) => "Listing files",
         ("Search", Completed) => "Searched",
         ("List files", Completed) => "Listed files",
-        ("Run", Completed) => "Ran",
+        ("Run" | "Run commands", Completed) => "Ran",
+        ("Write", Completed) => "Wrote",
+        ("Edit", Completed) => "Edited",
         _ => call.title.as_str(),
     };
     [title, &call.subject]
