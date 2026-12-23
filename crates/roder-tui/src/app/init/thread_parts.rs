@@ -118,6 +118,7 @@ impl<C: AppClient> TuiApp<C> {
             last_completed_turn: None,
             pending_turn_requests: Vec::new(),
             prompt_admission: PromptAdmission::default(),
+            openers: Default::default(),
             source_copy: source_copy::SourceCopyUi::default(),
             active_turn_timer: TurnTimer::default(),
             last_event_at: Instant::now(),

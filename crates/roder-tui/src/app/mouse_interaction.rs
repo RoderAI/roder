@@ -215,7 +215,8 @@ where
 {
     /// Transcript mouse handling, for events no button, menu or dialog claimed.
     pub(in crate::app) fn handle_mouse(&mut self, mouse: MouseEvent) {
-        if self.handle_transcript_link(mouse, browser::open_url_detached) {
+        if let Some(url) = self.clicked_transcript_link(mouse) {
+            self.open_externally(url);
             return;
         }
         // Give an in-progress text selection first chance to handle drag/up,
@@ -241,22 +242,33 @@ where
         let _ = self.handle_mouse_selection(mouse);
     }
 
-    pub(in crate::app) fn handle_transcript_link(
-        &mut self,
-        mouse: MouseEvent,
-        open: impl FnOnce(&str) -> anyhow::Result<()>,
-    ) -> bool {
+    pub(in crate::app) fn clicked_transcript_link(&mut self, mouse: MouseEvent) -> Option<String> {
         if !self.transcript_unobscured() {
-            return false;
+            return None;
         }
-        let Some(url) = self.transcript_links.clicked(self.command_key.apply(mouse)) else {
-            return false;
-        };
+        let url = self
+            .transcript_links
+            .clicked(self.command_key.apply(mouse))?
+            .to_string();
         self.mouse_selection = None;
-        if let Err(error) = open(&url) {
-            self.push_event(format!("{error}"));
+        Some(url)
+    }
+
+    /// Open a URL or an absolute path in its default app, on the computer the
+    /// user is at.
+    pub(in crate::app) fn open_externally(&mut self, target: impl Into<String>) {
+        // Flash has a window of its own, wherever it was started from.
+        let rex = (!self.flash).then(browser::rex_program).flatten();
+        self.openers.open(target.into(), rex);
+    }
+
+    pub(in crate::app) fn poll_openers(&mut self) -> bool {
+        let failures = self.openers.failures();
+        let failed = !failures.is_empty();
+        for failure in failures {
+            self.record_error(failure);
         }
-        true
+        failed
     }
 
     pub(in crate::app) fn handle_mouse_selection(&mut self, mouse: MouseEvent) -> bool {

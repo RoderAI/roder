@@ -149,6 +149,7 @@ where
             needs_redraw |= self.poll_thread_switcher().await;
             needs_redraw |= self.poll_claude_menu(now).await;
             needs_redraw |= self.poll_side_chat().await;
+            needs_redraw |= self.poll_openers();
             if self.claude_menu.is_none() || self.remote_panel.is_attached() {
                 needs_redraw |= self.submit_next_queued_prompt().await;
             }

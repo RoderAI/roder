@@ -238,7 +238,7 @@ where
                         | ProviderPopupScreen::Providers
                 ) && key.modifiers.contains(KeyModifiers::CONTROL) =>
             {
-                self.open_api_key_page().await;
+                self.open_api_key_page();
             }
             // Without a key, Enter runs the highlighted row like any other menu.
             KeyCode::Enter
