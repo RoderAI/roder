@@ -15,7 +15,7 @@ Prefer hot reload over restart. After writing a config file, call the live app-s
 Live methods currently available through the app-server / desktop request bridge:
 
 - Runtime settings:
-  - `settings/set_web_search` with `{ "mode": "off" | "cached" | "live" }`.
+  - `settings/set_web_search` with `{ "mode": "disabled" | "cached" | "live" }`, or `{ "external_provider": "firecrawl" }` (also `tavily`, `perplexity`, `parallel`) to use a provider whose key is saved or set in the environment.
   - `settings/set_search_index` with `{ "enabled": true | false }`.
   - `settings/set_shell` with `{ "shell": "bash" }` or another supported shell.
   - `settings/set_default_mode` with `{ "mode": "..." }`.

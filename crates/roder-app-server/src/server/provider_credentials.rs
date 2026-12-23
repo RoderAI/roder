@@ -39,6 +39,7 @@ impl AppServer {
         // Synthetic web search shares its inference provider key.
         if provider == "synthetic" {
             let _ = roder_config::save_web_search_provider_enabled("synthetic", true);
+            let _ = self.reload_external_web_search().await;
         }
         Ok(serde_json::to_value(ProviderConfigureResult {
             provider,
@@ -61,6 +62,9 @@ impl AppServer {
             ));
         }
         roder_config::delete_provider_api_key(&provider).map_err(internal_error)?;
+        if provider == "synthetic" {
+            let _ = self.reload_external_web_search().await;
+        }
         Ok(serde_json::to_value(ProviderClearResult { provider }).unwrap())
     }
 }

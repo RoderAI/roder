@@ -55,6 +55,7 @@ async fn web_search_setting_can_be_set_and_observed() {
             mode: HostedWebSearchMode::Live,
             external_provider: None,
             external_api_key: None,
+            external_api_key_from_env: false,
         },
     )
     .await;
@@ -69,14 +70,41 @@ async fn web_search_setting_can_be_set_and_observed() {
 }
 
 #[tokio::test]
-async fn web_search_provider_key_is_saved_but_never_returned() {
+async fn web_search_provider_applies_live_and_its_key_is_never_returned() {
+    let _discovery = DISCOVERY_TEST_LOCK.lock().await;
     let _guard = RODER_CONFIG_DIR_TEST_LOCK.lock().await;
     let dir = std::env::temp_dir().join(format!("roder-search-key-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let _config_dir = EnvVarGuard::set("RODER_CONFIG_DIR", &dir);
+    let _key = EnvVarGuard::remove("FIRECRAWL_API_KEY");
+    let _mode = EnvVarGuard::remove("RODER_WEB_SEARCH_MODE");
+    let registry = build_default_registry(isolated_default_registry_config()).unwrap();
+    let runtime = Arc::new(Runtime::new(registry, Default::default()).unwrap());
     let client = LocalAppClient::new(Arc::new(
-        AppServer::new(Arc::new(Runtime::fake().unwrap())).with_user_config_persistence(),
+        AppServer::new(runtime.clone()).with_user_config_persistence(),
     ));
+    let search_tool = async || {
+        let tools: ToolsListResult = request(&client, "tools/list", None).await;
+        tools
+            .tools
+            .into_iter()
+            .find(|tool| tool.name == "web_search")
+            .map(|tool| tool.description)
+    };
+    assert_eq!(search_tool().await, None);
+
+    // Neither a saved key nor the variable: nothing to switch to.
+    for unusable in [
+        serde_json::json!({ "external_provider": "firecrawl" }),
+        serde_json::json!({
+            "external_provider": "firecrawl",
+            "external_api_key_from_env": true
+        }),
+    ] {
+        let error = request_error(&client, "settings/set_web_search", Some(unusable)).await;
+        assert!(error.message.contains("FIRECRAWL_API_KEY"), "{error:?}");
+    }
+    assert!(!dir.join("config.toml").exists());
 
     let changed: serde_json::Value = request(
         &client,
@@ -92,6 +120,11 @@ async fn web_search_provider_key_is_saved_but_never_returned() {
     assert!(!changed.to_string().contains("fc-secret"));
     let saved = std::fs::read_to_string(dir.join("config.toml")).unwrap();
     assert!(saved.contains("api_key = \"fc-secret\""));
+    assert!(search_tool().await.unwrap().contains("firecrawl"));
+    assert_eq!(
+        runtime.status().await.hosted_web_search.mode,
+        HostedWebSearchMode::Disabled
+    );
 
     for invalid in [
         serde_json::json!({ "external_api_key": "fc-other" }),
@@ -103,6 +136,39 @@ async fn web_search_provider_key_is_saved_but_never_returned() {
     assert_eq!(
         std::fs::read_to_string(dir.join("config.toml")).unwrap(),
         saved
+    );
+
+    // The environment variable works once the saved key is out of the way.
+    let _key = EnvVarGuard::set("FIRECRAWL_API_KEY", "fc-from-env");
+    let changed: serde_json::Value = request(
+        &client,
+        "settings/set_web_search",
+        Some(serde_json::json!({
+            "external_provider": "firecrawl",
+            "external_api_key_from_env": true
+        })),
+    )
+    .await;
+    let firecrawl = &changed["web_search"]["providers"][0];
+    assert_eq!(firecrawl["api_key_env"], "FIRECRAWL_API_KEY");
+    assert_eq!(firecrawl["api_key_env_set"], true);
+    assert_eq!(firecrawl["api_key_saved"], false);
+    assert!(!changed.to_string().contains("fc-from-env"));
+    let saved = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    assert!(!saved.contains("fc-"), "{saved}");
+    assert!(search_tool().await.is_some());
+
+    let changed: serde_json::Value = request(
+        &client,
+        "settings/set_web_search",
+        Some(serde_json::json!({ "mode": "live" })),
+    )
+    .await;
+    assert_eq!(changed["web_search"]["external_enabled"], false);
+    assert_eq!(search_tool().await, None);
+    assert_eq!(
+        runtime.status().await.hosted_web_search.mode,
+        HostedWebSearchMode::Live
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

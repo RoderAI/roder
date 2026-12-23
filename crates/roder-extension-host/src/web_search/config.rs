@@ -1,16 +1,16 @@
 use roder_api::inference::HostedWebSearchConfig;
-use roder_extension_host::{DefaultWebSearchConfig, DefaultWebSearchProviderConfig};
 use roder_web_search::WebSearchProviderKind;
 
-use crate::bootstrap::{env_nonempty, trim_nonempty};
+use super::{DefaultWebSearchConfig, DefaultWebSearchProviderConfig};
 
+/// Where web search runs, resolved from user config and the environment.
 #[derive(Debug, Clone)]
-pub(crate) struct ResolvedWebSearchConfig {
-    pub(crate) external: Option<DefaultWebSearchConfig>,
-    pub(crate) hosted: HostedWebSearchConfig,
+pub struct ResolvedWebSearchConfig {
+    pub external: Option<DefaultWebSearchConfig>,
+    pub hosted: HostedWebSearchConfig,
 }
 
-pub(crate) fn resolve_web_search_config(
+pub fn resolve_web_search_config(
     cfg: Option<&roder_config::WebSearchConfig>,
 ) -> anyhow::Result<ResolvedWebSearchConfig> {
     let Some(cfg) = cfg else {
@@ -30,7 +30,7 @@ pub(crate) fn resolve_web_search_config(
             hosted: HostedWebSearchConfig::live(),
         }),
         ResolvedWebSearchMode::External => Ok(ResolvedWebSearchConfig {
-            external: Some(resolve_external_web_search_config(cfg, true)?),
+            external: Some(resolve_external_web_search_config(cfg)?),
             hosted: HostedWebSearchConfig::disabled(),
         }),
         ResolvedWebSearchMode::Disabled => Ok(ResolvedWebSearchConfig {
@@ -88,14 +88,13 @@ fn normalize_mode(mode: &str) -> String {
 
 fn resolve_external_web_search_config(
     cfg: &roder_config::WebSearchConfig,
-    force_enabled: bool,
 ) -> anyhow::Result<DefaultWebSearchConfig> {
     let provider = match cfg.provider.as_deref() {
         Some(provider) => Some(parse_web_search_provider(provider)?),
         None => None,
     };
     Ok(DefaultWebSearchConfig {
-        enabled: force_enabled || cfg.enabled,
+        enabled: true,
         provider,
         firecrawl: resolve_web_search_provider_config(
             &cfg.firecrawl,
@@ -174,4 +173,14 @@ fn resolve_web_search_provider_config(
         mode: trim_nonempty(cfg.mode.clone()),
         debug_raw_response: cfg.debug_raw_response,
     }
+}
+
+fn env_nonempty(key: &str) -> Option<String> {
+    trim_nonempty(std::env::var(key).ok())
+}
+
+fn trim_nonempty(value: Option<String>) -> Option<String> {
+    value
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }

@@ -18,6 +18,7 @@ mod thread;
 mod thread_actions;
 mod turn;
 mod vcs;
+mod web_search;
 #[cfg(feature = "webwright")]
 mod webwright;
 mod workflows;

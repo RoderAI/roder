@@ -22,8 +22,9 @@ surfaces in one place:
   applies immediately and persists the hosted `mode`.
 - **External providers**: the ones your build includes. The standard build has
   Firecrawl, Tavily, Perplexity and Parallel. Synthetic needs a build with the
-  `synthetic-search` feature. Each row shows whether it has an API key, and a check
-  marks the active one. Choose a provider to set its key or switch to it.
+  `synthetic-search` feature. Each row shows where its API key comes from (saved,
+  or an environment variable such as `FIRECRAWL_API_KEY`), and a check marks the
+  active one. Choose a provider to set its key or switch to it.
 
 On a provider's screen, paste a key and press Enter. This saves it to
 `[web_search.<provider>] api_key` in `~/.roder/config.toml` and makes that provider
@@ -31,12 +32,22 @@ active. Press `Ctrl+O`, or click "Get an API key", to open the page where that
 provider creates keys. `Ctrl+O` also works on a highlighted row in the list. A
 provider that already has a key offers "Use ... for web search".
 
-External provider changes take effect on the next start, because the provider tools
-are installed during extension-host registration.
+You can also set the provider's environment variable (see [Environment](#environment))
+instead of pasting a key. A saved key wins over the variable. When both exist, the
+provider's screen offers to remove the saved key and use the variable.
+
+Changes apply without a restart: the next model request in every thread, including
+subagents, uses the new provider. Choosing a hosted mode or Disabled removes the
+external search tools. A search that is already running finishes with the old provider.
+
+Roder reads environment variables from the process that runs the app-server. A variable
+you set later is not visible until that process restarts. With `roder --persistent`, that
+is the background process, and Roder Flash opened from the Dock does not read your shell
+profile. In those cases, paste the key instead.
 
 The same hosted modes and external providers are also exposed in the `Ctrl+P`
 menu under Settings (search for "web search"), each labelled with its
-key-configured status. The list comes from the app-server, so it matches the build
+API key source. The list comes from the app-server, so it matches the build
 that runs the search.
 
 ### Synthetic auto-setup
@@ -46,10 +57,10 @@ This applies to builds with the `synthetic-search` feature.
 Synthetic web search shares `SYNTHETIC_API_KEY` with the Synthetic Chat
 Completions provider. When you configure the `synthetic` inference provider and
 paste its key (stored under `[providers.synthetic]`), the synthetic search
-provider auto-configures: it reports as `key configured` in the menu, its
+provider auto-configures: it reports its key as configured in the menu, its
 `[web_search.synthetic]` sub-section is enabled, and it borrows that key at
 runtime — you do not need to re-enter a key under `[web_search.synthetic]`.
-Selecting Synthetic in the submenu then just works on the next start.
+Selecting Synthetic in the submenu then works right away.
 
 ## External Provider Router
 

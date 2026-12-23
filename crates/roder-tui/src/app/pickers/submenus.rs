@@ -147,9 +147,7 @@ where
         // The app-server lists only the providers its build includes.
         let providers = self.web_search_providers.clone();
         if !providers.is_empty() {
-            items.push(ProviderMenuItem::Section(
-                "External providers (applies on restart)".to_string(),
-            ));
+            items.push(ProviderMenuItem::Section("External providers".to_string()));
             items.extend(
                 providers
                     .into_iter()

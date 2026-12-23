@@ -29,6 +29,7 @@ pub use providers::{
     mode_source, model_source, provider_is_configured_for_picker, runner_source, theme_source,
 };
 pub use settings::settings_source;
+pub(crate) use settings::web_search_key_status;
 pub use workspace::{agent_source, file_source, thread_source};
 
 fn short_id(id: &str) -> &str {

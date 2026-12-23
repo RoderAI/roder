@@ -27,12 +27,18 @@ fn settings_source_maps_external_web_search_providers_to_actions() {
                     id: "tavily".to_string(),
                     enabled: true,
                     configured: true,
+                    api_key_saved: false,
+                    api_key_env: Some("TAVILY_API_KEY".to_string()),
+                    api_key_env_set: true,
                     active: true,
                 },
                 roder_protocol::WebSearchProviderStatus {
                     id: "firecrawl".to_string(),
                     enabled: false,
                     configured: false,
+                    api_key_saved: false,
+                    api_key_env: Some("FIRECRAWL_API_KEY".to_string()),
+                    api_key_env_set: false,
                     active: false,
                 },
             ],
@@ -59,7 +65,15 @@ fn settings_source_maps_external_web_search_providers_to_actions() {
             .subtitle
             .as_deref()
             .unwrap()
-            .contains("key configured")
+            .contains("API key from TAVILY_API_KEY")
+    );
+
+    assert!(
+        !entries.iter().any(|entry| {
+            matches!(entry.action, PaletteAction::SetWebSearchMode(_))
+                && entry.item.title.contains("(active)")
+        }),
+        "a hosted mode is not active while an external provider is"
     );
 
     let firecrawl = entries
@@ -72,7 +86,7 @@ fn settings_source_maps_external_web_search_providers_to_actions() {
             .subtitle
             .as_deref()
             .unwrap()
-            .contains("no API key")
+            .contains("paste API key or set FIRECRAWL_API_KEY")
     );
 }
 

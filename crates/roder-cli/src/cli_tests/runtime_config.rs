@@ -8,7 +8,6 @@ use crate::bootstrap::runtime_config::{
     resolve_subagents_config, resolve_workspace_agent_dir,
 };
 use crate::bootstrap::tools_and_runners::resolve_remote_runner_destination;
-use crate::bootstrap::web_search::resolve_web_search_config;
 use crate::subcommands::tasks_ps::process_cli_row;
 
 #[test]
@@ -91,7 +90,7 @@ fn inference_router_baseline_requires_provider_and_model() {
 
 #[test]
 fn web_search_defaults_to_codex_hosted_cached() {
-    let resolved = resolve_web_search_config(None).unwrap();
+    let resolved = roder_extension_host::resolve_web_search_config(None).unwrap();
 
     assert!(resolved.external.is_none());
     assert_eq!(
@@ -107,7 +106,7 @@ fn web_search_live_mode_uses_codex_hosted_live() {
         ..roder_config::WebSearchConfig::default()
     };
 
-    let resolved = resolve_web_search_config(Some(&cfg)).unwrap();
+    let resolved = roder_extension_host::resolve_web_search_config(Some(&cfg)).unwrap();
 
     assert!(resolved.external.is_none());
     assert_eq!(
@@ -128,7 +127,7 @@ fn web_search_external_mode_uses_local_router() {
         ..roder_config::WebSearchConfig::default()
     };
 
-    let resolved = resolve_web_search_config(Some(&cfg)).unwrap();
+    let resolved = roder_extension_host::resolve_web_search_config(Some(&cfg)).unwrap();
 
     assert!(resolved.external.is_some());
     assert_eq!(
@@ -144,7 +143,7 @@ fn web_search_disabled_mode_disables_hosted_and_external() {
         ..roder_config::WebSearchConfig::default()
     };
 
-    let resolved = resolve_web_search_config(Some(&cfg)).unwrap();
+    let resolved = roder_extension_host::resolve_web_search_config(Some(&cfg)).unwrap();
 
     assert!(resolved.external.is_none());
     assert_eq!(

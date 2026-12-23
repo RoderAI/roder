@@ -1,4 +1,5 @@
 use super::super::*;
+use super::settings::WebSearchKey;
 
 impl<C> TuiApp<C>
 where
@@ -136,7 +137,18 @@ where
                 self.open_web_search_key_prompt(&status.id);
             }
             ProviderMenuItem::UseWebSearchProvider(provider) => {
-                if self.set_web_search_external_provider(provider, None).await {
+                if self
+                    .set_web_search_external_provider(provider, WebSearchKey::Keep)
+                    .await
+                {
+                    self.close_api_key_prompt();
+                }
+            }
+            ProviderMenuItem::UseWebSearchEnvKey { provider, .. } => {
+                if self
+                    .set_web_search_external_provider(provider, WebSearchKey::Environment)
+                    .await
+                {
                     self.close_api_key_prompt();
                 }
             }

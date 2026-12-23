@@ -180,7 +180,7 @@ impl AppServer {
         serde_json::from_str(&text).map_err(internal_error)
     }
 
-    async fn rebuild_discovery_catalog(
+    pub(crate) async fn rebuild_discovery_catalog(
         &self,
     ) -> Result<roder_extension_host::discovery_catalog::DiscoveryCatalogBuildResult, JsonRpcError>
     {

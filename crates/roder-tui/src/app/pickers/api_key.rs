@@ -1,6 +1,7 @@
 //! The API key screen, shared by model providers and web search providers.
 
 use super::super::*;
+use super::settings::WebSearchKey;
 
 /// What a pasted key is for.
 #[derive(Debug, Clone)]
@@ -40,6 +41,20 @@ impl ApiKeyTarget {
             items.push(ProviderMenuItem::UseWebSearchProvider(status.id.clone()));
         }
         items.extend(self.url().map(ProviderMenuItem::OpenApiKeyPage));
+        if let Self::WebSearch(status) = self
+            && let Some(env) = status.api_key_env.clone()
+        {
+            if !status.api_key_env_set {
+                items.push(ProviderMenuItem::Section(format!(
+                    "Or set {env} and restart Roder"
+                )));
+            } else if status.api_key_saved {
+                items.push(ProviderMenuItem::UseWebSearchEnvKey {
+                    provider: status.id.clone(),
+                    env,
+                });
+            }
+        }
         items.push(ProviderMenuItem::Back);
         items
     }
@@ -105,7 +120,9 @@ where
         self.provider_menu_filter.clear();
         self.provider_menu_items = target.menu_items();
         self.pending_api_key = Some(target);
-        self.select_provider_menu_index(Some(0));
+        self.select_provider_menu_index(first_selectable_provider_menu_index(
+            &self.provider_menu_items,
+        ));
     }
 
     /// Provider clicked or chosen in the web search menu.
@@ -185,7 +202,7 @@ where
             }
             Some(ApiKeyTarget::WebSearch(status)) => {
                 if self
-                    .set_web_search_external_provider(status.id, Some(api_key))
+                    .set_web_search_external_provider(status.id, WebSearchKey::Save(api_key))
                     .await
                 {
                     self.provider_menu_filter.clear();
@@ -288,6 +305,9 @@ mod tests {
                 id: id.into(),
                 enabled: active == Some(id),
                 configured: active == Some(id),
+                api_key_saved: active == Some(id),
+                api_key_env: Some(format!("{}_API_KEY", id.to_uppercase())),
+                api_key_env_set: false,
                 active: active == Some(id),
             })
             .into()
@@ -322,7 +342,12 @@ mod tests {
     async fn a_clicked_search_provider_takes_a_pasted_key_and_becomes_active() {
         let (mut app, client) = search_menu();
         let mut screen = Screen::new(100, 30);
-        assert!(screen.draw(&mut app).contains("Firecrawl - paste API key"));
+        let text = screen.draw(&mut app);
+        assert!(
+            text.contains("Firecrawl - paste API key or set FIRECRAWL_API_KEY"),
+            "{text}"
+        );
+        assert!(!text.contains("restart"), "{text}");
 
         let firecrawl = row(&app, "Firecrawl");
         screen.click(&mut app, &firecrawl).await;
@@ -330,6 +355,10 @@ mod tests {
         assert!(text.contains("Firecrawl API key"), "{text}");
         assert!(
             text.contains("firecrawl.dev/app/api-keys (Ctrl+O)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Or set FIRECRAWL_API_KEY and restart Roder"),
             "{text}"
         );
         assert!(client.requests.lock().unwrap().is_empty());
@@ -347,7 +376,7 @@ mod tests {
         assert_eq!(params["external_provider"], "firecrawl");
         assert_eq!(params["external_api_key"], "fc-secret");
         let text = screen.draw(&mut app);
-        assert!(text.contains("✓ Firecrawl - API key configured"), "{text}");
+        assert!(text.contains("✓ Firecrawl - saved API key"), "{text}");
         assert!(app.pending_api_key.is_none() && app.provider_menu_filter.is_empty());
     }
 
@@ -355,9 +384,14 @@ mod tests {
     async fn a_configured_provider_can_be_chosen_without_a_new_key() {
         let (mut app, client) = search_menu();
         app.web_search_providers[1].configured = true;
+        app.web_search_providers[1].api_key_env_set = true;
         app.open_web_search_submenu();
         let mut screen = Screen::new(100, 30);
-        screen.draw(&mut app);
+        let text = screen.draw(&mut app);
+        assert!(
+            text.contains("Tavily - API key from TAVILY_API_KEY"),
+            "{text}"
+        );
         let tavily = row(&app, "Tavily");
         screen.click(&mut app, &tavily).await;
         assert!(screen.draw(&mut app).contains("replace the current one"));
@@ -367,6 +401,25 @@ mod tests {
         let params = client.requests.lock().unwrap()[0].params.clone().unwrap();
         assert_eq!(params["external_provider"], "tavily");
         assert!(params.get("external_api_key").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_saved_key_can_be_swapped_for_the_environment_variable() {
+        let (mut app, client) = search_menu();
+        let firecrawl = &mut app.web_search_providers[0];
+        firecrawl.configured = true;
+        firecrawl.api_key_saved = true;
+        firecrawl.api_key_env_set = true;
+        app.open_web_search_key_prompt("firecrawl");
+        let mut screen = Screen::new(100, 30);
+        screen.draw(&mut app);
+        let env = row(&app, "Use FIRECRAWL_API_KEY and remove the saved key");
+        screen.click(&mut app, &env).await;
+        let params = client.requests.lock().unwrap()[0].params.clone().unwrap();
+        assert_eq!(params["external_provider"], "firecrawl");
+        assert_eq!(params["external_api_key_from_env"], true);
+        assert!(params.get("external_api_key").is_none());
+        assert_eq!(app.provider_popup_screen, ProviderPopupScreen::WebSearch);
     }
 
     #[tokio::test]

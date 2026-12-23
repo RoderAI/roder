@@ -130,6 +130,11 @@ pub(in crate::app) enum ProviderMenuItem {
     WebSearchMode(HostedWebSearchMode),
     WebSearchProvider(WebSearchProviderStatus),
     UseWebSearchProvider(String),
+    /// Drop the saved key and read this environment variable instead.
+    UseWebSearchEnvKey {
+        provider: String,
+        env: String,
+    },
     OpenApiKeyPage(&'static str),
     VoiceModel(VoiceModelChoice),
     ShellChoice(String),
@@ -202,6 +207,9 @@ impl ProviderMenuItem {
             Self::WebSearchProvider(status) => web_search_provider_label(status),
             Self::UseWebSearchProvider(id) => {
                 format!("Use {} for web search", web_search_provider_name(id))
+            }
+            Self::UseWebSearchEnvKey { env, .. } => {
+                format!("Use {env} and remove the saved key")
             }
             Self::OpenApiKeyPage(url) => {
                 let page = url

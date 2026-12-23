@@ -3,7 +3,10 @@ use std::path::Path;
 
 use crate::Config;
 use crate::default_true;
-use crate::loader::{config_path, load_config, provider_api_key, update_config_file};
+use crate::loader::{
+    config_path, load_config, load_config_file_from_path, provider_api_key,
+    save_config_file_to_path, update_config_file,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WebSearchConfig {
@@ -81,25 +84,26 @@ pub fn default_web_search_api_key_env(provider: &str) -> Option<&'static str> {
     }
 }
 
+fn has_text(value: Option<&str>) -> bool {
+    value.is_some_and(|value| !value.trim().is_empty())
+}
+
 impl WebSearchProviderConfig {
-    /// True when an API key is resolvable for this provider, either from an
-    /// inline `api_key`, an `api_key_env` indirection, or the provided
-    /// canonical fallback env var.
-    pub fn is_configured(&self, fallback_env: Option<&str>) -> bool {
-        let has_inline = self
-            .api_key
-            .as_deref()
-            .map(str::trim)
-            .is_some_and(|value| !value.is_empty());
-        if has_inline {
-            return true;
-        }
-        let env_name = self.api_key_env.as_deref().or(fallback_env);
-        env_name
-            .and_then(|name| std::env::var(name).ok())
-            .map(|value| value.trim().to_string())
-            .is_some_and(|value| !value.is_empty())
+    /// True when `api_key` is saved in config. It wins over the environment.
+    pub fn api_key_saved(&self) -> bool {
+        has_text(self.api_key.as_deref())
     }
+}
+
+/// Which API key to use when choosing an external provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebSearchKeyChoice<'a> {
+    /// Leave the provider's key settings alone.
+    Keep,
+    /// Save this key, replacing any saved one.
+    Save(&'a str),
+    /// Remove the saved key so the environment variable is used.
+    Environment,
 }
 
 impl WebSearchConfig {
@@ -125,11 +129,39 @@ impl WebSearchConfig {
         }
     }
 
-    /// True when an API key is resolvable for the named provider.
-    pub fn provider_configured(&self, provider: &str) -> bool {
-        self.provider_config(provider)
-            .map(|cfg| cfg.is_configured(default_web_search_api_key_env(provider)))
-            .unwrap_or(false)
+    /// The environment variable the named provider reads its API key from.
+    pub fn api_key_env(&self, provider: &str) -> Option<&str> {
+        self.provider_config(provider)?
+            .api_key_env
+            .as_deref()
+            .or(default_web_search_api_key_env(provider))
+    }
+
+    /// Selects an external provider and its key. Rejects unknown providers and
+    /// blank keys without changing anything.
+    pub fn use_external_provider(
+        &mut self,
+        provider: &str,
+        key: WebSearchKeyChoice<'_>,
+    ) -> anyhow::Result<()> {
+        let provider = provider.trim();
+        let Some(provider_config) = self.provider_config_mut(provider) else {
+            anyhow::bail!("unknown web search provider: {provider}");
+        };
+        match key {
+            WebSearchKeyChoice::Keep => {}
+            WebSearchKeyChoice::Save(key) => {
+                let key = key.trim();
+                anyhow::ensure!(!key.is_empty(), "API key is required");
+                provider_config.api_key = Some(key.to_string());
+            }
+            WebSearchKeyChoice::Environment => provider_config.api_key = None,
+        }
+        provider_config.enabled = true;
+        self.enabled = true;
+        self.mode = Some("external".to_string());
+        self.provider = Some(provider.to_string());
+        Ok(())
     }
 
     /// Build the external provider-router snapshot from this config: whether the
@@ -141,11 +173,22 @@ impl WebSearchConfig {
         let active_provider = self.provider.clone();
         let providers = WEB_SEARCH_PROVIDERS
             .iter()
-            .map(|id| WebSearchProviderStatusEntry {
-                id: (*id).to_string(),
-                enabled: self.provider_config(id).map(|c| c.enabled).unwrap_or(false),
-                configured: self.provider_configured(id),
-                active: external_enabled && active_provider.as_deref() == Some(*id),
+            .map(|id| {
+                let config = self.provider_config(id);
+                let api_key_saved = config.is_some_and(WebSearchProviderConfig::api_key_saved);
+                let api_key_env = self.api_key_env(id).map(str::to_string);
+                let api_key_env_set = api_key_env
+                    .as_deref()
+                    .is_some_and(|name| has_text(std::env::var(name).ok().as_deref()));
+                WebSearchProviderStatusEntry {
+                    id: (*id).to_string(),
+                    enabled: config.is_some_and(|config| config.enabled),
+                    configured: api_key_saved || api_key_env_set,
+                    api_key_saved,
+                    api_key_env,
+                    api_key_env_set,
+                    active: external_enabled && active_provider.as_deref() == Some(*id),
+                }
             })
             .collect();
         WebSearchRouterSnapshot {
@@ -171,6 +214,12 @@ pub struct WebSearchProviderStatusEntry {
     pub id: String,
     pub enabled: bool,
     pub configured: bool,
+    /// The key is saved in config, which wins over the environment.
+    pub api_key_saved: bool,
+    /// Environment variable the key can come from instead.
+    pub api_key_env: Option<String>,
+    /// That variable is set for this process.
+    pub api_key_env_set: bool,
     pub active: bool,
 }
 
@@ -283,42 +332,26 @@ pub fn save_web_search_mode_to_path(path: impl AsRef<Path>, mode: &str) -> anyho
     })
 }
 
-/// Activate an external web-search provider in user config: enable the
-/// `[web_search]` router, set `mode = "external"`, select `provider`, and
-/// enable that provider's sub-section. `api_key` replaces the provider's saved key;
-/// `None` keeps it. Returns an error for unknown providers and blank keys.
+/// Saves [`WebSearchConfig::use_external_provider`] to user config.
 pub fn save_web_search_external_provider(
     provider: &str,
-    api_key: Option<&str>,
+    key: WebSearchKeyChoice<'_>,
 ) -> anyhow::Result<()> {
-    save_web_search_external_provider_to_path(config_path(), provider, api_key)
+    save_web_search_external_provider_to_path(config_path(), provider, key)
 }
 
 pub fn save_web_search_external_provider_to_path(
     path: impl AsRef<Path>,
     provider: &str,
-    api_key: Option<&str>,
+    key: WebSearchKeyChoice<'_>,
 ) -> anyhow::Result<()> {
-    let provider = provider.trim();
-    if !WEB_SEARCH_PROVIDERS.contains(&provider) {
-        anyhow::bail!("unknown web search provider: {provider}");
-    }
-    let api_key = api_key.map(str::trim);
-    if api_key.is_some_and(str::is_empty) {
-        anyhow::bail!("API key is required");
-    }
-    update_config_file(path, |config| {
-        let web_search = config.web_search.get_or_insert_with(Default::default);
-        web_search.enabled = true;
-        web_search.mode = Some("external".to_string());
-        web_search.provider = Some(provider.to_string());
-        if let Some(provider_config) = web_search.provider_config_mut(provider) {
-            provider_config.enabled = true;
-            if let Some(api_key) = api_key {
-                provider_config.api_key = Some(api_key.to_string());
-            }
-        }
-    })
+    let path = path.as_ref();
+    let mut config = load_config_file_from_path(path)?;
+    config
+        .web_search
+        .get_or_insert_with(Default::default)
+        .use_external_provider(provider, key)?;
+    save_config_file_to_path(path, &config)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

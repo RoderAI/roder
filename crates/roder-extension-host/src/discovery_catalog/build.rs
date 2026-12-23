@@ -27,6 +27,10 @@ pub(crate) fn tool_groups(
         let provider_id = contributor.id();
         let mut tools = ToolRegistry::default();
         contributor.contribute(&mut tools)?;
+        // Web search contributes nothing until a provider is chosen.
+        if tools.is_empty() {
+            continue;
+        }
         let mut items = Vec::new();
         for spec in tools.specs() {
             let schema_path = format!(

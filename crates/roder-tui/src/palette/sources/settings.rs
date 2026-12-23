@@ -1,10 +1,22 @@
 use roder_api::inference::HostedWebSearchMode;
 use roder_protocol::{
-    SearchIndexSettings, ShellSettings, SpeechProvidersListResult, WebSearchSettings,
+    SearchIndexSettings, ShellSettings, SpeechProvidersListResult, WebSearchProviderStatus,
+    WebSearchSettings,
 };
 
 use super::super::{PaletteAction, PaletteItem, StaticPaletteSource};
 use super::web_search_mode_id;
+
+/// Where the provider's API key comes from, or how to add one.
+pub(crate) fn web_search_key_status(status: &WebSearchProviderStatus) -> String {
+    match &status.api_key_env {
+        _ if status.api_key_saved => "saved API key".to_string(),
+        Some(env) if status.api_key_env_set => format!("API key from {env}"),
+        _ if status.configured => "API key configured".to_string(),
+        Some(env) => format!("paste API key or set {env}"),
+        None => "paste API key".to_string(),
+    }
+}
 
 pub fn settings_source(
     web_search: &WebSearchSettings,
@@ -112,7 +124,7 @@ pub fn settings_source(
                 )
             })
             .chain(web_search_items.into_iter().map(|(mode, title, subtitle)| {
-                let active_suffix = if mode == web_search.mode {
+                let active_suffix = if mode == web_search.mode && !web_search.external_enabled {
                     " (active)"
                 } else {
                     ""
@@ -135,11 +147,7 @@ pub fn settings_source(
             }))
             .chain(web_search.providers.iter().map(|status| {
                 let active_suffix = if status.active { " (active)" } else { "" };
-                let configured = if status.configured {
-                    "key configured"
-                } else {
-                    "no API key"
-                };
+                let key = web_search_key_status(status);
                 let mut name = status.id.clone();
                 if let Some(first) = name.get_mut(0..1) {
                     first.make_ascii_uppercase();
@@ -148,9 +156,7 @@ pub fn settings_source(
                     PaletteItem {
                         id: format!("web_search_provider:{}", status.id),
                         title: format!("Web search provider: {name} (external){active_suffix}"),
-                        subtitle: Some(format!(
-                            "Set its API key or use it for web search ({configured})"
-                        )),
+                        subtitle: Some(format!("Set its API key or use it for web search ({key})")),
                         keywords: vec![
                             "web".to_string(),
                             "search".to_string(),
