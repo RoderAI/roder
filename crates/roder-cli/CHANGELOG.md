@@ -1,3 +1,13 @@
+## 0.7.69 (2026-12-23)
+
+### Features
+
+#### Show the current folder in the top row
+
+The top row now shows the folder you are working in, such as `~/w/roder`, instead of the thread ID.
+On narrow terminals it is shortened to its last parts. The thread ID is still printed in the resume
+command when you exit.
+
 ## 0.7.68 (2026-12-23)
 
 ### Features
