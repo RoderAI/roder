@@ -20,7 +20,9 @@ use crate::remote_runner::RemoteWorkspace;
 use crate::trace::SubagentTraceSink;
 use crate::{ToolSchemaPolicy, normalize_tool_schema};
 
+mod live;
 mod scheduling;
+pub use live::LiveTools;
 pub use scheduling::{ToolExecutionBarrier, ToolExecutionGuard};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -358,16 +360,41 @@ pub trait ToolExecutor: Send + Sync + 'static {
 #[derive(Default, Clone)]
 pub struct ToolRegistry {
     tools: BTreeMap<String, Arc<dyn ToolExecutor>>,
+    live: Vec<LiveTools>,
 }
 
 impl ToolRegistry {
     pub fn register(&mut self, tool: Arc<dyn ToolExecutor>) -> anyhow::Result<()> {
         let name = tool.spec().name;
-        if self.tools.contains_key(&name) {
-            anyhow::bail!("tool {name:?} is already registered");
-        }
+        self.ensure_free(&name)?;
         self.tools.insert(name, tool);
         Ok(())
+    }
+
+    /// Adds a set of tools that can be replaced later. A tool registered here
+    /// under a fixed name wins over a live tool that takes that name later.
+    pub fn register_live(&mut self, live: LiveTools) -> anyhow::Result<()> {
+        for name in live.snapshot().keys() {
+            self.ensure_free(name)?;
+        }
+        self.live.push(live);
+        Ok(())
+    }
+
+    fn ensure_free(&self, name: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.get(name).is_none(),
+            "tool {name:?} is already registered"
+        );
+        Ok(())
+    }
+
+    fn all(&self) -> BTreeMap<String, Arc<dyn ToolExecutor>> {
+        let mut all = self.tools.clone();
+        for (name, tool) in self.live.iter().flat_map(LiveTools::snapshot) {
+            all.entry(name).or_insert(tool);
+        }
+        all
     }
 
     /// Registers `tool`, replacing any executor already registered under the
@@ -378,7 +405,7 @@ impl ToolRegistry {
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
-        self.tools
+        self.all()
             .values()
             .map(|tool| {
                 tool.spec()
@@ -396,7 +423,7 @@ impl ToolRegistry {
         edit_tool: Option<&str>,
         schema_policy: ModelSchemaPolicy,
     ) -> Vec<ToolSpec> {
-        self.tools
+        self.all()
             .values()
             .map(|tool| tool.spec())
             .filter(|spec| keep_tool_for_edit_tool(&spec.name, edit_tool))
@@ -405,11 +432,14 @@ impl ToolRegistry {
     }
 
     pub fn get(&self, name: &str) -> Option<Arc<dyn ToolExecutor>> {
-        self.tools.get(name).cloned()
+        self.tools
+            .get(name)
+            .cloned()
+            .or_else(|| self.live.iter().find_map(|live| live.get(name)))
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tools.is_empty()
+        self.all().is_empty()
     }
 }
 
@@ -424,6 +454,12 @@ fn keep_tool_for_edit_tool(name: &str, edit_tool: Option<&str>) -> bool {
 pub trait ToolContributor: Send + Sync + 'static {
     fn id(&self) -> ToolProviderId;
     fn contribute(&self, registry: &mut ToolRegistry) -> anyhow::Result<()>;
+
+    /// The set this contributor adds with [`ToolRegistry::register_live`], for
+    /// a host that applies its settings without a restart.
+    fn live_tools(&self) -> Option<&LiveTools> {
+        None
+    }
 }
 
 #[cfg(test)]

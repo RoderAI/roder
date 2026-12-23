@@ -1102,12 +1102,20 @@ Behavior:
 - Persists `disabled`, `cached`, or `live` to config when persistence is enabled.
 - `external_provider` (`firecrawl`, `tavily`, `perplexity`, `parallel` or
   `synthetic`) selects that provider instead of changing the hosted mode. It
-  requires persistence and takes effect on the next start. Providers this build
-  leaves out are not listed in `providers`, and choosing one is rejected with
-  `-32602`.
+  requires persistence and applies immediately: the next model request in every
+  thread uses it, and hosted search is turned off. Setting `mode` without a
+  provider removes the external search tools. Providers this build leaves out are
+  not listed in `providers`, and choosing one is rejected with `-32602`. So is a
+  provider with no usable key, or any provider while `RODER_WEB_SEARCH_MODE` sets
+  another mode.
 - `external_api_key` saves a key for `external_provider`, replacing any saved key.
   Omit it to keep the current key. A blank key, or a key without a provider, is
-  rejected with `-32602`. Responses report only whether a key is `configured`.
+  rejected with `-32602`.
+- `external_api_key_from_env: true` removes the saved key so the provider reads its
+  environment variable. It is rejected with `-32602` when the variable is not set.
+- Responses never include a key. Each entry in `providers` reports `configured`,
+  `api_key_saved` (saved in config, which wins), `api_key_env` (the variable's name)
+  and `api_key_env_set` (whether the app-server process has it).
 
 ### `settings/set_search_index`
 

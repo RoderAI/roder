@@ -64,12 +64,12 @@ pub use runtime::{
     resolve_agent_swarm_config_with, resolve_lifecycle_config, resolve_lifecycle_config_with,
 };
 pub use search::{
-    SearchIndexConfig, WEB_SEARCH_PROVIDERS, WebSearchConfig, WebSearchProviderConfig,
-    WebSearchProviderStatusEntry, WebSearchRouterSnapshot, default_web_search_api_key_env,
-    save_web_search_external_provider, save_web_search_external_provider_to_path,
-    save_web_search_mode, save_web_search_mode_to_path, save_web_search_provider_enabled,
-    save_web_search_provider_enabled_to_path, synthetic_web_search_borrowed_key,
-    web_search_router_snapshot,
+    SearchIndexConfig, WEB_SEARCH_PROVIDERS, WebSearchConfig, WebSearchKeyChoice,
+    WebSearchProviderConfig, WebSearchProviderStatusEntry, WebSearchRouterSnapshot,
+    default_web_search_api_key_env, save_web_search_external_provider,
+    save_web_search_external_provider_to_path, save_web_search_mode, save_web_search_mode_to_path,
+    save_web_search_provider_enabled, save_web_search_provider_enabled_to_path,
+    synthetic_web_search_borrowed_key, web_search_router_snapshot,
 };
 pub use storage::{
     HonchoMemoriesConfig, KnowledgeConfig, MemoriesConfig, MysqlSessionConfig,

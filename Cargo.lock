@@ -7589,7 +7589,6 @@ dependencies = [
  "roder-tools",
  "roder-tui",
  "roder-usage-analytics",
- "roder-web-search",
  "rusqlite",
  "rustls",
  "serde",

@@ -3,7 +3,6 @@ pub(crate) mod provider_keys;
 pub(crate) mod providers;
 pub(crate) mod runtime_config;
 pub(crate) mod tools_and_runners;
-pub(crate) mod web_search;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,7 +40,6 @@ use tools_and_runners::{
     resolve_session_store_config, resolve_tool_allowlist, resolve_tool_path_scope,
     resolve_tool_search_config,
 };
-use web_search::resolve_web_search_config;
 
 pub(crate) async fn build_runtime_from_config(
     options: CliOptions,
@@ -55,7 +53,7 @@ pub(crate) async fn build_runtime_with_config(
 ) -> anyhow::Result<(Arc<Runtime>, String)> {
     let config_dir = roder_config::config_dir();
     let keys = provider_keys(&cfg);
-    let web_search = resolve_web_search_config(cfg.web_search.as_ref())?;
+    let web_search = roder_extension_host::resolve_web_search_config(cfg.web_search.as_ref())?;
     let policy_mode = resolve_policy_mode(&options, &cfg)?;
     let runtime_profile = resolve_runtime_profile(&options, &cfg)?;
     let speed_policy = resolve_speed_policy_config(cfg.speed_policy.as_ref());

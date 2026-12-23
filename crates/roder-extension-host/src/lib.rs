@@ -44,7 +44,8 @@ pub use subagents::DefaultSubagentsConfig;
 #[cfg(feature = "browser-use")]
 pub use tools::browser_use_config;
 pub use web_search::{
-    DefaultWebSearchConfig, DefaultWebSearchProviderConfig, web_search_provider_built_in,
+    DefaultWebSearchConfig, DefaultWebSearchProviderConfig, ResolvedWebSearchConfig,
+    apply_web_search_config, resolve_web_search_config, web_search_provider_built_in,
 };
 
 pub fn build_default_registry(config: DefaultRegistryConfig) -> anyhow::Result<ExtensionRegistry> {
@@ -80,9 +81,7 @@ pub fn build_default_registry(config: DefaultRegistryConfig) -> anyhow::Result<E
     runners::install_runners(&mut builder)?;
     tools::install_feature_tools(&mut builder, &config)?;
 
-    if let Some(web_search) = config.web_search {
-        web_search::install_web_search(&mut builder, web_search)?;
-    }
+    web_search::install_web_search(&mut builder, config.web_search.as_ref())?;
 
     let workspace = config
         .workspace

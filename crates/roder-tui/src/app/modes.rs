@@ -26,11 +26,10 @@ pub(in crate::app) fn web_search_mode_label(mode: HostedWebSearchMode) -> &'stat
 
 pub(in crate::app) fn web_search_provider_label(status: &WebSearchProviderStatus) -> String {
     let name = web_search_provider_name(&status.id);
-    if status.configured {
-        format!("{name} - API key configured")
-    } else {
-        format!("{name} - paste API key")
-    }
+    format!(
+        "{name} - {}",
+        crate::palette::sources::web_search_key_status(status)
+    )
 }
 
 pub(in crate::app) fn web_search_provider_name(id: &str) -> String {

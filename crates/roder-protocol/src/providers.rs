@@ -57,6 +57,15 @@ pub struct WebSearchProviderStatus {
     pub enabled: bool,
     /// An API key is resolvable (inline, env indirection, or canonical env).
     pub configured: bool,
+    /// The key is saved in config, which wins over the environment.
+    #[serde(default)]
+    pub api_key_saved: bool,
+    /// Environment variable the key can come from instead, e.g. `TAVILY_API_KEY`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_env: Option<String>,
+    /// That variable is set for the app-server process.
+    #[serde(default)]
+    pub api_key_env_set: bool,
     /// This provider is the active external router selection.
     pub active: bool,
 }
@@ -320,12 +329,16 @@ pub struct SettingsSetWebSearchParams {
     #[serde(default)]
     pub mode: HostedWebSearchMode,
     /// When set, activate this external provider router instead of changing the
-    /// hosted mode. Persisted to config; takes effect on next start.
+    /// hosted mode. Persisted to config and applied to running threads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_provider: Option<String>,
     /// API key to save for `external_provider`, replacing any saved key. Never returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_api_key: Option<String>,
+    /// Remove the key saved for `external_provider` and read it from the
+    /// provider's environment variable.
+    #[serde(default)]
+    pub external_api_key_from_env: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

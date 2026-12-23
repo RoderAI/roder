@@ -1,4 +1,11 @@
-use roder_api::extension::ExtensionRegistryBuilder;
+use std::sync::Arc;
+
+use anyhow::Context;
+use roder_api::extension::{
+    ExtensionManifest, ExtensionRegistry, ExtensionRegistryBuilder, ProvidedService,
+    RoderExtension, ToolProviderId,
+};
+use roder_api::tools::{LiveTools, ToolContributor, ToolRegistry};
 #[cfg(feature = "firecrawl-search")]
 use roder_ext_firecrawl_search::{FirecrawlSearchConfig, FirecrawlSearchExtension};
 #[cfg(feature = "parallel-search")]
@@ -13,6 +20,10 @@ use roder_ext_web_search::{
 };
 use roder_web_search::WebSearchProviderKind;
 
+mod config;
+pub use config::{ResolvedWebSearchConfig, resolve_web_search_config};
+
+const TOOL_PROVIDER_ID: &str = "web-search";
 const WEB_SEARCH_DEFAULT_MAX_RESULTS: u8 = 5;
 const WEB_SEARCH_MAX_RESULTS_LIMIT: u8 = 20;
 
@@ -41,25 +52,108 @@ pub struct DefaultWebSearchProviderConfig {
     pub debug_raw_response: bool,
 }
 
-pub(crate) fn install_web_search(
-    builder: &mut ExtensionRegistryBuilder,
-    config: DefaultWebSearchConfig,
-) -> anyhow::Result<()> {
-    if !config.enabled {
-        return Ok(());
+/// Contributes whichever web search tools the current settings call for. It is
+/// always installed, so [`apply_web_search_config`] can turn external search on
+/// or switch providers without a restart.
+struct WebSearchExtension {
+    tools: LiveTools,
+}
+
+impl RoderExtension for WebSearchExtension {
+    fn manifest(&self) -> ExtensionManifest {
+        ExtensionManifest::builder(
+            "roder-ext-web-search",
+            "Web Search",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .description("Web search through the external provider chosen in settings")
+        .provides(ProvidedService::ToolProvider(TOOL_PROVIDER_ID.to_string()))
+        .network_capability("web")
+        .build()
     }
 
-    let selected = match reject_configured_backends_not_built_in(&config)
-        .and_then(|()| resolve_selected_web_search_provider(&config))
-    {
-        Ok(selected) => selected,
+    fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
+        registry.tool_contributor(Arc::new(WebSearchContributor {
+            tools: self.tools.clone(),
+        }));
+        Ok(())
+    }
+}
+
+struct WebSearchContributor {
+    tools: LiveTools,
+}
+
+impl ToolContributor for WebSearchContributor {
+    fn id(&self) -> ToolProviderId {
+        TOOL_PROVIDER_ID.to_string()
+    }
+
+    fn contribute(&self, registry: &mut ToolRegistry) -> anyhow::Result<()> {
+        registry.register_live(self.tools.clone())
+    }
+
+    fn live_tools(&self) -> Option<&LiveTools> {
+        Some(&self.tools)
+    }
+}
+
+pub(crate) fn install_web_search(
+    builder: &mut ExtensionRegistryBuilder,
+    config: Option<&DefaultWebSearchConfig>,
+) -> anyhow::Result<()> {
+    let tools = LiveTools::default();
+    match web_search_tools(config) {
+        Ok(selected) => tools.replace(selected),
         // The settings menu can save a provider that this build or machine cannot use. Failing
         // here would also lock the user out of the menu that fixes it.
-        Err(error) => {
-            eprintln!("warning: web search is off: {error}");
-            return Ok(());
-        }
+        Err(error) => eprintln!("warning: web search is off: {error}"),
+    }
+    builder.install(WebSearchExtension { tools })
+}
+
+/// Switches a running registry to `config`; `None` removes the web search tools.
+/// On error the current tools stay in place.
+pub fn apply_web_search_config(
+    registry: &ExtensionRegistry,
+    config: Option<&DefaultWebSearchConfig>,
+) -> anyhow::Result<()> {
+    let live = registry
+        .tools
+        .iter()
+        .filter(|contributor| contributor.id() == TOOL_PROVIDER_ID)
+        .find_map(|contributor| contributor.live_tools());
+    let Some(live) = live else {
+        anyhow::ensure!(
+            config.is_none(),
+            "external web search is not installed in this app-server"
+        );
+        return Ok(());
     };
+    live.replace(web_search_tools(config)?);
+    Ok(())
+}
+
+fn web_search_tools(config: Option<&DefaultWebSearchConfig>) -> anyhow::Result<ToolRegistry> {
+    let mut tools = ToolRegistry::default();
+    if let Some(config) = config.filter(|config| config.enabled) {
+        let mut backends = ExtensionRegistryBuilder::new();
+        install_backends(&mut backends, config)?;
+        for contributor in &backends.tools {
+            contributor
+                .contribute(&mut tools)
+                .with_context(|| format!("tool contributor {} failed", contributor.id()))?;
+        }
+    }
+    Ok(tools)
+}
+
+fn install_backends(
+    builder: &mut ExtensionRegistryBuilder,
+    config: &DefaultWebSearchConfig,
+) -> anyhow::Result<()> {
+    reject_configured_backends_not_built_in(config)?;
+    let selected = resolve_selected_web_search_provider(config)?;
     builder.install(WebSearchRouterExtension::new(WebSearchRouterConfig {
         provider: selected.clone(),
         max_results: config
@@ -81,7 +175,7 @@ pub(crate) fn install_web_search(
     }
 
     if config.namespaced_tools {
-        install_namespaced_web_search_tools(builder, &config)?;
+        install_namespaced_web_search_tools(builder, config)?;
     }
 
     Ok(())
@@ -295,259 +389,4 @@ fn provider_from_config(
 }
 
 #[cfg(test)]
-mod tests {
-    use roder_api::extension::ExtensionRegistry;
-
-    use super::*;
-    use crate::{DefaultRegistryConfig, build_default_registry};
-
-    #[test]
-    fn default_registry_without_web_search_config_has_no_web_search_tool() {
-        let registry = build_default_registry(DefaultRegistryConfig::default()).unwrap();
-        let names = contributed_tool_names(&registry).unwrap();
-
-        assert!(!names.contains(&"web_search".to_string()));
-    }
-
-    #[test]
-    fn default_registry_with_one_web_search_provider_installs_canonical_tool() {
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Tavily),
-                tavily: provider_with_key("tavily-key"),
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let names = contributed_tool_names(&registry).unwrap();
-
-        assert!(names.contains(&"web_search".to_string()));
-        assert!(!names.contains(&"tavily_search".to_string()));
-    }
-
-    #[test]
-    fn an_unusable_web_search_provider_does_not_block_startup() {
-        for provider in [
-            WebSearchProviderKind::Tavily,
-            WebSearchProviderKind::Firecrawl,
-        ] {
-            let config = DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(provider),
-                ..DefaultWebSearchConfig::default()
-            };
-            let error = resolve_selected_web_search_provider(&config)
-                .unwrap_err()
-                .to_string();
-            assert!(error.contains(provider.as_str()), "{error}");
-
-            let registry = build_default_registry(DefaultRegistryConfig {
-                web_search: Some(config),
-                ..DefaultRegistryConfig::default()
-            })
-            .unwrap();
-            let names = contributed_tool_names(&registry).unwrap();
-            assert!(!names.contains(&"web_search".to_string()));
-        }
-    }
-
-    #[test]
-    fn web_search_namespaced_tools_are_opt_in() {
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Tavily),
-                tavily: provider_with_key("tavily-key"),
-                namespaced_tools: true,
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let names = contributed_tool_names(&registry).unwrap();
-
-        assert!(names.contains(&"web_search".to_string()));
-        assert!(names.contains(&"tavily_search".to_string()));
-    }
-
-    #[cfg(feature = "parallel-search")]
-    #[test]
-    fn parallel_provider_installs_extract_tool_without_namespaced_flag() {
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Parallel),
-                parallel: provider_with_key("parallel-key"),
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let names = contributed_tool_names(&registry).unwrap();
-
-        assert!(names.contains(&"web_search".to_string()));
-        assert!(names.contains(&"parallel_search".to_string()));
-        assert!(names.contains(&"parallel_extract".to_string()));
-    }
-
-    #[cfg(feature = "synthetic-search")]
-    #[test]
-    fn default_registry_with_synthetic_search_installs_canonical_tool() {
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Synthetic),
-                synthetic: provider_with_key("synthetic-key"),
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let names = contributed_tool_names(&registry).unwrap();
-
-        assert!(names.contains(&"web_search".to_string()));
-        assert!(!names.contains(&"synthetic_search".to_string()));
-    }
-
-    #[cfg(feature = "synthetic-search")]
-    #[test]
-    fn synthetic_search_namespaced_tools_are_opt_in() {
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Synthetic),
-                synthetic: provider_with_key("synthetic-key"),
-                namespaced_tools: true,
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let names = contributed_tool_names(&registry).unwrap();
-
-        assert!(names.contains(&"web_search".to_string()));
-        assert!(names.contains(&"synthetic_search".to_string()));
-    }
-
-    #[test]
-    fn web_search_duplicate_tool_registration_fails() {
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Tavily),
-                tavily: provider_with_key("tavily-key"),
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let contributor = registry
-            .tools
-            .iter()
-            .find(|contributor| contributor.id() == "web-search")
-            .unwrap();
-        let mut tools = roder_api::tools::ToolRegistry::default();
-
-        contributor.contribute(&mut tools).unwrap();
-        let err = contributor.contribute(&mut tools).unwrap_err();
-
-        assert!(err.to_string().contains("web_search"));
-        assert!(err.to_string().contains("already registered"));
-    }
-
-    #[test]
-    fn web_search_tool_specs_do_not_expose_secrets() {
-        let secret = "secret-tavily-key";
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Tavily),
-                tavily: provider_with_key(secret),
-                namespaced_tools: true,
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let specs = contributed_tool_specs(&registry).unwrap();
-        let text = serde_json::to_string(&specs).unwrap();
-
-        assert!(!text.contains(secret));
-        assert!(!text.contains("Authorization"));
-        assert!(!text.contains("x-api-key"));
-    }
-
-    #[cfg(not(feature = "synthetic-search"))]
-    #[test]
-    fn a_configured_backend_this_build_leaves_out_is_not_replaced_by_another() {
-        for provider in [None, Some(WebSearchProviderKind::Synthetic)] {
-            let config = DefaultWebSearchConfig {
-                enabled: true,
-                provider,
-                synthetic: provider_with_key("synthetic-key"),
-                tavily: provider_with_key("tavily-key"),
-                ..DefaultWebSearchConfig::default()
-            };
-            let error = reject_configured_backends_not_built_in(&config)
-                .and_then(|()| resolve_selected_web_search_provider(&config))
-                .unwrap_err()
-                .to_string();
-            assert!(
-                error.contains("not built into this Roder distribution"),
-                "{error}"
-            );
-            let registry = build_default_registry(DefaultRegistryConfig {
-                web_search: Some(config),
-                ..DefaultRegistryConfig::default()
-            })
-            .unwrap();
-            let names = contributed_tool_names(&registry).unwrap();
-            assert!(!names.contains(&"web_search".to_string()));
-        }
-    }
-
-    #[cfg(not(feature = "synthetic-search"))]
-    #[test]
-    fn a_key_for_a_missing_backend_does_not_disable_the_selected_one() {
-        let registry = build_default_registry(DefaultRegistryConfig {
-            web_search: Some(DefaultWebSearchConfig {
-                enabled: true,
-                provider: Some(WebSearchProviderKind::Tavily),
-                synthetic: provider_with_key("shared-with-the-model-provider"),
-                tavily: provider_with_key("tavily-key"),
-                ..DefaultWebSearchConfig::default()
-            }),
-            ..DefaultRegistryConfig::default()
-        })
-        .unwrap();
-        let names = contributed_tool_names(&registry).unwrap();
-        assert!(names.contains(&"web_search".to_string()));
-    }
-
-    fn provider_with_key(key: &str) -> DefaultWebSearchProviderConfig {
-        DefaultWebSearchProviderConfig {
-            enabled: true,
-            api_key: Some(key.to_string()),
-            ..DefaultWebSearchProviderConfig::default()
-        }
-    }
-
-    fn contributed_tool_names(registry: &ExtensionRegistry) -> anyhow::Result<Vec<String>> {
-        Ok(contributed_tool_specs(registry)?
-            .into_iter()
-            .map(|spec| spec.name)
-            .collect())
-    }
-
-    fn contributed_tool_specs(
-        registry: &ExtensionRegistry,
-    ) -> anyhow::Result<Vec<roder_api::tools::ToolSpec>> {
-        let mut tools = roder_api::tools::ToolRegistry::default();
-        for contributor in &registry.tools {
-            contributor.contribute(&mut tools)?;
-        }
-        Ok(tools.specs())
-    }
-}
+mod tests;

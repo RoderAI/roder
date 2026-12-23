@@ -1,5 +1,12 @@
 use super::super::*;
 
+/// The API key to use with a chosen web search provider.
+pub(in crate::app) enum WebSearchKey {
+    Keep,
+    Save(String),
+    Environment,
+}
+
 impl<C> TuiApp<C>
 where
     C: AppClient,
@@ -16,6 +23,7 @@ where
                         mode,
                         external_provider: None,
                         external_api_key: None,
+                        external_api_key_from_env: false,
                     })
                     .unwrap(),
                 ),
@@ -38,13 +46,22 @@ where
         }
     }
 
-    /// Use an external provider, saving its key first when one is given. Returns false on error.
+    /// Use an external provider and update its key. Returns false on error.
     pub(in crate::app) async fn set_web_search_external_provider(
         &mut self,
         provider: String,
-        api_key: Option<String>,
+        key: WebSearchKey,
     ) -> bool {
-        let saved_key = api_key.is_some();
+        let change = match &key {
+            WebSearchKey::Keep => "",
+            WebSearchKey::Save(_) => "Saved the API key. ",
+            WebSearchKey::Environment => "Removed the saved API key. ",
+        };
+        let external_api_key_from_env = matches!(key, WebSearchKey::Environment);
+        let external_api_key = match key {
+            WebSearchKey::Save(key) => Some(key),
+            WebSearchKey::Keep | WebSearchKey::Environment => None,
+        };
         let res = self
             .client
             .send_request(JsonRpcRequest {
@@ -55,7 +72,8 @@ where
                     serde_json::to_value(SettingsSetWebSearchParams {
                         mode: self.web_search_mode,
                         external_provider: Some(provider.clone()),
-                        external_api_key: api_key,
+                        external_api_key,
+                        external_api_key_from_env,
                     })
                     .unwrap(),
                 ),
@@ -66,10 +84,8 @@ where
             Ok(result) => {
                 self.apply_web_search_settings(&result.web_search);
                 let name = web_search_provider_name(&provider);
-                let saved = if saved_key { "Saved the API key. " } else { "" };
-                self.timeline.push_system(format!(
-                    "{saved}Restart Roder to use {name} for web search."
-                ));
+                self.timeline
+                    .push_system(format!("{change}Web search now uses {name}."));
                 self.push_event(format!(
                     "web search provider selected: {provider} (external)"
                 ));

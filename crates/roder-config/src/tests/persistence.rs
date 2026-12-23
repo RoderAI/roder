@@ -89,9 +89,14 @@ fn save_web_search_external_provider_enables_router_and_provider() {
     ));
     let _ = fs::remove_file(&path);
 
-    save_web_search_external_provider_to_path(&path, "tavily", Some(" tvly-key\n")).unwrap();
+    save_web_search_external_provider_to_path(
+        &path,
+        "tavily",
+        WebSearchKeyChoice::Save(" tvly-key\n"),
+    )
+    .unwrap();
     // Choosing the provider again without a key keeps the saved one.
-    save_web_search_external_provider_to_path(&path, "tavily", None).unwrap();
+    save_web_search_external_provider_to_path(&path, "tavily", WebSearchKeyChoice::Keep).unwrap();
 
     let web_search = load_config_file_from_path(&path)
         .unwrap()
@@ -102,10 +107,15 @@ fn save_web_search_external_provider_enables_router_and_provider() {
     assert_eq!(web_search.provider.as_deref(), Some("tavily"));
     assert!(web_search.tavily.enabled);
     assert_eq!(web_search.tavily.api_key.as_deref(), Some("tvly-key"));
-    assert!(save_web_search_external_provider_to_path(&path, "tavily", Some(" ")).is_err());
+    assert!(
+        save_web_search_external_provider_to_path(&path, "tavily", WebSearchKeyChoice::Save(" "))
+            .is_err()
+    );
     let _ = fs::remove_file(&path);
 
-    assert!(save_web_search_external_provider_to_path(&path, "nope", None).is_err());
+    assert!(
+        save_web_search_external_provider_to_path(&path, "nope", WebSearchKeyChoice::Keep).is_err()
+    );
     let _ = fs::remove_file(&path);
 }
 
@@ -174,19 +184,37 @@ fn save_web_search_provider_enabled_toggles_sub_section() {
 }
 
 #[test]
-fn web_search_provider_is_configured_resolves_inline_then_env() {
-    // Inline key is sufficient regardless of env.
-    let mut provider = WebSearchProviderConfig {
-        api_key: Some("secret".to_string()),
-        ..Default::default()
+fn web_search_status_reports_where_the_key_comes_from() {
+    let status = |web_search: &WebSearchConfig| {
+        web_search
+            .router_snapshot()
+            .providers
+            .into_iter()
+            .find(|status| status.id == "tavily")
+            .unwrap()
     };
-    assert!(provider.is_configured(None));
+    // PATH stands in for a key variable that is set.
+    let mut web_search = WebSearchConfig::default();
+    web_search.tavily.api_key_env = Some("PATH".to_string());
+    let from_env = status(&web_search);
+    assert_eq!(from_env.api_key_env.as_deref(), Some("PATH"));
+    assert!(from_env.configured && from_env.api_key_env_set && !from_env.api_key_saved);
 
-    // Without inline key and with an env name that is unset, not configured.
-    provider.api_key = None;
-    provider.api_key_env = Some("RODER_TEST_DEFINITELY_UNSET_KEY_ENV".to_string());
-    assert!(!provider.is_configured(None));
-    assert!(!provider.is_configured(Some("RODER_TEST_DEFINITELY_UNSET_KEY_ENV")));
+    web_search
+        .use_external_provider("tavily", WebSearchKeyChoice::Save("secret"))
+        .unwrap();
+    let saved = status(&web_search);
+    assert!(saved.configured && saved.api_key_env_set && saved.api_key_saved);
+
+    web_search
+        .use_external_provider("tavily", WebSearchKeyChoice::Environment)
+        .unwrap();
+    assert_eq!(web_search.tavily.api_key, None);
+    assert_eq!(web_search.tavily.api_key_env.as_deref(), Some("PATH"));
+
+    web_search.tavily.api_key_env = Some("RODER_TEST_DEFINITELY_UNSET_KEY_ENV".to_string());
+    let missing = status(&web_search);
+    assert!(!missing.configured && !missing.api_key_env_set && missing.active);
 }
 
 #[test]
