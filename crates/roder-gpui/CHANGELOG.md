@@ -1,3 +1,15 @@
+## 0.1.86 (2026-12-23)
+
+### Fixes
+
+#### Manage local Git branches from Flash
+
+Click the folder branch or use the command palette to switch branches, view changes against base, pull, sync or rebase. Flash checks for local changes and previews targets before updating history or pushing.
+
+#### Run Flash Project work autonomously
+
+Inherit Flash's bypass policy for coordinator messages, worker assignments and automatic reviews. Avoid routine confirmation requests and leave outstanding prompts untouched.
+
 ## 0.1.85 (2026-12-23)
 
 ### Fixes
