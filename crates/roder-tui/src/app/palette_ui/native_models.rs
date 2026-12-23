@@ -30,6 +30,11 @@ impl NativeModelPicker {
             _ => None,
         };
     }
+
+    /// Whether a router chooses the model instead of the user.
+    pub(in crate::app) fn has_route(&self) -> bool {
+        self.route.is_some()
+    }
 }
 
 fn option_name(option: &ProviderOption) -> &str {

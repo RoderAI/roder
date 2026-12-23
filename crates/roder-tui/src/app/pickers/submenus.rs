@@ -323,6 +323,54 @@ where
             ));
     }
 
+    pub(in crate::app) async fn open_models_menu(&mut self) {
+        self.open_provider_popup().await;
+        if self.show_provider_popup {
+            self.open_models_submenu();
+        }
+    }
+
+    /// Change the effort of the model in use, without choosing the model again.
+    pub(in crate::app) async fn open_current_reasoning_menu(&mut self) {
+        // Auto picks the model for each request, so there is no fixed list of
+        // efforts. Choosing one means choosing a model first.
+        if self.native_models.has_route() {
+            self.open_models_menu().await;
+            return;
+        }
+        let mut current = self.current_model_with_efforts();
+        if current.is_none() {
+            // The list is only loaded once a menu needs it.
+            match self.providers_list().await {
+                Ok(list) => self.apply_provider_list(&list),
+                Err(err) => {
+                    self.record_error(format!("providers/list failed: {err}"));
+                    return;
+                }
+            }
+            current = self.current_model_with_efforts();
+        }
+        if let Some(option) = current {
+            self.pending_api_key = None;
+            self.open_reasoning_submenu(option);
+        } else {
+            self.timeline
+                .push_terminal_notice(format!("{} has no reasoning effort to choose.", self.model));
+        }
+    }
+
+    fn current_model_with_efforts(&self) -> Option<ProviderOption> {
+        self.model_options
+            .iter()
+            .find(|option| {
+                option.routing_option_id.is_none()
+                    && option.provider_id == self.provider
+                    && option.model_id == self.model
+                    && !option.reasoning_options.is_empty()
+            })
+            .cloned()
+    }
+
     pub(in crate::app) fn open_reasoning_submenu(&mut self, option: ProviderOption) {
         self.provider_popup_screen = ProviderPopupScreen::Reasoning;
         self.provider_menu_filter.clear();

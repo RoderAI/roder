@@ -234,3 +234,83 @@ async fn edited_files_open_from_their_rows() {
         .await;
     assert!(!app.timeline.patches_open());
 }
+
+/// The centre of `text` in `row` of the screen.
+fn position_in_row(screen: &str, row: usize, text: &str) -> (u16, u16) {
+    let line = screen.lines().nth(row).unwrap();
+    let at = line
+        .find(text)
+        .unwrap_or_else(|| panic!("no {text:?} in {line:?}"));
+    let start = line[..at].chars().count();
+    ((start + text.chars().count() / 2) as u16, row as u16)
+}
+
+fn app_with_reasoning_model() -> TuiApp<LocalAppClient> {
+    let mut app = test_app();
+    app.provider = "codex".into();
+    app.model = "gpt-6.2-sol".into();
+    app.reasoning_effort = "high".into();
+    let mut option = test_provider_option("codex", "Codex", "gpt-6.2-sol");
+    option.reasoning_options = ["low", "high"]
+        .map(|effort| ReasoningEffortDescriptor {
+            effort: effort.into(),
+            description: effort.into(),
+        })
+        .into();
+    app.model_options = vec![option];
+    app
+}
+
+#[tokio::test]
+async fn the_model_and_its_effort_open_their_own_menus_from_both_rows() {
+    let mut screen = Screen::new(120, 30);
+    let text = screen.draw(&mut app_with_reasoning_model());
+    let composer = text
+        .lines()
+        .position(|line| line.contains(" — High"))
+        .unwrap();
+    for (row, label, expected) in [
+        (0, "codex/gpt-6.2-sol", ProviderPopupScreen::Models),
+        (0, "reasoning high", ProviderPopupScreen::Reasoning),
+        (composer, "GPT-6.2", ProviderPopupScreen::Models),
+        (composer, "High", ProviderPopupScreen::Reasoning),
+    ] {
+        let mut app = app_with_reasoning_model();
+        let text = screen.draw(&mut app);
+        screen
+            .click_at(&mut app, position_in_row(&text, row, label))
+            .await;
+        assert!(app.show_provider_popup, "{label}");
+        assert_eq!(app.provider_popup_screen, expected, "{label}");
+        // Looking at a menu changes nothing.
+        assert_eq!(app.model, "gpt-6.2-sol", "{label}");
+        assert_eq!(app.reasoning_effort, "high", "{label}");
+        if expected == ProviderPopupScreen::Reasoning {
+            assert_eq!(app.provider_state.selected(), Some(1), "current effort");
+        }
+    }
+}
+
+#[tokio::test]
+async fn reasoning_without_a_choice_explains_itself_and_auto_opens_the_models() {
+    let mut app = app_with_reasoning_model();
+    app.model_options[0].reasoning_options.clear();
+    let mut screen = Screen::new(120, 30);
+    screen.draw(&mut app);
+    screen.click(&mut app, &MouseAction::OpenReasoning).await;
+    assert!(!app.show_provider_popup);
+    assert!(rendered_timeline_text(&mut app).contains("no reasoning effort to choose"));
+
+    let mut app = app_with_reasoning_model();
+    app.native_models.set_route(Some(&ModelSelectionMode::Auto {
+        option_id: "auto".into(),
+        label: "Auto".into(),
+        router_id: "local".into(),
+        baseline: roder_api::inference::ModelSelection::roder("codex", "gpt-6.2-sol"),
+        profile: None,
+        reasoning: None,
+    }));
+    screen.draw(&mut app);
+    screen.click(&mut app, &MouseAction::OpenReasoning).await;
+    assert_eq!(app.provider_popup_screen, ProviderPopupScreen::Models);
+}

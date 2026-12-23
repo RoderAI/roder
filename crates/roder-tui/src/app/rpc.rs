@@ -169,12 +169,17 @@ where
     pub(in crate::app) async fn refresh_providers_list(&mut self) -> anyhow::Result<()> {
         let list = self.providers_list().await?;
         self.apply_provider_list_defaults(&list);
-        self.provider_choices = provider_choices_from_list(&list);
-        self.model_options = provider_options_from_list(&list);
+        self.apply_provider_list(&list);
+        Ok(())
+    }
+
+    /// Update what the menus offer. The thread keeps the model it uses.
+    pub(in crate::app) fn apply_provider_list(&mut self, list: &ProvidersListResult) {
+        self.provider_choices = provider_choices_from_list(list);
+        self.model_options = provider_options_from_list(list);
         self.model_context_window =
             context_window_from_options(&self.model_options, &self.provider, &self.model)
                 .or_else(|| context_window_for_provider_model(&self.provider, &self.model));
-        Ok(())
     }
 
     pub(in crate::app) async fn speech_providers_list(

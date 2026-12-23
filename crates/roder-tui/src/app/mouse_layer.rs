@@ -61,6 +61,7 @@ pub(super) enum MouseAction {
     ToggleFinding(usize),
     OpenMenu,
     OpenModels,
+    OpenReasoning,
     CloseMenu,
     ShowShortcuts,
     CloseShortcuts,
@@ -333,7 +334,7 @@ impl MouseLayer {
     }
 }
 
-fn find_text(buffer: &Buffer, area: Rect, text: &str) -> Option<Rect> {
+pub(super) fn find_text(buffer: &Buffer, area: Rect, text: &str) -> Option<Rect> {
     let area = area.intersection(buffer.area);
     for y in (area.top()..area.bottom()).rev() {
         for start in (area.left()..area.right()).rev() {

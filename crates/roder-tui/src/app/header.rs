@@ -3,6 +3,7 @@
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::LazyLock;
 
+use super::mouse_layer::{MouseAction, MouseLayer};
 use super::*;
 
 /// The home folder as set and as resolved, since saved folders are resolved.
@@ -13,16 +14,33 @@ static HOMES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
 });
 
 impl<C: AppClient> TuiApp<C> {
-    pub(in crate::app) fn header(&self, width: u16) -> Paragraph<'static> {
+    /// Clicking the model or the reasoning effort opens the menu that changes it.
+    pub(in crate::app) fn render_header(
+        &self,
+        f: &mut Frame<'_>,
+        area: Rect,
+        mouse: &mut MouseLayer,
+    ) {
         let model_label = model_ref_label(self.agent_backend.id(), &self.provider, &self.model);
-        let mut left = vec![
-            Span::styled(" roder", self.theme.accent()),
-            Span::styled(format!("  {model_label}"), self.theme.text()),
-            Span::styled(
-                format!("  reasoning {}", self.reasoning_effort),
+        let mut left = vec![Span::styled(" roder", self.theme.accent())];
+        for (text, style, action) in [
+            (model_label, self.theme.text(), MouseAction::OpenModels),
+            (
+                format!("reasoning {}", self.reasoning_effort),
                 self.theme.muted(),
+                MouseAction::OpenReasoning,
             ),
-        ];
+        ] {
+            left.push(Span::styled("  ", style));
+            let label = Span::styled(text, style);
+            let button = Rect {
+                x: area.x.saturating_add(spans_width(&left) as u16),
+                width: label.width() as u16,
+                ..area
+            };
+            mouse.button(button.intersection(area), action);
+            left.push(label);
+        }
         let team = self
             .team_ui
             .focused_label()
@@ -44,14 +62,15 @@ impl<C: AppClient> TuiApp<C> {
         }
         // The folder gives way first. The context counter must stay at the edge.
         let taken = spans_width(&left) + team.as_ref().map_or(0, Span::width) + spans_width(&right);
-        let room = usize::from(width).saturating_sub(taken + 3);
+        let room = usize::from(area.width).saturating_sub(taken + 3);
         if let Some(folder) = &self.thread_checkout
             && let Some(folder) = fit_folder(&folder_from_home(folder, &HOMES), room)
         {
             left.push(Span::styled(format!("  {folder}"), self.theme.muted()));
         }
         left.extend(team);
-        Paragraph::new(line_with_gap(left, right, width, self.theme.text()))
+        let line = line_with_gap(left, right, area.width, self.theme.text());
+        f.render_widget(Paragraph::new(line), area);
     }
 }
 
@@ -117,7 +136,7 @@ mod tests {
         for width in [40, 70, 90, 160] {
             let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
             terminal
-                .draw(|f| f.render_widget(app.header(width), f.area()))
+                .draw(|f| app.render_header(f, f.area(), &mut MouseLayer::default()))
                 .unwrap();
             let buffer = terminal.backend().buffer();
             let row = buffer
