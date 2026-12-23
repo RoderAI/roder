@@ -1,3 +1,4 @@
+use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -43,6 +44,14 @@ pub fn build_options(
     )
 }
 
+/// Keeps CLI warnings in a log file, such as a daemon's, but off a terminal.
+fn log_cli_stderr(line: String) {
+    let mut stderr = std::io::stderr();
+    if !stderr.is_terminal() {
+        let _ = writeln!(stderr, "[claude-code] {line}");
+    }
+}
+
 pub(crate) fn build_options_with_config_dir(
     config: &ClaudeCodeConfig,
     request: &AgentInferenceRequest,
@@ -55,6 +64,9 @@ pub(crate) fn build_options_with_config_dir(
         .model(request.model.model.clone())
         .include_partial_messages(true)
         .max_buffer_size(CLAUDE_CODE_STDOUT_MAX_BUFFER_BYTES)
+        // Without a callback the CLI writes straight to Roder's terminal, over
+        // the TUI. With one, a crash also reports what the CLI said last.
+        .stderr(log_cli_stderr)
         // Only load the MCP servers Roder passes in. Without this the CLI also
         // loads the user's own MCP servers and claude.ai connectors. Roder's
         // `can_use_tool` callback denies those tools, but their schemas still

@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use crate::options::build_options;
 
 mod continuity;
+mod failure;
 mod reconnect;
 mod stream;
 #[cfg(test)]

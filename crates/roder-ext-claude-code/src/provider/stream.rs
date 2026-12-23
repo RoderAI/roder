@@ -13,6 +13,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::continuity::{SessionContinuity, clear_session, commit_session};
+use super::failure::{cause, failure_message};
 use super::reconnect::{Reconnect, network_failure};
 
 pub(super) fn map_stream_events(
@@ -275,7 +276,7 @@ pub(super) fn map_stream_events(
                     }
                     if !conversation_reset
                         && let Some(session) = resume_id.as_deref()
-                        && let Some(delay) = reconnect.retry_delay(&message)
+                        && let Some(delay) = reconnect.retry_delay(cause(&message))
                     {
                         events.close();
                         clear_session(&continuity);
@@ -295,7 +296,7 @@ pub(super) fn map_stream_events(
                     // The turn failed (possibly a stale/invalid resume). Drop the
                     // session so the next attempt replays the full transcript.
                     clear_session(&continuity);
-                    yield InferenceEvent::Failed(InferenceFailure { message: redact_error(&message) });
+                    yield InferenceEvent::Failed(InferenceFailure { message: failure_message(&message) });
                     return;
                 }
             }
@@ -446,14 +447,4 @@ fn json_u32(value: &serde_json::Value) -> Option<u32> {
                 .and_then(|value| u32::try_from(value as u64).ok())
         })
         .or_else(|| value.as_str().and_then(|value| value.parse::<u32>().ok()))
-}
-
-fn redact_error(message: &str) -> String {
-    let mut redacted = message.to_string();
-    for marker in ["ANTHROPIC_API_KEY", "CLAUDE_CODE", "Bearer "] {
-        if redacted.contains(marker) {
-            redacted = redacted.replace(marker, "[redacted]");
-        }
-    }
-    redacted
 }
