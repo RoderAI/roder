@@ -3,7 +3,7 @@ mod chrome;
 #[cfg(target_os = "macos")]
 mod computer_use;
 mod details;
-mod patch;
+pub(crate) mod patch;
 mod summary;
 use crate::icons::{Icon, Tip};
 use crate::typography;

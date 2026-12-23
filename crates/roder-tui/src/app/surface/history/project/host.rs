@@ -16,6 +16,7 @@ pub(in crate::app::surface::history) struct Host<R> {
 }
 
 pub(in crate::app::surface::history) enum Event {
+    Refresh,
     Tool(Box<ToolExecutionRequestedNotification>),
     Review(String),
 }
@@ -60,11 +61,11 @@ impl<R: AppNotificationReceiver> Host<R> {
                 notification = self.receiver.recv() => match notification {
                     // Let a burst of completions settle before reading live status.
                     Ok(n) if matches!(n.method.as_str(),"turn/completed" | "thread/status/changed") => {
-                        if !self.expedited && let Some(f) = self.frames.borrow().as_ref()
-                            && self.managers.contains(&f.session_thread_id)
-                        {
-                            self.expedited = true;
-                            self.tick.reset_after(Duration::from_secs(2));
+                        if self.frames.borrow().as_ref().is_some_and(|f| self.managers.contains(&f.session_thread_id)) {
+                            if !self.expedited {
+                                self.check_soon();
+                            }
+                            return Event::Refresh;
                         }
                     }
                     Ok(n) if n.method == "thread/toolExecutionRequested" => {
@@ -74,6 +75,7 @@ impl<R: AppNotificationReceiver> Host<R> {
                         { return Event::Tool(Box::new(req)); }
                     }
                     Err(RecvError::Closed) => return std::future::pending().await,
+                    Err(RecvError::Lagged(_)) => return Event::Refresh,
                     _ => {}
                 },
                 _ = self.tick.tick() => {
@@ -96,6 +98,7 @@ impl<R: AppNotificationReceiver> Host<R> {
     ) -> Result<()> {
         let root = self.root.as_deref().context("Missing project")?;
         match event {
+            Event::Refresh => refresh.request(),
             Event::Tool(req) => {
                 let result = match Store::open(root).and_then(|s| s.claim(&req.request_id)) {
                     Ok(false) => return Ok(()),
@@ -181,7 +184,7 @@ impl<R: AppNotificationReceiver> Host<R> {
                 let Some(review) = store.reserve(&events, &checks)? else {
                     return Ok(());
                 };
-                let context = include_str!("persistent.txt");
+                let context = format!("{AUTONOMY}\n\n{}", include_str!("persistent.txt"));
                 let prompt = format!(
                     "Automatic project review. Worker updates: {}. Active issue checkpoints (Unix seconds): {}.",
                     Value::Array(ready),
@@ -220,13 +223,12 @@ pub(super) fn review_phase(t: &Thread, notified: bool) -> Option<&'static str> {
     if is_manager(t) || t.runner.is_some() || !t.external_tools.is_empty() {
         return None;
     }
-    if t.status.active_turn_id.is_none() {
-        return Some("finished");
+    if t.status
+        .active_flags
+        .iter()
+        .any(|flag| matches!(flag.as_str(), "approvalRequired" | "userInputRequired"))
+    {
+        return (!notified).then_some("attention");
     }
-    (!notified
-        && t.status
-            .active_flags
-            .iter()
-            .any(|flag| matches!(flag.as_str(), "approvalRequired" | "userInputRequired")))
-    .then_some("attention")
+    t.status.active_turn_id.is_none().then_some("finished")
 }

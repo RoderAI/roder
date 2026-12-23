@@ -24,7 +24,13 @@ fn recent<'a>(
         .take(RECENT_LIMIT)
 }
 
-fn project_header(p: &Project, frame: &NativeViewState, c: ChromeColors) -> Div {
+fn project_header(
+    p: &Project,
+    branch: Option<&String>,
+    frame: &NativeViewState,
+    c: ChromeColors,
+    cx: &Context<Workspace>,
+) -> Div {
     let icon = match p.target {
         Target::Local(_) => Icon::Folder.draw(readable_ink(c.panel, rgb(0xefbe83), rgb(0x88501d))),
         Target::Ssh(_) => Icon::Terminal.draw(readable_ink(c.panel, rgb(0x99e5a2), rgb(0x166c37))),
@@ -88,10 +94,28 @@ fn project_header(p: &Project, frame: &NativeViewState, c: ChromeColors) -> Div 
                                 .text_ellipsis_start()
                                 .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone(), c)).into()),
                         )
-                        .when_some(frame.branch.as_ref(), |d, branch| {
-                            d.child(div().w(px(1.)).h(px(12.)).bg(c.border))
-                                .child(Icon::Branch.draw(c.muted).size(px(14.)))
-                                .child(label("welcome-branch", branch.clone()).min_w_0().truncate())
+                        .when_some(branch, |d, branch| {
+                            d.child(div().w(px(1.)).h(px(12.)).bg(c.border)).child(
+                                div()
+                                    .id("welcome-branch")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .child(Icon::Branch.draw(c.muted).size(px(14.)))
+                                    .child(div().min_w_0().truncate().child(branch.clone()))
+                                    .when(matches!(p.target, Target::Local(_)), |d| {
+                                        d.role(Role::Button)
+                                            .aria_label(format!("Switch Branch · {branch}"))
+                                            .cursor_pointer()
+                                            .rounded_md()
+                                            .hover(move |d| d.bg(c.ink.opacity(0.08)))
+                                            .child(Icon::Chevron.draw(c.muted).size(px(11.)))
+                                            .on_click(
+                                                cx.listener(|app, _, w, cx| app.pick_branch(w, cx)),
+                                            )
+                                    }),
+                            )
                         }),
                 ),
         )
@@ -228,7 +252,13 @@ impl Workspace {
             .flex_none()
             .flex()
             .flex_col()
-            .child(project_header(project, frame, c))
+            .child(project_header(
+                project,
+                self.git.branch.as_ref().or(frame.branch.as_ref()),
+                frame,
+                c,
+                cx,
+            ))
             .child(header)
             .children(rows)
             .when_some(project.error.clone(), |d, error| {

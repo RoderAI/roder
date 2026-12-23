@@ -359,6 +359,11 @@ thread opens in the same project.
   and `project_send`. It coordinates rather than editing code directly.
   Workers share the project folder. Sending starts an idle thread or steers
   a running one. Review assignments to avoid overlapping changes.
+- Local Project turns inherit the Flash daemon's **Bypass** permissions.
+  Coordinators and workers choose reversible defaults and verify routine work
+  without asking for confirmation. They do not answer pending requests for
+  you or override an explicit denial. Check **Project** settings for the
+  current permission mode.
 - Select the status line or sliders beside **Project** to open settings.
   **Model** and **Reasoning** open the coordinator thread's native pickers.
   Automatic reviews use its selection, not a separate hard-coded model.
@@ -382,6 +387,18 @@ thread opens in the same project.
   not work already in progress. Pending work resumes when the manager is
   attached and budget is available. This is not an unattended daemon.
   SSH projects and third-party backends do not run the local manager.
+
+### Local Git actions
+
+Click the branch beside the folder path or choose **Switch Branch** in
+the command palette to search local branches. **View Branch Changes**
+shows tracked changes since the merge base with the detected default
+branch, including edits in the working tree.
+
+**Pull** fast-forwards from the configured upstream. **Sync** also pushes
+local commits if ahead; it never force pushes. **Rebase** rewrites local
+history onto the displayed base without pushing. Check the confirmation
+target first. Commit or stash local changes before switching or updating.
 
 ### Thread actions
 

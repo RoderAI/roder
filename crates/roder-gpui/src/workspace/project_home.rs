@@ -8,6 +8,8 @@ mod panel;
 
 #[derive(Default)]
 pub(super) struct Home {
+    // The sidebar's history owner can be a different tab or backend.
+    workers: Arc<[NativeThread]>,
     settings: bool,
     status_menu: Option<i64>,
     pub manager: Option<String>,
@@ -85,7 +87,7 @@ impl Workspace {
     pub(super) fn sync_home(
         &mut self,
         tab_id: usize,
-        threads: &[NativeThread],
+        threads: &Arc<[NativeThread]>,
         cx: &mut Context<Self>,
     ) {
         let Some(manager) = threads
@@ -105,6 +107,9 @@ impl Workspace {
             return;
         };
         p.home.manager = Some(manager.id.clone());
+        if p.home.owns(tab) || p.home.workers.is_empty() {
+            p.home.workers = threads.clone();
+        }
         if p.home.owns(tab)
             || (p.home.board.is_none()
                 && self

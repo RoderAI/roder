@@ -1,6 +1,11 @@
 use super::*;
+mod layout;
 mod settings;
-use crate::{icons::button, theme::readable_ink};
+use crate::{
+    icons::{Tip, button},
+    theme::readable_ink,
+};
+use layout::Columns;
 
 fn row() -> Div {
     div().flex().items_center().gap_2().min_w_0()
@@ -54,18 +59,22 @@ impl Workspace {
         &self,
         p: &Project,
         tab: &Tab,
+        width: f32,
         c: ChromeColors,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let id = p.id;
+        let columns = Columns::new(width);
         let mut panel = div()
             .id(("project-board", id))
+            .min_w_0()
+            .overflow_x_hidden()
             .overflow_y_scroll()
             .flex_none()
             .bg(c.panel)
             .border_l_1()
             .border_color(c.border)
-            .px_4()
+            .px(px(columns.padding))
             .py_3()
             .text_size(px(typography::UI))
             .text_color(c.ink);
@@ -128,7 +137,7 @@ impl Workspace {
                 .h(px(28.))
                 .child(dot(if remaining > 0 { mint(c) } else { c.muted }))
                 .child(mode)
-                .child(muted(c).child(format!("·  {budget}")))
+                .child(muted(c).min_w_0().truncate().child(format!("·  {budget}")))
                 .child(
                     if p.home.settings {
                         Icon::Up
@@ -146,7 +155,14 @@ impl Workspace {
 
         let mut linked = std::collections::HashSet::new();
         let mut threads = board.tracked.clone();
-        let mut canvas = div().mt_3().pt_4().border_t_1().border_color(c.border);
+        let mut canvas = div()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .mt_3()
+            .pt_4()
+            .border_t_1()
+            .border_color(c.border);
         for (index, b) in board.canvas.blocks.iter().enumerate() {
             let edit = Edit::Block(board.canvas.revision, b.clone());
             let body = match &b.content {
@@ -154,7 +170,7 @@ impl Workspace {
                     if let Some(i) = board.issues.iter().find(|i| i.id == *issue)
                         && linked.insert(*issue)
                     {
-                        canvas = canvas.child(self.issue_card(p, i, c, cx));
+                        canvas = canvas.child(self.issue_card(p, i, columns, c, cx));
                     }
                     continue;
                 }
@@ -301,7 +317,7 @@ impl Workspace {
             );
         }
         for issue in issues {
-            panel = panel.child(self.issue_card(p, issue, c, cx));
+            panel = panel.child(self.issue_card(p, issue, columns, c, cx));
         }
         for assigned in board.issues.iter().filter_map(|i| i.thread.as_ref()) {
             if !threads.contains(assigned) {
@@ -314,7 +330,8 @@ impl Workspace {
         }
         for (index, thread) in threads.iter().enumerate() {
             let Some(t) = p
-                .history
+                .home
+                .workers
                 .iter()
                 .find(|t| &t.id == thread && t.backend == "roder" && !t.coordinator)
                 .cloned()
@@ -322,12 +339,11 @@ impl Workspace {
                 panel = panel.child(muted(c).truncate().child(format!("Unavailable · {thread}")));
                 continue;
             };
-            let (state, color) = if t.attention.is_some() {
-                ("Needs input", status_color(Status::Blocked, c))
-            } else if t.working {
-                ("Active", mint(c))
-            } else {
-                ("Idle", c.muted)
+            let state = layout::worker_state(t.attention, t.working);
+            let color = match (t.attention, t.working) {
+                (Some(_), _) => status_color(Status::Blocked, c),
+                (None, true) => mint(c),
+                _ => c.muted,
             };
             let title = t
                 .title
@@ -336,12 +352,16 @@ impl Workspace {
                 .unwrap_or(&t.title)
                 .to_owned();
             panel = panel.child(
-                control(("worker", index), format!("Open {title}"), c)
+                control(("worker", index), format!("Open {title}, {state}"), c)
+                    .w_full()
+                    .overflow_hidden()
+                    .gap(px(6.))
                     .h(px(35.))
                     .child(dot(color))
-                    .child(div().flex_1().min_w_0().truncate().child(title))
-                    .child(muted(c).child(state))
-                    .child(Icon::ChevronRight.draw(c.muted).size(px(12.)))
+                    .child(columns.thread_title(title.clone()))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(title.clone(), c)).into())
+                    .child(muted(c).flex_none().whitespace_nowrap().child(state))
+                    .child(Icon::ChevronRight.draw(c.muted).size(px(12.)).flex_none())
                     .on_click(
                         cx.listener(move |app, _, w, cx| app.open_history_thread(id, &t, w, cx)),
                     ),
@@ -350,12 +370,20 @@ impl Workspace {
         panel
     }
 
-    fn issue_card(&self, p: &Project, issue: &Issue, c: ChromeColors, cx: &Context<Self>) -> Div {
+    fn issue_card(
+        &self,
+        p: &Project,
+        issue: &Issue,
+        columns: Columns,
+        c: ChromeColors,
+        cx: &Context<Self>,
+    ) -> Div {
         let id = p.id;
         let issue_id = issue.id;
         let key = issue.id as usize;
         let edit = Edit::Issue(issue.clone());
         let color = status_color(issue.status, c);
+        let title = issue.title.clone();
         let open = p.home.status_menu == Some(issue.id);
         let marker = div()
             .size(px(14.))
@@ -379,6 +407,9 @@ impl Workspace {
                 cx.notify();
             };
         let mut card = div()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
             .mb_1()
             .rounded_lg()
             .when(issue.status == Status::Doing, |d| {
@@ -386,8 +417,8 @@ impl Workspace {
             })
             .child(
                 row()
-                    .items_start()
-                    .gap_1()
+                    .w_full()
+                    .gap(px(4.))
                     .min_h(px(36.))
                     .child(
                         control(
@@ -396,7 +427,6 @@ impl Workspace {
                             c,
                         )
                         .size(px(26.))
-                        .mt(px(5.))
                         .flex_none()
                         .justify_center()
                         .child(marker)
@@ -406,34 +436,43 @@ impl Workspace {
                         control(("issue", key), format!("Edit issue {}", issue.title), c)
                             .flex_1()
                             .min_w_0()
-                            .py_2()
+                            .overflow_hidden()
+                            .py_1()
                             .text_size(px(typography::PRIMARY))
-                            .line_height(px(20.))
                             .when(issue.status == Status::Done, |d| d.text_color(c.muted))
-                            // Bare text in a flex row keeps its full width, so give it a box that can shrink.
-                            .child(div().flex_1().min_w_0().child(issue.title.clone()))
+                            .child(columns.issue_title(issue.title.clone()))
+                            .tooltip(move |_, cx| cx.new(|_| Tip(title.clone(), c)).into())
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.canvas_edit(id, edit.clone(), w, cx)
                             })),
                     )
                     .child(
-                        control(("status", key), format!("Issue {key} status"), c)
-                            .flex_none()
-                            .mt(px(5.))
-                            .px_1()
-                            .gap_1()
-                            .h(px(26.))
-                            .text_color(color)
-                            .text_size(px(typography::SMALL))
-                            .child(status_name(issue.status))
-                            .child(Icon::Chevron.draw(color).size(px(10.)))
-                            .on_click(cx.listener(toggle)),
+                        control(
+                            ("status", key),
+                            format!("Issue {key} status: {}", status_name(issue.status)),
+                            c,
+                        )
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .px_1()
+                        .gap_1()
+                        .h(px(25.))
+                        .text_color(color)
+                        .text_size(px(typography::SMALL))
+                        .child(status_name(issue.status))
+                        .child(Icon::Chevron.draw(color).size(px(10.)))
+                        .on_click(cx.listener(toggle)),
                     ),
             );
         if open || issue.status == Status::Doing {
             if !issue.detail.is_empty() {
                 card = card.child(
                     muted(c)
+                        .w_full()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_normal()
+                        .line_height(px(17.))
                         .pl(px(30.))
                         .pr_2()
                         .pb_2()
@@ -444,16 +483,17 @@ impl Workspace {
                 .thread
                 .as_ref()
                 .and_then(|thread| {
-                    p.history
+                    p.home
+                        .workers
                         .iter()
                         .find(|t| &t.id == thread && t.backend == "roder" && !t.coordinator)
                 })
                 .cloned()
             {
-                card = card.child(
+                card = card.pb(px(8.)).child(
                     control(("linked", key), "Open assigned thread", c)
                         .ml(px(30.))
-                        .mb_2()
+                        .h(px(26.))
                         .gap_1()
                         .child(Icon::Conversation.draw(c.muted).size(px(13.)))
                         .child(muted(c).child("Open thread"))
@@ -464,18 +504,18 @@ impl Workspace {
             }
         }
         if open {
-            let mut choices = row().gap_1().p_1();
+            let mut choices = row().w_full().flex_wrap().gap_1().p_1();
             for status in [Status::Todo, Status::Doing, Status::Blocked, Status::Done] {
                 let mut changed = issue.clone();
                 changed.status = status;
                 choices = choices.child(
-                    choice(status_name(status), status == issue.status, c).on_click(cx.listener(
-                        move |app, _, w, cx| {
+                    choice(status_name(status), status == issue.status, c)
+                        .min_w(px(53.))
+                        .on_click(cx.listener(move |app, _, w, cx| {
                             app.project_mut(id).home.status_menu = None;
                             app.save_edit(id, Edit::Issue(changed.clone()), w, cx);
                             cx.notify();
-                        },
-                    )),
+                        })),
                 );
             }
             card = card.child(choices);

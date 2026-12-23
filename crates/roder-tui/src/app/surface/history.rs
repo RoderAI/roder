@@ -2,7 +2,7 @@
 //! and managing saved threads never opens a picker or changes the active composer.
 mod actions;
 mod automations;
-mod project;
+pub(in crate::app) mod project;
 pub use actions::{NativeThreadAction, NativeThreadOutcome};
 pub use automations::{NativeAutomation, NativeAutomationChange};
 

@@ -5,7 +5,7 @@ use crate::workspace::control;
 use serde_json::Value;
 use std::{fmt::Write, sync::Arc};
 
-fn change_ink(added: bool, colors: ChromeColors) -> Rgba {
+pub(crate) fn change_ink(added: bool, colors: ChromeColors) -> Rgba {
     if added {
         theme::readable_ink(colors.panel, rgb(0x86dba3), rgb(0x156839))
     } else {
@@ -13,7 +13,7 @@ fn change_ink(added: bool, colors: ChromeColors) -> Rgba {
     }
 }
 
-pub(super) fn counts(added: usize, removed: usize, colors: ChromeColors) -> Div {
+pub(crate) fn counts(added: usize, removed: usize, colors: ChromeColors) -> Div {
     div()
         .flex()
         .flex_none()

@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct PromptAdmission {
+    pub(super) project_manager: Option<String>,
     recoveries: VecDeque<(String, PendingPrompt)>,
     rendered: HashSet<(String, u64)>,
     submission_order: HashMap<u64, usize>,
@@ -231,6 +232,7 @@ impl<C: AppClient> TuiApp<C> {
         let thread_id = self.focused_thread_id().to_owned();
         pending.thread_id.get_or_insert(thread_id.clone());
         self.render_submitted_prompt(&pending, false);
+        let project = self.prompt_admission.project_manager.as_ref() == Some(&thread_id);
         let params = TurnStartParams {
             thread_id: thread_id.clone(),
             input: pending_turn_input(pending.message.clone(), pending.images.clone()),
@@ -239,7 +241,7 @@ impl<C: AppClient> TuiApp<C> {
             model: None,
             reasoning: None,
             service_tier: None,
-            developer_context: None,
+            developer_context: project.then(|| surface::project::AUTONOMY.into()),
             supports_a2ui: self.supports_a2ui && self.agent_backend == AgentBackendChoice::Roder,
             mcp_auth_token: None,
             policy_mode: Some(if self.flash {
