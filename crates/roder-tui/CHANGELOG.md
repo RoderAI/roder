@@ -1,3 +1,11 @@
+## 0.5.33 (2026-12-23)
+
+### Fixes
+
+#### Run Flash Project work autonomously
+
+Inherit Flash's bypass policy for coordinator messages, worker assignments and automatic reviews. Avoid routine confirmation requests and leave outstanding prompts untouched.
+
 ## 0.5.32 (2026-12-23)
 
 ### Fixes
