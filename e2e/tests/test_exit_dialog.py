@@ -25,16 +25,13 @@ async def test_esc_opens_exit_dialog(
     assert "Close the TUI?" in tui.screen.text
 
 
-async def test_dialog_offers_yes_and_no(
+async def test_dialog_offers_exit_and_cancel(
     tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
     await _ready(tui, roder_bin, roder_env)
     await tui.press("escape")
-    # Wait for the dialog's Yes/No row specifically — the dialog header
-    # appears a moment before the body rows finish drawing.
-    await tui.wait_for_text("Yes", timeout=3)
-    for option in ("Yes", "No", "Cancel"):
-        assert option in tui.screen.text, f"missing exit dialog option {option!r}"
+    # The buttons, not the "Exit" in the dialog's title.
+    await tui.wait_for_text(r"Exit\s+Cancel", regex=True, region="Exit Roder", timeout=3)
 
 
 async def test_dialog_advertises_keys(
@@ -56,11 +53,7 @@ async def test_n_cancels_exit(
     await tui.press("escape")
     await tui.wait_for_text("Exit Roder", timeout=3)
     await tui.press("n")
-    await tui.wait_for_predicate(
-        lambda s: "Exit Roder" not in s.text,
-        timeout=3,
-        description="exit dialog dismissed",
-    )
+    await tui.wait_for_text_gone("Exit Roder", timeout=3)
     assert tui.alive
 
 
@@ -72,11 +65,7 @@ async def test_esc_dismisses_dialog(
     await tui.press("escape")
     await tui.wait_for_text("Exit Roder", timeout=3)
     await tui.press("escape")
-    await tui.wait_for_predicate(
-        lambda s: "Exit Roder" not in s.text,
-        timeout=3,
-        description="dialog closes on second escape",
-    )
+    await tui.wait_for_text_gone("Exit Roder", timeout=3)
     assert tui.alive
 
 
@@ -87,9 +76,4 @@ async def test_y_quits_app(
     await tui.press("escape")
     await tui.wait_for_text("Exit Roder", timeout=3)
     await tui.press("y")
-    await tui.wait_for_predicate(
-        lambda _: not tui.alive,
-        timeout=5,
-        description="roder exits",
-    )
-    assert not tui.alive
+    assert await tui.wait_for_exit(timeout=5) == 0

@@ -35,15 +35,34 @@ The test runner picks up `bin/roder` automatically. Override with:
 RODER_BIN=/path/to/other/roder uv run pytest
 ```
 
+To run against a local tuiwright checkout, for example an unreleased version:
+
+```bash
+uv run --no-project --with-editable ~/w/tuiwright \
+  --with pytest-asyncio --with pytest-timeout pytest
+```
+
 ## What's covered
 
 | File | Scope |
 |---|---|
-| `test_startup.py` | Binary launches, status line, welcome message, DEC mode enablement |
+| `test_startup.py` | Binary launches, status line, welcome message, terminal modes |
+| `test_status_bar.py` | Top and bottom status rows, shortcut hints |
 | `test_composer.py` | Typing, backspace, multi-line paste, unicode input |
-| `test_settings_modal.py` | Ctrl-P opens / Escape closes, expected setting rows |
+| `test_composer_editing.py` | shift+enter, ctrl+j, word delete, wide characters, large paste, drafts |
+| `test_conversation.py` | Prompt and reply, shell commands, `/clear`, window title, bell, drag to copy |
+| `test_modes.py` | Permission mode cycling, shell mode |
+| `test_settings_modal.py` | ctrl+p menu rows and keyboard selection |
+| `test_overlays.py` | Menus, dialogs, thread switcher and slash palette, by keyboard and mouse |
+| `test_timeline_focus.py` | Moving focus between composer and timeline |
+| `test_mouse_interactions.py` | Clicks and scroll bursts |
+| `test_exit_dialog.py` | Exit confirmation |
+| `test_exit_and_resume.py` | Exit code, terminal restored on exit, `roder resume` |
 | `test_resize.py` | Shrink to 80×24, grow back, tiny terminals, rapid SIGWINCH burst |
 | `test_visual_regression.py` | Cell-grid snapshots of stable layouts |
+
+New tests should use the `roder` fixture from `conftest.py`: it starts Roder
+in an empty project with no host environment and waits until it is ready.
 
 ## Tips
 

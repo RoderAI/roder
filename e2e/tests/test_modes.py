@@ -31,22 +31,18 @@ class TestPolicyMode:
         await tui.press("shift+tab")
         # The transcript prints a banner and the composer info bar picks
         # up the mode label.
-        await tui.wait_for_text("policy mode set to default", timeout=3)
-        await tui.wait_for_text("Approve", timeout=2)
+        await tui.wait_for_text("Permissions set to Approve.", timeout=3)
+        await tui.wait_for_text("▌ Approve", timeout=2)
 
     async def test_prompt_border_reflects_mode_without_footer_duplicate(
         self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
         await _ready(tui, roder_bin, roder_env)
         await tui.press("shift+tab")
-        await tui.wait_for_text("policy mode set to default", timeout=3)
+        await tui.wait_for_text("Permissions set to Approve.", timeout=3)
         await tui.press("shift+tab")
-        await tui.wait_for_text("policy mode set to accept_all", timeout=3)
-        await tui.wait_for_text("Accept All", timeout=2)
-        await tui.wait_for_stable(quiet_ms=120)
-        info_row = tui.screen.row_containing("Accept All")
-        assert info_row is not None
-        assert "▌" in tui.screen.row(info_row)
+        await tui.wait_for_text("Permissions set to Accept All.", timeout=3)
+        await tui.wait_for_text("▌ Accept All", timeout=2)
         assert "mode:" not in tui.screen.row(tui.screen.rows - 1)
 
     async def test_mode_cycles_back_to_bypass(
@@ -57,22 +53,18 @@ class TestPolicyMode:
         for _ in range(3):
             await tui.press("shift+tab")
             await tui.wait_for_stable(quiet_ms=120, timeout=2)
-        await tui.wait_for_text("policy mode set to bypass", timeout=2)
+        await tui.wait_for_text("Permissions set to Bypass.", timeout=2)
         assert "mode:" not in tui.screen.row(tui.screen.rows - 1)
 
     async def test_shift_tab_cycles_through_all_modes(
         self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
     ) -> None:
         await _ready(tui, roder_bin, roder_env)
-        for expected_mode, expected_label in (
-            ("default", "Approve"),
-            ("accept_all", "Accept All"),
-            ("bypass", None),
-        ):
+        for label in ("Approve", "Accept All", "Bypass"):
             await tui.press("shift+tab")
-            await tui.wait_for_text(f"policy mode set to {expected_mode}", timeout=3)
-            if expected_label is not None:
-                await tui.wait_for_text(expected_label, timeout=2)
+            await tui.wait_for_text(f"Permissions set to {label}.", timeout=3)
+            if label != "Bypass":  # the default mode is not labelled
+                await tui.wait_for_text(f"▌ {label}", timeout=2)
             assert "mode:" not in tui.screen.row(tui.screen.rows - 1)
 
 

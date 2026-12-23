@@ -19,11 +19,7 @@ async def _ready(tui: TuiSession, roder_bin: str, roder_env: dict[str, str]) -> 
     await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await tui.wait_for_text("Ask Roder to work on this repo", timeout=_STARTUP_TIMEOUT)
     # Mouse must be live before we click — wait for the DEC modes.
-    await tui.wait_for_predicate(
-        lambda _: tui._emu.is_mouse_tracking(),  # type: ignore[attr-defined]
-        timeout=3,
-        description="mouse tracking enabled",
-    )
+    await tui.wait_for_mode("mouse", timeout=3)
 
 
 async def test_click_on_composer_does_not_crash(

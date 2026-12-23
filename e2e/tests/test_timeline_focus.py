@@ -58,10 +58,6 @@ async def test_typing_re_focuses_composer(
     await tui.press("tab")
     await tui.wait_for_text("j/k navigate", timeout=3)
     await tui.press("escape")
-    await tui.wait_for_predicate(
-        lambda s: s.row_containing("j/k navigate") is None,
-        timeout=3,
-        description="timeline hint cleared",
-    )
+    await tui.wait_for_text_gone("j/k navigate", timeout=3)
     await tui.type("hello")
     await tui.wait_for_text("hello", timeout=3)
