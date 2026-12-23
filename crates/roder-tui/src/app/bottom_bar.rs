@@ -13,13 +13,16 @@ use roder_app_client::AppClient;
 
 use super::{
     TimelineFocus, TuiApp, composer_text, format_working_elapsed, goals,
-    mouse_layer::{MouseAction, MouseLayer},
+    mouse_layer::{MouseAction, MouseLayer, find_text},
     padded_spinner_frame, plural_s, queue_status,
     shortcuts::{self, ComposerShortcutContext},
     working_status_label, working_status_spans,
 };
 
 const MENU_BUTTON: &str = " \u{2699} Menu ";
+
+/// Between the model and its effort in the composer.
+pub(super) const MODEL_EFFORT_GAP: &str = " — ";
 
 impl<C: AppClient> TuiApp<C> {
     pub(super) fn render_footer(&self, f: &mut Frame<'_>, area: Rect, mouse: &mut MouseLayer) {
@@ -61,7 +64,23 @@ impl<C: AppClient> TuiApp<C> {
             ..composer
         };
         let buffer = f.buffer_mut();
-        mouse.label(buffer, info, model, MouseAction::OpenModels);
+        if let Some(label) = find_text(buffer, info, model) {
+            // The label ends with the effort, which has a menu of its own.
+            let effort = Span::raw(self.reasoning_effort.trim()).width() as u16;
+            let mut name = label;
+            if effort > 0 {
+                name.width = label
+                    .width
+                    .saturating_sub(effort + Span::raw(MODEL_EFFORT_GAP).width() as u16);
+                let effort = Rect {
+                    x: label.right().saturating_sub(effort),
+                    width: effort,
+                    ..label
+                };
+                mouse.button(effort, MouseAction::OpenReasoning);
+            }
+            mouse.button(name, MouseAction::OpenModels);
+        }
         mouse.label(buffer, info, "? shortcuts", MouseAction::ShowShortcuts);
         mouse.label(buffer, info, "ctrl+t toggle todos", MouseAction::TogglePlan);
         mouse.keys(buffer, info, &[("tab queue", KeyCode::Tab)]);

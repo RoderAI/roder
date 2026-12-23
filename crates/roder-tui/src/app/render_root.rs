@@ -134,7 +134,7 @@ where
         let mut model_label = model_name.to_owned();
         let mut effort = self.reasoning_effort.trim().chars();
         if let Some(first) = effort.next() {
-            model_label.push_str(" — ");
+            model_label.push_str(bottom_bar::MODEL_EFFORT_GAP);
             model_label.extend(first.to_uppercase());
             model_label.push_str(effort.as_str());
         }
@@ -239,7 +239,7 @@ where
             .split(area);
 
         let transcript_index = 1;
-        f.render_widget(self.header(area.width), chunks[0]);
+        self.render_header(f, chunks[0], mouse);
         let transcript_area = chunks[transcript_index];
         let (paragraph, links) = self.transcript(transcript_area);
         f.render_widget(paragraph, transcript_area);

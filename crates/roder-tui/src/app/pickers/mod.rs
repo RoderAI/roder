@@ -298,12 +298,7 @@ where
     pub(in crate::app) async fn open_provider_popup(&mut self) {
         match self.providers_list().await {
             Ok(list) => {
-                self.apply_provider_list_defaults(&list);
-                self.provider_choices = provider_choices_from_list(&list);
-                self.model_options = provider_options_from_list(&list);
-                self.model_context_window =
-                    context_window_from_options(&self.model_options, &self.provider, &self.model)
-                        .or_else(|| context_window_for_provider_model(&self.provider, &self.model));
+                self.apply_provider_list(&list);
                 self.pending_reasoning_model = None;
                 self.pending_api_key = None;
                 self.provider_menu_items = main_provider_menu_items();

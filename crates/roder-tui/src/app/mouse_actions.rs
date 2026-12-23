@@ -68,12 +68,8 @@ impl<C: AppClient> TuiApp<C> {
                     .await;
             }
             MouseAction::OpenMenu => self.open_provider_popup().await,
-            MouseAction::OpenModels => {
-                self.open_provider_popup().await;
-                if self.show_provider_popup {
-                    self.open_models_submenu();
-                }
-            }
+            MouseAction::OpenModels => self.open_models_menu().await,
+            MouseAction::OpenReasoning => self.open_current_reasoning_menu().await,
             MouseAction::CloseMenu => {
                 self.cancel_theme_preview();
                 self.pending_api_key = None;
