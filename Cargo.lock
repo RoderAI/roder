@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.61"
+version = "0.7.62"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7619,7 +7619,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.17"
+version = "0.5.18"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7675,7 +7675,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.9.10"
+version = "0.9.11"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7805,7 +7805,7 @@ dependencies = [
 
 [[package]]
 name = "roder-config"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -9113,7 +9113,7 @@ dependencies = [
 
 [[package]]
 name = "roder-extension-host"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9252,7 +9252,7 @@ dependencies = [
 
 [[package]]
 name = "roder-protocol"
-version = "0.6.6"
+version = "0.6.7"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -9300,7 +9300,7 @@ dependencies = [
 
 [[package]]
 name = "roder-skills"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -9373,7 +9373,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.30"
+version = "0.5.31"
 dependencies = [
  "anyhow",
  "async-trait",
