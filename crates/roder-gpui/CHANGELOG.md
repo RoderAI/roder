@@ -1,3 +1,12 @@
+## 0.1.85 (2026-12-23)
+
+### Fixes
+
+#### Keep separate assistant messages apart in Flash
+
+Two assistant messages in a row no longer run together as one sentence while a reply is streaming. This
+mostly showed up with Claude Code, when it looked up tools between the two messages.
+
 ## 0.1.84 (2026-12-22)
 
 ### Features
