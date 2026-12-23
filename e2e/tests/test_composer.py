@@ -42,13 +42,9 @@ async def test_backspace_removes_char(
     await _ready(tui, roder_bin, roder_env)
     await tui.type("foobar")
     await tui.wait_for_text("foobar", timeout=3)
-    # Roder's composer needs a settle between rapid backspaces — a real
-    # user types at <10 keys/sec which leaves time for the render loop.
-    for _ in range(3):
-        await tui.press("backspace")
-        await tui.wait_for_stable(quiet_ms=80, timeout=2)
+    await tui.press("backspace", times=3)
+    await tui.wait_for_text_gone("foob", timeout=3)
     assert "foo" in tui.screen.text
-    assert "foobar" not in tui.screen.text
 
 
 async def test_multiple_lines_via_paste(
@@ -56,12 +52,7 @@ async def test_multiple_lines_via_paste(
 ) -> None:
     """Bracketed paste delivers a multi-line message as one composer edit."""
     await _ready(tui, roder_bin, roder_env)
-    # Wait for paste mode specifically.
-    await tui.wait_for_predicate(
-        lambda _: tui._emu.is_bracketed_paste(),  # type: ignore[attr-defined]
-        timeout=3,
-        description="paste mode",
-    )
+    await tui.wait_for_mode("paste", timeout=3)
     await tui.paste("first line\nsecond line\nthird line")
     await tui.wait_for_text("first line", timeout=3)
     assert "second line" in tui.screen.text

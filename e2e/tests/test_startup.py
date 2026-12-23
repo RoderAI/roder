@@ -65,16 +65,8 @@ async def test_composer_placeholder_visible(
 async def test_enables_mouse_and_bracketed_paste(
     tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
 ) -> None:
-    """Roder should enable SGR mouse + bracketed paste during startup."""
+    """Roder should enable SGR mouse, bracketed paste and kitty keys at startup."""
     await tui.start([roder_bin], env=roder_env, cols=140, rows=44)
     await _wait_ready(tui)
-    # The emulator's mode-tracking should observe Roder's CSI ? h sequences.
-    # SGR 1006 (mouse) and 2004 (paste) are required for the TUI to work.
-    await tui.wait_for_predicate(
-        lambda _: (
-            tui._emu.is_mouse_tracking()  # type: ignore[attr-defined]
-            and tui._emu.is_bracketed_paste()  # type: ignore[attr-defined]
-        ),
-        timeout=3,
-        description="mouse + paste modes enabled",
-    )
+    # The kitty protocol is what makes shift+enter distinguishable from enter.
+    await tui.wait_for_mode("mouse", "paste", "kitty_keyboard", 1006, timeout=3)
