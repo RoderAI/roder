@@ -1,7 +1,7 @@
 """Top + bottom status-bar content assertions.
 
 The top status row shows the app name, current model, reasoning level,
-and a session id. The bottom row carries keybinding hints; policy mode
+and the current folder. The bottom row carries keybinding hints; policy mode
 lives in the composer border so the footer does not duplicate it.
 """
 
@@ -37,13 +37,9 @@ class TestTopStatus:
         # Canonical model reference always shows as <backend>/<provider>/<model>.
         assert re.search(r"[\w-]+/[\w-]+/\S+", top), f"no backend/provider/model in: {top!r}"
 
-    async def test_thread_id_present(
-        self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
-    ) -> None:
-        await _ready(tui, roder_bin, roder_env)
-        top = tui.screen.row(0)
-        # 8 hex chars after "thread ".
-        assert re.search(r"thread [0-9a-f]{8}", top), f"no thread id in: {top!r}"
+    async def test_folder_is_shown_relative_to_home(self, roder: TuiSession) -> None:
+        top = roder.screen.row(0)
+        assert "  ~/project  " in top, f"no folder in: {top!r}"
 
     async def test_idle_indicator(
         self, tui: TuiSession, roder_bin: str, roder_env: dict[str, str]
