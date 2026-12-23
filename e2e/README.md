@@ -48,6 +48,7 @@ uv run --no-project --with-editable ~/w/tuiwright \
 |---|---|
 | `test_startup.py` | Binary launches, status line, welcome message, terminal modes |
 | `test_status_bar.py` | Top and bottom status rows, shortcut hints |
+| `test_claude_code_output.py` | Warnings from the `claude` CLI stay off the screen, and a crash shows its reason |
 | `test_composer.py` | Typing, backspace, multi-line paste, unicode input |
 | `test_composer_editing.py` | shift+enter, ctrl+j, word delete, wide characters, large paste, drafts |
 | `test_conversation.py` | Prompt and reply, shell commands, `/clear`, window title, bell, drag to copy |
