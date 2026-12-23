@@ -183,11 +183,11 @@ fn context_window_counter_formats_compact_and_hovered_labels() {
 fn context_window_lookup_prefers_active_provider_metadata() {
     assert_eq!(
         context_window_for_provider_model("anthropic", "claude-sonnet-4-6"),
-        Some(1_000_000)
+        Some(500_000)
     );
     assert_eq!(
         context_window_for_provider_model("claude-code", "claude-sonnet-4-6"),
-        Some(1_000_000)
+        Some(500_000)
     );
 }
 

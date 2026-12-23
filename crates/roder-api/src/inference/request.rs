@@ -282,6 +282,10 @@ pub struct RuntimeHints {
     /// `"in_memory"` and `"24h"`; unsupported backends like Codex ignore/strip it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_cache_retention: Option<String>,
+    /// Working context window for the model, for providers whose own runtime
+    /// compacts the conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
     pub auto_compact_token_limit: Option<u32>,
     #[serde(default)]
     pub profile: RuntimeProfile,

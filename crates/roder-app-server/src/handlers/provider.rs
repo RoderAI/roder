@@ -57,8 +57,7 @@ impl AppServer {
                 .await
                 .unwrap_or_default();
             for model in &mut models {
-                if matches!(id.as_str(), "openai" | "codex")
-                    && model.id.starts_with("gpt-")
+                if roder_api::catalog::context_window_is_configurable(&id, &model.id)
                     && let Some(window) = roder_api::catalog::effective_model_context_window(
                         &id,
                         &model.id,

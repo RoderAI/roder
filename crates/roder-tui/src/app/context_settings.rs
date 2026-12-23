@@ -1,4 +1,4 @@
-//! Editing the shared GPT/Codex context budget without restarting the TUI.
+//! Editing the shared GPT and Claude context budget without restarting the TUI.
 use super::mouse_layer::{Dismiss, MouseAction, MouseLayer};
 use super::*;
 use roder_api::catalog::effective_model_context_window;
@@ -69,7 +69,7 @@ fn tokens(value: u32) -> String {
 
 pub(super) fn setting_label(value: Option<u32>) -> String {
     format!(
-        "GPT/Codex context window: {}",
+        "Context window: {}",
         value.map_or_else(
             || "default (500,000 tokens)".to_string(),
             |v| { format!("{} tokens", tokens(v)) }
@@ -86,7 +86,7 @@ impl<C: AppClient> TuiApp<C> {
     ) {
         let area = centered_rect(area, area.width.min(76), area.height.min(14));
         let block = Block::default()
-            .title(" GPT/Codex context window ")
+            .title(" Context window ")
             .borders(Borders::ALL)
             .style(self.theme.dialog_surface());
         let inner = block.inner(area);
@@ -101,11 +101,11 @@ impl<C: AppClient> TuiApp<C> {
             Line::from(setting_label(self.context_settings.saved)),
             Line::from(format!("Current model: {current}")),
             Line::from(format!("Current model maximum: {maximum}")),
-            Line::from("Only native OpenAI/Codex GPT models; capped at each model's maximum."),
+            Line::from("GPT (OpenAI, Codex) and Claude (Anthropic, Claude Code) models only."),
             Line::from(""),
             Line::from(format!("Tokens: {}_", self.context_settings.input)),
             Line::styled(
-                "Empty = catalog default (up to 500,000 tokens).",
+                "Empty = default (up to 500,000). Capped at each model's maximum.",
                 self.theme.muted(),
             ),
             Line::from(""),
@@ -331,8 +331,12 @@ mod tests {
             Some(537_321)
         );
         assert_eq!(
-            settings.effective_window("anthropic", "claude-sonnet-4-6", None),
-            context_window_for_provider_model("anthropic", "claude-sonnet-4-6")
+            settings.effective_window("claude-code", "claude-opus-5-6", None),
+            Some(537_321)
+        );
+        assert_eq!(
+            settings.effective_window("openrouter", "anthropic/claude-opus-5.6", None),
+            context_window_for_provider_model("openrouter", "anthropic/claude-opus-5.6")
         );
     }
 
@@ -424,16 +428,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn context_save_preserves_preference_but_caps_current_model_only() {
+    async fn context_save_preserves_preference_and_caps_at_the_current_model() {
         let mut app = app(ContextClient::new(false));
         app.save_context_window(Some(1_000_000)).await;
         assert_eq!(app.context_settings.saved, Some(1_000_000));
         assert_eq!(app.model_context_window, Some(872_000));
         app.provider = "anthropic".to_string();
-        app.model = "claude-sonnet-4-6".to_string();
-        let default = context_window_for_provider_model(&app.provider, &app.model);
-        app.save_context_window(Some(300_000)).await;
-        assert_eq!(app.model_context_window, default);
+        app.model = "claude-opus-5-6".to_string();
+        app.save_context_window(Some(2_000_000)).await;
+        assert_eq!(app.model_context_window, Some(1_000_000));
+        app.save_context_window(None).await;
+        assert_eq!(app.model_context_window, Some(500_000));
     }
 
     #[test]

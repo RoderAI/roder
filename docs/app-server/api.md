@@ -198,7 +198,7 @@ Core:
 | `settings/set_search_index` | Enable or disable the persistent regex search index. |
 | `settings/set_shell` | Set the shell used by the `shell` tool and default `exec_command` calls. |
 | `settings/set_default_mode` | Set default policy mode. |
-| `settings/set_model_context_window` | Set or reset the native OpenAI/Codex GPT context-window override. |
+| `settings/set_model_context_window` | Set or reset the GPT and Claude context-window override. |
 | `settings/set_file_backed_dynamic_context` | Enable or disable file-backed dynamic context. |
 | `auth/codex/login` | Start Codex OAuth login. |
 | `auth/codex/status` | Read Codex OAuth status. |
@@ -1073,7 +1073,8 @@ Notes:
 - `file_backed_dynamic_context` controls whether long tool output, command
   output, and compaction source material are written to context artifacts.
 - `model_context_window` is an optional positive integer token override for
-  catalogued GPT models on native OpenAI and Codex providers. It is the configured
+  catalogued GPT models on OpenAI and Codex and Claude models on Anthropic and
+  Claude Code. It is the configured
   value, not the effective per-model window; the latter is capped at the selected
   model's supported maximum. When unset, the field is `null` and the model's
   catalog default applies.
@@ -1206,8 +1207,8 @@ Behavior:
 
 ### `settings/set_model_context_window`
 
-Purpose: Set the working context window for native OpenAI/Codex GPT models, or
-reset to each model's catalog default.
+Purpose: Set the working context window for GPT models on OpenAI and Codex and
+Claude models on Anthropic and Claude Code, or reset to each model's catalog default.
 
 Request:
 
@@ -1232,7 +1233,7 @@ Behavior:
   `{ "model_context_window": null }` or `{}` to clear the override.
   A successful reset returns `model_context_window: null`.
 - Applies process-wide on the next native inference request. Delegated Codex
-  backend sessions apply the budget before the next new turn, not when steering
+  and Claude Code backend sessions apply the budget before the next new turn, not when steering
   an already active delegated turn. It is not a per-thread or per-turn override.
 - Persists the root `model_context_window` config key when user-config
   persistence is enabled. Clearing the override removes that key.
@@ -1245,7 +1246,8 @@ Behavior:
 - Caps the effective window at the selected model's supported maximum.
   Native GPT-6 and GPT-5.6 models default to 500,000 tokens and support up to
   872,000; smaller-window models such as GPT-5.5 remain capped at their supported
-  maxima (272,000 for GPT-5.5). Non-GPT models and other providers are unaffected.
+  maxima (272,000 for GPT-5.5). Claude models default to 500,000 and support up
+  to 1,000,000, or their own maximum if smaller. Other providers are unaffected.
 - Automatic compaction follows the effective window at the existing 90%
   watermark (approximately 450,000 tokens for a 500,000-token window).
   Explicit global or model-profile compaction limits take precedence, but
@@ -1258,7 +1260,7 @@ Errors:
 - A config-write failure returns JSON-RPC code `-32000` without applying the
   new runtime value.
 
-See [context-window configuration](../roder-context-and-entrypoints.md#openai-and-codex-context-windows)
+See [context-window configuration](../roder-context-and-entrypoints.md#gpt-and-claude-context-windows)
 for the config-file and TUI controls.
 
 ### `settings/set_file_backed_dynamic_context`
