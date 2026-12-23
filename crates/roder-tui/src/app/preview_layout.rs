@@ -9,6 +9,7 @@ impl<C: AppClient> TuiApp<C> {
             && !self.show_provider_popup
             && !self.show_shortcuts_dialog
             && !self.agent_activity.is_open()
+            && !self.side_chat.is_open()
             && self.claude_menu.is_none()
             && !self.workflows.overlay_visible()
             && self.plugin_browser.is_none()

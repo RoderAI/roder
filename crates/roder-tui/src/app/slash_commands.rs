@@ -31,6 +31,7 @@ where
             "patches" if !self.flash => self.open_live_diff(),
             "models" if !self.flash => self.open_model_search().await,
             "auth" if !self.flash => self.run_auth_slash_command(&args).await,
+            "side" | "btw" if !self.flash => self.run_side_slash_command(&args),
             "clear" => {
                 self.timeline = TimelineState::new(self.scroll_settings, self.timeline_settings);
                 self.timeline.push_system("Conversation display cleared.");

@@ -2312,6 +2312,24 @@
       "sideEffect": "localState"
     },
     {
+      "method": "thread/side/end",
+      "paramsType": "ThreadSideEndParams",
+      "resultType": "ThreadSideEndResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/side/start",
+      "paramsType": "ThreadSideStartParams",
+      "resultType": "ThreadSideStartResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "thread/start",
       "paramsType": "ThreadStartParams",
       "resultType": "ThreadStartResult",

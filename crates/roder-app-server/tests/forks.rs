@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use roder_api::extension::ExtensionRegistryBuilder;
 use roder_api::forks::ForkStatus;
+use roder_api::inference::InferenceEngine;
+use roder_api::tools::ToolContributor;
 use roder_app_server::{AppServer, AppServerFeatureConfig, LocalAppClient};
 use roder_core::fake_provider::FakeInferenceEngine;
 use roder_core::{Runtime, RuntimeConfig};
@@ -22,6 +24,8 @@ use roder_protocol::{
 
 #[path = "forks/saved_actions.rs"]
 mod saved_actions;
+#[path = "forks/side_chat.rs"]
+mod side_chat;
 
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
@@ -65,8 +69,19 @@ fn client(label: &str) -> LocalAppClient {
 }
 
 fn client_with_home(home: &Path) -> LocalAppClient {
+    client_with_engine(home, Arc::new(FakeInferenceEngine), None)
+}
+
+fn client_with_engine(
+    home: &Path,
+    engine: Arc<dyn InferenceEngine>,
+    tools: Option<Arc<dyn ToolContributor>>,
+) -> LocalAppClient {
     let mut builder = ExtensionRegistryBuilder::new();
-    builder.inference_engine(Arc::new(FakeInferenceEngine));
+    builder.inference_engine(engine);
+    if let Some(tools) = tools {
+        builder.tool_contributor(tools);
+    }
     builder.fork_provider(Arc::new(roder_ext_git::GitWorktreeForkProvider));
     builder.thread_store_factory(Arc::new(JsonlThreadStoreFactory {
         base_path: home.join("threads"),

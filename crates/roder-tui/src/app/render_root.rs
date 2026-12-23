@@ -420,6 +420,7 @@ where
         if self.review_panel.is_some() {
             self.render_review_panel(f, area, mouse);
         }
+        self.render_side_chat(f, area, mouse);
         if let Some(dialog) = self.confirm_dialog.as_ref() {
             dialog::render_confirm_dialog(f, area, dialog, self.theme, mouse);
         }

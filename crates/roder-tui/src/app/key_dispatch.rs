@@ -35,6 +35,9 @@ where
                     dialog::paste_user_input(state, &text);
                 }
             }
+            Event::Paste(text) if self.side_chat.is_open() && self.confirm_dialog.is_none() => {
+                self.side_chat.paste(&text);
+            }
             Event::Paste(text) if self.claude_menu.is_some() => {
                 self.paste_claude_menu(text).await;
             }
@@ -75,6 +78,7 @@ where
             return false;
         }
         if key.code == KeyCode::Char(' ')
+            && !self.side_chat.is_open()
             && (self.voice.is_busy()
                 || (!self.show_palette && (host.is_none() || self.native_panel().is_none())))
             && self.handle_voice_key(key)
@@ -105,6 +109,8 @@ where
             if self.handle_confirm_key(key, host.is_some()).await {
                 return true;
             }
+        } else if self.side_chat.is_open() {
+            self.handle_side_chat_key(key);
         } else if self.timeline.patches_open() {
             self.timeline.patch_key(key.code);
         } else if self.handle_source_copy_key(key) {

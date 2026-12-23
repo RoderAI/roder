@@ -43,6 +43,24 @@ pub(super) fn seed_events_for_child(
         .collect())
 }
 
+/// Rewrites copied events so they belong to `child_id`.
+pub(super) fn assign_events(events: &mut [EventEnvelope], child_id: &str) -> anyhow::Result<()> {
+    for envelope in events {
+        let id = match &mut envelope.event {
+            RoderEvent::TurnStarted(event) => &mut event.thread_id,
+            RoderEvent::TurnCompleted(event) => &mut event.thread_id,
+            RoderEvent::TurnFailed(event) => &mut event.thread_id,
+            RoderEvent::TurnInterrupted(event) => &mut event.thread_id,
+            RoderEvent::TranscriptItemAppended(event) => &mut event.thread_id,
+            _ => anyhow::bail!("unsupported event in conversation history"),
+        };
+        child_id.clone_into(id);
+        envelope.thread_id = Some(child_id.to_owned());
+        envelope.event_id = uuid::Uuid::new_v4().to_string();
+    }
+    Ok(())
+}
+
 fn forkable_agent_transcript_item(item: &roder_api::transcript::TranscriptItem) -> bool {
     match item {
         roder_api::transcript::TranscriptItem::UserMessage(_) => true,

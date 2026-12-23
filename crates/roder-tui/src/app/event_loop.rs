@@ -148,6 +148,7 @@ where
             needs_redraw |= self.poll_native_models().await;
             needs_redraw |= self.poll_thread_switcher().await;
             needs_redraw |= self.poll_claude_menu(now).await;
+            needs_redraw |= self.poll_side_chat().await;
             if self.claude_menu.is_none() || self.remote_panel.is_attached() {
                 needs_redraw |= self.submit_next_queued_prompt().await;
             }
@@ -269,6 +270,7 @@ where
         if terminal && !options.detach_on_exit {
             self.shutdown_active_turn().await;
         }
+        self.finish_side_chats().await;
 
         // Clear the progress indicator before we tear down the terminal so we
         // never leave a stale loader in the tab bar / Dock after exit.
@@ -417,6 +419,7 @@ where
         self.timeline.has_streaming_animation()
             || (self.show_provider_popup && self.stream_preview.is_some())
             || self.agent_activity.has_visible_animation()
+            || self.side_chat.has_visible_animation()
             || self
                 .team_timelines
                 .values()
@@ -430,6 +433,7 @@ where
     pub(in crate::app) fn is_ui_live(&self) -> bool {
         self.active_turn_id.is_some()
             || self.has_streaming_animation()
+            || self.side_chat.is_live()
             || self.voice.is_busy()
             || (self.show_welcome() && self.welcome.is_animating(self.animation_frame))
     }

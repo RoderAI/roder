@@ -42,6 +42,8 @@ setup and the Bypass policy requirement.
 | `thread/read` | snapshot inspection | Read stored metadata or the complete transcript when `includeTurns` is true. | Returns `thread: null` when missing, plus the latest durable lifecycle record per turn and a redacted corrupt-record count. |
 | `thread/rename` | rename | Set the saved name of an idle thread. | Returns the trimmed name. |
 | `thread/branch` | fork conversation | Copy user messages and final answers in the same workspace. | Returns a new `thread` and emits `thread/started`. |
+| `thread/side/start` | `/side` | Ask about a conversation in a hidden, read-only copy, even while it is running. | Returns the side `thread`. No `thread/started`. |
+| `thread/side/end` | close side chat | Stop and delete a side chat. | Only accepts IDs from `thread/side/start`. |
 | `thread/move` | move to project | Select another registered workspace and optional root for future turns. | Returns the new `cwd` with the same thread ID. |
 | `thread/archive` | archive | Archive an idle conversation and release its live state. | `thread/list` no longer returns archived threads. |
 | `thread/delete` | delete | Permanently remove saved JSONL data after user confirmation. | Returns `deleted`. Leaves worktrees and project files intact. |

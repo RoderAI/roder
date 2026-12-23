@@ -102,6 +102,7 @@ where
     pub(in crate::app) resume_history: ResumeHistoryState,
     pub(in crate::app) team_ui: TeamUiState,
     pub(in crate::app) agent_activity: agent_activity::AgentActivityState,
+    pub(in crate::app) side_chat: side_chat::SideChats,
     pub(in crate::app) team_timelines: HashMap<String, TimelineState>,
     pub(in crate::app) plan_panel: PlanPanelState,
     pub(in crate::app) tool_names: HashMap<String, String>,

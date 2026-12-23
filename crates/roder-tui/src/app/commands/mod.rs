@@ -13,12 +13,21 @@ pub(super) fn add_terminal_commands(commands: &mut Vec<CommandDescriptor>) {
             "Inspect changes from the current or latest turn.",
         ),
         ("auth", "Sign in again or replace a provider API key."),
+        (
+            "side",
+            "Ask about this conversation in a side chat while it keeps working.",
+        ),
+        ("btw", "Alias for /side."),
     ] {
         commands.retain(|command| command.name != name);
         commands.push(CommandDescriptor {
             name: name.into(),
             description: Some(description.into()),
-            argument_hint: (name == "auth").then(|| "[provider]".into()),
+            argument_hint: match name {
+                "auth" => Some("[provider]".into()),
+                "side" | "btw" => Some("[question]".into()),
+                _ => None,
+            },
             source: "built-in".into(),
             model: None,
             agent: None,

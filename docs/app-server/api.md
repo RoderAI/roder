@@ -229,6 +229,8 @@ Threads and turns:
 | `thread/unload` | Cancel and drain work, then release live resources while preserving the conversation. |
 | `thread/rename` | Change the saved title of an idle thread. |
 | `thread/branch` | Copy a conversation in the same workspace. |
+| `thread/side/start` | Open a temporary, read-only side chat about a conversation. |
+| `thread/side/end` | Stop and delete a side chat. |
 | `thread/move` | Reassign a saved thread to another registered project. |
 | `thread/delete` | Permanently remove a saved conversation from the JSONL store. |
 | `thread/archive` | Archive a thread and remove it from active listings. |
@@ -1830,6 +1832,63 @@ execution, approvals, automation and ownership of any worktree stay with the
 parent. Native branches omit the optional draft prompt and images. Unknown
 branch points and runner-bound threads return `-32000`. Use `thread/fork`
 when the new conversation needs its own checkout.
+
+### `thread/side/start`
+
+Open a temporary side chat that knows the conversation so far. Unlike
+`thread/branch`, the source thread may be running.
+
+Request
+
+```json
+{ "threadId": "thread-123" }
+```
+
+Response with selected `thread` fields
+
+```json
+{
+  "thread": {
+    "id": "thread-789",
+    "name": "Review changes (side chat)",
+    "parentThreadId": "thread-123",
+    "toolAllowlist": ["read_file", "list_files", "grep", "glob", "web_search"]
+  }
+}
+```
+
+Send questions with `turn/start` and the returned ID, and stream the answers
+like any other turn. The side thread:
+
+- starts with copied user messages and final answers, but no tool output;
+- inherits the parent's model and effective permission mode;
+- may use only the listed read-only tools that the parent also allows, and does
+  not wait for the parent's running tools;
+- is left out of `thread/list` and emits no `thread/started`.
+
+Unknown threads and runner-bound threads return `-32000`. Backends other than
+Roder reject the method.
+
+### `thread/side/end`
+
+Stop any running answer and delete a side chat. Call this when the user closes
+it. A side chat left open when the app-server exits stays in saved history.
+
+Request
+
+```json
+{ "threadId": "thread-789" }
+```
+
+Response
+
+```json
+{ "threadId": "thread-789" }
+```
+
+Only IDs returned by `thread/side/start` in the same app-server process are
+accepted, so this cannot delete a normal conversation. Other IDs return
+`-32000`.
 
 ### `thread/move`
 

@@ -24,7 +24,7 @@ fn member_status(status: roder_api::teams::TeamMemberStatus) -> &'static str {
     }
 }
 
-fn record_timeline_event(timeline: &mut TimelineState, event: &RoderEvent) {
+pub(super) fn record_timeline_event(timeline: &mut TimelineState, event: &RoderEvent) {
     use roder_api::inference::InferenceEvent;
     match event {
         RoderEvent::TurnStarted(_) => {
@@ -93,6 +93,27 @@ fn record_timeline_event(timeline: &mut TimelineState, event: &RoderEvent) {
         }
         _ => {}
     }
+}
+
+/// Draws a timeline outside the main transcript. Animation advances here, so
+/// only a visible stream costs anything.
+pub(super) fn paint_timeline(
+    f: &mut Frame<'_>,
+    area: Rect,
+    theme: Theme,
+    animation_frame: u64,
+    timeline: &mut TimelineState,
+) {
+    timeline.tick_streaming_animation(Instant::now(), area.width);
+    let rendered = timeline.render_with_frame(theme, area, animation_frame);
+    f.render_widget(
+        Paragraph::new(rendered.text)
+            .style(theme.text())
+            .scroll((rendered.text_scroll, 0))
+            .wrap(Wrap { trim: false }),
+        area,
+    );
+    timeline.paint_stream_effects(f.buffer_mut(), area, theme);
 }
 
 /// Background streams never share the foreground transcript or turn counters.
@@ -342,23 +363,7 @@ impl AgentActivityState {
         f.render_widget(Paragraph::new(title).style(theme.accent()), chunks[0]);
         if let Some(id) = &self.inspecting {
             if let Some(agent) = self.agents.get_mut(id) {
-                // Only the visible stream needs animation work.
-                agent
-                    .timeline
-                    .tick_streaming_animation(Instant::now(), chunks[1].width);
-                let rendered = agent
-                    .timeline
-                    .render_with_frame(theme, chunks[1], animation_frame);
-                f.render_widget(
-                    Paragraph::new(rendered.text)
-                        .style(theme.text())
-                        .scroll((rendered.text_scroll, 0))
-                        .wrap(Wrap { trim: false }),
-                    chunks[1],
-                );
-                agent
-                    .timeline
-                    .paint_stream_effects(f.buffer_mut(), chunks[1], theme);
+                paint_timeline(f, chunks[1], theme, animation_frame, &mut agent.timeline);
             }
         } else if self.agents.is_empty() {
             f.render_widget(
@@ -420,6 +425,7 @@ impl<C: AppClient> TuiApp<C> {
             id == self.thread_id
                 || id == self.focused_thread_id()
                 || self.agent_activity.agents.contains_key(id)
+                || self.side_chat.owns(id)
                 || self.team_ui.member_id_for_thread(id).is_some()
         };
         match event {
@@ -433,6 +439,16 @@ impl<C: AppClient> TuiApp<C> {
         };
         if thread_id == &self.thread_id {
             return false;
+        }
+        let needs_dialog = matches!(
+            event,
+            RoderEvent::ApprovalRequested(_)
+                | RoderEvent::ApprovalResolved(_)
+                | RoderEvent::UserInputRequested(_)
+                | RoderEvent::UserInputResolved(_)
+        );
+        if self.side_chat.record(event) {
+            return !needs_dialog;
         }
         match event {
             RoderEvent::InferenceEventReceived(_) => {
@@ -451,12 +467,6 @@ impl<C: AppClient> TuiApp<C> {
         }
         self.agent_activity
             .record(event, self.scroll_settings, self.timeline_settings);
-        !matches!(
-            event,
-            RoderEvent::ApprovalRequested(_)
-                | RoderEvent::ApprovalResolved(_)
-                | RoderEvent::UserInputRequested(_)
-                | RoderEvent::UserInputResolved(_)
-        )
+        !needs_dialog
     }
 }

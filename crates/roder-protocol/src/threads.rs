@@ -220,6 +220,34 @@ pub struct ThreadBranchResult {
     pub images: Vec<InputImage>,
 }
 
+/// Open a temporary, read-only side chat that knows this conversation so far.
+/// Unlike `thread/branch`, the source thread may be running.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSideStartParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSideStartResult {
+    /// Send turns to `thread.id`. The thread is not listed by `thread/list`.
+    pub thread: Thread,
+}
+
+/// Stop and delete a side chat opened with `thread/side/start`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSideEndParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSideEndResult {
+    pub thread_id: ThreadId,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThreadBranchPointsParams {
