@@ -164,7 +164,7 @@ where
         }
     }
 
-    pub(in crate::app) async fn open_api_key_page(&mut self) {
+    pub(in crate::app) fn open_api_key_page(&mut self) {
         let Some(target) = self.current_api_key_target() else {
             return;
         };
@@ -172,10 +172,8 @@ where
             self.record_error(format!("No API key page is known for {}.", target.name()));
             return;
         };
-        match browser::open_url(url).await {
-            Ok(()) => self.push_event(format!("opened {} API keys", target.name())),
-            Err(err) => self.record_error(format!("failed to open {url}: {err}")),
-        }
+        self.push_event(format!("opening {} API keys", target.name()));
+        self.open_externally(url);
     }
 
     /// Esc on the key screen returns to the list it was opened from.

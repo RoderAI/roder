@@ -272,13 +272,8 @@ mod tests {
             app.mouse_selection.is_some(),
             "plain click still selects text"
         );
-        assert!(app.handle_transcript_link(
-            click(start.x, start.y, KeyModifiers::CONTROL),
-            |url| {
-                assert_eq!(url, URL);
-                Ok(())
-            }
-        ));
+        let clicked = app.clicked_transcript_link(click(start.x, start.y, KeyModifiers::CONTROL));
+        assert_eq!(clicked.as_deref(), Some(URL));
         assert!(app.mouse_selection.is_none());
         app.show_shortcuts_dialog = true;
         draw::<23>(&mut app);

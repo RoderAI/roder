@@ -55,6 +55,7 @@ uv run --no-project --with-editable ~/w/tuiwright \
 | `test_settings_modal.py` | ctrl+p menu rows and keyboard selection |
 | `test_overlays.py` | Menus, dialogs, thread switcher and slash palette, by keyboard and mouse |
 | `test_side_chat.py` | `/side` and `/btw`: replies, isolation from the main thread, deletion on close |
+| `test_open_in_rex.py` | Links use `rex open` in a Rex terminal, and its errors are shown |
 | `test_timeline_focus.py` | Moving focus between composer and timeline |
 | `test_mouse_interactions.py` | Clicks and scroll bursts |
 | `test_exit_dialog.py` | Exit confirmation |

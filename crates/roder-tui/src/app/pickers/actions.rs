@@ -153,7 +153,7 @@ where
                 }
             }
             ProviderMenuItem::OpenApiKeyPage(_) => {
-                self.open_api_key_page().await;
+                self.open_api_key_page();
             }
             ProviderMenuItem::VoiceModel(choice) => {
                 self.show_provider_popup = false;

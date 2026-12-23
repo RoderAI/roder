@@ -64,6 +64,7 @@ where
     pub(in crate::app) last_completed_turn: Option<String>,
     pub(in crate::app) pending_turn_requests: Vec<PendingTurnRequest>,
     pub(in crate::app) prompt_admission: PromptAdmission,
+    pub(in crate::app) openers: browser::Openers,
     pub(in crate::app) source_copy: source_copy::SourceCopyUi,
     pub(in crate::app) active_turn_timer: TurnTimer,
     /// Wall-clock time of the most recently received backend event. Drives the

@@ -91,11 +91,9 @@ impl<C: AppClient> TuiApp<C> {
             }
             MouseAction::Image(ImageAction::Open(path)) => {
                 // An absolute path cannot be mistaken for a command-line option.
-                let opened = std::path::absolute(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|path| browser::open_url_detached(&path.to_string_lossy()));
-                if let Err(error) = opened {
-                    self.push_event(format!("Could not open file: {error}"));
+                match std::path::absolute(&path) {
+                    Ok(path) => self.open_externally(path.to_string_lossy()),
+                    Err(error) => self.record_error(format!("Could not open file: {error}")),
                 }
             }
             MouseAction::Image(ImageAction::Copy(path)) => self.start_image_copy(path),

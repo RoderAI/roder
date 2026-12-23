@@ -55,10 +55,11 @@ pub(super) fn chrome_status_summary(status: &ChromeStatus) -> String {
     lines.join("\n")
 }
 
-/// Open `url` in the user's default browser via the OS opener. Spawned without
-/// waiting so the TUI never blocks; output is ignored.
+/// Open the pairing page. The extension belongs to the Chrome on this machine,
+/// which is where the browser tools run. Spawned without waiting so the TUI
+/// never blocks; output is ignored.
 pub(super) fn open_url_in_browser(url: &str) {
-    let _ = crate::browser::open_url_detached(url);
+    let _ = crate::browser::open_url_on_this_machine(url);
 }
 
 pub(super) fn render_chrome_panel(
