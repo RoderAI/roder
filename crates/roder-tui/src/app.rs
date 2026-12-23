@@ -78,6 +78,7 @@ mod rpc;
 mod runner;
 mod scroll_accel;
 mod shortcuts;
+mod side_chat;
 #[allow(dead_code)]
 mod skills;
 mod slash_commands;

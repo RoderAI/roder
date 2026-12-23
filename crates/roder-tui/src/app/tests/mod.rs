@@ -161,6 +161,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         flash: false,
         current_goal: None,
         goal_editor: None,
+        side_chat: Default::default(),
         compaction_active: false,
         compaction_started_at: None,
         compaction_tokens_before: None,
@@ -333,6 +334,10 @@ impl AppClient for RecordingClient {
             "thread/branch_points" if self.branch_result.is_some() => {
                 Some(serde_json::json!({"points":[{"turnId":"saved-1","text":"original prompt"}]}))
             }
+            "thread/side/start" => {
+                Some(serde_json::json!({ "thread": test_thread_with_items("side-1", vec![]) }))
+            }
+            "thread/side/end" => Some(serde_json::json!({ "threadId": "side-1" })),
             "thread/branch" => self
                 .branch_result
                 .as_ref()

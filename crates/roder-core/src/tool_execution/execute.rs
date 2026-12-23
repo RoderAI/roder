@@ -75,7 +75,11 @@ impl Runtime {
             }
         }
 
-        let scheduling_guard = if crate::tool_scheduling::is_coordinator(&tool_call.name) {
+        // A side chat can only read, and must not wait for the main thread's
+        // commands to finish.
+        let scheduling_guard = if crate::tool_scheduling::is_coordinator(&tool_call.name)
+            || self.side_threads.read().await.contains(thread_id)
+        {
             None
         } else {
             self.tool_scheduler.acquire(executor.execution_mode()).await

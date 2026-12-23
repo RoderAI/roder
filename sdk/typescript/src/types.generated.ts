@@ -2314,6 +2314,24 @@ export const appServerManifest = {
       "sideEffect": "localState"
     },
     {
+      "method": "thread/side/end",
+      "paramsType": "ThreadSideEndParams",
+      "resultType": "ThreadSideEndResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "thread/side/start",
+      "paramsType": "ThreadSideStartParams",
+      "resultType": "ThreadSideStartResult",
+      "stability": "stable",
+      "featureGroup": "thread",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "thread/start",
       "paramsType": "ThreadStartParams",
       "resultType": "ThreadStartResult",
@@ -3218,6 +3236,8 @@ export const appServerMethods = [
   "thread/set_queue_modes",
   "thread/set_service_tier",
   "thread/set_ultra_mode",
+  "thread/side/end",
+  "thread/side/start",
   "thread/start",
   "thread/state",
   "thread/stats",

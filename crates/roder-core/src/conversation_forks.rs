@@ -26,6 +26,7 @@ use crate::Runtime;
 use crate::forks::DEFAULT_FORK_PROVIDER;
 
 mod history;
+mod side;
 use history::seed_events_for_child;
 
 #[derive(Debug, Clone)]
@@ -142,19 +143,7 @@ impl Runtime {
             events.truncate(cutoff);
         }
         let child_id = uuid::Uuid::new_v4().to_string();
-        for envelope in &mut events {
-            let id = match &mut envelope.event {
-                RoderEvent::TurnStarted(event) => &mut event.thread_id,
-                RoderEvent::TurnCompleted(event) => &mut event.thread_id,
-                RoderEvent::TurnFailed(event) => &mut event.thread_id,
-                RoderEvent::TurnInterrupted(event) => &mut event.thread_id,
-                RoderEvent::TranscriptItemAppended(event) => &mut event.thread_id,
-                _ => anyhow::bail!("unsupported event in conversation history"),
-            };
-            id.clone_from(&child_id);
-            envelope.thread_id = Some(child_id.clone());
-            envelope.event_id = uuid::Uuid::new_v4().to_string();
-        }
+        history::assign_events(&mut events, &child_id)?;
         let now = OffsetDateTime::now_utc();
         let child = ThreadMetadata {
             thread_id: child_id.clone(),

@@ -259,6 +259,7 @@ impl<C: AppClient> TuiApp<C> {
                 .unwrap_or_default(),
             current_goal,
             goal_editor: None,
+            side_chat: Default::default(),
             compaction_active: false,
             compaction_started_at: None,
             compaction_tokens_before: None,

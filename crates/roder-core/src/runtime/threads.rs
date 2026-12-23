@@ -169,7 +169,9 @@ impl Runtime {
 
     pub async fn list_threads(&self) -> anyhow::Result<Vec<ThreadMetadata>> {
         if let Some(store) = &self.thread_store {
-            return store.list_threads().await;
+            let mut threads = store.list_threads().await?;
+            self.hide_side_threads(&mut threads).await;
+            return Ok(threads);
         }
         Ok(Vec::new())
     }
@@ -179,7 +181,9 @@ impl Runtime {
         options: roder_api::thread::ThreadListOptions,
     ) -> anyhow::Result<roder_api::thread::ThreadListPage> {
         if let Some(store) = &self.thread_store {
-            return store.list_threads_page(options).await;
+            let mut page = store.list_threads_page(options).await?;
+            self.hide_side_threads(&mut page.threads).await;
+            return Ok(page);
         }
         Ok(roder_api::thread::ThreadListPage::default())
     }

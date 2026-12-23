@@ -257,6 +257,8 @@ pub struct Runtime {
     agent_swarm_modes: RwLock<HashMap<ThreadId, bool>>,
     ultra_modes: RwLock<HashMap<ThreadId, bool>>,
     thread_policy_modes: RwLock<HashMap<ThreadId, PolicyMode>>,
+    /// Open side chats, which thread lists leave out.
+    pub(crate) side_threads: RwLock<HashSet<ThreadId>>,
     runner_sessions: Arc<Mutex<HashMap<ThreadId, Arc<RunnerSessionSlot>>>>,
     runner_tool_execution_locks: RunnerToolExecutionLockRegistry,
     pub(crate) tool_scheduler: Arc<roder_api::tools::ToolExecutionBarrier>,
@@ -381,6 +383,7 @@ impl Runtime {
             agent_swarm_modes: RwLock::new(HashMap::new()),
             ultra_modes: RwLock::new(HashMap::new()),
             thread_policy_modes: RwLock::new(HashMap::new()),
+            side_threads: RwLock::new(HashSet::new()),
             runner_sessions: Arc::new(Mutex::new(HashMap::new())),
             runner_tool_execution_locks: Mutex::new(HashMap::new()),
             tool_scheduler: Arc::new(roder_api::tools::ToolExecutionBarrier::default()),

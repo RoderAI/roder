@@ -285,6 +285,8 @@
               "thread/set_queue_modes",
               "thread/set_service_tier",
               "thread/set_ultra_mode",
+              "thread/side/end",
+              "thread/side/start",
               "thread/start",
               "thread/state",
               "thread/stats",

@@ -268,6 +268,8 @@ impl<C: AppClient> TuiApp<C> {
             modal.handle_mouse(mouse);
         } else if self.timeline.patches_open() {
             self.timeline.patch_key(line);
+        } else if self.side_chat.is_open() {
+            self.side_chat.scroll(mouse);
         } else if self.agent_activity.is_open() {
             self.agent_activity.scroll(mouse);
         } else if self.source_copy_active() {

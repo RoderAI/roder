@@ -43,6 +43,10 @@ impl Runtime {
         }
         modes.insert(thread_id.into(), mode);
         drop(modes);
+        // Copied while the side chat is created, before its caller knows the id.
+        if self.side_threads.read().await.contains(thread_id) {
+            return Ok(());
+        }
         self.emit(RoderEvent::PolicyModeChanged(PolicyModeChanged {
             thread_id: thread_id.into(),
             turn_id: None,

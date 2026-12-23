@@ -14,7 +14,13 @@ pub(crate) fn register(router: &mut RpcRouter) {
         .typed("thread/branch", |s, p| Box::pin(s.handle_thread_branch(p)))
         .typed("thread/delete", |s, p| Box::pin(s.handle_thread_delete(p)))
         .typed("thread/move", |s, p| Box::pin(s.handle_thread_move(p)))
-        .typed("thread/rename", |s, p| Box::pin(s.handle_thread_rename(p)));
+        .typed("thread/rename", |s, p| Box::pin(s.handle_thread_rename(p)))
+        .typed("thread/side/start", |s, p| {
+            Box::pin(s.handle_thread_side_start(p))
+        })
+        .typed("thread/side/end", |s, p| {
+            Box::pin(s.handle_thread_side_end(p))
+        });
 }
 
 impl AppServer {
@@ -83,6 +89,33 @@ impl AppServer {
             images: vec![],
         })
         .unwrap())
+    }
+
+    /// The side thread is private to its caller: no `thread/started` and no
+    /// entry in the registry that `thread/list` falls back to.
+    async fn handle_thread_side_start(
+        &self,
+        ThreadSideStartParams { thread_id }: ThreadSideStartParams,
+    ) -> Result<serde_json::Value, JsonRpcError> {
+        let side = self
+            .runtime
+            .start_side_thread(&thread_id)
+            .await
+            .map_err(internal_error)?;
+        let thread = protocol_thread_from_metadata(side, None, idle_thread_status());
+        Ok(serde_json::to_value(ThreadSideStartResult { thread }).unwrap())
+    }
+
+    async fn handle_thread_side_end(
+        &self,
+        ThreadSideEndParams { thread_id }: ThreadSideEndParams,
+    ) -> Result<serde_json::Value, JsonRpcError> {
+        self.runtime
+            .end_side_thread(&thread_id)
+            .await
+            .map_err(internal_error)?;
+        self.forget_thread(&thread_id).await;
+        Ok(serde_json::to_value(ThreadSideEndResult { thread_id }).unwrap())
     }
 
     async fn handle_thread_rename(
