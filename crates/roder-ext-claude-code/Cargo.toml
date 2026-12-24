@@ -1,6 +1,6 @@
 [package]
 name = "roder-ext-claude-code"
-version = "0.4.18"
+version = "0.4.19"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
@@ -25,7 +25,7 @@ docs_url = "docs/roder-claude-code-provider.md"
 anyhow.workspace = true
 async-stream.workspace = true
 async-trait.workspace = true
-claude-code-sdk-rust = "0.5.1"
+claude-code-sdk-rust = "0.6.0"
 futures.workspace = true
 roder-api.workspace = true
 semver.workspace = true

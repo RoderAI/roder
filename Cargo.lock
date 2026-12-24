@@ -1755,9 +1755,9 @@ dependencies = [
 
 [[package]]
 name = "claude-code-sdk-rust"
-version = "0.5.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6efbf52bdd30efb44f442476679a5d64e782238a9a9b3edcf47b37f4a5c3daa"
+checksum = "f00e9e9dc3a3681d9c9f1483de35c2a0175e395595c44e45dd640036ec54f7d4"
 dependencies = [
  "async-trait",
  "bytes",
@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.73"
+version = "0.7.74"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -8107,7 +8107,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-claude-code"
-version = "0.4.18"
+version = "0.4.19"
 dependencies = [
  "anyhow",
  "async-stream",
