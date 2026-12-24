@@ -1,0 +1,87 @@
+name: TUI end-to-end tests
+
+# Runs e2e/ against a debug build of the CLI, which compiles in well under half
+# the time of a release build. The knope release PR only touches versions, lock
+# file and changelogs, so the paths below leave it out.
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: &paths
+      - 'crates/**'
+      - '!crates/**/Cargo.toml'
+      - '!crates/**/CHANGELOG.md'
+      - '!crates/roder-gpui/**'
+      - 'themes/**'
+      - 'e2e/**'
+      - '!e2e/gpui_*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/tui-e2e.yml'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tui-e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  test:
+    name: TUI e2e
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'boxduty-8x' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # BoxDuty's image has no compiler tools and only allows HTTPS out.
+      - name: Install Rust and build tools
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
+            sudo sed -i 's|http://|https://|' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources
+            (sudo apt-get -qq update &&
+              sudo apt-get -qq install -y --no-install-recommends clang lld cmake pkg-config >/dev/null) &
+            apt=$!
+          fi
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+            export PATH="${HOME}/.cargo/bin:${PATH}"
+          fi
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+          if [ -n "${apt:-}" ]; then wait "$apt"; fi
+
+      # A cache saved on master would serve every pull request, but on 2026-12-24
+      # BoxDuty did not return caches saved by push runs. So a pull request that
+      # finds none saves its own, which speeds up its next run.
+      - name: Restore compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ runner.environment != 'github-hosted' }}
+
+      - name: Build the CLI
+        run: cargo build --locked -p roder --bin roder
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Run the tests
+        working-directory: e2e
+        env:
+          RODER_BIN: ${{ github.workspace }}/target/debug/roder
+        run: uv run --group dev pytest --tui-trace-dir="$RUNNER_TEMP/tui-traces"
+
+      - name: Upload reports of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tui-e2e-reports
+          path: ${{ runner.temp }}/tui-traces
+          if-no-files-found: ignore

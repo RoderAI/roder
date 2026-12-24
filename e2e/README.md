@@ -6,7 +6,7 @@ Powered by [`tuiwright`](https://github.com/pandelisz/tuiwright) (installed from
 
 ## Setup
 
-Build Roder (release recommended for speed):
+Build Roder:
 
 ```bash
 make build
@@ -23,7 +23,8 @@ uv sync --group dev
 
 ```bash
 cd e2e
-uv run pytest                                # all tests
+uv run pytest                                # all tests, in parallel
+uv run pytest -n0 -s                         # one at a time, output as it happens
 uv run pytest tests/test_startup.py -v       # one file
 uv run pytest -k "settings" -v               # one keyword
 uv run pytest --snapshot-update              # refresh snapshots after a UI change
@@ -42,6 +43,24 @@ uv run --no-project --with-editable ~/w/tuiwright \
   --with pytest-asyncio --with pytest-timeout pytest
 ```
 
+## In CI
+
+`.github/workflows/tui-e2e.yml` makes a debug build of the CLI and runs this
+suite on pull requests and pushes to `master` that change Rust code, themes or
+these tests. It does not run when only dependencies change; start it by hand for
+those:
+
+```bash
+gh workflow run tui-e2e.yml --ref your-branch
+```
+
+When a test fails, download `tui-e2e-reports` from the run. The `.html` file
+steps through the test with the screen after each step, and the `.md` file is
+the same for a coding agent.
+
+If you change the UI on purpose, run `uv run pytest --snapshot-update` against
+your build and commit the changed `.screen` files with it.
+
 ## What's covered
 
 | File | Scope |
@@ -56,6 +75,7 @@ uv run --no-project --with-editable ~/w/tuiwright \
 | `test_modes.py` | Permission mode cycling, shell mode |
 | `test_settings_modal.py` | ctrl+p menu rows and keyboard selection |
 | `test_overlays.py` | Menus, dialogs, thread switcher and slash palette, by keyboard and mouse |
+| `test_queue_recovery.py` | Queued prompts move to another window when the first one dies |
 | `test_side_chat.py` | `/side` and `/btw`: replies, isolation from the main thread, deletion on close |
 | `test_open_in_rex.py` | Links use `rex open` in a Rex terminal, and its errors are shown |
 | `test_timeline_focus.py` | Moving focus between composer and timeline |
@@ -67,6 +87,9 @@ uv run --no-project --with-editable ~/w/tuiwright \
 
 New tests should use the `roder` fixture from `conftest.py`: it starts Roder
 in an empty project with no host environment and waits until it is ready.
+
+Tests run side by side, so a test must not share anything with the others: no
+fixed ports, no files outside `tmp_path`, and no system clipboard.
 
 ## Tips
 
