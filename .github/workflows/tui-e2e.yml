@@ -64,6 +64,11 @@ jobs:
       - name: Build the CLI
         run: cargo build --locked -p roder --bin roder --timings
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timings
+          path: target/cargo-timings/*.html
+
       - name: Sizes
         run: du -sh target ~/.cargo; ls target/cargo-timings; ls -la target/debug/roder
 
