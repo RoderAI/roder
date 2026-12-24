@@ -1,3 +1,11 @@
+## 0.2.2 (2026-12-24)
+
+### Fixes
+
+#### Make the runtime crates publishable to crates.io again
+
+`roder-sandbox`, `roder-roadmap` and five other crates kept version 0.3.0 after moving to `roder-api` 0.5, so the 0.3.0 on crates.io did not work with current Roder crates. They are now 0.4.0. Every package README links to roder.sh.
+
 ## 0.2.1 (2026-12-14)
 
 ### Features
