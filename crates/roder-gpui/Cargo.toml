@@ -25,7 +25,7 @@ alacritty_terminal.workspace = true
 regex.workspace = true
 roder-app-client.workspace = true
 gpui_platform.workspace = true
-roder = { version = "0.7.73", path = "../roder-cli", features = ["chrome"] }
+roder = { version = "0.7.74", path = "../roder-cli", features = ["chrome"] }
 roder-tui.workspace = true
 roder-config.workspace = true
 ratatui.workspace = true
