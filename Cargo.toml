@@ -125,6 +125,7 @@ roder-ext-chrome = { path = "crates/roder-ext-chrome", version = "0.3.7" }
 roder-ext-jev = { path = "crates/roder-ext-jev", version = "0.6.6" }
 roder-ext-claude-code = { path = "crates/roder-ext-claude-code", version = "0.4.19" }
 roder-ext-cursor = { path = "crates/roder-ext-cursor", version = "0.3.2" }
+roder-ext-decisions = { path = "crates/roder-ext-decisions", version = "0.1.0" }
 roder-ext-deepseek = { path = "crates/roder-ext-deepseek", version = "0.3.4" }
 roder-ext-hopper = { path = "crates/roder-ext-hopper", version = "0.1.4" }
 roder-ext-gemini = { path = "crates/roder-ext-gemini", version = "0.4.0" }

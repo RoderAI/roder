@@ -22,6 +22,7 @@ pub struct ExtensionRegistry {
     pub memory_stores: Vec<Arc<dyn crate::memory::MemoryStoreFactory>>,
     pub knowledge_stores: Vec<Arc<dyn crate::knowledge::KnowledgeStoreFactory>>,
     pub embedding_providers: Vec<Arc<dyn crate::embeddings::EmbeddingProvider>>,
+    pub decision_providers: Vec<Arc<dyn crate::decisions::DecisionProvider>>,
     pub media_generator_providers: Vec<Arc<dyn crate::media::MediaGeneratorProvider>>,
     pub tools: Vec<Arc<dyn crate::tools::ToolContributor>>,
     pub subagent_dispatchers: Vec<Arc<dyn crate::subagents::SubagentDispatcher>>,
@@ -172,6 +173,7 @@ pub struct ExtensionRegistryBuilder {
     pub memory_stores: Vec<Arc<dyn crate::memory::MemoryStoreFactory>>,
     pub knowledge_stores: Vec<Arc<dyn crate::knowledge::KnowledgeStoreFactory>>,
     pub embedding_providers: Vec<Arc<dyn crate::embeddings::EmbeddingProvider>>,
+    pub decision_providers: Vec<Arc<dyn crate::decisions::DecisionProvider>>,
     pub media_generator_providers: Vec<Arc<dyn crate::media::MediaGeneratorProvider>>,
     pub tools: Vec<Arc<dyn crate::tools::ToolContributor>>,
     pub subagent_dispatchers: Vec<Arc<dyn crate::subagents::SubagentDispatcher>>,
@@ -213,6 +215,7 @@ impl ExtensionRegistryBuilder {
             memory_stores: Vec::new(),
             knowledge_stores: Vec::new(),
             embedding_providers: Vec::new(),
+            decision_providers: Vec::new(),
             media_generator_providers: Vec::new(),
             tools: Vec::new(),
             subagent_dispatchers: Vec::new(),
@@ -279,6 +282,7 @@ impl ExtensionRegistryBuilder {
             memory_stores: self.memory_stores,
             knowledge_stores: self.knowledge_stores,
             embedding_providers: self.embedding_providers,
+            decision_providers: self.decision_providers,
             media_generator_providers: self.media_generator_providers,
             tools: self.tools,
             subagent_dispatchers: self.subagent_dispatchers,
@@ -367,6 +371,10 @@ impl ExtensionRegistryBuilder {
 
     pub fn embedding_provider(&mut self, provider: Arc<dyn crate::embeddings::EmbeddingProvider>) {
         self.embedding_providers.push(provider);
+    }
+
+    pub fn decision_provider(&mut self, provider: Arc<dyn crate::decisions::DecisionProvider>) {
+        self.decision_providers.push(provider);
     }
 
     pub fn media_generator_provider(

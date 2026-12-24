@@ -10,6 +10,7 @@ include_cli = true
 extensions = [
   "anthropic",
   "bedrock",
+  "decisions",
   "firecrawl-search",
   "gemini",
   "google-embeddings",

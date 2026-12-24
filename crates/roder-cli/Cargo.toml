@@ -66,7 +66,7 @@ windows-sys = { workspace = true, features = ["Win32_Storage_Packaging_Appx"] }
 # released binary ships, `full` turns every extension on.
 default = ["base"]
 base = ["roder-extension-host/base", "antigravity", "roder-cloud", "images", "speech"]
-full = ["roder-extension-host/full", "base", "hosted-runners", "anthropic", "bedrock", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "vertex", "opencode", "fireworks", "cursor", "xiaomi-mimo", "kimi-code", "synthetic", "deepseek", "hopper", "runner-blaxel", "runner-cloudflare", "runner-daytona", "runner-e2b", "runner-modal", "runner-runloop", "runner-sprites", "runner-vercel", "webwright", "chrome", "cua", "jev", "browser-use", "memory", "honcho", "knowledge", "embeddings", "images", "speech", "firecrawl-search", "parallel-search", "perplexity-search", "synthetic-search", "mysql-session", "postgres-session"]
+full = ["roder-extension-host/full", "base", "hosted-runners", "anthropic", "bedrock", "claude-code", "gemini", "xai", "openrouter", "roder-cloud", "runner-docker", "vertex", "opencode", "fireworks", "cursor", "xiaomi-mimo", "kimi-code", "synthetic", "decisions", "deepseek", "hopper", "runner-blaxel", "runner-cloudflare", "runner-daytona", "runner-e2b", "runner-modal", "runner-runloop", "runner-sprites", "runner-vercel", "webwright", "chrome", "cua", "jev", "browser-use", "memory", "honcho", "knowledge", "embeddings", "images", "speech", "firecrawl-search", "parallel-search", "perplexity-search", "synthetic-search", "mysql-session", "postgres-session"]
 hosted-runners = ["roder-extension-host/hosted-runners"]
 # Antigravity agent backend, sign-in and setup commands.
 antigravity = ["dep:roder-ext-antigravity-backend"]
@@ -85,6 +85,7 @@ cursor = ["roder-extension-host/cursor"]
 xiaomi-mimo = ["roder-extension-host/xiaomi-mimo"]
 kimi-code = ["dep:roder-ext-kimi-code", "roder-extension-host/kimi-code", "roder-app-server/kimi-code"]
 synthetic = ["roder-extension-host/synthetic"]
+decisions = ["roder-extension-host/decisions"]
 deepseek = ["roder-extension-host/deepseek"]
 hopper = ["roder-extension-host/hopper"]
 runner-blaxel = ["roder-extension-host/runner-blaxel"]

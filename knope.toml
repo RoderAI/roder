@@ -250,6 +250,14 @@ versioned_files = [
 ]
 changelog = "crates/roder-ext-cursor/CHANGELOG.md"
 
+[packages."roder-ext-decisions"]
+versioned_files = [
+    "crates/roder-ext-decisions/Cargo.toml",
+    "Cargo.lock",
+    { path = "Cargo.toml", dependency = "roder-ext-decisions" },
+]
+changelog = "crates/roder-ext-decisions/CHANGELOG.md"
+
 [packages."roder-ext-deepseek"]
 versioned_files = [
     "crates/roder-ext-deepseek/Cargo.toml",

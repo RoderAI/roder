@@ -246,6 +246,7 @@ fn build_feature(id: &str) -> Option<&'static str> {
         "chrome" => "chrome",
         "claude-code" => "claude-code",
         "cursor" => "cursor",
+        "decisions" => "decisions",
         "deepseek" => "deepseek",
         "firecrawl-search" => "firecrawl-search",
         "fireworks" => "fireworks",

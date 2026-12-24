@@ -49,6 +49,19 @@ fn default_registry_installs_zeroentropy_embedding_provider_without_keys() {
     );
 }
 
+#[cfg(feature = "decisions")]
+#[test]
+fn default_registry_installs_decisions_without_a_key() {
+    let registry = build_default_registry(DefaultRegistryConfig::default()).unwrap();
+
+    assert!(
+        registry
+            .decision_providers
+            .iter()
+            .any(|provider| provider.descriptor().id == "openrouter")
+    );
+}
+
 #[cfg(feature = "images")]
 #[test]
 fn default_registry_installs_image_generation_providers_without_keys() {

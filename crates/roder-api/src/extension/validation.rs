@@ -167,6 +167,12 @@ fn actual_services(builder: &ExtensionRegistryBuilder) -> anyhow::Result<Vec<Pro
     );
     services.extend(
         builder
+            .decision_providers
+            .iter()
+            .map(|service| ProvidedService::DecisionProvider(service.descriptor().id)),
+    );
+    services.extend(
+        builder
             .media_generator_providers
             .iter()
             .map(|service| ProvidedService::MediaGenerator(service.provider_id().to_string())),
@@ -339,6 +345,7 @@ pub(super) fn service_label(service: &ProvidedService) -> String {
         ProvidedService::MemoryStore(id) => format!("MemoryStore({id})"),
         ProvidedService::KnowledgeStore(id) => format!("KnowledgeStore({id})"),
         ProvidedService::EmbeddingProvider(id) => format!("EmbeddingProvider({id})"),
+        ProvidedService::DecisionProvider(id) => format!("DecisionProvider({id})"),
         ProvidedService::MediaGenerator(id) => format!("MediaGenerator({id})"),
         ProvidedService::ToolProvider(id) => format!("ToolProvider({id})"),
         ProvidedService::SubagentDispatcher(id) => format!("SubagentDispatcher({id})"),
