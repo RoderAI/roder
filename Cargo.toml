@@ -100,7 +100,7 @@ wasm-bindgen = "0.2.129"
 which = "8.0.6"
 zstd = "0.13"
 
-roder-api = { path = "crates/roder-api", version = "0.5.19" }
+roder-api = { path = "crates/roder-api", version = "0.5.20" }
 roder-api-transcript = { path = "crates/roder-api-transcript", version = "0.1.0" }
 roder-automations = { path = "crates/roder-automations", version = "0.3.1" }
 roder-app-client = { path = "crates/roder-app-client", version = "0.2.1" }
@@ -194,7 +194,7 @@ roder-skills = { path = "crates/roder-skills", version = "0.3.6" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
 roder-tools = { path = "crates/roder-tools", version = "0.4.4" }
-roder-tui = { path = "crates/roder-tui", version = "0.5.40" }
+roder-tui = { path = "crates/roder-tui", version = "0.5.41" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 
 [profile.dev]
