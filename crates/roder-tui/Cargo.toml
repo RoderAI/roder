@@ -1,6 +1,6 @@
 [package]
 name = "roder-tui"
-version = "0.5.41"
+version = "0.5.42"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
