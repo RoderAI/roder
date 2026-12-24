@@ -100,6 +100,9 @@ pub const MAX_COMPUTER_NOTES: usize = 8;
 /// Characters in one kept note, at most (a longer note is cut and ends in `…`).
 pub const COMPUTER_NOTE_CHARS: usize = 160;
 
+/// Longest shell command a display payload keeps. A longer one is cut.
+pub const MAX_DISPLAY_COMMAND_BYTES: usize = 64 * 1024;
+
 pub fn tool_display_payload(
     tool_name: Option<&str>,
     arguments: Option<&Value>,
@@ -187,11 +190,27 @@ fn merge_display_fields(payload: &mut Map<String, Value>, source: Option<&Value>
         "index_bytes",
         "index_build_time_ms",
     ] {
-        let Some(value) = source.get(key).and_then(display_value) else {
+        let command = matches!(key, "command" | "cmd" | "shell_command");
+        let display = if command {
+            display_command
+        } else {
+            display_value
+        };
+        let Some(value) = source.get(key).and_then(display) else {
             continue;
         };
         payload.insert(key.to_string(), value);
     }
+}
+
+/// Agents often send long scripts. Dropping one would leave its row blank.
+fn display_command(value: &Value) -> Option<Value> {
+    let command = value.as_str().filter(|command| !command.is_empty())?;
+    if command.len() <= MAX_DISPLAY_COMMAND_BYTES {
+        return Some(value.clone());
+    }
+    let end = command.floor_char_boundary(MAX_DISPLAY_COMMAND_BYTES);
+    Some(format!("{}\n… (command cut)", &command[..end]).into())
 }
 
 fn display_value(value: &Value) -> Option<Value> {
@@ -273,6 +292,24 @@ mod tests {
         assert!(payload.get("content").is_none());
         assert!(payload.get("api_key").is_none());
         assert!(payload.get("hunks").is_none());
+    }
+
+    #[test]
+    fn display_payload_keeps_long_commands_and_marks_a_cut_one() {
+        let long = format!("cat > post.md <<'EOF'\n{}\nEOF", "é".repeat(5_000));
+        for key in ["command", "cmd", "shell_command"] {
+            let payload = tool_display_payload(Some("shell"), Some(&json!({ key: long })), None);
+            assert_eq!(payload.unwrap()[key], long.as_str());
+        }
+        let huge = "é".repeat(MAX_DISPLAY_COMMAND_BYTES);
+        let payload =
+            tool_display_payload(Some("shell"), Some(&json!({ "command": huge })), None).unwrap();
+        let kept = payload["command"].as_str().unwrap();
+        assert!(kept.len() <= MAX_DISPLAY_COMMAND_BYTES + 32);
+        assert!(kept.ends_with("(command cut)"));
+        // Other fields stay short.
+        let payload = tool_display_payload(Some("grep"), Some(&json!({ "query": long })), None);
+        assert_eq!(payload, None);
     }
 
     fn computer_data(notes: Value) -> Value {
