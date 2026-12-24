@@ -117,11 +117,21 @@ pub(crate) fn repair_unregistered_default_provider(
     })
 }
 
+/// Why a provider that `repair_unregistered_default_provider` replaces cannot
+/// be used.
+pub(crate) fn unavailable_provider_reason(provider: &str) -> String {
+    if is_builtin_provider_id(provider) {
+        format!("provider {provider:?} has no credentials; add its API key to use it")
+    } else {
+        format!("unknown provider {provider:?}")
+    }
+}
+
 fn should_persist_provider_repair(
     provider: &str,
     custom_providers: &[CustomInferenceProviderConfig],
 ) -> bool {
-    if env_nonempty("RODER_PROVIDER").is_some() {
+    if env_nonempty("RODER_PROVIDER").is_some() || env_nonempty("RODER_MODEL").is_some() {
         return false;
     }
     !is_builtin_provider_id(provider)

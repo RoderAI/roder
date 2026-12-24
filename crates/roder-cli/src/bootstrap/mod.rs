@@ -25,7 +25,7 @@ use crate::stats;
 use provider_keys::provider_keys;
 use providers::{
     custom_inference_providers, repair_unregistered_default_provider, resolve_provider_model,
-    select_initial_auto_baseline,
+    select_initial_auto_baseline, unavailable_provider_reason,
 };
 use runtime_config::{
     model_profile_overrides_from_config, resolve_dynamic_workflows_config,
@@ -84,6 +84,15 @@ pub(crate) async fn build_runtime_with_config(
         &keys,
         &custom_inference_provider_configs,
     ) {
+        if options.one_shot
+            && options.model_for_this_run
+            && let Some(model_ref) = &options.model_ref
+        {
+            anyhow::bail!(
+                "cannot use --model {model_ref}: {}",
+                unavailable_provider_reason(&default_provider)
+            );
+        }
         let original_provider = std::mem::replace(&mut default_provider, repair.provider);
         configured_model = Some(repair.model);
         eprintln!(
@@ -91,6 +100,8 @@ pub(crate) async fn build_runtime_with_config(
             default_provider
         );
         if repair.persist
+            && !options.one_shot
+            && !options.model_for_this_run
             && let Err(err) = roder_config::save_default_model_ref(&roder_api::ModelRef::roder(
                 &default_provider,
                 configured_model.as_deref().unwrap_or(DEFAULT_MODEL_ID),

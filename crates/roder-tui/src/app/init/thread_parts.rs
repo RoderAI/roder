@@ -240,6 +240,7 @@ impl<C: AppClient> TuiApp<C> {
             queued_prompts: PromptQueue::default(),
             drafts: Default::default(),
             agent_backend,
+            keep_default_model: false,
             available_agent_backends: AgentBackendChoice::ALL.to_vec(),
             requested_agent_backend: None,
             claude_menu: None,

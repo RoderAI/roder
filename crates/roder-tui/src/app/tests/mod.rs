@@ -144,6 +144,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         queued_prompts: PromptQueue::default(),
         drafts: Default::default(),
         agent_backend: AgentBackendChoice::default(),
+        keep_default_model: false,
         available_agent_backends: AgentBackendChoice::ALL.to_vec(),
         requested_agent_backend: None,
         claude_menu: None,

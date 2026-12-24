@@ -43,7 +43,7 @@ pub(crate) async fn run_exec_cli(args: &[String]) -> anyhow::Result<()> {
     crate::require_native_backend(options.cli_options.backend, "exec")?;
     let (runtime, default_model) =
         crate::build_runtime_with_config(options.cli_options.clone(), cfg).await?;
-    let app_server = Arc::new(AppServer::new(runtime).with_user_config_persistence());
+    let app_server = Arc::new(AppServer::new(runtime));
     let client = LocalAppClient::new(app_server.clone());
 
     // Optional API transcript capture for debugging harness runs: wrap the

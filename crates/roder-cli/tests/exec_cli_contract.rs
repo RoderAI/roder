@@ -341,3 +341,57 @@ fn a_reader_that_stops_reading_cannot_keep_a_signal_from_ending_the_run() {
     let status = wait_within(&mut child, Duration::from_secs(20));
     assert_eq!(status.code(), Some(1));
 }
+
+const DEFAULT_MODEL: &str = "# mine\nmodel = \"roder/codex/gpt-6-sol\"\nreasoning = \"high\"\n";
+
+#[test]
+fn a_run_on_another_model_leaves_the_default_alone() {
+    let env = Env::new();
+    let config = env.path("home/config.toml");
+    std::fs::write(&config, DEFAULT_MODEL).unwrap();
+    env.thread("a", &["--model", "roder/mock/mock", "hi"]);
+    env.thread(
+        "a",
+        &["resume", "--last", "--model", "roder/mock/mock", "again"],
+    );
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), DEFAULT_MODEL);
+}
+
+#[test]
+fn a_model_that_cannot_be_used_fails_instead_of_running_another() {
+    let env = Env::new();
+    let config = env.path("home/config.toml");
+    std::fs::write(&config, DEFAULT_MODEL).unwrap();
+    for (model, reason) in [
+        ("roder/nope/thing", "unknown provider \"nope\""),
+        (
+            "roder/openai/gpt-6-sol",
+            "provider \"openai\" has no credentials",
+        ),
+    ] {
+        let output = env
+            .command("a", &["--model", model, "hi"])
+            .env_remove("OPENAI_API_KEY")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{model}");
+        assert!(output.stdout.is_empty(), "{model}");
+        let errors = stderr(&output);
+        assert!(errors.contains(&format!("--model {model}")), "{errors}");
+        assert!(errors.contains(reason), "{errors}");
+    }
+    assert!(!env.has_threads());
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), DEFAULT_MODEL);
+}
+
+#[test]
+fn an_unusable_default_is_not_rewritten_by_a_run() {
+    let env = Env::new();
+    let config = env.path("home/config.toml");
+    let unknown = "model = \"roder/nope/thing\"\n";
+    std::fs::write(&config, unknown).unwrap();
+    // The Codex fallback has no sign-in here, so the turn itself may fail.
+    let output = env.run("a", &["hi"]);
+    assert!(stderr(&output).contains("\"nope\" is not registered"));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), unknown);
+}
