@@ -37,10 +37,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Show tools
+      # BoxDuty's image has none of these and only allows HTTPS out.
+      - name: Install build tools
+        if: runner.environment != 'github-hosted'
         run: |
-          nproc; free -g | head -2; df -h . | tail -1; id; echo "$HOME"
-          for t in clang lld ld.lld mold cmake pkg-config rustup cargo sccache git; do command -v $t || echo "missing $t"; done
+          command -v cc gcc || true
+          sudo sed -i 's|http://|https://|' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+          sudo apt-get -qq update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends clang lld cmake pkg-config >/dev/null
 
       - name: Install Rust
         run: |
