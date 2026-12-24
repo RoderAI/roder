@@ -122,6 +122,7 @@ async fn run_client<C: AppClient>(
         )
         .await?
         .with_agent_backend(tui_backend)
+        .with_default_model_kept(options.model_for_this_run)
         .with_available_agent_backends(built_in_agent_backends());
         let run = tui
             .run_with_options(TuiRunOptions {
@@ -144,6 +145,7 @@ async fn run_client<C: AppClient>(
         )
         .await?
         .with_agent_backend(tui_backend)
+        .with_default_model_kept(options.model_for_this_run)
         .with_available_agent_backends(built_in_agent_backends());
         let run = tui
             .run_with_options(TuiRunOptions {

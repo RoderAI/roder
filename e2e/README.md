@@ -71,7 +71,7 @@ your build and commit the changed `.screen` files with it.
 | `test_composer.py` | Typing, backspace, multi-line paste, unicode input |
 | `test_composer_editing.py` | shift+enter, ctrl+j, word delete, wide characters, large paste, drafts |
 | `test_conversation.py` | Prompt and reply, shell commands, `/clear`, window title, bell, drag to copy |
-| `test_model_clicks.py` | Clicking the model and its reasoning effort in the top row and composer |
+| `test_model_clicks.py` | Clicking the model and its reasoning effort in the top row and composer, and which choices become the default |
 | `test_modes.py` | Permission mode cycling, shell mode |
 | `test_settings_modal.py` | ctrl+p menu rows and keyboard selection |
 | `test_overlays.py` | Menus, dialogs, thread switcher and slash palette, by keyboard and mouse |

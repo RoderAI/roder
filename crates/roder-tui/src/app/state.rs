@@ -171,6 +171,8 @@ where
     pub(in crate::app) queued_prompts: PromptQueue,
     pub(in crate::app) drafts: super::drafts::DraftStore,
     pub(in crate::app) agent_backend: AgentBackendChoice,
+    /// Model picks stay with the thread instead of becoming the saved default.
+    pub(in crate::app) keep_default_model: bool,
     /// Backends this binary can relaunch into; build features decide the set.
     pub(in crate::app) available_agent_backends: Vec<AgentBackendChoice>,
     pub(in crate::app) requested_agent_backend: Option<RequestedBackendSwitch>,

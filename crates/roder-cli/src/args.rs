@@ -30,11 +30,21 @@ pub(crate) fn decode_response<T: serde::de::DeserializeOwned>(
     Ok(serde_json::from_value(result)?)
 }
 
+/// Hidden flag beside a `--model` that Roder added itself to restart on the
+/// model picked in the TUI, as opposed to one the user typed.
+pub(crate) const PICKED_MODEL_FLAG: &str = "--model-picked";
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CliOptions {
     pub(crate) backend: Backend,
     pub(crate) backend_explicit: bool,
     pub(crate) model_ref: Option<ModelRef>,
+    /// The user typed `--model`: the choice belongs to this run and never
+    /// becomes the saved default.
+    pub(crate) model_for_this_run: bool,
+    /// `roder exec`: leaves user config alone, and fails rather than answer
+    /// with a different model than `--model` asked for.
+    pub(crate) one_shot: bool,
     pub(crate) policy_mode: Option<PolicyMode>,
     pub(crate) runtime_profile: Option<RuntimeProfile>,
     pub(crate) team_display: Option<roder_api::teams::AgentTeamDisplayMode>,
@@ -241,6 +251,7 @@ pub(crate) fn apply_backend_and_model(
         options.backend = model_backend;
         options.backend_explicit = true;
         options.model_ref = Some(model_ref);
+        options.model_for_this_run = true;
     } else if let Some(explicit) = explicit_backend {
         options.backend = explicit;
         options.backend_explicit = true;
@@ -321,6 +332,7 @@ pub(crate) fn parse_cli_options(args: &[String]) -> anyhow::Result<CliOptions> {
     let mut options = CliOptions::default();
     let mut explicit_backend = None;
     let mut raw_model = None;
+    let mut picked_model = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -345,6 +357,7 @@ pub(crate) fn parse_cli_options(args: &[String]) -> anyhow::Result<CliOptions> {
             arg if arg.starts_with("--model=") => {
                 raw_model = Some(arg["--model=".len()..].to_string());
             }
+            PICKED_MODEL_FLAG => picked_model = true,
             "resume" => {
                 let thread_id = args.get(i + 1).filter(|value| !value.starts_with("--"));
                 options.startup = match thread_id {
@@ -406,6 +419,7 @@ pub(crate) fn parse_cli_options(args: &[String]) -> anyhow::Result<CliOptions> {
         i += 1;
     }
     apply_backend_and_model(&mut options, explicit_backend, raw_model.as_deref())?;
+    options.model_for_this_run &= !picked_model;
     Ok(options)
 }
 

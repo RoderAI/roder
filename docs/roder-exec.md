@@ -44,6 +44,19 @@ stderr.
 Unknown options are an error. Put `--` before prompt text that starts with a
 dash: `roder exec -- '--json is broken'`.
 
+## One-off runs
+
+`roder exec` never writes `config.toml`, so `--model`, `--effort` and the other
+options leave the default model of the TUI alone:
+
+```sh
+roder exec --model roder/codex/gpt-6-sol --effort high 'Review the last commit'
+```
+
+`roder --model ...` works the same way for a TUI session: changing the model or
+effort there applies to that session only. In a TUI started without `--model`,
+the model and effort you choose become the default.
+
 ## Resuming
 
 `resume --last` continues the newest thread that was started in the current
@@ -61,7 +74,8 @@ only. Options may come before or after `resume`.
 - `--profile eval|non_interactive`: selects an existing runtime profile
 - `--mode default|accept_all|bypass`: selects a policy mode
 - `--image FILE`: attaches a local image input
-- `--model BACKEND/PROVIDER/ID`: selects the model
+- `--model BACKEND/PROVIDER/ID`: model for this run. The run fails if that
+  provider is unknown or has no credentials
 - `--effort LEVEL`: reasoning effort for this run
 - `--service-tier TIER`: provider service tier for this run, such as `priority`
 - `--verbosity low|medium|high`: response detail for this run; sent to OpenAI

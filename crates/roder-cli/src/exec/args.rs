@@ -38,7 +38,7 @@ Usage: roder exec [OPTIONS] [PROMPT]
        roder exec [OPTIONS] resume [THREAD_ID|--last] [PROMPT]
 
 Options:
-  --model <BACKEND/PROVIDER/ID>  select canonical model reference (roder/<provider>/<model_id>)
+  --model <BACKEND/PROVIDER/ID>  model for this run (roder/<provider>/<model_id>); your default stays
   --effort <LEVEL>               reasoning effort for this run, for example high
   --service-tier <TIER>          provider service tier for this run, for example priority
   --verbosity <LEVEL>            response detail for this run: low, medium, or high (OpenAI models)
@@ -107,7 +107,10 @@ impl OptionValue<'_> {
 }
 
 pub(crate) fn parse_exec_cli(args: &[String]) -> anyhow::Result<ExecCli> {
-    let mut cli_options = CliOptions::default();
+    let mut cli_options = CliOptions {
+        one_shot: true,
+        ..CliOptions::default()
+    };
     let mut explicit_backend = None;
     let mut raw_model = None;
     let mut effort = None;

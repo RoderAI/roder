@@ -308,7 +308,7 @@ where
             self.apply_model_selection(params, None).await;
             return;
         }
-        let focused_thread_id = persist_as_default
+        let focused_thread_id = (persist_as_default && !self.keep_default_model)
             .then(|| params.thread_id.take())
             .flatten();
         self.apply_model_selection(params, focused_thread_id).await;
@@ -343,8 +343,13 @@ where
                     &self.provider,
                     &self.model,
                 );
+                let kept_default = if self.keep_default_model {
+                    " Your default model stays the same."
+                } else {
+                    ""
+                };
                 self.timeline.push_terminal_notice(format!(
-                    "switched model to {selection_label} with reasoning {}.",
+                    "switched model to {selection_label} with reasoning {}.{kept_default}",
                     self.reasoning_effort
                 ));
                 self.push_event(format!(

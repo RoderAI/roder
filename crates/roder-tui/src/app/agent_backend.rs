@@ -82,6 +82,13 @@ where
         self
     }
 
+    /// The session was started on a model of its own (`--model`), so changing
+    /// the model or effort in it leaves the saved default alone.
+    pub fn with_default_model_kept(mut self, keep: bool) -> Self {
+        self.keep_default_model = keep;
+        self
+    }
+
     /// Limit the backend menu to backends built into this binary. The active
     /// backend always stays listed.
     pub fn with_available_agent_backends(

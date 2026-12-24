@@ -230,6 +230,49 @@ async fn model_picker_selection_updates_global_default_and_current_thread() {
     assert_eq!(next_thread.model, "alternate-mock-model");
 }
 
+#[tokio::test]
+async fn a_session_on_its_own_model_changes_only_its_thread() {
+    let server = Arc::new(AppServer::new(Arc::new(
+        Runtime::fake().expect("fake runtime"),
+    )));
+    let client = LocalAppClient::new(server);
+    let root = std::env::temp_dir();
+    let (workspace_id, root_id) = create_single_root_workspace(&client, &root.to_string_lossy())
+        .await
+        .unwrap();
+    let start = serde_json::json!({"workspaceId": workspace_id, "rootId": root_id});
+    let started: roder_protocol::ThreadStartResult =
+        thread_request(&client, "thread/start", start.clone())
+            .await
+            .unwrap();
+    let mut app = test_app().with_default_model_kept(true);
+    app.client = client.clone();
+    app.thread_id = started.thread.id.clone();
+
+    app.select_provider_model_params(ProviderSelectParams {
+        backend: Some("roder".to_string()),
+        provider: "mock".to_string(),
+        model: Some("alternate-mock-model".to_string()),
+        reasoning: Some("none".to_string()),
+        thread_id: Some(app.focused_thread_id().to_string()),
+    })
+    .await;
+
+    assert_eq!(app.native_view_state().model, "alternate-mock-model");
+    let read: roder_protocol::ThreadReadResult = thread_request(
+        &client,
+        "thread/read",
+        serde_json::json!({"threadId": started.thread.id}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read.thread.unwrap().model, "alternate-mock-model");
+    let next: roder_protocol::ThreadStartResult = thread_request(&client, "thread/start", start)
+        .await
+        .unwrap();
+    assert_eq!(next.thread.model, started.thread.model);
+}
+
 #[test]
 fn runner_menu_items_select_runner_providers() {
     let items = runner_menu_items(&RunnersListResult {
