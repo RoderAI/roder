@@ -80,6 +80,16 @@ class PublishOrderTests(unittest.TestCase):
 
         self.assertEqual(set(publish_crates.publish_order_from_metadata(metadata)), expected)
 
+    def test_embedded_driver_is_left_out_of_the_published_manifest(self) -> None:
+        manifest = publish_crates.CUA_MANIFEST.read_text()
+        stripped = publish_crates.without_embedded_driver(manifest)
+
+        self.assertIn("cua-driver-core", manifest)
+        self.assertNotIn("cua-driver-core", stripped)
+        self.assertNotIn("platform-macos", stripped)
+        self.assertNotIn('"embedded-macos"', stripped)
+        self.assertIn("roder-api.workspace = true", stripped)
+
 
 if __name__ == "__main__":
     unittest.main()

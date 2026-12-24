@@ -14,6 +14,9 @@ See [setup and contract](../../docs/cua-computer-use.md) and
 The extension is opt in; backend `runner` is the default. `local-macos` selects
 the embedded Cua Driver 0.75.4 Rust registry and rejects remote runner contexts.
 It needs host Accessibility and Screen Recording permissions, not a driver app.
+The driver is not on crates.io, so the crates.io release of this package leaves
+it out: `local-macos` then returns an error, and `runner` works as usual. Roder
+from npm or Homebrew includes the driver.
 Calls use the runner workspace/fence or the shared local desktop fence. The
 model cannot select backends, sockets, programs or sessions.
 

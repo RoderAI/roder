@@ -368,3 +368,21 @@ fn long_wrapped_replies_stay_scrolled_to_their_last_line() {
         .collect::<String>();
     assert!(screen.contains("THE END"), "{screen}");
 }
+
+#[test]
+fn reasoning_has_one_blank_row_on_each_side_whatever_the_model_sends() {
+    let mut timeline = TimelineState::default();
+    timeline.push_reasoning_delta("\n\nReading the diff next.\n\n");
+    let lines = rendered_lines(&mut timeline);
+    let text = lines
+        .iter()
+        .position(|line| line.contains("Reading the diff next."))
+        .unwrap();
+    let rail = |line: &String| !line.trim().is_empty();
+    assert_eq!(lines[..text].iter().filter(|line| rail(line)).count(), 1);
+    assert_eq!(
+        lines[text + 1..].iter().filter(|line| rail(line)).count(),
+        1,
+        "{lines:#?}"
+    );
+}

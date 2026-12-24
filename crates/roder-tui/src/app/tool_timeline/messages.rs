@@ -570,7 +570,8 @@ pub(in crate::app) fn reasoning_visible_body(text: &str) -> String {
         return String::new();
     };
     if parse_bold_heading_line(lines[heading_index]).is_none() {
-        return text.to_string();
+        // Models end a block with blank lines. The box has its own padding.
+        return lines[heading_index..].join("\n").trim_end().to_string();
     }
     let body_start = lines
         .iter()
@@ -578,7 +579,7 @@ pub(in crate::app) fn reasoning_visible_body(text: &str) -> String {
         .skip(heading_index + 1)
         .find_map(|(index, line)| (!line.trim().is_empty()).then_some(index))
         .unwrap_or(lines.len());
-    lines[body_start..].join("\n")
+    lines[body_start..].join("\n").trim_end().to_string()
 }
 
 #[allow(dead_code)]

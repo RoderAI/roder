@@ -42,6 +42,7 @@ impl<C: AppClient> TuiApp<C> {
         };
         let policy_state = thread_state(&client, &thread_id).await.ok();
         let settings_state = settings_get(&client).await.ok();
+        let web_search_warning = settings_state.as_ref().and_then(web_search_warning);
         let shell_settings = settings_state
             .as_ref()
             .map(|settings| settings.shell.clone())
@@ -251,7 +252,12 @@ impl<C: AppClient> TuiApp<C> {
             mention: mention::MentionState::default(),
             voice: VoiceState::from_config(tui_config.voice.clone().unwrap_or_default()),
             keymap: tui_config.keymap.clone(),
-            startup_warnings: tui_config.keymap_warnings.clone(),
+            startup_warnings: tui_config
+                .keymap_warnings
+                .iter()
+                .cloned()
+                .chain(web_search_warning)
+                .collect(),
             workflows: workflows::WorkflowUiState::default(),
             flash: false,
             policy_mode: policy_state

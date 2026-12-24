@@ -14,7 +14,6 @@ pub(in crate::app) struct ContextWindowBreakdown {
     pub(in crate::app) skills_tokens: u64,
     pub(in crate::app) retrieved_tokens: u64,
     pub(in crate::app) other_context_tokens: u64,
-    pub(in crate::app) context_total_tokens: u64,
     pub(in crate::app) prompt_tokens: u64,
     pub(in crate::app) cached_prompt_tokens: u64,
     pub(in crate::app) output_tokens: u64,
@@ -48,7 +47,6 @@ impl ContextWindowBreakdown {
         self.skills_tokens = 0;
         self.retrieved_tokens = 0;
         self.other_context_tokens = 0;
-        self.context_total_tokens = 0;
     }
 
     pub(in crate::app) fn record_context_block(
@@ -74,18 +72,6 @@ impl ContextWindowBreakdown {
                 self.other_context_tokens = self.other_context_tokens.saturating_add(tokens)
             }
         }
-        self.context_total_tokens = self.context_total_tokens.saturating_add(tokens);
-    }
-
-    pub(in crate::app) fn record_context_completed(
-        &mut self,
-        completed: &roder_api::events::ContextAssemblyCompleted,
-    ) {
-        let key = stable_context_turn_key(&completed.turn_id);
-        if self.active_context_turn != Some(key) {
-            self.start_context_turn(completed.turn_id.clone());
-        }
-        self.context_total_tokens = u64::from(completed.estimated_tokens);
     }
 
     pub(in crate::app) fn record_skill_index(
@@ -98,7 +84,6 @@ impl ContextWindowBreakdown {
         }
         let tokens = u64::from(rendered.estimated_tokens);
         self.skills_tokens = self.skills_tokens.saturating_add(tokens);
-        self.context_total_tokens = self.context_total_tokens.saturating_add(tokens);
     }
 
     pub(in crate::app) fn record_usage(&mut self, usage: &TokenUsage) {
@@ -115,20 +100,15 @@ impl ContextWindowBreakdown {
         self.output_tokens = self.output_tokens.max(u64::from(usage.completion_tokens));
     }
 
+    /// Whatever the other rows do not account for, so the rows add up.
     pub(in crate::app) fn conversation_tokens(self, counter: ContextWindowCounter) -> u64 {
-        let context = self.context_total_tokens.max(
-            self.system_tokens
-                .saturating_add(self.skills_tokens)
-                .saturating_add(self.retrieved_tokens)
-                .saturating_add(self.other_context_tokens),
-        );
-        let used_without_output = counter.used_tokens.saturating_sub(self.output_tokens);
-        let prompt = if self.prompt_tokens > 0 {
-            self.prompt_tokens
-        } else {
-            used_without_output
-        };
-        prompt.saturating_sub(context)
+        counter
+            .used_tokens
+            .saturating_sub(self.system_tokens)
+            .saturating_sub(self.skills_tokens)
+            .saturating_sub(self.retrieved_tokens)
+            .saturating_sub(self.other_context_tokens)
+            .saturating_sub(self.output_tokens)
     }
 
     pub(in crate::app) fn segments(
@@ -279,15 +259,6 @@ pub(in crate::app) fn render_context_window_popup(
             theme,
         ));
     }
-    if breakdown.cached_prompt_tokens > 0 {
-        lines.push(context_popup_row(
-            "Cached input",
-            breakdown.cached_prompt_tokens,
-            theme.subtle,
-            inner.width,
-            theme,
-        ));
-    }
     let free_tokens = counter.max_tokens.saturating_sub(counter.used_tokens);
     lines.push(context_popup_row(
         "Available",
@@ -296,6 +267,17 @@ pub(in crate::app) fn render_context_window_popup(
         inner.width,
         theme,
     ));
+    if breakdown.cached_prompt_tokens > 0 {
+        // Part of the rows above, not another share of the window.
+        let label = "Includes from cache";
+        let value = compact_token_count(breakdown.cached_prompt_tokens);
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![
+            Span::styled(label, theme.muted()),
+            Span::raw(right_pad_for_popup(label, &value, inner.width)),
+            Span::styled(value, theme.muted()),
+        ]));
+    }
 
     f.render_widget(
         Paragraph::new(Text::from(lines))

@@ -400,7 +400,7 @@ impl ToolTimelineTool {
             let summary = super::shell_summary::summarize(command);
             (summary.action.into(), summary.detail)
         } else if is_shell_like_tool(&self.entry.name) {
-            ("Run".into(), String::new())
+            ("Run".into(), super::shell_summary::UNNAMED.into())
         } else {
             (
                 super::preview::tool_title(&self.entry.name),

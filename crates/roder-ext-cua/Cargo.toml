@@ -1,12 +1,18 @@
 [package]
 name = "roder-ext-cua"
-version = "0.3.2"
+version = "0.3.3"
 edition.workspace = true
 description = "Linux runner and local macOS desktop computer use through Cua Driver"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
 readme = "README.md"
+
+[features]
+default = ["embedded-macos"]
+# Drives the local macOS desktop with the embedded Cua Driver, which is not on
+# crates.io. scripts/publish-crates.py leaves this feature out there.
+embedded-macos = ["dep:cua-driver-core", "dep:platform-macos"]
 
 [dependencies]
 anyhow.workspace = true
@@ -22,8 +28,8 @@ tokio = { workspace = true, features = ["sync", "time", "rt", "process", "io-uti
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-cua-driver-core.workspace = true
-platform-macos.workspace = true
+cua-driver-core = { workspace = true, optional = true }
+platform-macos = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

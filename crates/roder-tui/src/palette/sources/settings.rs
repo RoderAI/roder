@@ -13,6 +13,7 @@ pub(crate) fn web_search_key_status(status: &WebSearchProviderStatus) -> String 
         _ if status.api_key_saved => "saved API key".to_string(),
         Some(env) if status.api_key_env_set => format!("API key from {env}"),
         _ if status.configured => "API key configured".to_string(),
+        Some(env) if status.active => format!("off: paste API key or set {env}"),
         Some(env) => format!("paste API key or set {env}"),
         None => "paste API key".to_string(),
     }

@@ -613,3 +613,14 @@ fn enter_on_selected_error_row_requests_detail_modal() {
     assert!(detail.failed);
     assert!(detail.output.as_deref().unwrap().contains("502"));
 }
+
+#[test]
+fn a_shell_row_without_its_command_is_not_blank() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "call_1", "shell", "");
+    let lines = rendered_lines(&mut timeline);
+    assert!(
+        lines.iter().any(|line| line.contains("Run  shell command")),
+        "{lines:#?}"
+    );
+}

@@ -106,6 +106,7 @@ where
             matches!(&surface, surface::Surface::Native(host) if host.supports_a2ui);
         self.resume_browser_pairing().await;
         for warning in std::mem::take(&mut self.startup_warnings) {
+            self.timeline.push_system(warning.clone());
             self.push_event(warning);
         }
         let mut rex_status = match surface {
