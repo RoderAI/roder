@@ -55,7 +55,8 @@ jobs:
           rustup target add x86_64-unknown-linux-gnu
 
       # Reads the cache that publish-latest-roder.yml saves on master, so keep
-      # these settings the same as there. Pull requests never save it.
+      # these settings the same as there. Pull requests never save it. Without a
+      # cached entry the build starts from scratch and takes about six minutes.
       - name: Restore build cache
         uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
