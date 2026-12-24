@@ -1,12 +1,8 @@
----
-roder-ext-decisions: minor
-roder-api: minor
-roder-extension-host: minor
-roder-configure: patch
-roder: minor
----
+## 0.1.1 (2026-12-24)
 
-# Ask decisions models
+### Features
+
+#### Ask decisions models
 
 The new `decisions` extension asks models that answer a typed question with one of the offered options
 and its probability instead of text. It works with every model on OpenRouter's Decisions API, such as
