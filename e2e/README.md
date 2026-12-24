@@ -99,3 +99,5 @@ fixed ports, no files outside `tmp_path`, and no system clipboard.
   `pytest`'s `tmp_path`. Print the path with `pytest --tui-trace-dir=.`.
 - For a flaky test, run it 20 times: `uv run pytest tests/test_x.py --count=20`
   (requires `pytest-repeat`).
+
+<!-- cache check -->
