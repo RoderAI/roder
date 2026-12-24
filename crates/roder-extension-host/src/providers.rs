@@ -24,6 +24,8 @@ use roder_ext_bedrock::{BedrockConfig, BedrockExtension};
 use roder_ext_claude_code::{ClaudeCodeConfig, ClaudeCodeExtension};
 #[cfg(feature = "cursor")]
 use roder_ext_cursor::{CursorConfig, CursorExtension};
+#[cfg(feature = "decisions")]
+use roder_ext_decisions::{DecisionsConfig, DecisionsExtension};
 #[cfg(feature = "deepseek")]
 use roder_ext_deepseek::{DeepSeekConfig, DeepSeekExtension};
 #[cfg(feature = "fireworks")]
@@ -140,6 +142,12 @@ pub(crate) fn install_inference_providers(
             project_id: config.opencode_go_project_id.clone(),
         },
     ))?;
+    #[cfg(feature = "decisions")]
+    builder.install(DecisionsExtension::new(DecisionsConfig {
+        api_key: config.openrouter_api_key.clone(),
+        base_url: config.openrouter_base_url.clone(),
+        ..DecisionsConfig::default()
+    }))?;
     #[cfg(feature = "openrouter")]
     builder.install(OpenRouterExtension::new(OpenRouterConfig {
         api_key: config.openrouter_api_key.clone(),

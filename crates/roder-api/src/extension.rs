@@ -21,6 +21,7 @@ pub type ThreadStoreId = String;
 pub type CheckpointStoreId = String;
 pub type MemoryStoreId = String;
 pub type KnowledgeStoreId = String;
+pub type DecisionProviderId = String;
 pub type EmbeddingProviderId = String;
 pub type MediaGeneratorProviderId = String;
 pub type ToolProviderId = String;
@@ -49,6 +50,7 @@ pub enum ProvidedService {
     MemoryStore(MemoryStoreId),
     KnowledgeStore(KnowledgeStoreId),
     EmbeddingProvider(EmbeddingProviderId),
+    DecisionProvider(DecisionProviderId),
     MediaGenerator(MediaGeneratorProviderId),
     ToolProvider(ToolProviderId),
     SubagentDispatcher(SubagentDispatcherId),
