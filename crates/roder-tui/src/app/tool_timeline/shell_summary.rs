@@ -16,7 +16,7 @@ use lexer::{Command, SUBSTITUTED, Script, is_keyword};
 use programs::{after_git_options, is_setup, run_label, wrapped};
 use variables::{mentions, substitute};
 
-const UNNAMED: &str = "shell command";
+pub(super) const UNNAMED: &str = "shell command";
 /// Loops over more files than this keep the variable's name.
 const MAX_LOOP_VALUES: usize = 12;
 const MAX_NESTING: usize = 3;

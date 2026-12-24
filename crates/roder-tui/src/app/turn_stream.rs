@@ -172,7 +172,6 @@ where
                 self.context_breakdown.record_context_block(&ev);
             }
             RoderEvent::ContextAssemblyCompleted(ev) => {
-                self.context_breakdown.record_context_completed(&ev);
                 let prompt_tokens = ev.prompt_estimated_tokens.max(ev.estimated_tokens);
                 if prompt_tokens > 0 {
                     self.context_window_tokens =

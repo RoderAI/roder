@@ -32,6 +32,19 @@ pub(in crate::app) fn web_search_provider_label(status: &WebSearchProviderStatus
     )
 }
 
+/// The chosen provider cannot search without a key, and only stderr says so.
+pub(in crate::app) fn web_search_warning(settings: &SettingsGetResult) -> Option<String> {
+    let status = settings
+        .web_search
+        .providers
+        .iter()
+        .find(|status| status.active && !status.configured)?;
+    Some(format!(
+        "Web search is off: {} has no API key. Add one in the menu under Web search provider.",
+        web_search_provider_name(&status.id)
+    ))
+}
+
 pub(in crate::app) fn web_search_provider_name(id: &str) -> String {
     let mut name = id.to_string();
     if let Some(first) = name.get_mut(0..1) {

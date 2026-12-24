@@ -7,7 +7,6 @@ fn context_window_breakdown_segments_conversation_from_prompt_remainder() {
         system_tokens: 4_000,
         skills_tokens: 1_000,
         retrieved_tokens: 2_000,
-        context_total_tokens: 7_000,
         prompt_tokens: 20_000,
         output_tokens: 3_000,
         ..Default::default()
@@ -35,6 +34,45 @@ fn context_window_breakdown_segments_conversation_from_prompt_remainder() {
             ("Conversation", 13_000),
             ("Output", 3_000),
         ]
+    );
+}
+
+#[test]
+fn context_popup_rows_add_up_to_the_total() {
+    let mut breakdown = ContextWindowBreakdown::default();
+    breakdown.start_context_turn("turn".into());
+    breakdown.skills_tokens = 6_000;
+    breakdown
+        .record_usage(&TokenUsage::new(281_000, 1_000, 282_000).with_cached_prompt_tokens(280_000));
+    let counter = ContextWindowCounter {
+        used_tokens: 282_000,
+        max_tokens: 500_000,
+        hovered: true,
+    };
+    let theme = Theme::for_dark_background(true);
+    let total = breakdown
+        .segments(counter, theme)
+        .iter()
+        .map(|segment| segment.tokens)
+        .sum::<u64>();
+    assert_eq!(total, 282_000);
+
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 16)).unwrap();
+    terminal
+        .draw(|f| render_context_window_popup(f, f.area(), counter, breakdown, theme))
+        .unwrap();
+    let text = terminal
+        .backend()
+        .buffer()
+        .content
+        .chunks(60)
+        .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+        .collect::<Vec<_>>();
+    let row = |label: &str| text.iter().position(|row| row.contains(label)).unwrap();
+    // Cached input is part of the rows above, so it is set apart from them.
+    assert!(
+        row("Includes from cache") > row("Available") + 1,
+        "{text:#?}"
     );
 }
 
