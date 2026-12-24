@@ -7740,7 +7740,7 @@ dependencies = [
 
 [[package]]
 name = "roder-automations"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8156,7 +8156,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-cua"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8242,7 +8242,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-fork-rift"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8286,7 +8286,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-github-review"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8504,7 +8504,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-mysql-session"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8521,7 +8521,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-notify-desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8535,7 +8535,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-notify-terminal"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8714,7 +8714,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-postgres-session"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8783,7 +8783,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-cloudflare"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -8794,7 +8794,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-daytona"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -8805,7 +8805,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-docker"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8817,7 +8817,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-e2b"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -8842,7 +8842,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-modal"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -8853,7 +8853,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-runloop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -8897,7 +8897,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-runner-vercel"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -8967,7 +8967,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-task-process"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9313,7 +9313,7 @@ dependencies = [
 
 [[package]]
 name = "roder-supergrok-auth"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
