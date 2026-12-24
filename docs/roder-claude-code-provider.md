@@ -14,7 +14,7 @@ This provider runs the local Claude Code CLI through the Rust `claude-agent-sdk`
 
 ## CLI process lifecycle
 
-Roder uses the registry release of `claude-code-sdk-rust` (0.5.1 or later).
+Roder uses the registry release of `claude-code-sdk-rust` (0.6.0 or later).
 Each turn runs through `ClaudeAgentClient::spawn_stream_message_supervised`,
 which owns the SDK client in a background task and returns the event receiver
 plus a `SpawnedStreamCleanup` handle. The spawned `claude` child is configured
