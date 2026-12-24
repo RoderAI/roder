@@ -1,3 +1,11 @@
+## 0.3.3 (2026-12-24)
+
+### Fixes
+
+#### Make every crate publishable to crates.io
+
+Fifteen crates kept their version after moving to `roder-api` 0.5, so the releases on crates.io did not work with current Roder crates. They get a new breaking version. The crates.io release of `roder-ext-cua` leaves out the embedded macOS desktop driver, which is not on crates.io; Roder from npm and Homebrew still includes it. `roder-automations` now builds on its own.
+
 ## 0.3.2 (2026-12-15)
 
 ### Fixes
