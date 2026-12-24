@@ -66,8 +66,9 @@ async def test_dragging_copies_the_selection(tui: TuiSession, launch) -> None:
     # which would overwrite the clipboard of whoever runs the tests.
     await launch(tui, TERM_PROGRAM="rex")
     await _send(tui, "copy this")
+    # Text stays where it is once the turn is over, though its colour still fades.
+    await tui.wait_for_text("Turn completed")
     await tui.wait_for_text(REPLY)
-    await tui.wait_for_stable(quiet_ms=250)
     start = tui.screen.find(REPLY)[0]
     await tui.drag(start.row, start.col, start.row, start.col + len(REPLY) - 1)
     await tui.wait_for_text("Copied to clipboard")
