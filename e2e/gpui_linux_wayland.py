@@ -14,15 +14,18 @@ def check_window_controls(xdo, wait_for, output):
     # Weston positions the surface. Locate its top edge by the solid first
     # row of Flash's default title bar, independent of the desktop offset.
     width = int(subprocess.check_output(["xdotool", "getdisplaygeometry"]).split()[0])
-    panel = bytes.fromhex("252422")
+    # Flash follows the system appearance, so accept the light and dark defaults
+    # (themes/light.css and ChromeColors in crates/roder-gpui/src/theme.rs).
+    panels = [bytes.fromhex("fafafa"), bytes.fromhex("252422")]
 
     def frame():
         pixels = subprocess.check_output(["import", "-window", "root", "-depth", "8", "rgb:-"])
         stride = width * 3
         for offset in range(0, len(pixels), stride):
             row = pixels[offset:offset + stride]
-            if row.count(panel) > 900:
-                return row.find(panel) // 3, offset // stride, row.rfind(panel) // 3 + 1
+            for panel in panels:
+                if row.count(panel) > 900:
+                    return row.find(panel) // 3, offset // stride, row.rfind(panel) // 3 + 1
         return None
 
     def click(bounds, index):
