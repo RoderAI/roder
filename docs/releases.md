@@ -137,6 +137,11 @@ crate creation. Use `cargo metadata` to derive the workspace order and include
 dev-dependencies in the ordering because `cargo publish` verifies package
 tarballs with dev-dependencies resolvable from the registry.
 
+`make publish-crates` does this and skips versions already on crates.io. Check
+first with `python3 scripts/publish-crates.py --dry-run`. The embedded macOS Cua
+driver is a git dependency that is not on crates.io, so the script leaves the
+`embedded-macos` feature out of the published `roder-ext-cua`.
+
 For the CLI npm distribution, see [Roder npm distribution](./roder-npm.md), including
 the required first publication and trusted-publisher setup. `@roderai/roder` shares
 the CLI version and is published by `release.yml` after signed binary uploads.

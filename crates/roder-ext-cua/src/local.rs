@@ -13,14 +13,14 @@ static DESKTOP_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The worker retains the physical desktop even when its caller is cancelled.
 pub struct LocalDesktopLease {
     _guard: OwnedMutexGuard<()>,
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "embedded-macos"))]
     dispatch: Arc<Mutex<()>>,
 }
 impl LocalDesktopLease {
     pub(crate) async fn acquire() -> Arc<Self> {
         Arc::new(Self {
             _guard: DESKTOP_GATE.clone().lock_owned().await,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "embedded-macos"))]
             dispatch: Default::default(),
         })
     }
@@ -46,17 +46,22 @@ impl CuaTransport for LocalMacosTransport {
         let CuaTarget::LocalMacos(lease) = target else {
             anyhow::bail!("local macOS Cua transport cannot operate a remote runner");
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(all(target_os = "macos", feature = "embedded-macos")))]
         {
             let _ = (lease, tool, arguments, timeout_ms);
+            if cfg!(target_os = "macos") {
+                anyhow::bail!(
+                    "this build of Roder cannot control the local macOS desktop; crates.io builds leave the driver out, so install Roder from npm or Homebrew"
+                );
+            }
             anyhow::bail!("local-macos requires macOS");
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", feature = "embedded-macos"))]
         embedded::dispatch(lease.clone(), tool, arguments, timeout_ms).await
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "embedded-macos"))]
 mod embedded {
     use super::*;
     use cua_driver_core::{

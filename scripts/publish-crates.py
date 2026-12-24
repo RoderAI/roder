@@ -1,18 +1,61 @@
 #!/usr/bin/env python3
-"""Publish workspace crates to crates.io in dependency order."""
+"""Publish workspace crates to crates.io in dependency order.
+
+Skips versions that are already there. Use --dry-run to package and compile
+everything that would be published, without uploading.
+"""
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections import defaultdict, deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+CUA_MANIFEST = REPO_ROOT / "crates" / "roder-ext-cua" / "Cargo.toml"
+# Git dependencies that are not on crates.io, which refuses such manifests.
+GIT_ONLY_DEPENDENCIES = ("cua-driver-core", "platform-macos")
+
+
+def without_embedded_driver(manifest: str) -> str:
+    """roder-ext-cua's manifest without the `embedded-macos` feature."""
+    kept = [
+        line
+        for line in manifest.splitlines(keepends=True)
+        if not line.startswith((*GIT_ONLY_DEPENDENCIES, "embedded-macos ="))
+    ]
+    stripped = "".join(kept).replace('default = ["embedded-macos"]', "default = []")
+    if stripped.count("default = []") != 1 or any(
+        name in stripped for name in GIT_ONLY_DEPENDENCIES
+    ):
+        raise RuntimeError("could not remove the embedded macOS driver from roder-ext-cua")
+    return stripped
+
+
+@contextmanager
+def crates_io_manifests() -> Iterator[None]:
+    """Edit the workspace into its crates.io form, then restore it."""
+    lockfile = REPO_ROOT / "Cargo.lock"
+    originals = {path: path.read_bytes() for path in (CUA_MANIFEST, lockfile)}
+    try:
+        CUA_MANIFEST.write_text(without_embedded_driver(CUA_MANIFEST.read_text()))
+        # Drops the driver from the lockfile that is packaged with the CLI.
+        subprocess.run(["cargo", "update", "--workspace", "--quiet"], cwd=REPO_ROOT, check=True)
+        yield
+    finally:
+        for path, content in originals.items():
+            path.write_bytes(content)
 
 
 def is_publishable_to_crates_io(package: dict[str, object]) -> bool:
@@ -81,23 +124,7 @@ def publish_order() -> list[str]:
     return publish_order_from_metadata(meta)
 
 
-def latest_published_version(name: str) -> str | None:
-    try:
-        output = subprocess.check_output(
-            ["cargo", "search", name, "--limit", "1"],
-            cwd=REPO_ROOT,
-            text=True,
-            stderr=subprocess.DEVNULL,
-        )
-    except subprocess.CalledProcessError:
-        return None
-    first_line = output.splitlines()[0] if output else ""
-    if not first_line.startswith(f"{name} ="):
-        return None
-    return first_line.split('"')[1]
-
-
-def local_version(name: str) -> str:
+def local_versions() -> dict[str, str]:
     meta = json.loads(
         subprocess.check_output(
             ["cargo", "metadata", "--no-deps", "--format-version", "1"],
@@ -105,17 +132,20 @@ def local_version(name: str) -> str:
             text=True,
         )
     )
-    for package in meta["packages"]:
-        if package["name"] == name:
-            return package["version"]
-    raise KeyError(name)
+    return {package["name"]: package["version"] for package in meta["packages"]}
 
 
-def needs_publish(name: str) -> bool:
-    published = latest_published_version(name)
-    if published is None:
-        return True
-    return local_version(name) != published
+def published_versions(name: str) -> set[str]:
+    # Every workspace crate name has at least four characters.
+    url = f"https://index.crates.io/{name[:2]}/{name[2:4]}/{name}"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            lines = response.read().decode().splitlines()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return set()
+        raise
+    return {json.loads(line)["vers"] for line in lines}
 
 
 def publish_package(name: str) -> None:
@@ -154,24 +184,29 @@ def publish_package(name: str) -> None:
 
 
 def main() -> int:
-    published = 0
-    skipped = 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
 
-    for package in publish_order():
-        print(f"publish-crates: {package}", flush=True)
-        if not needs_publish(package):
-            print(
-                f"publish-crates: {package} already at {latest_published_version(package)} on crates.io; skipping",
-                flush=True,
-            )
-            skipped += 1
-            continue
+    versions = local_versions()
+    order = publish_order()
+    pending = [name for name in order if versions[name] not in published_versions(name)]
+    print(f"publish-crates: {len(pending)} to publish, {len(order) - len(pending)} up to date")
+    if not pending:
+        return 0
 
-        publish_package(package)
-        published += 1
-        time.sleep(2)
+    with crates_io_manifests():
+        if args.dry_run:
+            packages = [flag for name in pending for flag in ("-p", name)]
+            return subprocess.run(
+                ["cargo", "publish", "--dry-run", "--allow-dirty", *packages], cwd=REPO_ROOT
+            ).returncode
+        for name in pending:
+            print(f"publish-crates: {name} {versions[name]}", flush=True)
+            publish_package(name)
+            time.sleep(2)
 
-    print(f"publish-crates: done ({published} published, {skipped} skipped)")
+    print(f"publish-crates: done ({len(pending)} published)")
     return 0
 
 
