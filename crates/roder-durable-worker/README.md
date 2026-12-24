@@ -1,6 +1,6 @@
 # roder-durable-worker
 
-Opt-in library for trusted hosts. It does not start a listener, load credentials,
+Opt-in library for trusted [Roder](https://roder.sh) hosts. It does not start a listener, load credentials,
 change the interactive turn loop or run a polling daemon.
 
 1. Build `roder_core::Runtime` with the host's existing inference engine,

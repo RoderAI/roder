@@ -2,7 +2,7 @@
 
 For Cloudflare Workers, see the [WebAssembly distribution and Durable Object backend](../../deploy/roder-worker/README.md).
 
-Native Rust execution of a single Roder turn across process restarts on Unix.
+Native Rust execution of a single [Roder](https://roder.sh) turn across process restarts on Unix.
 Use SQLite on one host or [PostgreSQL with inline or S3 payloads](POSTGRES.md)
 for distributed workers.
 Each run has one ready or leased effect (inference or tool), or a
