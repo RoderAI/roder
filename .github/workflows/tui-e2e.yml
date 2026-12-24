@@ -6,7 +6,7 @@ name: TUI end-to-end tests
 on:
   workflow_dispatch:
   push:
-    branches: [master] # also fills the cache that pull requests read
+    branches: [master]
     paths: &paths
       - 'crates/**'
       - '!crates/**/Cargo.toml'
@@ -58,10 +58,13 @@ jobs:
           rustup default "${RUST_VERSION}"
           if [ -n "${apt:-}" ]; then wait "$apt"; fi
 
+      # A cache saved on master would serve every pull request, but on 2026-12-24
+      # BoxDuty did not return caches saved by push runs. So a pull request that
+      # finds none saves its own, which speeds up its next run.
       - name: Restore compiled dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ runner.environment != 'github-hosted' }}
 
       - name: Build the CLI
         run: cargo build --locked -p roder --bin roder
