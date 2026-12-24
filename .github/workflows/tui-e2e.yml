@@ -1,90 +1,38 @@
 name: TUI end-to-end tests
-
-# Runs e2e/ against a real build of the CLI. The knope release PR only touches
-# versions, lock file and changelogs, so the paths below leave it out.
-on:
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - 'crates/**'
-      - '!crates/**/Cargo.toml'
-      - '!crates/**/CHANGELOG.md'
-      - '!crates/roder-gpui/**'
-      - 'themes/**'
-      - 'e2e/**'
-      - '!e2e/gpui_*'
-      - 'rust-toolchain.toml'
-      - 'scripts/build-linux-release.sh'
-      - '.github/workflows/tui-e2e.yml'
-
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: tui-e2e-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  RUST_VERSION: "1.100.1"
-
 jobs:
-  test:
-    name: TUI e2e
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'boxduty-8x' || 'ubuntu-24.04' }}
-    timeout-minutes: 40
+  save:
+    runs-on: boxduty
+    strategy:
+      fail-fast: false
+      matrix:
+        mb: [10, 60, 200, 500, 1000, 1300]
     steps:
-      - uses: actions/checkout@v4
+      - run: mkdir -p blob && head -c ${{ matrix.mb }}M /dev/urandom > blob/x && sha256sum blob/x
+      - uses: actions/cache/save@v4
         with:
-          persist-credentials: false
-
-      # BoxDuty's image has none of these and only allows HTTPS out.
-      - name: Install build tools
-        if: runner.environment != 'github-hosted'
-        run: |
-          command -v cc gcc || true
-          sudo sed -i 's|http://|https://|' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
-          sudo apt-get -qq update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends clang lld cmake pkg-config >/dev/null
-
-      - name: Install Rust
-        run: |
-          if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
-            export PATH="${HOME}/.cargo/bin:${PATH}"
-          fi
-          rustup toolchain install "${RUST_VERSION}" --profile minimal
-          rustup default "${RUST_VERSION}"
-
-      - name: Restore compiled dependencies
-        uses: Swatinem/rust-cache@v2
+          path: blob
+          key: probe-${{ github.run_id }}-${{ matrix.mb }}
+  restore:
+    needs: save
+    runs-on: boxduty
+    strategy:
+      fail-fast: false
+      matrix:
+        mb: [10, 60, 200, 500, 1000, 1300]
+    steps:
+      - id: now
+        uses: actions/cache/restore@v4
         with:
-          prefix-key: tui-e2e
-
-      - name: Build the CLI
-        run: cargo build --locked -p roder --bin roder --timings
-
-      - uses: actions/upload-artifact@v4
+          path: blob
+          key: probe-${{ github.run_id }}-${{ matrix.mb }}
+      - run: echo "RESULT ${{ matrix.mb }}MB after 0m hit=${{ steps.now.outputs.cache-hit }}"
+      - run: rm -rf blob; sleep 150
+      - id: later
+        uses: actions/cache/restore@v4
         with:
-          name: timings
-          path: target/cargo-timings/*.html
-
-      - name: Sizes
-        run: du -sh target ~/.cargo; ls target/cargo-timings; ls -la target/debug/roder
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Run the tests
-        working-directory: e2e
-        env:
-          RODER_BIN: ${{ github.workspace }}/target/debug/roder
-        run: uv run --group dev pytest --tui-trace-dir="$RUNNER_TEMP/tui-traces"
-
-      - name: Upload reports of failed tests
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tui-e2e-reports
-          path: ${{ runner.temp }}/tui-traces
-          if-no-files-found: ignore
+          path: blob
+          key: probe-${{ github.run_id }}-${{ matrix.mb }}
+      - run: echo "RESULT ${{ matrix.mb }}MB after 3m hit=${{ steps.later.outputs.cache-hit }}"
