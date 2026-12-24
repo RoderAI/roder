@@ -131,7 +131,7 @@ where
                 break;
             }
             let now = clock.now();
-            self.save_draft(false);
+            needs_redraw |= self.save_draft(false);
             // Capture animated/active state before the per-iteration mutations
             // so a transition that *ends* an animation (e.g. voice transcription
             // finishing, or the watchdog clearing a stuck turn) still triggers
