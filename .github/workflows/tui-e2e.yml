@@ -1,0 +1,85 @@
+name: TUI end-to-end tests
+
+# Runs e2e/ against a real build of the CLI. The knope release PR only touches
+# versions, lock file and changelogs, so the paths below leave it out.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - '!crates/**/Cargo.toml'
+      - '!crates/**/CHANGELOG.md'
+      - '!crates/roder-gpui/**'
+      - 'themes/**'
+      - 'e2e/**'
+      - '!e2e/gpui_*'
+      - 'rust-toolchain.toml'
+      - 'scripts/build-linux-release.sh'
+      - '.github/workflows/tui-e2e.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tui-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  test:
+    name: TUI e2e
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'boxduty-8x' || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The build runs in Docker, which on BoxDuty can only mount the workspace.
+      - name: Use a home directory that Docker can mount
+        run: |
+          mkdir -p "$RUNNER_WORKSPACE/home"
+          echo "HOME=$RUNNER_WORKSPACE/home" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}"
+            export PATH="${HOME}/.cargo/bin:${PATH}"
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+          fi
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+          rustup target add x86_64-unknown-linux-gnu
+
+      # Reads the cache that publish-latest-roder.yml saves on master, so keep
+      # these settings the same as there. Pull requests never save it. Without a
+      # cached entry the build starts from scratch and takes about six minutes.
+      - name: Restore build cache
+        uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        with:
+          version: 2.5.1
+          incremental: "false"
+          cache-key-suffix: x86_64-unknown-linux-gnu
+
+      - name: Build the CLI
+        run: scripts/build-linux-release.sh x86_64-unknown-linux-gnu --cached
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Run the tests
+        working-directory: e2e
+        env:
+          RODER_BIN: ${{ github.workspace }}/dist/linux/x86_64-unknown-linux-gnu/roder
+        run: uv run --group dev pytest --tui-trace-dir="$RUNNER_TEMP/tui-traces"
+
+      - name: Upload reports of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tui-e2e-reports
+          path: ${{ runner.temp }}/tui-traces
+          if-no-files-found: ignore

@@ -42,6 +42,23 @@ uv run --no-project --with-editable ~/w/tuiwright \
   --with pytest-asyncio --with pytest-timeout pytest
 ```
 
+## In CI
+
+`.github/workflows/tui-e2e.yml` builds the CLI and runs this suite on pull
+requests that change Rust code, themes or these tests. It does not run for pull
+requests that only change dependencies; start it by hand for those:
+
+```bash
+gh workflow run tui-e2e.yml --ref your-branch
+```
+
+When a test fails, download `tui-e2e-reports` from the run. The `.html` file
+steps through the test with the screen after each step, and the `.md` file is
+the same for a coding agent.
+
+If you change the UI on purpose, run `uv run pytest --snapshot-update` against
+your build and commit the changed `.screen` files with it.
+
 ## What's covered
 
 | File | Scope |

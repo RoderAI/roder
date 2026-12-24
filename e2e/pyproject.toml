@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "End-to-end TUI tests for Roder, driven by tuiwright."
 requires-python = ">=3.11"
 dependencies = [
-    "tuiwright>=0.3.0,<0.5",
+    "tuiwright>=0.4.1,<0.5",
 ]
 
 [dependency-groups]
