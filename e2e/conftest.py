@@ -17,6 +17,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BIN = REPO_ROOT / "bin" / "roder"
 
 
+def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
+    """Skip the workers for named tests: starting them takes longer than the test."""
+    return 0 if all("::" in arg for arg in config.args) else None
+
+
 @pytest.fixture
 def roder_bin() -> str:
     """Resolve the Roder binary path.

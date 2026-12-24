@@ -37,35 +37,31 @@ jobs:
         with:
           persist-credentials: false
 
-      # The build runs in Docker, which on BoxDuty can only mount the workspace.
-      - name: Use a home directory that Docker can mount
+      - name: Show tools
         run: |
-          mkdir -p "$RUNNER_WORKSPACE/home"
-          echo "HOME=$RUNNER_WORKSPACE/home" >> "$GITHUB_ENV"
+          nproc; free -g | head -2; df -h . | tail -1; id; echo "$HOME"
+          for t in clang lld ld.lld mold cmake pkg-config rustup cargo sccache git; do command -v $t || echo "missing $t"; done
 
       - name: Install Rust
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}"
-            export PATH="${HOME}/.cargo/bin:${PATH}"
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
             echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+            export PATH="${HOME}/.cargo/bin:${PATH}"
           fi
           rustup toolchain install "${RUST_VERSION}" --profile minimal
           rustup default "${RUST_VERSION}"
-          rustup target add x86_64-unknown-linux-gnu
 
-      # Reads the cache that publish-latest-roder.yml saves on master, so keep
-      # these settings the same as there. Pull requests never save it. Without a
-      # cached entry the build starts from scratch and takes about six minutes.
-      - name: Restore build cache
-        uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+      - name: Restore compiled dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          version: 2.5.1
-          incremental: "false"
-          cache-key-suffix: x86_64-unknown-linux-gnu
+          prefix-key: tui-e2e
 
       - name: Build the CLI
-        run: scripts/build-linux-release.sh x86_64-unknown-linux-gnu --cached
+        run: cargo build --locked -p roder --bin roder --timings
+
+      - name: Sizes
+        run: du -sh target ~/.cargo; ls target/cargo-timings; ls -la target/debug/roder
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -73,7 +69,7 @@ jobs:
       - name: Run the tests
         working-directory: e2e
         env:
-          RODER_BIN: ${{ github.workspace }}/dist/linux/x86_64-unknown-linux-gnu/roder
+          RODER_BIN: ${{ github.workspace }}/target/debug/roder
         run: uv run --group dev pytest --tui-trace-dir="$RUNNER_TEMP/tui-traces"
 
       - name: Upload reports of failed tests
