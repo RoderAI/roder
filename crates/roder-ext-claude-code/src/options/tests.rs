@@ -581,3 +581,55 @@ fn the_cli_compacts_at_roders_context_window() {
     );
     assert_eq!(window("not-in-the-catalog", None), None);
 }
+
+/// Tools of an MCP server Roder is connected to reach Claude through Roder,
+/// unless the CLI connects to that server itself.
+#[tokio::test]
+async fn offers_mcp_tools_that_only_roder_can_run() {
+    let config = ClaudeCodeConfig {
+        enable_claude_in_chrome: Some(false),
+        ..ClaudeCodeConfig::default()
+    };
+    let mut request = base_request("sonnet", ToolChoice::Auto);
+    let too_long = format!("mcp__mail__{}", "x".repeat(60));
+    request.tools = ["mcp__mail__send", "mcp__files__read", &too_long]
+        .into_iter()
+        .map(|name| ToolSpec {
+            name: name.to_string(),
+            description: name.to_string(),
+            parameters: serde_json::json!({"type": "object"}),
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("mcp.json"),
+        r#"{"mcpServers":{"files":{"type":"http","url":"http://127.0.0.1:1/mcp"}}}"#,
+    )
+    .unwrap();
+
+    let options = build_options_with_config_dir(
+        &config,
+        &request,
+        Some(Arc::new(FakeToolExecutor)),
+        None,
+        Some(dir.path()),
+        None,
+    )
+    .unwrap();
+
+    assert!(options.mcp_servers.contains_key("files"));
+    assert_eq!(roder_server_tool_names(&options), vec!["mcp__mail__send"]);
+    let allowed = "mcp__roder__mcp__mail__send";
+    assert_eq!(options.allowed_tools, vec!["ToolSearch", allowed]);
+    let verdict = options
+        .can_use_tool
+        .expect("permission callback set")
+        .call(
+            allowed.to_string(),
+            serde_json::Map::new(),
+            claude_code_sdk_rust::ToolPermissionContext::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(verdict, PermissionResult::Allow { .. }));
+}

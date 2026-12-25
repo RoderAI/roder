@@ -162,7 +162,7 @@ pub(crate) fn build_options_with_config_dir(
         builder = builder.mcp_server(name, server_cfg);
     }
 
-    let allowed_tool_names = allowed_claude_tool_names(request);
+    let allowed_tool_names = allowed_claude_tool_names(request, &external_mcp_prefixes);
     if tools_forbidden || (request.tools.is_empty() && external_mcp_prefixes.is_empty()) {
         // Without an explicit empty list the CLI turns on all of its own tools
         // (Bash, Read, Edit, ...) and runs those its settings allow without
@@ -176,7 +176,7 @@ pub(crate) fn build_options_with_config_dir(
             let executor = tool_executor.ok_or_else(|| {
                 anyhow::anyhow!("Claude Code provider requires a Roder tool executor")
             })?;
-            let server = roder_sdk_mcp_server(request, executor);
+            let server = roder_sdk_mcp_server(request, &external_mcp_prefixes, executor);
             builder = builder.sdk_mcp_server("roder", server);
         }
         // Disable every built-in Claude Code tool (Read/Bash/Edit/Glob/...) so
