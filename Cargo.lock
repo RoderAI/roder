@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.77"
+version = "0.7.78"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -8107,7 +8107,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-claude-code"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "anyhow",
  "async-stream",

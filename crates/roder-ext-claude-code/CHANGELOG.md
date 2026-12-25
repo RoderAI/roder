@@ -1,3 +1,9 @@
+## 0.4.20 (2026-12-25)
+
+### Fixes
+
+- Claude Code models can use the tools of an MCP server only Roder is connected to. Before, all `mcp__` tools were hidden from Claude Code.
+
 ## 0.4.19 (2026-12-24)
 
 ### Fixes
