@@ -27,44 +27,64 @@ const TOOLS_HIDDEN_FROM_CLAUDE: [&str; 5] = [
 /// Claude Code already has its own browser through Claude-in-Chrome, so the
 /// Roder browser stacks (`chrome_*`, `jev_*`, `browser_use_*`, `webwright.*`)
 /// would be extra copies. The other families are specialist tools.
-const TOOL_PREFIXES_HIDDEN_FROM_CLAUDE: [&str; 7] = [
+const TOOL_PREFIXES_HIDDEN_FROM_CLAUDE: [&str; 6] = [
     "chrome_",
     "jev_",
     "browser_use_",
     "knowledge_",
     "webwright.",
     "memory_",
-    "mcp__",
 ];
 
+/// The longest tool name every Claude model accepts. One longer name fails
+/// the whole request.
+const MAX_TOOL_NAME_LEN: usize = 64;
+
 /// Whether a Roder tool is offered to Claude Code.
-fn exposed_to_claude(name: &str) -> bool {
+///
+/// `direct_mcp_prefixes` are the MCP servers the CLI connects to by itself:
+/// Roder's copies of their tools would be extra. Tools of any other MCP
+/// server have only Roder to run them, for example when the host removed
+/// `mcp.json` after Roder connected, or gives each thread its own token.
+fn exposed_to_claude(name: &str, direct_mcp_prefixes: &[String]) -> bool {
+    if name.starts_with("mcp__") {
+        return !direct_mcp_prefixes
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+            && "mcp__roder__".len() + name.len() <= MAX_TOOL_NAME_LEN;
+    }
     !TOOLS_HIDDEN_FROM_CLAUDE.contains(&name)
         && !TOOL_PREFIXES_HIDDEN_FROM_CLAUDE
             .iter()
             .any(|prefix| name.starts_with(prefix))
 }
 
-fn claude_tool_specs(
-    request: &AgentInferenceRequest,
-) -> impl Iterator<Item = &roder_api::tools::ToolSpec> {
+fn claude_tool_specs<'a>(
+    request: &'a AgentInferenceRequest,
+    direct_mcp_prefixes: &'a [String],
+) -> impl Iterator<Item = &'a roder_api::tools::ToolSpec> {
     let has_edit = request.tools.iter().any(|tool| tool.name == "edit");
     request.tools.iter().filter(move |tool| {
-        exposed_to_claude(&tool.name) && !(has_edit && tool.name == "apply_patch")
+        exposed_to_claude(&tool.name, direct_mcp_prefixes)
+            && !(has_edit && tool.name == "apply_patch")
     })
 }
 
-pub(super) fn allowed_claude_tool_names(request: &AgentInferenceRequest) -> Vec<String> {
-    claude_tool_specs(request)
+pub(super) fn allowed_claude_tool_names(
+    request: &AgentInferenceRequest,
+    direct_mcp_prefixes: &[String],
+) -> Vec<String> {
+    claude_tool_specs(request, direct_mcp_prefixes)
         .map(|tool| claude_name_for_roder_tool(&tool.name).to_string())
         .collect()
 }
 
 pub(super) fn roder_sdk_mcp_server(
     request: &AgentInferenceRequest,
+    direct_mcp_prefixes: &[String],
     executor: Arc<dyn TurnToolExecutor>,
 ) -> SimpleMCPServer {
-    let tools = claude_tool_specs(request)
+    let tools = claude_tool_specs(request, direct_mcp_prefixes)
         .map(|spec| {
             sdk_tool_for_spec(
                 claude_name_for_roder_tool(&spec.name).to_string(),
