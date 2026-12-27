@@ -1,3 +1,11 @@
+## 0.7.79 (2026-12-27)
+
+### Fixes
+
+#### Plan workflows with /workflow
+
+Typing the word "workflow" in a prompt no longer opens the workflow planner or takes over Enter and Esc. Use `/workflow <task>` to draft a workflow. The `trigger_word_enabled` setting and `RODER_DYNAMIC_WORKFLOWS_TRIGGER_WORD` variable are gone.
+
 ## 0.7.78 (2026-12-25)
 
 ### Fixes
