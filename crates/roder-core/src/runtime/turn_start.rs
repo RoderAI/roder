@@ -266,7 +266,7 @@ impl Runtime {
                         )
                         .await
                 {
-                    eprintln!(
+                    warn_stderr!(
                         "could not pick up pending team mail for turn {turn_id_for_task}: {error}"
                     );
                 }
@@ -297,7 +297,7 @@ impl Runtime {
                     .sync_turn_goal_usage(&thread_id_for_task, &turn_id_for_task)
                     .await
                 {
-                    eprintln!("failed to finalize turn token budget: {error}");
+                    warn_stderr!("failed to finalize turn token budget: {error}");
                 }
                 let stopped_status = match &result {
                     Ok(Err(error)) => Some(crate::goals::status_after_error(error)),
@@ -312,7 +312,7 @@ impl Runtime {
                     .finish_turn(&thread_id_for_task, &turn_id_for_task, stopped_status)
                     .await
                 {
-                    eprintln!("failed to finalize goal accounting: {error}");
+                    warn_stderr!("failed to finalize goal accounting: {error}");
                 }
                 match &result {
                     Ok(Err(err)) => {

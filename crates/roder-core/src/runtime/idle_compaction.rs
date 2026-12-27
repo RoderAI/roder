@@ -85,7 +85,7 @@ impl Runtime {
                 )
                 .await;
             if let Err(error) = result {
-                eprintln!("idle compaction failed for thread {thread_id}: {error}");
+                warn_stderr!("idle compaction failed for thread {thread_id}: {error}");
             }
         });
     }

@@ -1,3 +1,12 @@
+/// `eprintln!` that ignores a closed stderr. `eprintln!` panics there, and
+/// release builds abort on panic, which would take every running turn down.
+macro_rules! warn_stderr {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod agent_control_tools;
 pub mod artifacts;
 pub mod bus;

@@ -204,7 +204,7 @@ impl Runtime {
         .await;
         match finalized {
             Ok(observed) => *usage = observed,
-            Err(error) => eprintln!("failed to finalize terminal usage: {error}"),
+            Err(error) => warn_stderr!("failed to finalize terminal usage: {error}"),
         }
     }
 
@@ -219,7 +219,7 @@ impl Runtime {
             .sync_turn_goal_usage_unshielded(thread_id, turn_id)
             .await
         {
-            eprintln!("failed to finalize turn token budget: {error}");
+            warn_stderr!("failed to finalize turn token budget: {error}");
         }
         let mut accounting = accounting.lock().await;
         let usage = accounting.snapshot().or(provided);
@@ -231,7 +231,7 @@ impl Runtime {
                 .await
             {
                 Ok(()) => accounting.metadata_recorded = true,
-                Err(error) => eprintln!("failed to persist terminal turn usage: {error}"),
+                Err(error) => warn_stderr!("failed to persist terminal turn usage: {error}"),
             }
         }
         usage
