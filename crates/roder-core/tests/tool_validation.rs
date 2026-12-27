@@ -57,6 +57,30 @@ async fn tool_validation_rejects_wrong_types_before_executor() {
     .await;
 }
 
+#[tokio::test]
+async fn tool_validation_passes_blank_required_strings_to_the_executor() {
+    for text in ["", "\n    "] {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let arguments = json!({ "text": text });
+        let runtime = runtime_with_tool_call(arguments.to_string(), calls.clone());
+        let mut events = runtime.subscribe_events();
+        runtime
+            .start_turn(turn("thread-validation-blank"))
+            .await
+            .unwrap();
+        loop {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            if event.kind == "turn.completed" {
+                break;
+            }
+        }
+        assert_eq!(calls.lock().unwrap().as_slice(), &[arguments]);
+    }
+}
+
 async fn assert_rejected_before_executor(
     arguments: String,
     thread_id: &str,

@@ -7,6 +7,7 @@ use roder_api::remote_runner::RunnerCommandRequest;
 use roder_api::tools::{ToolCall, ToolExecutionContext, ToolExecutor, ToolResult, ToolSpec};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
 use crate::backend::WorkspaceBackendHandle;
@@ -107,63 +108,64 @@ impl ToolExecutor for ShellTool {
             None => shell_for_context(&ctx, &self.command_shell),
         };
         let started = Instant::now();
-        let (exit_code, aggregated_output, timed_out) =
-            if let Some(remote) = ctx.handles.remote_workspace.as_ref() {
-                let mut cancel_on_drop =
-                    RemoteCancelOnDrop::new(remote.session.clone(), call.id.clone());
-                let request = RunnerCommandRequest {
-                    command_id: call.id.clone(),
-                    program: shell.clone(),
-                    args: vec!["-lc".to_string(), command.clone()],
-                    cwd: Some(cwd.clone()),
-                    env: Vec::new(),
-                    timeout_ms: Some(timeout.saturating_mul(1000)),
-                };
-                let output = tokio::time::timeout(
-                    std::time::Duration::from_secs(timeout),
-                    remote.session.run_command(request),
-                )
-                .await;
-                if output.is_ok() {
-                    cancel_on_drop.disarm();
-                }
-                match output {
-                    Ok(Ok(output)) => (
-                        output.exit_code.unwrap_or(-1),
-                        aggregate_output(output.stdout.as_bytes(), output.stderr.as_bytes()),
-                        false,
-                    ),
-                    Ok(Err(err)) => (-1, format!("execution error: {err:?}"), false),
-                    Err(_) => (
-                        -1,
-                        format!("command timed out after {timeout} seconds"),
-                        true,
-                    ),
-                }
-            } else {
-                let mut process = Command::new(&shell);
-                process.args(command_args_for_shell(&shell, &command, true));
-                process.current_dir(&cwd).kill_on_drop(true);
-                detach_controlling_terminal(&mut process);
-                let output =
-                    output_killing_group(process, std::time::Duration::from_secs(timeout)).await;
-                match output {
-                    Ok(Ok(output)) => (
-                        output
-                            .status
-                            .code()
-                            .unwrap_or_else(|| if output.status.success() { 0 } else { -1 }),
-                        aggregate_output(&output.stdout, &output.stderr),
-                        false,
-                    ),
-                    Ok(Err(err)) => (-1, format!("execution error: {err:?}"), false),
-                    Err(_) => (
-                        -1,
-                        format!("command timed out after {timeout} seconds"),
-                        true,
-                    ),
-                }
+        let (exit_code, aggregated_output, timed_out) = if let Some(remote) =
+            ctx.handles.remote_workspace.as_ref()
+        {
+            let mut cancel_on_drop =
+                RemoteCancelOnDrop::new(remote.session.clone(), call.id.clone());
+            let request = RunnerCommandRequest {
+                command_id: call.id.clone(),
+                program: shell.clone(),
+                args: vec!["-lc".to_string(), command.clone()],
+                cwd: Some(cwd.clone()),
+                env: Vec::new(),
+                timeout_ms: Some(timeout.saturating_mul(1000)),
             };
+            let output = tokio::time::timeout(
+                std::time::Duration::from_secs(timeout),
+                remote.session.run_command(request),
+            )
+            .await;
+            if output.is_ok() {
+                cancel_on_drop.disarm();
+            }
+            match output {
+                Ok(Ok(output)) => (
+                    output.exit_code.unwrap_or(-1),
+                    aggregate_output(output.stdout.as_bytes(), output.stderr.as_bytes()),
+                    false,
+                ),
+                Ok(Err(err)) => (-1, format!("execution error: {err:?}"), false),
+                Err(_) => (
+                    -1,
+                    format!("command timed out after {timeout} seconds"),
+                    true,
+                ),
+            }
+        } else {
+            let mut process = Command::new(&shell);
+            process.args(command_args_for_shell(&shell, &command, true));
+            process.current_dir(&cwd).kill_on_drop(true);
+            detach_controlling_terminal(&mut process);
+            let output =
+                output_killing_group(process, std::time::Duration::from_secs(timeout)).await;
+            match output {
+                Ok(output) => {
+                    let text = aggregate_output(&output.stdout, &output.stderr);
+                    match output.status {
+                        Some(status) => (status.code().unwrap_or(-1), text, false),
+                        None => (
+                            -1,
+                            format!(
+                                "command timed out after {timeout} seconds; output before the timeout:\n{text}"
+                            ),
+                            true,
+                        ),
+                    }
+                }
+                Err(err) => (-1, format!("execution error: {err:?}"), false),
+            }
+        };
         if let Some(backend) = self.backend.as_ref() {
             backend.note_external_change();
         }
@@ -200,27 +202,61 @@ struct ShellArgs {
     timeout_seconds: Option<u64>,
 }
 
-/// `Command::output` under a timeout that, unlike dropping the child, also
-/// takes down everything the command started. The tool child runs in its own
-/// session, so `kill_on_drop` alone would only kill the shell.
+struct CommandOutput {
+    /// `None` when the command was killed at the timeout.
+    status: Option<std::process::ExitStatus>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// `Command::output` under a timeout that keeps what was printed before it and,
+/// unlike dropping the child, also takes down everything the command started.
+/// The tool child runs in its own session, so `kill_on_drop` alone would only
+/// kill the shell.
 async fn output_killing_group(
     mut process: Command,
     timeout: std::time::Duration,
-) -> Result<std::io::Result<std::process::Output>, tokio::time::error::Elapsed> {
+) -> std::io::Result<CommandOutput> {
     process
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    let child = match process.spawn() {
-        Ok(child) => child,
-        Err(err) => return Ok(Err(err)),
-    };
+    let mut child = process.spawn()?;
     let mut kill_group = ProcessGroupKillOnDrop::new(child.id());
-    let output = tokio::time::timeout(timeout, child.wait_with_output()).await;
-    if output.is_ok() {
-        kill_group.disarm();
+    let (stdout_pipe, stderr_pipe) = (child.stdout.take(), child.stderr.take());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let finished = tokio::time::timeout(timeout, async {
+        tokio::try_join!(
+            child.wait(),
+            read_all(stdout_pipe, &mut stdout),
+            read_all(stderr_pipe, &mut stderr),
+        )
+    })
+    .await;
+    let status = match finished {
+        Ok(result) => {
+            kill_group.disarm();
+            Some(result?.0)
+        }
+        Err(_) => None,
+    };
+    Ok(CommandOutput {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+/// Reads to the end. `read_buf` is cancel safe, so `output` holds everything
+/// read so far if the timeout drops this future.
+async fn read_all(
+    pipe: Option<impl AsyncRead + Unpin>,
+    output: &mut Vec<u8>,
+) -> std::io::Result<()> {
+    if let Some(mut pipe) = pipe {
+        while pipe.read_buf(output).await? > 0 {}
     }
-    output
+    Ok(())
 }
 
 fn aggregate_output(stdout: &[u8], stderr: &[u8]) -> String {

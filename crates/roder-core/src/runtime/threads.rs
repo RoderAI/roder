@@ -206,7 +206,7 @@ impl Runtime {
             Ok(Some(mode)) => mode,
             Ok(None) => self.status().await.policy_mode,
             Err(error) => {
-                eprintln!(
+                warn_stderr!(
                     "could not read thread policy for {thread_id}: {error}; using default mode"
                 );
                 PolicyMode::Default
@@ -261,12 +261,12 @@ impl Runtime {
                         }
                         return Ok(metadata.workspace);
                     }
-                    eprintln!(
+                    warn_stderr!(
                         "thread metadata missing while resolving workspace for {thread_id}; falling back to runtime workspace"
                     );
                 }
                 Err(err) => {
-                    eprintln!(
+                    warn_stderr!(
                         "thread missing while resolving workspace for {thread_id}: {err}; falling back to runtime workspace"
                     );
                 }

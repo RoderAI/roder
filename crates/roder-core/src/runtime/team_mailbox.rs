@@ -107,7 +107,7 @@ impl Runtime {
             )
             .await
         {
-            eprintln!("could not steer turn {turn_id} with pending team mail: {error}");
+            warn_stderr!("could not steer turn {turn_id} with pending team mail: {error}");
             return None;
         }
         Some(turn_id)

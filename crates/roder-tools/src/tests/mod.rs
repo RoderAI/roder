@@ -130,6 +130,29 @@ async fn builtin_coding_tools_read_search_and_edit_workspace_files() {
     .await;
     assert_eq!(multi_edit.text, "edited src/main.rs (2 replacements)");
 
+    run_tool(
+        &registry,
+        &root,
+        "write_file",
+        json!({ "path": "delete.txt", "content": "one\ntwo\nthree\n" }),
+    )
+    .await;
+    let delete = json!({ "path": "delete.txt", "old_string": "one\n", "new_string": "" });
+    assert!(!run_tool(&registry, &root, "edit", delete).await.is_error);
+    let delete = json!({
+        "path": "delete.txt",
+        "edits": [{ "old_string": "two\n", "new_string": "" }]
+    });
+    assert!(
+        !run_tool(&registry, &root, "multi_edit", delete)
+            .await
+            .is_error
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("delete.txt")).unwrap(),
+        "three\n"
+    );
+
     let patch = run_tool(
         &registry,
         &root,

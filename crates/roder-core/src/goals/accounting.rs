@@ -228,7 +228,7 @@ impl RuntimeGoalController {
         }
         match self.load_goal(&goal.thread_id).await {
             Ok(Some(persisted)) if persisted == *goal => {
-                eprintln!(
+                warn_stderr!(
                     "goal usage write reported an error after committing for thread {}: {error}",
                     goal.thread_id
                 );
@@ -236,7 +236,7 @@ impl RuntimeGoalController {
             }
             Ok(_) => Err(error),
             Err(reload_error) => {
-                eprintln!(
+                warn_stderr!(
                     "failed to verify goal usage write for thread {}: {reload_error}",
                     goal.thread_id
                 );

@@ -129,6 +129,21 @@ async fn memory_save_rejects_oversized_text() {
 }
 
 #[tokio::test]
+async fn memory_save_rejects_blank_text() {
+    let tool = MemorySaveTool {
+        store: Arc::new(test_store()),
+        name: "memory_save",
+    };
+
+    let error = tool
+        .execute(context(), call("memory_save", json!({"text": " \n"})))
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("must not be empty"));
+}
+
+#[tokio::test]
 async fn memory_update_rejects_oversized_text() {
     let store = Arc::new(test_store());
     let id = seed_memory(store.as_ref(), "small note".to_string()).await;

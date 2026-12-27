@@ -16,7 +16,10 @@ mod tests;
 /// Cap on memory text accepted by save/update.
 const MAX_MEMORY_TEXT_BYTES: usize = 16 * 1024;
 
-fn ensure_text_within_limit(text: &str) -> anyhow::Result<()> {
+fn validate_memory_text(text: &str) -> anyhow::Result<()> {
+    if text.trim().is_empty() {
+        anyhow::bail!("memory text must not be empty");
+    }
     if text.len() > MAX_MEMORY_TEXT_BYTES {
         anyhow::bail!(
             "memory text is {} bytes; the limit is {MAX_MEMORY_TEXT_BYTES} bytes — store a shorter, more focused note",
@@ -143,7 +146,7 @@ impl ToolExecutor for MemorySaveTool {
         call: ToolCall,
     ) -> anyhow::Result<ToolResult> {
         let args = parse::<SaveArgs>(&call)?;
-        ensure_text_within_limit(&args.text)?;
+        validate_memory_text(&args.text)?;
         let now = OffsetDateTime::now_utc();
         let record = MemoryRecord {
             id: None,
@@ -278,7 +281,7 @@ impl ToolExecutor for MemoryUpdateTool {
         call: ToolCall,
     ) -> anyhow::Result<ToolResult> {
         let args = parse::<UpdateArgs>(&call)?;
-        ensure_text_within_limit(&args.text)?;
+        validate_memory_text(&args.text)?;
         let existing = self
             .store
             .get(&args.id)

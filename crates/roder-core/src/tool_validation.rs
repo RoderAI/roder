@@ -187,26 +187,13 @@ fn validate_object_against_schema(
 
     if let Some(required) = schema.get("required").and_then(Value::as_array) {
         for name in required.iter().filter_map(Value::as_str) {
-            let Some(property) = object.get(name) else {
+            // A blank string is a valid value: an edit that deletes text, an
+            // empty file. Tools that need text check for it themselves.
+            if !object.contains_key(name) {
                 return Err(ToolValidationError {
                     failure_class: ToolCallValidationFailureClass::MissingRequired,
                     repair_status: ToolCallValidationRepairStatus::NotNeeded,
                     message: format!("missing required tool argument `{name}`"),
-                });
-            };
-            if properties
-                .get(name)
-                .and_then(|schema| schema.get("type"))
-                .and_then(Value::as_str)
-                == Some("string")
-                && property
-                    .as_str()
-                    .is_some_and(|value| value.trim().is_empty())
-            {
-                return Err(ToolValidationError {
-                    failure_class: ToolCallValidationFailureClass::EmptyRequiredString,
-                    repair_status: ToolCallValidationRepairStatus::NotNeeded,
-                    message: format!("required string tool argument `{name}` must not be empty"),
                 });
             }
         }
