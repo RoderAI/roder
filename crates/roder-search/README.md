@@ -23,3 +23,4 @@ This package is versioned and published with the Roder workspace. Before publish
 make registry-readmes
 python3 scripts/generate-knope-config.py --check
 ```
+
