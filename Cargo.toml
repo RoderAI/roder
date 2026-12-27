@@ -109,7 +109,7 @@ roder-codex-auth = { path = "crates/roder-codex-auth", version = "0.2.3" }
 roder-commands = { path = "crates/roder-commands", version = "0.3.2" }
 roder-config = { path = "crates/roder-config", version = "0.8.0" }
 roder-context = { path = "crates/roder-context", version = "0.3.2" }
-roder-core = { path = "crates/roder-core", version = "0.8.0" }
+roder-core = { path = "crates/roder-core", version = "0.8.1" }
 roder-durable = { path = "crates/roder-durable", version = "0.1.3" }
 roder-code-index = { path = "crates/roder-code-index", version = "0.3.2" }
 roder-dynamic-workflows = { path = "crates/roder-dynamic-workflows", version = "0.4.0" }
@@ -142,7 +142,7 @@ roder-ext-knowledge-md = { path = "crates/roder-ext-knowledge-md", version = "0.
 roder-ext-kimi-code = { path = "crates/roder-ext-kimi-code", version = "0.3.3" }
 roder-ext-browser-use = { path = "crates/roder-ext-browser-use", version = "0.2.1" }
 roder-ext-mcp = { path = "crates/roder-ext-mcp", version = "0.3.3" }
-roder-ext-memory = { path = "crates/roder-ext-memory", version = "0.3.2" }
+roder-ext-memory = { path = "crates/roder-ext-memory", version = "0.3.3" }
 roder-ext-mysql-session = { path = "crates/roder-ext-mysql-session", version = "0.6.0" }
 roder-ext-notify-desktop = { path = "crates/roder-ext-notify-desktop", version = "0.4.0" }
 roder-ext-notify-terminal = { path = "crates/roder-ext-notify-terminal", version = "0.4.0" }
@@ -194,7 +194,7 @@ roder-search = { path = "crates/roder-search", version = "0.1.2" }
 roder-skills = { path = "crates/roder-skills", version = "0.3.6" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
-roder-tools = { path = "crates/roder-tools", version = "0.4.5" }
+roder-tools = { path = "crates/roder-tools", version = "0.4.6" }
 roder-tui = { path = "crates/roder-tui", version = "0.5.44" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 
