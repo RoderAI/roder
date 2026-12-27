@@ -103,6 +103,7 @@ fn built_in_catalog_contains_expected_slash_commands() {
             "swarm",
             "ultra",
             "deep-research",
+            "workflow",
             "workflows",
             "webwright",
             "webwright:run",

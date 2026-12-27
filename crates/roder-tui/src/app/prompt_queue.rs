@@ -126,9 +126,6 @@ where
             self.resume_local_queue();
             return;
         }
-        if self.maybe_plan_workflow_from_composer().await {
-            return;
-        }
 
         if self.active_turn_id.is_none()
             && self.image_attachments.is_empty()

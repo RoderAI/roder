@@ -247,7 +247,6 @@ pub(crate) fn resolve_dynamic_workflows_config(
     let mut dynamic = RuntimeDynamicWorkflowConfig::default();
     if let Some(cfg) = cfg {
         dynamic.enabled = cfg.enabled;
-        dynamic.trigger_word_enabled = cfg.trigger_word_enabled;
         dynamic.auto_with_ultracode = cfg.auto_with_ultracode;
         dynamic.limits = cfg.limits();
     }

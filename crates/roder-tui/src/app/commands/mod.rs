@@ -97,6 +97,7 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
             "Toggle ultra mode (proactive multi-agent) for any model.",
         ),
         ("deep-research", "Run a multi-agent deep research workflow."),
+        ("workflow", "Plan a dynamic workflow for a task."),
         ("workflows", "Open dynamic workflow runs and controls."),
         ("webwright", "Inspect Webwright workspace progress."),
         ("webwright:run", "Run a one-shot Webwright browser task."),
@@ -132,6 +133,7 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
             "agent-swarm" | "swarm" => Some("[on|off|status|<prompt>]".to_string()),
             "ultra" => Some("[on|off|status|<prompt>]".to_string()),
             "deep-research" => Some("<question>".to_string()),
+            "workflow" => Some("<task>".to_string()),
             "workflows" => {
                 Some("[list|<run-id>|pause|resume|stop|save|restart-agent|scripts]".to_string())
             }
@@ -332,6 +334,7 @@ pub(super) fn help_text(commands: &[CommandDescriptor], claude_mode: bool) -> St
         "/agent-swarm [on|off|status|<prompt>] - Toggle agent-swarm mode or run one swarm task (alias: /swarm).".to_string(),
         "/ultra [on|off|status|<prompt>] - Toggle ultra mode (proactive multi-agent) for any model.".to_string(),
         "/deep-research <question> - Run a multi-agent deep research workflow.".to_string(),
+        "/workflow <task> - Plan a dynamic workflow for a task.".to_string(),
         "/webwright [inspect|tail] <workspace> - Inspect Webwright progress and artifacts."
             .to_string(),
         "/webwright:run <task> - Run a one-shot Webwright browser task.".to_string(),
@@ -373,6 +376,7 @@ pub(super) fn help_text(commands: &[CommandDescriptor], claude_mode: bool) -> St
                 | "swarm"
                 | "ultra"
                 | "deep-research"
+                | "workflow"
                 | "workflows"
                 | "webwright"
                 | "webwright:run"

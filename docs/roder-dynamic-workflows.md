@@ -8,8 +8,8 @@ They are separate from workflow imports: imports use the singular
 
 ## Triggering
 
-- Prompt trigger: include the word `workflow` in a substantive prompt. The TUI
-  shows a trigger hint before submit and lets the user ignore it once with Esc.
+- TUI command: `/workflow <task>` drafts a workflow for approval. Mentioning
+  the word `workflow` in an ordinary prompt does nothing special.
 - Saved command: run a saved `.workflow.js` command from `.agents/workflows/`
   or `~/.roder/workflows/`.
 - Built-in command: `/deep-research <question>` uses the dynamic workflow
@@ -56,7 +56,6 @@ scope validation.
 ```toml
 [dynamic_workflows]
 enabled = true
-trigger_word_enabled = true
 auto_with_ultracode = true
 max_concurrent_agents = 16
 max_agents_per_run = 1000
@@ -77,7 +76,6 @@ Environment overrides:
 
 - `RODER_DYNAMIC_WORKFLOWS_DISABLED`
 - `RODER_DYNAMIC_WORKFLOWS_ENABLED`
-- `RODER_DYNAMIC_WORKFLOWS_TRIGGER_WORD`
 - `RODER_DYNAMIC_WORKFLOWS_AUTO_WITH_ULTRACODE`
 - `RODER_DYNAMIC_WORKFLOWS_MAX_AGENTS`
 - `RODER_DYNAMIC_WORKFLOWS_MAX_CONCURRENT_AGENTS`

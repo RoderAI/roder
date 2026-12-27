@@ -154,9 +154,6 @@ where
         let queue_height = queued_prompt_height(self.queued_prompt_count());
         let plan_height = plan_panel_height(&self.plan_panel);
         let workflow_progress_height = self.workflows.progress_height(area.width, area.height);
-        let workflow_trigger_height = self
-            .workflows
-            .trigger_height(&composer_text(&self.composer));
         let (slash_height, slash_preview_height) = {
             let slash_matches = self.slash_command_matches();
             (
@@ -205,9 +202,6 @@ where
         }
         if plan_height > 0 {
             push_constraint(Constraint::Length(plan_height));
-        }
-        if workflow_trigger_height > 0 {
-            push_constraint(Constraint::Length(workflow_trigger_height));
         }
         if inline_height > 0 {
             push_constraint(Constraint::Length(inline_height));
@@ -281,21 +275,6 @@ where
             f.render_widget(
                 render_plan_panel(&self.plan_panel, self.theme),
                 chunks[composer_index],
-            );
-            composer_index += 1;
-        }
-        if workflow_trigger_height > 0 {
-            f.render_widget(
-                self.workflows.trigger_line(self.theme),
-                chunks[composer_index],
-            );
-            mouse.keys(
-                f.buffer_mut(),
-                chunks[composer_index],
-                &[
-                    ("Enter plans a workflow", KeyCode::Enter),
-                    ("Esc ignores once", KeyCode::Esc),
-                ],
             );
             composer_index += 1;
         }

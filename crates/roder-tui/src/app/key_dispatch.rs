@@ -325,9 +325,6 @@ where
             self.update_mention_popup(true).await;
             return;
         }
-        if self.handle_workflow_trigger_key(key).await {
-            return;
-        }
         // The terminal's start-of-line completion list is never drawn in Flash.
         if !native && self.handle_inline_completion_key(key).await {
             return;
