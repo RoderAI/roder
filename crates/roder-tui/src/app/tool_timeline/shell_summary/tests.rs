@@ -73,11 +73,11 @@ fn does_not_label_scripts_with_other_effects_as_reads() {
     }
     assert_eq!(
         summarize("cargo test -- --nocapture"),
-        summary("Run", "cargo test")
+        summary("Run", "cargo test -- --nocapture")
     );
     assert_eq!(
         summarize("python3 -c 'print(1)'"),
-        summary("Run", "python3")
+        summary("Run", "python3 -c 'print(1)'")
     );
 }
 
@@ -113,8 +113,8 @@ fn names_scripts_by_what_they_inspect() {
         ("P=src/a.rs; cat \"$P\"", "Read", "a.rs"),
         (
             "for f in $(git ls-files); do cat $f; done",
-            "Run commands",
-            "git ls-files, read files",
+            "Run",
+            "for f in $(git ls-files); do cat $f; done",
         ),
         ("jq -r '.a | .b' < data.json", "Read", "data.json"),
         (
@@ -148,44 +148,35 @@ fn names_scripts_by_what_they_inspect() {
 }
 
 #[test]
-fn leads_with_what_a_script_runs_or_changes() {
+fn shows_the_command_that_ran() {
+    for command in [
+        "cd app && cargo test -p x 2>&1 | tail -5",
+        "sleep 5 && echo done",
+        "cd app",
+        "gh pr view 12 --json state",
+        "cat a.rs; git status --short; rg task src",
+        "sed -i 's/a/b/' a.rs && cargo check",
+        // Scripts the lexer does not understand.
+        "case $x in a) rm b;; esac",
+        "cat a.rs )",
+    ] {
+        assert_eq!(summarize(command), summary("Run", command), "{command}");
+    }
+    assert_eq!(
+        summarize("\n  set -e\n\tgh pr merge 12\u{1b}\n  gh run watch\n"),
+        summary("Run", "set -e gh pr merge 12 gh run watch")
+    );
+    let long = format!("make {}", "x".repeat(40 * 1024));
+    assert_eq!(summarize(&long), summary("Run", long.as_str()));
+}
+
+#[test]
+fn names_the_files_a_script_writes_or_edits() {
     for (command, action, detail) in [
-        (
-            "cd app && cargo test -p x 2>&1 | tail -5",
-            "Run",
-            "cargo test",
-        ),
-        (
-            "export A=1; FOO=bar timeout 60 cargo +nightly build > /tmp/log",
-            "Run",
-            "cargo build",
-        ),
-        ("mise exec -- cargo fmt --all", "Run", "cargo fmt"),
-        ("sleep 5 && echo done", "Run", "sleep"),
-        ("cd app", "Run", "cd"),
-        ("gh pr view 12 --json state", "Run", "gh pr view"),
-        (
-            "python3 scripts/check.py --token secret",
-            "Run",
-            "python3 check.py",
-        ),
-        ("python3 - <<'EOF'\nprint('$(x)')\nEOF", "Run", "python3"),
-        (
-            "cat a.rs; git status --short; git -C ../x log -3; rg task src",
-            "Run commands",
-            "git status, git log, read a.rs +1 more",
-        ),
         ("cat > src/a.py <<'EOF'\nrm -rf /\nEOF", "Write", "a.py"),
         ("cat one > two", "Write", "two"),
         ("echo hi | tee notes.md", "Write", "notes.md"),
         ("sed -i '' 's/a/b/' src/a.rs src/b.rs", "Edit", "a.rs, b.rs"),
-        (
-            "sed -i 's/a/b/' a.rs && cargo check",
-            "Run commands",
-            "edit a.rs, cargo check",
-        ),
-        ("case $x in a) rm b;; esac", "Run", "shell command"),
-        ("cat a.rs )", "Run", "shell command"),
     ] {
         assert_eq!(summarize(command), summary(action, detail), "{command}");
     }

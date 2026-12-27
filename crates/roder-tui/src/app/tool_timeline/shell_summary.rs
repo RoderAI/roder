@@ -1,6 +1,7 @@
-//! Short names for shell commands in the timeline. Display only: never used for
-//! execution, policy or approvals. A command that may change something is never
-//! named as a read or a search.
+//! Timeline rows for shell commands. Reads, searches and plain file edits get a
+//! short name; everything else shows the command itself. Display only: never used
+//! for execution, policy or approvals. A command that may change something is
+//! never named as a read or a search.
 
 use std::collections::BTreeMap;
 
@@ -13,10 +14,9 @@ mod variables;
 
 use arguments::{Sed, operands};
 use lexer::{Command, SUBSTITUTED, Script, is_keyword};
-use programs::{after_git_options, is_setup, run_label, wrapped};
+use programs::{after_git_options, is_setup, wrapped};
 use variables::{mentions, substitute};
 
-pub(super) const UNNAMED: &str = "shell command";
 /// Loops over more files than this keep the variable's name.
 const MAX_LOOP_VALUES: usize = 12;
 const MAX_NESTING: usize = 3;
@@ -35,16 +35,21 @@ enum Step {
     List(String),
     Write(String),
     Edit(String),
-    Run(String),
 }
 
 pub(super) fn summarize(command: &str) -> ShellSummary {
     let Some(script) = lexer::lex(command.trim(), |_| {}) else {
-        return summary("Run", UNNAMED);
+        return run(command);
     };
     let mut steps = Steps::default();
     steps.add_script(script, 0);
-    steps.summary()
+    steps.summary(command)
+}
+
+/// The command as typed, on one line. The row cuts it to the terminal's width.
+fn run(command: &str) -> ShellSummary {
+    let words = command.split_whitespace().collect::<Vec<_>>();
+    summary("Run", words.join(" ").replace(char::is_control, ""))
 }
 
 #[derive(Default)]
@@ -56,8 +61,8 @@ struct Steps {
     directory: Option<String>,
     /// The step a following `| sed -n 1,20p` narrows down.
     narrowable: Option<usize>,
-    /// Shown when a script only does setup.
-    setup: Option<String>,
+    /// The script does something the other steps do not describe.
+    runs: bool,
 }
 
 impl Steps {
@@ -118,17 +123,12 @@ impl Steps {
             if name == "cd" {
                 self.directory = args.last().map(|path| display_name(path));
             }
-            if !matches!(name, "cd" | "set" | "export" | "echo" | "[" | "[[")
-                || self.setup.is_none()
-            {
-                self.setup = Some(name.to_owned());
-            }
             true
         } else {
             self.inspect(name, args, &command.inputs, piped, narrowable)
         };
         if !known {
-            self.steps.push(Step::Run(run_label(program, args)));
+            self.runs = true;
         } else if command.outputs.is_empty() {
             return;
         } else {
@@ -380,38 +380,25 @@ impl Steps {
         expanded
     }
 
-    fn summary(self) -> ShellSummary {
-        let changes = |step: &Step| matches!(step, Step::Write(_) | Step::Edit(_) | Step::Run(_));
-        if self.steps.is_empty() {
-            return summary("Run", self.setup.unwrap_or(UNNAMED.into()));
+    fn summary(self, command: &str) -> ShellSummary {
+        if self.runs || self.steps.is_empty() {
+            return run(command);
         }
-        if !self.steps.iter().any(changes) {
-            return inspection_summary(&self.steps);
-        }
+        let targets = || compact_list(self.steps.iter().map(Step::target), 2);
         if self.steps.iter().all(|step| matches!(step, Step::Write(_))) {
-            return summary(
-                "Write",
-                compact_list(self.steps.iter().map(Step::target), 2),
-            );
+            return summary("Write", targets());
         }
         if self.steps.iter().all(|step| matches!(step, Step::Edit(_))) {
-            return summary("Edit", compact_list(self.steps.iter().map(Step::target), 2));
+            return summary("Edit", targets());
         }
-        // Lead with what the script changes or runs, not what it looks at.
-        let unnamed = |step: &&Step| matches!(step, Step::Run(label) if label == UNNAMED);
-        let labels = self
+        if self
             .steps
             .iter()
-            .filter(|step| changes(step) && !unnamed(step))
-            .chain(self.steps.iter().filter(unnamed))
-            .chain(self.steps.iter().filter(|step| !changes(step)))
-            .map(Step::label)
-            .collect::<Vec<_>>();
-        let single = labels.iter().all(|label| *label == labels[0]);
-        summary(
-            if single { "Run" } else { "Run commands" },
-            compact_list(labels.iter().map(String::as_str), 3),
-        )
+            .any(|step| matches!(step, Step::Write(_) | Step::Edit(_)))
+        {
+            return run(command);
+        }
+        inspection_summary(&self.steps)
     }
 }
 
@@ -422,22 +409,8 @@ impl Step {
             | Self::List(name)
             | Self::Write(name)
             | Self::Edit(name)
-            | Self::Run(name)
             | Self::Search { pattern: name, .. } => name,
         }
-    }
-
-    /// Names the step in a list with others.
-    fn label(&self) -> String {
-        let verb = match self {
-            Self::Read(_) => "read",
-            Self::Search { .. } => "search",
-            Self::List(_) => "list",
-            Self::Write(_) => "write",
-            Self::Edit(_) => "edit",
-            Self::Run(label) => return label.clone(),
-        };
-        format!("{verb} {}", self.target())
     }
 }
 
