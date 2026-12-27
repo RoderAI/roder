@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   changeset-gate:
+    # Required on master, and reported by prepare-release.yml for the release PR:
+    # rename it in all three places.
     name: Require changesets for changed packages
     # The release PR deletes changesets by design.
     if: >-

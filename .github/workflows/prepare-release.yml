@@ -21,6 +21,7 @@ jobs:
       actions: write
       contents: write
       pull-requests: write
+      statuses: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,6 +45,21 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # master requires this check (see changeset-gate.yml). The release PR is
+      # exempt, but the gate's own run is held there and never reports.
+      - name: Report the changeset gate as passed
+        if: steps.knope.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote origin refs/heads/knope/release | cut -f1)"
+          test -n "$sha"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+            -f state=success \
+            -f context='Require changesets for changed packages' \
+            -f description='Release PRs are exempt'
 
       # GitHub holds pull_request runs started by github-actions[bot] for
       # maintainer approval, and they expire as failures. Runs dispatched with
