@@ -1,3 +1,11 @@
+## 0.5.2 (2026-12-27)
+
+### Fixes
+
+#### Move to roder-config and roder-core 0.8
+
+These releases use the 0.8 config and core crates, which drop the "workflow" trigger word. In Flash, prompts that mention "workflow" are sent normally; use `/workflow <task>` to plan one.
+
 ## 0.5.1 (2026-12-14)
 
 ### Fixes
