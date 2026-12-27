@@ -38,7 +38,8 @@ Optional longer description in Markdown.
 
 ## Versioning gate (CI)
 
-`.github/workflows/changeset-gate.yml` fails a PR when:
+`.github/workflows/changeset-gate.yml` is a required check on `master`. It fails
+a PR when:
 
 - a file under a released package's directory changed but no changeset added
   in the PR names that package;
