@@ -8,7 +8,8 @@ never drive version bumps (`[changes] ignore_conventional_commits = true`).
 
 knope owns version bumps, per-package changelogs, git tags
 (`<package>/v<version>`), and GitHub releases. Registry publication is a
-separate explicit step for crates.io, the SDK npm packages, and PyPI. CLI npm publication and Homebrew updates run automatically in CI.
+separate explicit step for the SDK npm packages and PyPI. Publication of crates and the CLI npm
+package, and Homebrew updates, run automatically in CI.
 
 ## Documenting a change (required for every PR that touches a package)
 
