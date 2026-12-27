@@ -42,6 +42,8 @@ Optional longer description in Markdown.
 
 - a file under a released package's directory changed but no changeset added
   in the PR names that package;
+- a pending changeset makes a breaking (`major`) bump and a crate that depends
+  on that package has no pending changeset. The gate lists the lines to add;
 - any pending changeset is malformed, names an unknown package, or uses an
   invalid bump type;
 - `knope.toml` is stale (see "Adding a package").
