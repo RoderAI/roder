@@ -3,7 +3,9 @@
 
 Packages are read from knope.toml (the generated knope config). A PR that
 modifies files inside a package directory must add or update a changeset that
-names that package. Run from the repo root:
+names that package. A breaking bump also needs a changeset for every crate that
+depends on the package: their crates.io releases still require the old version,
+so publishing would mix the two. Run from the repo root:
 
     python3 scripts/check-changesets.py --base origin/master
 
@@ -71,6 +73,43 @@ def parse_changeset(path: Path) -> dict[str, str]:
     raise ValueError("unterminated frontmatter (no closing ---)")
 
 
+def load_dependencies(package_dirs: dict[str, str]) -> dict[str, set[str]]:
+    """Map each crates.io crate to the workspace packages it is built with."""
+    with (REPO_ROOT / "Cargo.toml").open("rb") as f:
+        workspace = tomllib.load(f)["workspace"].get("dependencies", {})
+    dependencies = {}
+    for name, package_dir in package_dirs.items():
+        manifest_path = REPO_ROOT / package_dir / "Cargo.toml"
+        if not manifest_path.is_file():
+            continue
+        with manifest_path.open("rb") as f:
+            manifest = tomllib.load(f)
+        if manifest["package"].get("publish") in (False, []):
+            continue
+        found = set()
+        # Dev-dependencies are left out: they don't affect a published build.
+        for table in [manifest, *manifest.get("target", {}).values()]:
+            for kind in ("dependencies", "build-dependencies"):
+                for key, spec in table.get(kind, {}).items():
+                    if isinstance(spec, dict) and spec.get("workspace"):
+                        spec = workspace.get(key, {})
+                    found.add(spec.get("package", key) if isinstance(spec, dict) else key)
+        dependencies[name] = found & package_dirs.keys()
+    return dependencies
+
+
+def missing_dependents(
+    bumps: dict[str, set[str]], dependencies: dict[str, set[str]]
+) -> dict[str, list[str]]:
+    """Map each package without a bump to its dependencies with a breaking one."""
+    breaking = {package for package, kinds in bumps.items() if "major" in kinds}
+    return {
+        name: sorted(needs & breaking)
+        for name, needs in sorted(dependencies.items())
+        if name not in bumps and needs & breaking
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="origin/master", help="base ref to diff against")
@@ -134,6 +173,20 @@ def main() -> int:
             "\n"
             "    # One-line summary of the change\n"
             "(or run `knope document-change`; apply the `skip-changeset` PR label to bypass)"
+        )
+
+    # 3. Everything pending is released together, so look at all changesets.
+    pending: dict[str, set[str]] = {}
+    for bumps in declared.values():
+        for package, bump in bumps.items():
+            pending.setdefault(package, set()).add(bump)
+    dependents = missing_dependents(pending, load_dependencies(package_dirs))
+    if dependents:
+        causes = sorted({cause for needs in dependents.values() for cause in needs})
+        errors.append(
+            f"Breaking bump of {', '.join(causes)} without a bump of the crates that"
+            " depend on it. Add these to a changeset:\n"
+            + "\n".join(f"    {package}: patch" for package in dependents)
         )
 
     if errors:

@@ -1,10 +1,9 @@
 name: Changeset gate
 
-# Automatic PR checks disabled until GitHub Actions billing / paid runners are
-# available. Re-enable the pull_request trigger below when CI can run again.
 # Local gate: python3 scripts/check-changesets.py --base origin/master
 on:
-  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -12,8 +11,12 @@ permissions:
 jobs:
   changeset-gate:
     name: Require changesets for changed packages
-    runs-on: boxduty-8x
-    if: false # keep job definition for manual re-enable; see on: above
+    # The release PR deletes changesets by design.
+    if: >-
+      github.head_ref != 'knope/release' &&
+      !contains(github.event.pull_request.labels.*.name, 'skip-changeset')
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'boxduty-8x' || 'ubuntu-24.04' }}
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,5 +27,10 @@ jobs:
       - name: Check knope.toml is up to date
         run: python3 scripts/generate-knope-config.py --check
 
+      - name: Test the changeset check
+        run: python3 scripts/test_check_changesets.py
+
       - name: Check changesets cover changed packages
-        run: python3 scripts/check-changesets.py --base "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 scripts/check-changesets.py --base "origin/$BASE_REF"
