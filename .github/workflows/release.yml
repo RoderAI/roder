@@ -675,6 +675,14 @@ jobs:
     with:
       release_sha: ${{ inputs.release_sha || github.event.pull_request.merge_commit_sha }}
 
+  crates:
+    needs: release
+    uses: ./.github/workflows/crates-release.yml
+    with:
+      release_sha: ${{ inputs.release_sha || github.event.pull_request.merge_commit_sha }}
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
   openclaw-npm:
     name: Publish OpenClaw plugin to npm
     needs: release

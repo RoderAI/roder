@@ -8,7 +8,8 @@ never drive version bumps (`[changes] ignore_conventional_commits = true`).
 
 knope owns version bumps, per-package changelogs, git tags
 (`<package>/v<version>`), and GitHub releases. Registry publication is a
-separate explicit step for crates.io, the SDK npm packages, and PyPI. CLI npm publication and Homebrew updates run automatically in CI.
+separate explicit step for the SDK npm packages and PyPI. Publication of crates and the CLI npm
+package, and Homebrew updates, run automatically in CI.
 
 ## Documenting a change (required for every PR that touches a package)
 
@@ -67,8 +68,9 @@ Bypasses:
    `knope release`, tagging each released package (`<name>/v<version>`) and
    creating a GitHub release per package with its release notes.
 4. The CLI publishes to npm automatically after the Linux x64 and arm64 installation checks pass.
-   SDK and other registry publication remains manual. Before publishing, run the registry
-   README gate:
+   `crates-release.yml` publishes every crate that is behind on crates.io, using the
+   `CARGO_REGISTRY_TOKEN` repository secret. SDK publication to npm and PyPI remains
+   manual. Before publishing, run the registry README gate:
 
    ```sh
    make registry-readmes
@@ -137,8 +139,10 @@ crate creation. Use `cargo metadata` to derive the workspace order and include
 dev-dependencies in the ordering because `cargo publish` verifies package
 tarballs with dev-dependencies resolvable from the registry.
 
-`make publish-crates` does this and skips versions already on crates.io. Check
-first with `python3 scripts/publish-crates.py --dry-run`. The embedded macOS Cua
+Each release does this on BoxDuty through `crates-release.yml`: it compiles all
+pending crates first, then uploads them in a step that alone has the token. If it
+fails partway, rerun the job; versions already on crates.io are skipped. To
+publish by hand, use `make publish-crates`. Check first with `python3 scripts/publish-crates.py --dry-run`. The embedded macOS Cua
 driver is a git dependency that is not on crates.io, so the script leaves the
 `embedded-macos` feature out of the published `roder-ext-cua`.
 
@@ -194,7 +198,6 @@ Before publishing crates to crates.io later:
    extend the knope config generator to keep those dependency versions
    updated (`{ path = "Cargo.toml", dependency = "roder-api" }`).
 3. Mark private crates with `publish = false`.
-4. Add a publish step to `release.yml` gated on a `CARGO_REGISTRY_TOKEN`.
 
 ## Homebrew
 

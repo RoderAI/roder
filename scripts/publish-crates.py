@@ -2,7 +2,8 @@
 """Publish workspace crates to crates.io in dependency order.
 
 Skips versions that are already there. Use --dry-run to package and compile
-everything that would be published, without uploading.
+everything that would be published, without uploading. After that, --no-verify
+uploads without compiling again.
 """
 
 from __future__ import annotations
@@ -148,10 +149,13 @@ def published_versions(name: str) -> set[str]:
     return {json.loads(line)["vers"] for line in lines}
 
 
-def publish_package(name: str) -> None:
+def publish_package(name: str, verify: bool = True) -> None:
+    command = ["cargo", "publish", "-p", name, "--allow-dirty"]
+    if not verify:
+        command.append("--no-verify")
     while True:
         result = subprocess.run(
-            ["cargo", "publish", "-p", name, "--allow-dirty"],
+            command,
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
@@ -186,6 +190,7 @@ def publish_package(name: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--no-verify", action="store_true")
     args = parser.parse_args()
 
     versions = local_versions()
@@ -203,7 +208,7 @@ def main() -> int:
             ).returncode
         for name in pending:
             print(f"publish-crates: {name} {versions[name]}", flush=True)
-            publish_package(name)
+            publish_package(name, verify=not args.no_verify)
             time.sleep(2)
 
     print(f"publish-crates: done ({len(pending)} published)")

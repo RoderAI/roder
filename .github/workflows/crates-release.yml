@@ -1,0 +1,78 @@
+name: Publish crates
+
+# Publishes every workspace crate whose version is not on crates.io yet, so a
+# rerun continues where a failed one stopped. Called by release.yml.
+on:
+  workflow_call:
+    inputs:
+      release_sha:
+        required: true
+        type: string
+    secrets:
+      CARGO_REGISTRY_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact release commit to publish
+        required: true
+        type: string
+      dry_run:
+        description: Package and compile only, without uploading
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to crates.io
+    if: github.repository == 'RoderAI/roder' && github.ref == 'refs/heads/master'
+    runs-on: boxduty-8x
+    # crates.io accepts about one crate a minute after an initial burst.
+    timeout-minutes: 180
+    concurrency:
+      group: crates-io
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+
+      # BoxDuty's image has no compiler tools and only allows HTTPS out. The
+      # libraries are for Flash.
+      - name: Install Rust and build tools
+        run: |
+          sudo sed -i 's|http://|https://|' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends clang lld cmake pkg-config libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev >/dev/null
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+            export PATH="${HOME}/.cargo/bin:${PATH}"
+          fi
+          rustup toolchain install "1.100.1" --profile minimal
+          rustup default "1.100.1"
+
+      - name: Check package metadata
+        run: |
+          python3 scripts/check-registry-readmes.py
+          python3 scripts/generate-knope-config.py --check
+
+      # Compiles all pending crates before any upload, without the token:
+      # build scripts and macros of dependencies run here.
+      - name: Package and compile the crates
+        run: python3 -u scripts/publish-crates.py --dry-run
+
+      - name: Upload the crates
+        if: ${{ !inputs.dry_run }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::error::Add the CARGO_REGISTRY_TOKEN repository secret, then rerun this job."
+            exit 1
+          fi
+          python3 -u scripts/publish-crates.py --no-verify
