@@ -8,8 +8,7 @@ using DeepSeek's OpenAI-compatible Chat Completions API.
 - Default base URL: `https://api.deepseek.com/v1`
 - Auth: `DEEPSEEK_API_KEY` (alias `RODER_DEEPSEEK_API_KEY`) or
   `[providers.deepseek]` in the Roder config.
-- Models: `deepseek-chat`, `deepseek-reasoner`, `deepseek-v4-flash`,
-  `deepseek-v4-pro`
+- Models: `deepseek-flash` (default), `deepseek-v4-pro`
 
 See `docs/roder-deepseek-provider.md` for setup details.
 

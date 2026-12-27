@@ -38,7 +38,7 @@ Quickstart for bundled native (`roder`) chat providers:
 | Xiaomi MiMo Token Plan | `export MIMO_TOKEN_PLAN_API_KEY=tp-...` | `roder/xiaomi-mimo-token-plan/mimo-v2.5-pro` |
 | Roder Cloud | `export RODER_CLOUD_API_KEY=...` and configure a base URL if needed | `roder/roder-cloud/roder.cloud/free` |
 | Synthetic | `export SYNTHETIC_API_KEY=...` | `roder/synthetic/syn:large:text` |
-| DeepSeek Platform | `export DEEPSEEK_API_KEY=...` | `roder/deepseek/deepseek-chat` |
+| DeepSeek Platform | `export DEEPSEEK_API_KEY=...` | `roder/deepseek/deepseek-flash` |
 | Hopper | `export HOPPER_API_KEY=...` | `roder/hopper/deepseek-v4.1-flash-1017` |
 
 Useful commands:

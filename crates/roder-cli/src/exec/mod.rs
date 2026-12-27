@@ -1,6 +1,8 @@
 mod args;
 mod io;
 
+use anyhow::Context as _;
+use base64::Engine as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,6 +70,7 @@ async fn run_exec_session<C: AppClient>(
     default_model: String,
     resume_model: Option<String>,
 ) -> anyhow::Result<()> {
+    let input = turn_input_items(&options.images)?;
     let mut signals = StopSignals::listen()?;
     let mut notifications = client.subscribe_notifications();
     let mut output = ExecOutput::new(options.json, options.output_last_message.clone());
@@ -134,7 +137,7 @@ async fn run_exec_session<C: AppClient>(
             method: "turn/start".to_string(),
             params: Some(serde_json::to_value(TurnStartParams {
                 thread_id: thread_id.clone(),
-                input: turn_input_items(&options.images),
+                input,
                 prompt,
                 model_provider: None,
                 model: resume_model,
@@ -236,16 +239,52 @@ async fn create_single_root_workspace<C: AppClient>(
     Ok((result.workspace.id, root_id))
 }
 
-fn turn_input_items(images: &[PathBuf]) -> Vec<TurnInputItem> {
+/// The server takes image data, not paths.
+fn turn_input_items(images: &[PathBuf]) -> anyhow::Result<Vec<TurnInputItem>> {
     images
         .iter()
-        .map(|path| TurnInputItem {
-            kind: "image".to_string(),
-            text: None,
-            path: Some(path.display().to_string()),
-            image_url: None,
+        .map(|path| {
+            let bytes = std::fs::read(path)
+                .with_context(|| format!("failed to read --image {}", path.display()))?;
+            let mime = image_mime(&bytes).with_context(|| {
+                format!(
+                    "--image {} is not a PNG, JPEG, GIF or WebP image",
+                    path.display()
+                )
+            })?;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            Ok(TurnInputItem {
+                kind: "image".to_string(),
+                text: None,
+                path: None,
+                image_url: Some(roder_api::media::data_url(mime, &encoded)),
+            })
         })
         .collect()
+}
+
+fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
 }
 
 async fn ensure_thread_exists<C: AppClient>(client: &C, thread_id: &str) -> anyhow::Result<()> {

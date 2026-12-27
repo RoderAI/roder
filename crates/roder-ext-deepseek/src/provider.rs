@@ -1,13 +1,14 @@
-use roder_api::catalog::{DEEPSEEK_DEFAULT_BASE_URL, PROVIDER_DEEPSEEK};
+use roder_api::catalog::{DEEPSEEK_DEFAULT_BASE_URL, PROVIDER_DEEPSEEK, lookup_provider_model};
 use roder_api::extension::InferenceEngineId;
 use roder_api::inference::{
     AgentInferenceRequest, InferenceCapabilities, InferenceEngine, InferenceEventStream,
     InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ModelDescriptor,
 };
 use roder_ext_openai_chat_completions::{
-    ChatCompletionsEngine, ChatProviderSpec, ChatStreamOptions, ChatThinkingMode, MaxTokensField,
-    StandardChatDialect,
+    ChatCompletionsDialect, ChatCompletionsEngine, ChatCompletionsRequestConfig, ChatProviderSpec,
+    ChatStreamOptions, ChatThinkingMode, MaxTokensField, StandardChatDialect,
 };
+use serde_json::{Value, json};
 
 /// DeepSeek Platform OpenAI-compatible Chat Completions base URL.
 pub const DEFAULT_BASE_URL: &str = DEEPSEEK_DEFAULT_BASE_URL;
@@ -41,7 +42,7 @@ const DEEPSEEK_SPEC: ChatProviderSpec = ChatProviderSpec {
         parallel_tool_calls: true,
         reasoning_summaries: true,
         structured_output: true,
-        image_input: false,
+        image_input: true,
         prompt_cache: true,
         provider_metadata: true,
         tool_search: false,
@@ -61,27 +62,89 @@ pub struct DeepSeekConfig {
     pub base_url: Option<String>,
 }
 
+/// Stands in for an image sent to a model that cannot see it.
+const IMAGE_OMITTED: &str = "[Image omitted: this model cannot see images.]";
+
+/// Whether the model sees images. Ids Roder does not know count as text only.
+fn sees_images(model: &str) -> bool {
+    lookup_provider_model(PROVIDER_DEEPSEEK, model)
+        .is_some_and(|entry| entry.provider == PROVIDER_DEEPSEEK && entry.supports_images)
+}
+
+struct DeepSeekDialect(StandardChatDialect);
+
+#[async_trait::async_trait]
+impl ChatCompletionsDialect for DeepSeekDialect {
+    fn id(&self) -> InferenceEngineId {
+        self.0.id()
+    }
+
+    fn capabilities(&self) -> InferenceCapabilities {
+        self.0.capabilities()
+    }
+
+    fn metadata(&self) -> InferenceProviderMetadata {
+        self.0.metadata()
+    }
+
+    async fn list_models(
+        &self,
+        ctx: InferenceProviderContext<'_>,
+    ) -> anyhow::Result<Vec<ModelDescriptor>> {
+        self.0.list_models(ctx).await
+    }
+
+    fn tool_result_image_input(&self, model: &str) -> bool {
+        sees_images(model)
+    }
+
+    async fn resolve_request_config(
+        &self,
+        ctx: InferenceTurnContext<'_>,
+        request: &AgentInferenceRequest,
+    ) -> anyhow::Result<ChatCompletionsRequestConfig> {
+        self.0.resolve_request_config(ctx, request).await
+    }
+
+    /// The API drops images a text-only model cannot see without an error, and
+    /// the model then guesses what they show. Say that they are missing.
+    fn customize_request_body(&self, request: &AgentInferenceRequest, body: &mut Value) {
+        if sees_images(&request.model.model) {
+            return;
+        }
+        let messages = body["messages"].as_array_mut().into_iter().flatten();
+        for part in messages
+            .filter_map(|message| message["content"].as_array_mut())
+            .flatten()
+        {
+            if part["type"] == "image_url" {
+                *part = json!({ "type": "text", "text": IMAGE_OMITTED });
+            }
+        }
+    }
+}
+
 pub struct DeepSeekInferenceEngine {
-    inner: ChatCompletionsEngine<StandardChatDialect>,
+    inner: ChatCompletionsEngine<DeepSeekDialect>,
 }
 
 impl DeepSeekInferenceEngine {
     pub fn new(config: DeepSeekConfig) -> Self {
         Self {
-            inner: ChatCompletionsEngine::new(StandardChatDialect::new(
+            inner: ChatCompletionsEngine::new(DeepSeekDialect(StandardChatDialect::new(
                 DEEPSEEK_SPEC,
                 config.api_key,
                 config.base_url,
-            )),
+            ))),
         }
     }
 
     pub fn api_key(&self) -> Option<String> {
-        self.inner.dialect().api_key()
+        self.inner.dialect().0.api_key()
     }
 
     pub fn base_url(&self) -> String {
-        self.inner.dialect().base_url()
+        self.inner.dialect().0.base_url()
     }
 }
 
@@ -104,6 +167,10 @@ impl InferenceEngine for DeepSeekInferenceEngine {
         ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
         self.inner.list_models(ctx).await
+    }
+
+    fn tool_result_image_input(&self, model: &str) -> bool {
+        self.inner.tool_result_image_input(model)
     }
 
     async fn stream_turn(
@@ -167,12 +234,7 @@ mod tests {
             })
             .await
             .unwrap();
-        for id in [
-            "deepseek-chat",
-            "deepseek-reasoner",
-            "deepseek-v4-flash",
-            "deepseek-v4-pro",
-        ] {
+        for id in ["deepseek-flash", "deepseek-v4-pro"] {
             assert!(models.iter().any(|model| model.id == id));
         }
     }

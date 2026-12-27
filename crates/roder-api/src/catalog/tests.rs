@@ -91,7 +91,7 @@ fn provider_model_lists_match_roder_catalog() {
     );
     assert_eq!(models_for_provider(PROVIDER_KIMI_CODE, false).len(), 1);
     assert_eq!(models_for_provider(PROVIDER_SYNTHETIC, false).len(), 14);
-    assert_eq!(models_for_provider(PROVIDER_DEEPSEEK, false).len(), 4);
+    assert_eq!(models_for_provider(PROVIDER_DEEPSEEK, false).len(), 2);
     assert_eq!(models_for_provider(PROVIDER_HOPPER, false).len(), 2);
     assert_eq!(models_for_provider(PROVIDER_MOCK, true).len(), 1);
 }
@@ -142,13 +142,13 @@ fn hopper_catalog_defaults_to_newest_deepseek_flash() {
 }
 
 #[test]
-fn deepseek_catalog_defaults_to_chat_model() {
+fn deepseek_catalog_matches_the_live_model_list() {
     let provider = BUILT_IN_PROVIDERS
         .iter()
         .find(|provider| provider.id == PROVIDER_DEEPSEEK)
         .expect("deepseek provider registered");
     assert_eq!(provider.name, "DeepSeek Platform");
-    assert_eq!(provider.default_model, "deepseek-chat");
+    assert_eq!(provider.default_model, "deepseek-flash");
     assert_eq!(provider.base_url, Some("https://api.deepseek.com/v1"));
     assert_eq!(provider.env_key, Some("DEEPSEEK_API_KEY"));
     assert_eq!(
@@ -156,28 +156,35 @@ fn deepseek_catalog_defaults_to_chat_model() {
         PROVIDER_DEEPSEEK
     );
 
-    let chat_entry = lookup_provider_model(PROVIDER_DEEPSEEK, "deepseek-chat").unwrap();
+    let flash_entry = lookup_provider_model(PROVIDER_DEEPSEEK, "deepseek-flash").unwrap();
     assert_eq!(
-        chat_entry.schema_policy,
+        flash_entry.schema_policy,
         ModelSchemaPolicy::RequiredFirstFlat
     );
     assert_eq!(
-        chat_entry.instruction_overlay,
+        flash_entry.instruction_overlay,
         ModelInstructionOverlay::LiteralToolOutputs
     );
-    assert!(chat_entry.parallel_tool_calls);
+    assert!(flash_entry.parallel_tool_calls);
 
     let models = models_for_provider(PROVIDER_DEEPSEEK, false);
-    assert_eq!(models.len(), 4);
-    assert!(models.iter().any(|model| model.id == "deepseek-chat"));
-    assert!(models.iter().any(|model| model.id == "deepseek-reasoner"));
-    assert!(models.iter().any(|model| model.id == "deepseek-v4-flash"));
-    assert!(models.iter().any(|model| model.id == "deepseek-v4-pro"));
-
-    let flash = models
+    // https://api.deepseek.com/v1/models, 2026-12-27.
+    let live = models
         .iter()
-        .find(|model| model.id == "deepseek-v4-flash")
-        .expect("flash model");
+        .map(|model| {
+            let entry = lookup_provider_model(PROVIDER_DEEPSEEK, &model.id).unwrap();
+            (entry.id, entry.context_window, entry.supports_images)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        live,
+        [
+            ("deepseek-flash", 1_048_576, true),
+            ("deepseek-v4-pro", 1_048_576, false),
+        ]
+    );
+
+    let flash = &models[0];
     assert_eq!(flash.default_reasoning, Some(REASONING_HIGH.to_string()));
     assert_eq!(
         flash
@@ -192,17 +199,6 @@ fn deepseek_catalog_defaults_to_chat_model() {
             REASONING_XHIGH,
             REASONING_MAX,
         ]
-    );
-
-    let chat = models
-        .iter()
-        .find(|model| model.id == "deepseek-chat")
-        .expect("chat model");
-    assert_eq!(chat.default_reasoning, Some(REASONING_NONE.to_string()));
-    assert!(
-        chat.supported_reasoning
-            .iter()
-            .any(|option| option.effort == REASONING_HIGH)
     );
 }
 
