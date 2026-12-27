@@ -47,17 +47,7 @@ impl WorkflowScriptDraftSource for StaticDraftSource {
 }
 
 #[tokio::test]
-async fn prompt_triggered_planning_uses_fake_model_and_validates_script() {
-    let config = RuntimeDynamicWorkflowConfig::default();
-    let trigger = classify_workflow_trigger(
-        "Use a workflow to audit the crates and review findings",
-        &config,
-    );
-    assert_eq!(
-        trigger,
-        WorkflowTriggerDecision::Plan(WorkflowTriggerKind::TriggerWord)
-    );
-
+async fn command_planning_uses_fake_model_and_validates_script() {
     let planner = WorkflowPlanner::new(StaticDraftSource {
         source: FIXTURE_WORKFLOW.to_string(),
     });
@@ -71,7 +61,7 @@ async fn prompt_triggered_planning_uses_fake_model_and_validates_script() {
             reasoning: ReasoningConfig::default(),
             runtime_profile: RuntimeProfile::Interactive,
             effort_profile: DynamicWorkflowEffortProfile::Standard,
-            trigger: WorkflowTriggerKind::TriggerWord,
+            trigger: WorkflowTriggerKind::Command,
             instructions: InstructionBundle::default(),
             limits: WorkflowRunLimits::default(),
         })
@@ -96,9 +86,16 @@ async fn prompt_triggered_planning_uses_fake_model_and_validates_script() {
 }
 
 #[test]
-fn ignored_trigger_word_does_not_plan_for_chat_or_slash_commands() {
+fn workflow_word_does_not_plan_for_prompts_chat_or_slash_commands() {
     let config = RuntimeDynamicWorkflowConfig::default();
 
+    assert_eq!(
+        classify_workflow_trigger(
+            "Use a workflow to audit the crates and review findings",
+            &config
+        ),
+        WorkflowTriggerDecision::Ignore(WorkflowTriggerSuppression::NoTrigger)
+    );
     assert_eq!(
         classify_workflow_trigger("What is a workflow?", &config),
         WorkflowTriggerDecision::Ignore(WorkflowTriggerSuppression::PureChatQuestion)

@@ -10,8 +10,6 @@ pub struct DynamicWorkflowsConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
     #[serde(default = "default_true")]
-    pub trigger_word_enabled: bool,
-    #[serde(default = "default_true")]
     pub auto_with_ultracode: bool,
     #[serde(default = "default_max_concurrent_agents")]
     pub max_concurrent_agents: u32,
@@ -41,7 +39,6 @@ impl Default for DynamicWorkflowsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            trigger_word_enabled: true,
             auto_with_ultracode: true,
             max_concurrent_agents: default_max_concurrent_agents(),
             max_agents_per_run: default_max_agents_per_run(),
@@ -176,11 +173,6 @@ pub(crate) fn apply_env_overrides_with(
         && let Some(enabled) = parse_bool(&enabled)
     {
         config.enabled = enabled;
-    }
-    if let Some(trigger) = env("RODER_DYNAMIC_WORKFLOWS_TRIGGER_WORD")
-        && let Some(trigger) = parse_bool(&trigger)
-    {
-        config.trigger_word_enabled = trigger;
     }
     if let Some(auto) = env("RODER_DYNAMIC_WORKFLOWS_AUTO_WITH_ULTRACODE")
         && let Some(auto) = parse_bool(&auto)
@@ -334,7 +326,6 @@ mod tests {
             r#"
             [dynamic_workflows]
             enabled = true
-            trigger_word_enabled = true
             auto_with_ultracode = true
             max_concurrent_agents = 8
             max_agents_per_run = 32

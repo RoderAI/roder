@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use roder_api::dynamic_workflows::WorkflowApprovalDecision;
 use roder_protocol::{
     JsonRpcRequest, WorkflowsApproveParams, WorkflowsApproveResult, WorkflowsGetParams,
@@ -9,7 +9,7 @@ use roder_protocol::{
     WorkflowsScriptsListResult, WorkflowsStopParams, WorkflowsStopResult,
 };
 
-use super::composer::{composer_text, composer_textarea};
+use super::composer::composer_textarea;
 use super::{AppClient, TuiApp, decode_response, short_id};
 
 mod detail;
@@ -28,6 +28,16 @@ impl<C> TuiApp<C>
 where
     C: AppClient,
 {
+    pub(super) async fn run_workflow_slash_command(&mut self, args: &str) {
+        let prompt = args.trim();
+        if prompt.is_empty() {
+            self.timeline.push_system("Usage: /workflow <task>");
+        } else {
+            self.plan_workflow_from_prompt(prompt.to_string()).await;
+        }
+        self.push_event("slash command: /workflow".to_string());
+    }
+
     pub(super) async fn run_workflows_slash_command(&mut self, args: &str) {
         let parts = args.split_whitespace().collect::<Vec<_>>();
         match parts.as_slice() {
@@ -100,43 +110,6 @@ where
         true
     }
 
-    pub(super) async fn handle_workflow_trigger_key(&mut self, key: KeyEvent) -> bool {
-        let input = composer_text(&self.composer);
-        self.workflows.reset_ignored_trigger_if_changed(&input);
-        if !self.workflows.trigger_active(&input)
-            || key.modifiers != crossterm::event::KeyModifiers::NONE
-        {
-            return false;
-        }
-        match key.code {
-            KeyCode::Esc => {
-                self.workflows.ignore_trigger(&input);
-                self.push_event("workflow trigger ignored".to_string());
-                true
-            }
-            KeyCode::Enter => {
-                self.plan_workflow_from_prompt(input.trim().to_string())
-                    .await;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    pub(super) async fn maybe_plan_workflow_from_composer(&mut self) -> bool {
-        let input = composer_text(&self.composer);
-        self.workflows.reset_ignored_trigger_if_changed(&input);
-        if self.active_turn_id.is_some()
-            || !self.image_attachments.is_empty()
-            || !self.workflows.trigger_active(&input)
-        {
-            return false;
-        }
-        self.plan_workflow_from_prompt(input.trim().to_string())
-            .await;
-        true
-    }
-
     async fn plan_workflow_from_prompt(&mut self, prompt: String) {
         self.composer = composer_textarea(self.theme);
         let result = self
@@ -166,7 +139,7 @@ where
             }
             Err(err) => {
                 self.record_error(format!("workflows/plan failed: {err}"));
-                self.composer.insert_str(prompt);
+                self.composer.insert_str(format!("/workflow {prompt}"));
             }
         }
     }
@@ -209,7 +182,7 @@ where
         if let Some(prompt) = self.workflows.approval_prompt() {
             self.workflows.clear_approval();
             self.composer = composer_textarea(self.theme);
-            self.composer.insert_str(prompt);
+            self.composer.insert_str(format!("/workflow {prompt}"));
             self.timeline.focus_composer();
             self.push_event("workflow prompt restored".to_string());
         }

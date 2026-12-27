@@ -23,7 +23,6 @@ pub(crate) struct WorkflowUiState {
     pub(super) selected: usize,
     pub(super) detail_selected: usize,
     progress_run_id: Option<WorkflowRunId>,
-    ignored_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
@@ -67,28 +66,6 @@ impl WorkflowUiState {
 
     pub(crate) fn progress_height(&self, width: u16, frame_height: u16) -> u16 {
         super::progress::progress_height(self, width, frame_height)
-    }
-
-    pub(crate) fn trigger_height(&self, composer_text: &str) -> u16 {
-        u16::from(self.trigger_active(composer_text))
-    }
-
-    pub(super) fn trigger_active(&self, composer_text: &str) -> bool {
-        let trimmed = composer_text.trim();
-        !trimmed.is_empty()
-            && !trimmed.starts_with('/')
-            && self.ignored_prompt.as_deref() != Some(trimmed)
-            && contains_workflow_trigger(trimmed)
-    }
-
-    pub(super) fn ignore_trigger(&mut self, composer_text: &str) {
-        self.ignored_prompt = Some(composer_text.trim().to_string());
-    }
-
-    pub(super) fn reset_ignored_trigger_if_changed(&mut self, composer_text: &str) {
-        if self.ignored_prompt.as_deref() != Some(composer_text.trim()) {
-            self.ignored_prompt = None;
-        }
     }
 
     pub(super) fn start_approval(&mut self, approval_id: String, run: WorkflowRun, prompt: String) {
@@ -368,10 +345,6 @@ impl WorkflowUiState {
         super::progress::progress_panel(self, area, theme)
     }
 
-    pub(crate) fn trigger_line(&self, theme: Theme) -> Paragraph<'static> {
-        render::trigger_line(theme)
-    }
-
     pub(crate) fn render_overlay(
         &self,
         f: &mut Frame<'_>,
@@ -487,12 +460,6 @@ fn summary_from_run(run: &WorkflowRun) -> WorkflowRunSummary {
         elapsed_ms: None,
         report_preview: None,
     })
-}
-
-fn contains_workflow_trigger(input: &str) -> bool {
-    input
-        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-')
-        .any(|word| word.eq_ignore_ascii_case("workflow"))
 }
 
 pub(super) fn terminal_status(status: WorkflowRunStatus) -> bool {

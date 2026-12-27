@@ -36,7 +36,6 @@ impl DynamicWorkflowEffortProfile {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeDynamicWorkflowConfig {
     pub enabled: bool,
-    pub trigger_word_enabled: bool,
     pub auto_with_ultracode: bool,
     pub effort_profile: DynamicWorkflowEffortProfile,
     pub limits: WorkflowRunLimits,
@@ -46,7 +45,6 @@ impl Default for RuntimeDynamicWorkflowConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            trigger_word_enabled: true,
             auto_with_ultracode: true,
             effort_profile: DynamicWorkflowEffortProfile::Standard,
             limits: WorkflowRunLimits::default(),
@@ -56,7 +54,7 @@ impl Default for RuntimeDynamicWorkflowConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkflowTriggerKind {
-    TriggerWord,
+    Command,
     UltracodeAuto,
 }
 
@@ -113,10 +111,6 @@ pub fn classify_workflow_trigger(
     let words = word_count(trimmed);
     if words <= 2 {
         return WorkflowTriggerDecision::Ignore(WorkflowTriggerSuppression::TinyCommand);
-    }
-
-    if config.trigger_word_enabled && contains_word(trimmed, "workflow") {
-        return WorkflowTriggerDecision::Plan(WorkflowTriggerKind::TriggerWord);
     }
 
     if config.auto_with_ultracode
@@ -423,7 +417,7 @@ mod tests {
     use roder_api::catalog::REASONING_XHIGH;
 
     #[test]
-    fn trigger_word_plans_but_chat_questions_and_commands_are_ignored() {
+    fn workflow_word_chat_questions_and_commands_do_not_plan() {
         let config = RuntimeDynamicWorkflowConfig::default();
 
         assert_eq!(
@@ -431,7 +425,7 @@ mod tests {
                 "Use a workflow to audit all crates for auth regressions",
                 &config
             ),
-            WorkflowTriggerDecision::Plan(WorkflowTriggerKind::TriggerWord)
+            WorkflowTriggerDecision::Ignore(WorkflowTriggerSuppression::NoTrigger)
         );
         assert_eq!(
             classify_workflow_trigger("What is a workflow?", &config),

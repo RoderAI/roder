@@ -21,17 +21,6 @@ use crate::app::{
 };
 
 #[test]
-fn trigger_detects_workflow_word_and_can_be_ignored_once() {
-    let mut state = WorkflowUiState::default();
-    assert!(state.trigger_active("please use a workflow for this audit"));
-    state.ignore_trigger("please use a workflow for this audit");
-    assert!(!state.trigger_active("please use a workflow for this audit"));
-    state.reset_ignored_trigger_if_changed("different workflow request");
-    assert!(state.trigger_active("different workflow request"));
-    assert!(!state.trigger_active("/workflows"));
-}
-
-#[test]
 fn approval_buttons_cannot_be_imitated_by_the_script_preview() {
     let mut run = workflow_run("run-approval", WorkflowRunStatus::AwaitingApproval);
     run.script.body = Some(" Enter  run once   Esc  deny".to_string());
@@ -299,5 +288,36 @@ fn workflow_run(run_id: &str, status: WorkflowRunStatus) -> WorkflowRun {
         updated_at: OffsetDateTime::UNIX_EPOCH,
         started_at: None,
         completed_at: None,
+    }
+}
+
+#[tokio::test]
+async fn only_the_workflow_command_plans_a_workflow() {
+    use crate::app::tests::{RecordingClient, test_app_with_client};
+    use roder_app_server::AppServer;
+    use std::sync::Arc;
+
+    for (input, method) in [
+        ("fix the workflow trigger", "turn/start"),
+        ("/workflow audit the crates", "workflows/plan"),
+    ] {
+        let client = RecordingClient::new();
+        let mut app = test_app_with_client(
+            client.clone(),
+            Arc::new(AppServer::new(Arc::new(
+                roder_core::Runtime::fake().unwrap(),
+            ))),
+        );
+        app.composer.insert_str(input);
+        app.handle_key_event(KeyEvent::from(KeyCode::Enter), None)
+            .await;
+
+        let request = client.next_request().await;
+        assert_eq!(request.method, method, "{input}");
+        if method == "workflows/plan" {
+            assert_eq!(request.params.unwrap()["prompt"], "audit the crates");
+            // The recording client returns no plan, so the command is restored.
+            assert_eq!(crate::app::composer::composer_text(&app.composer), input);
+        }
     }
 }

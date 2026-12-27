@@ -13,15 +13,6 @@ use super::super::{Theme, centered_rect, short_id, truncate};
 use super::detail::render_detail;
 use super::state::{WorkflowApprovalView, WorkflowPanel, WorkflowUiState};
 
-pub(super) fn trigger_line(theme: Theme) -> Paragraph<'static> {
-    Paragraph::new(Line::from(vec![
-        Span::styled(" workflow trigger ", theme.accent_soft()),
-        Span::styled("Enter plans a workflow", theme.muted()),
-        Span::styled(" · ", theme.subtle()),
-        Span::styled("Esc ignores once", theme.muted()),
-    ]))
-}
-
 pub(super) fn render_overlay(
     state: &WorkflowUiState,
     f: &mut Frame<'_>,

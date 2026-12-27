@@ -122,6 +122,9 @@ where
             "webwright" => {
                 self.run_webwright_slash_command(&args).await;
             }
+            "workflow" => {
+                self.run_workflow_slash_command(&args).await;
+            }
             "workflows" => {
                 self.run_workflows_slash_command(&args).await;
             }
