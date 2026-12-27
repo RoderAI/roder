@@ -35,7 +35,7 @@ const SIGNED_OUT: Codex = Codex(false, false);
 const UNUSABLE: Codex = Codex(true, false);
 
 fn deepseek_turn() -> ModelSelection {
-    ModelSelection::roder("deepseek", "deepseek-chat")
+    ModelSelection::roder("deepseek", "deepseek-flash")
 }
 
 async fn pick(
@@ -116,7 +116,7 @@ async fn a_usable_default_sign_in_keeps_the_next_source_as_its_fallback() {
     .unwrap()
     .unwrap();
     let fallback = resolved.fallback.as_deref().unwrap();
-    assert_eq!(fallback.model, "deepseek-chat");
+    assert_eq!(fallback.model, "deepseek-flash");
     assert_eq!(fallback.source, "turn-model");
     assert_eq!(resolved.note, None);
 }
@@ -133,7 +133,7 @@ async fn an_unusable_default_sign_in_falls_through_with_a_note() {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(resolved.model, "deepseek-chat");
+    assert_eq!(resolved.model, "deepseek-flash");
     assert_eq!(resolved.source, "turn-model");
     assert_eq!(resolved.note, Some(codex_unusable()));
     assert!(resolved.fallback.is_none());
@@ -209,14 +209,14 @@ async fn the_reasoning_variable_sets_the_codex_effort() {
 async fn an_explicit_model_picks_its_own_provider() {
     // Forced DeepSeek even with a Codex sign-in.
     let explicit = Explicit {
-        model: Some("roder/deepseek/deepseek-chat".into()),
+        model: Some("roder/deepseek/deepseek-flash".into()),
         ..Explicit::default()
     };
     let resolved = pick(explicit, None, &[("deepseek", "sk-deepseek")], &SIGNED_IN)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(resolved.model, "deepseek-chat");
+    assert_eq!(resolved.model, "deepseek-flash");
     assert_eq!(resolved.source, "explicit");
     assert_eq!(
         chat(&resolved),
@@ -256,7 +256,7 @@ async fn an_explicit_model_nothing_can_serve_is_an_error_not_a_substitute() {
     assert!(error.contains("no-such-model"), "{error}");
 
     let keyless = Explicit {
-        model: Some("roder/deepseek/deepseek-chat".into()),
+        model: Some("roder/deepseek/deepseek-flash".into()),
         ..Explicit::default()
     };
     let error = pick(keyless, None, &[], &SIGNED_IN)
@@ -310,7 +310,7 @@ async fn turn_model_serves_the_text_helper_when_signed_out_and_roder_holds_its_k
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(resolved.model, "deepseek-chat");
+    assert_eq!(resolved.model, "deepseek-flash");
     assert_eq!(
         chat(&resolved),
         ("https://api.deepseek.com/v1", "sk-deepseek", None)
@@ -416,7 +416,7 @@ fn non_chat_completions_providers_are_rejected() {
 #[test]
 fn a_label_never_carries_the_key() {
     let model = TextModel {
-        model: "deepseek-chat".into(),
+        model: "deepseek-flash".into(),
         source: "roder-provider",
         note: None,
         fallback: None,
@@ -429,7 +429,7 @@ fn a_label_never_carries_the_key() {
     let label = model.label();
     assert_eq!(
         label,
-        "deepseek-chat effort none (roder-provider, https://api.deepseek.com/v1)"
+        "deepseek-flash effort none (roder-provider, https://api.deepseek.com/v1)"
     );
     assert!(!label.contains("sk-deepseek-secret"));
 }

@@ -384,13 +384,17 @@ pub(crate) fn extract_chat_usage(value: &Value) -> Option<TokenUsage> {
     let cached_prompt_tokens = pointer_u32(usage, "/prompt_tokens_details/cached_tokens")
         .or_else(|| pointer_u32(usage, "/input_tokens_details/cached_tokens"))
         .unwrap_or_default();
+    let reasoning_tokens = pointer_u32(usage, "/completion_tokens_details/reasoning_tokens")
+        .or_else(|| pointer_u32(usage, "/output_tokens_details/reasoning_tokens"))
+        .unwrap_or_default();
     Some(
         TokenUsage::new(
             prompt_tokens,
             completion_tokens,
             total_tokens.unwrap_or_else(|| prompt_tokens.saturating_add(completion_tokens)),
         )
-        .with_cached_prompt_tokens(cached_prompt_tokens),
+        .with_cached_prompt_tokens(cached_prompt_tokens)
+        .with_reasoning_tokens(reasoning_tokens),
     )
 }
 

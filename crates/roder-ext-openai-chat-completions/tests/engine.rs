@@ -47,7 +47,7 @@ fn openai_engine_uses_unified_streaming_capabilities_and_body() {
 async fn stream_chat_completions_wires_headers_thinking_and_omits_optional_flags() {
     let server = spawn_chat_server(
         "/chat/completions",
-        "data: {\"id\":\"chat-1\",\"choices\":[{\"delta\":{\"reasoning_content\":\"think \",\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\r\n\r\ndata: [DONE]\r\n\r\n",
+        "data: {\"id\":\"chat-1\",\"choices\":[{\"delta\":{\"reasoning_content\":\"think \",\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":5,\"total_tokens\":6,\"completion_tokens_details\":{\"reasoning_tokens\":3}}}\r\n\r\ndata: [DONE]\r\n\r\n",
     )
     .await;
     let mut req = sample_request("deepseek", "deepseek-v4-flash");
@@ -80,6 +80,11 @@ async fn stream_chat_completions_wires_headers_thinking_and_omits_optional_flags
         events
             .iter()
             .any(|e| matches!(e, InferenceEvent::MessageDelta(d) if d.text == "hi"))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, InferenceEvent::Usage(u) if u.reasoning_tokens == 3))
     );
     let (_, body) = server.request.await.unwrap();
     assert_eq!(body["thinking"], json!({ "type": "enabled" }));

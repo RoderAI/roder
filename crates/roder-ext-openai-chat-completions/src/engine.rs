@@ -254,6 +254,7 @@ fn apply_thinking_mode(mode: ChatThinkingMode, request: &AgentInferenceRequest, 
                 if let Some(level) = request.reasoning.level.as_deref() {
                     body["reasoning_effort"] = json!(map_deepseek_thinking_effort(level));
                 }
+                fill_missing_tool_call_reasoning(body);
             } else {
                 body["thinking"] = json!({ "type": "disabled" });
             }
@@ -268,9 +269,22 @@ fn apply_thinking_mode(mode: ChatThinkingMode, request: &AgentInferenceRequest, 
     }
 }
 
+/// With thinking on, DeepSeek rejects a tool call in the current turn that has
+/// no `reasoning_content`. The model sometimes calls a tool without thinking,
+/// and a call may come from another model. An empty string is accepted.
+fn fill_missing_tool_call_reasoning(body: &mut Value) {
+    let messages = body["messages"].as_array_mut().into_iter().flatten();
+    for message in messages.filter_map(Value::as_object_mut) {
+        if message.contains_key("tool_calls") {
+            message.entry("reasoning_content").or_insert(json!(""));
+        }
+    }
+}
+
 fn map_deepseek_thinking_effort(level: &str) -> &str {
     match level {
-        "minimal" | "medium" => "high",
+        "minimal" => "low",
+        "medium" => "high",
         "ultra" => "max",
         other => other,
     }

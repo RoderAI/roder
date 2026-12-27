@@ -15,7 +15,7 @@ DeepSeek Platform
 The built-in default model is:
 
 ```text
-deepseek/deepseek-chat
+deepseek/deepseek-flash
 ```
 
 DeepSeek's OpenAI-compatible Chat Completions API is used at:
@@ -61,7 +61,7 @@ Override the endpoint only for local testing or a DeepSeek-compatible deployment
 
 ```toml
 provider = "deepseek"
-model = "deepseek-chat"
+model = "deepseek-flash"
 
 [providers.deepseek]
 base_url = "https://api.deepseek.com/v1"
@@ -79,19 +79,17 @@ RODER_DEEPSEEK_BASE_URL
 
 Roder ships these built-in DeepSeek Platform models offline:
 
-| Model id            | Display name       | Notes                                      |
-| ------------------- | ------------------ | ------------------------------------------ |
-| `deepseek-chat`     | DeepSeek Chat      | Default non-thinking chat alias            |
-| `deepseek-reasoner` | DeepSeek Reasoner  | Thinking/reasoner alias (default `high`)   |
-| `deepseek-v4-flash` | DeepSeek V4 Flash  | Fast coding model with thinking (default `high`) |
-| `deepseek-v4-pro`   | DeepSeek V4 Pro    | Higher-capability thinking model (default `high`) |
+| Model id | Display name | Context | Images | Default effort |
+| --- | --- | --- | --- | --- |
+| `deepseek-flash` | DeepSeek V4.1 Flash | 1M | yes | `high` |
+| `deepseek-v4-pro` | DeepSeek V4 Pro | 1M | no | `high` |
 
-Use labels such as:
+DeepSeek keeps `deepseek-flash` pointed at its newest Flash model. The older
+names `deepseek-chat`, `deepseek-reasoner` and `deepseek-v4-flash` all run that
+same model, so Roder no longer lists them.
 
-- `deepseek/deepseek-chat`
-- `deepseek/deepseek-reasoner`
-- `deepseek/deepseek-v4-flash`
-- `deepseek/deepseek-v4-pro`
+DeepSeek ignores images sent to `deepseek-v4-pro` without an error. Roder
+replaces them with a note so that the model does not guess what they show.
 
 Model ids are preserved exactly on the wire.
 
@@ -103,17 +101,18 @@ DeepSeek thinking mode is controlled from the Ctrl+P reasoning menu:
 | --- | --- |
 | `none` | `thinking: { "type": "disabled" }` |
 | `low` / `high` / `xhigh` / `max` | `thinking: { "type": "enabled" }` + `reasoning_effort` |
-| `medium` (if set elsewhere) | mapped to wire `high` |
+| `minimal` / `medium` (if set elsewhere) | mapped to wire `low` / `high` |
+
+DeepSeek runs `xhigh` as `high`.
 
 Streaming CoT arrives as `delta.reasoning_content` and is shown as reasoning in
 the TUI. When the model issues tool calls, Roder stores that CoT and passes it
 back on later turns as `reasoning_content` on the assistant `tool_calls`
 message (required by DeepSeek).
 
-Default efforts:
-
-- `deepseek-chat` → `none` (non-thinking alias)
-- `deepseek-reasoner`, `deepseek-v4-flash`, `deepseek-v4-pro` → `high`
+With thinking on, DeepSeek rejects a tool call in the current turn that has no
+`reasoning_content`. If the model called a tool without thinking first, Roder
+sends an empty string.
 
 ## Requests
 

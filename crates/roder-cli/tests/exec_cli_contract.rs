@@ -213,6 +213,29 @@ fn resume_uses_the_threads_model_unless_model_is_given() {
 }
 
 #[test]
+fn image_files_reach_the_turn_as_data() {
+    let env = Env::new();
+    std::fs::write(env.path("a/x.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    std::fs::write(env.path("a/x.txt"), "text").unwrap();
+    let transcript = env.path("transcript.jsonl");
+    let record = format!("--record-api-transcript={}", transcript.display());
+    let model = ["--model", "roder/mock/mock"];
+    // The mock model takes no images, so only the request matters here.
+    env.run(
+        "a",
+        &[&model[..], &["--image", "x.png", &record, "hi"]].concat(),
+    );
+    assert_eq!(
+        env.turn_params(&transcript)["input"][0]["imageUrl"],
+        "data:image/png;base64,iVBORw0KGgo="
+    );
+
+    let output = env.run("a", &[&model[..], &["--image", "x.txt", "hi"]].concat());
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("x.txt is not a PNG"));
+}
+
+#[test]
 fn a_reader_that_closes_early_ends_the_run_without_a_crash() {
     let env = Env::new();
     let mut child = env.command("a", &["--json", "hi"]).spawn().unwrap();

@@ -6,7 +6,9 @@ use roder_api::inference::{
     InstructionBundle, ModelSelection, OutputConfig, ReasoningConfig, RuntimeHints,
 };
 use roder_api::tools::{ToolChoice, ToolSpec};
-use roder_api::transcript::{TranscriptItem, UserMessage};
+use roder_api::transcript::{
+    InputImage, ReasoningSummary, ToolCallRecord, ToolResultRecord, TranscriptItem, UserMessage,
+};
 use roder_ext_deepseek::{DeepSeekConfig, DeepSeekExtension, DeepSeekInferenceEngine};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -65,8 +67,8 @@ async fn list_models_returns_built_in_fallback_without_credentials() {
         })
         .await
         .unwrap();
-    assert!(models.iter().any(|model| model.id == "deepseek-chat"));
-    assert!(models.iter().any(|model| model.id == "deepseek-reasoner"));
+    assert!(models.iter().any(|model| model.id == "deepseek-flash"));
+    assert!(models.iter().any(|model| model.id == "deepseek-v4-pro"));
 }
 
 #[tokio::test]
@@ -74,7 +76,7 @@ async fn stream_turn_fails_locally_without_api_key() {
     isolate_config_dir();
     let engine = DeepSeekInferenceEngine::new(DeepSeekConfig::default());
     let error = match engine
-        .stream_turn(turn_context(), text_request("deepseek-chat"))
+        .stream_turn(turn_context(), text_request("deepseek-flash"))
         .await
     {
         Ok(_) => panic!("expected missing-key error"),
@@ -101,7 +103,7 @@ async fn stream_turn_sends_bearer_auth_and_model_id() {
     });
 
     let mut stream = engine
-        .stream_turn(turn_context(), text_request("deepseek-chat"))
+        .stream_turn(turn_context(), text_request("deepseek-flash"))
         .await
         .unwrap();
     while stream.next().await.is_some() {}
@@ -113,7 +115,7 @@ async fn stream_turn_sends_bearer_auth_and_model_id() {
             .any(|header| header.eq_ignore_ascii_case("authorization: Bearer ds-secret-key")),
         "headers: {headers:?}"
     );
-    assert_eq!(body["model"], "deepseek-chat");
+    assert_eq!(body["model"], "deepseek-flash");
     assert_eq!(body["stream"], true);
 }
 
@@ -156,7 +158,7 @@ async fn stream_turn_disables_thinking_when_reasoning_off() {
     });
 
     let mut stream = engine
-        .stream_turn(turn_context(), text_request("deepseek-chat"))
+        .stream_turn(turn_context(), text_request("deepseek-flash"))
         .await
         .unwrap();
     while stream.next().await.is_some() {}
@@ -166,8 +168,7 @@ async fn stream_turn_disables_thinking_when_reasoning_off() {
     assert!(body.get("reasoning_effort").is_none());
 }
 
-#[tokio::test]
-async fn stream_turn_preserves_reasoner_model_id() {
+async fn request_body(request: AgentInferenceRequest) -> Value {
     let server = spawn_chat_server(
         "/chat/completions",
         "data: {\"id\":\"chat-1\",\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\r\n\r\ndata: [DONE]\r\n\r\n",
@@ -177,15 +178,77 @@ async fn stream_turn_preserves_reasoner_model_id() {
         api_key: Some("ds-secret-key".to_string()),
         base_url: Some(server.base_url.clone()),
     });
-
-    let mut stream = engine
-        .stream_turn(turn_context(), text_request("deepseek-reasoner"))
-        .await
-        .unwrap();
+    let mut stream = engine.stream_turn(turn_context(), request).await.unwrap();
     while stream.next().await.is_some() {}
-    let (_, body) = server.request.await.unwrap();
+    server.request.await.unwrap().1
+}
 
-    assert_eq!(body["model"], "deepseek-reasoner");
+#[tokio::test]
+async fn tool_calls_always_carry_reasoning_while_thinking() {
+    let call = |id: &str| {
+        TranscriptItem::ToolCall(ToolCallRecord {
+            id: id.to_string(),
+            name: "get".to_string(),
+            arguments: "{}".to_string(),
+        })
+    };
+    let result = |id: &str| {
+        TranscriptItem::ToolResult(ToolResultRecord {
+            id: id.to_string(),
+            name: Some("get".to_string()),
+            result: "7".to_string(),
+            display_payload: None,
+            is_error: false,
+        })
+    };
+    let mut request = text_request("deepseek-v4-pro");
+    request.transcript.extend([
+        TranscriptItem::ReasoningSummary(ReasoningSummary {
+            text: "plan".to_string(),
+        }),
+        call("a"),
+        result("a"),
+        call("b"),
+        result("b"),
+    ]);
+    let body = request_body(request.clone()).await;
+    assert!(body["messages"][3].get("reasoning_content").is_none());
+
+    request.reasoning = ReasoningConfig {
+        enabled: true,
+        level: Some("high".to_string()),
+    };
+    let body = request_body(request).await;
+    assert_eq!(body["messages"][1]["reasoning_content"], "plan");
+    assert_eq!(body["messages"][3]["reasoning_content"], "");
+}
+
+#[tokio::test]
+async fn images_reach_flash_and_are_named_as_missing_to_pro() {
+    let engine = DeepSeekInferenceEngine::new(DeepSeekConfig::default());
+    assert!(engine.capabilities().image_input);
+    assert!(engine.tool_result_image_input("deepseek-flash"));
+    assert!(!engine.tool_result_image_input("deepseek-v4-pro"));
+
+    let url = "data:image/png;base64,YWJj";
+    let with_image = |model| {
+        let mut request = text_request(model);
+        request.transcript = vec![TranscriptItem::UserMessage(UserMessage::with_images(
+            "What is this?",
+            vec![InputImage {
+                image_url: url.to_string(),
+            }],
+        ))];
+        request
+    };
+    let body = request_body(with_image("deepseek-flash")).await;
+    assert_eq!(body["messages"][0]["content"][1]["image_url"]["url"], url);
+
+    let body = request_body(with_image("deepseek-v4-pro")).await;
+    let content = &body["messages"][0]["content"];
+    assert_eq!(content[0]["text"], "What is this?");
+    assert_eq!(content[1]["type"], "text");
+    assert!(content[1]["text"].as_str().unwrap().contains("omitted"));
 }
 
 #[tokio::test]
@@ -201,7 +264,7 @@ async fn stream_turn_error_body_includes_response_but_scrubs_key() {
     });
 
     let error = match engine
-        .stream_turn(turn_context(), text_request("deepseek-chat"))
+        .stream_turn(turn_context(), text_request("deepseek-flash"))
         .await
     {
         Ok(_) => panic!("expected provider error"),
