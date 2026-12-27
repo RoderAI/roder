@@ -1,3 +1,14 @@
+## 0.5.44 (2026-12-27)
+
+### Features
+
+#### Show the command in Run rows
+
+**Run** rows in the timeline now show the command that ran, cut to the width of the terminal. They used
+to show a short name such as `gh pr view`, or just `shell command` for scripts Roder could not name.
+Expand a row to see the whole script. Rows that only read, search, write or edit files keep their short
+names.
+
 ## 0.5.43 (2026-12-27)
 
 ### Fixes
