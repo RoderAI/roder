@@ -188,6 +188,43 @@ async fn shell_tool_clamps_timeout_to_deadline_remaining() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn timed_out_shell_keeps_earlier_output_and_kills_descendants() {
+    let root = temp_workspace("roder-shell-timeout-output");
+    std::fs::create_dir_all(&root).unwrap();
+    let tool = ShellTool {
+        workspace: Workspace::new(root.clone()).unwrap(),
+        command_shell: "sh".to_string(),
+        backend: None,
+    };
+
+    let result = tool
+        .execute(
+            context(&root),
+            call(json!({
+                "command": "echo merged; echo warned >&2; (sleep 2; touch survived) & wait",
+                "timeout_seconds": 1
+            })),
+        )
+        .await
+        .unwrap();
+
+    assert!(result.is_error);
+    assert_eq!(result.data["timed_out"], true);
+    assert!(
+        result.text.ends_with(
+            "command timed out after 1 seconds; output before the timeout:\nmerged\nwarned"
+        ),
+        "{}",
+        result.text
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
+    assert!(!root.join("survived").exists());
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
 fn call(arguments: serde_json::Value) -> ToolCall {
     ToolCall {
         id: "call-shell".to_string(),
