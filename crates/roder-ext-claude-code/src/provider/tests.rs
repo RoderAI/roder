@@ -386,6 +386,66 @@ async fn surfaces_claude_in_chrome_tool_use_as_hosted_calls() {
 }
 
 #[tokio::test]
+async fn hosted_calls_carry_their_arguments_and_result() {
+    let start = |id: &str, input: serde_json::Value| StreamEvent::ToolUseStart {
+        id: id.to_string(),
+        name: "mcp__docs__find".to_string(),
+        input: input.as_object().cloned().unwrap(),
+    };
+    let result = |id: &str, text: &str, is_error| StreamEvent::ToolResult {
+        tool_use_id: id.to_string(),
+        content: Some(json!([{"type": "text", "text": text}])),
+        is_error: Some(is_error),
+    };
+    let engine = ClaudeCodeEngine::new_with_runner(
+        ClaudeCodeConfig::default(),
+        Arc::new(FakeRunner {
+            events: vec![
+                start("found", json!({})),
+                start("found", json!({"q": "x"})),
+                result("found", "one match", false),
+                // A tool without arguments only ever has an empty input.
+                start("failed", json!({})),
+                start("failed", json!({})),
+                result("failed", "offline", true),
+                turn_complete("session-1"),
+            ],
+        }),
+    );
+    let updates = collect_events(&engine, request())
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            InferenceEvent::HostedToolCallUpdated(call) => Some((
+                call.id,
+                call.arguments,
+                call.result.map(|result| (result.output, result.is_error)),
+            )),
+            InferenceEvent::HostedToolCallCompleted(call) => panic!("{} ended twice", call.id),
+            InferenceEvent::ProviderMetadata(metadata) => panic!("leaked result: {metadata}"),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let args = r#"{"q":"x"}"#.to_string();
+    assert_eq!(
+        updates,
+        [
+            ("found".to_string(), args.clone(), None),
+            (
+                "found".to_string(),
+                args,
+                Some(("one match".to_string(), false))
+            ),
+            (
+                "failed".to_string(),
+                "{}".to_string(),
+                Some(("offline".to_string(), true))
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn provider_completes_turn_when_stream_ends_without_result() {
     let engine = ClaudeCodeEngine::new_with_runner(
         ClaudeCodeConfig::default(),

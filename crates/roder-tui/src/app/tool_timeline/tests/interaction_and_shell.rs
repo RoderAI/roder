@@ -568,6 +568,39 @@ fn clicking_non_shell_tool_does_not_request_detail_modal() {
 }
 
 #[test]
+fn mcp_calls_open_their_arguments_and_result() {
+    let mut timeline = TimelineState::default();
+    let args = r#"{"query":"open tabs"}"#;
+    // The name must not make this look like a shell command.
+    record_tool(&mut timeline, "call_1", "mcp__probe__run_shell", args);
+    let lines = rendered_lines(&mut timeline);
+    assert!(lines.iter().any(|line| line.contains('▶')), "{lines:#?}");
+
+    timeline.render(dark_theme(), Rect::new(0, 3, 100, 10));
+    assert!(timeline.handle_mouse(left_click(2, 3)));
+    let detail = timeline.take_requested_detail().expect("running MCP call");
+    assert!(detail.running);
+    assert_eq!(detail.command, None);
+    assert_eq!(detail.arguments, args);
+
+    timeline.record_tool_completed("call_1", false, Some("3 tabs".to_string()));
+    timeline.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()));
+    let detail = timeline.take_requested_detail().expect("finished MCP call");
+    assert_eq!(detail.output.as_deref(), Some("3 tabs"));
+}
+
+#[test]
+fn ending_a_turn_stops_only_unfinished_mcp_calls() {
+    let mut timeline = TimelineState::default();
+    record_tool(&mut timeline, "mcp", "mcp__probe__wait", "{}");
+    record_tool(&mut timeline, "shell", "exec_command", r#"{"cmd":"serve"}"#);
+    timeline.stop_running_mcp_calls();
+    let detail = timeline.detail_for_tool_id("mcp").unwrap();
+    assert!(detail.failed && detail.output.is_some());
+    assert!(timeline.detail_for_tool_id("shell").unwrap().running);
+}
+
+#[test]
 fn clicking_error_row_requests_detail_modal_with_body() {
     let mut timeline = TimelineState::default();
     timeline.push_error(

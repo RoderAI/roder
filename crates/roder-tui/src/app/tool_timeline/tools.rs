@@ -194,6 +194,26 @@ impl TimelineState {
         }
     }
 
+    /// Close MCP calls whose result can no longer arrive because the turn ended.
+    pub fn stop_running_mcp_calls(&mut self) {
+        let running = self
+            .items
+            .iter()
+            .filter_map(|item| match &item.kind {
+                TimelineItemKind::Tool(tool)
+                    if tool.status == ToolTimelineStatus::Running
+                        && is_mcp_tool(&tool.entry.name) =>
+                {
+                    Some(tool.tool_id.clone())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for id in running {
+            self.record_tool_completed(&id, true, Some("Stopped before a result arrived.".into()));
+        }
+    }
+
     /// Record a live `agent_swarm` progress tick on its tool row so a running
     /// swarm shows "swarm: N/total done" until the final result grid arrives.
     pub fn record_agent_swarm_progress(
@@ -359,11 +379,16 @@ impl TimelineState {
 
 impl ToolTimelineTool {
     pub(super) fn detail(&self) -> Option<ToolDetail> {
-        if !is_shell_like_tool(&self.entry.name) {
+        let (command, arguments) = if is_mcp_tool(&self.entry.name) {
+            // An MCP argument named `query` or `input` is not a command.
+            let arguments = self.entry.arguments.trim();
+            let arguments = if arguments == "{}" { "" } else { arguments };
+            (None, arguments.to_string())
+        } else if is_shell_like_tool(&self.entry.name) {
+            command_and_arguments(&self.entry.arguments)
+        } else {
             return None;
-        }
-
-        let (command, arguments) = command_and_arguments(&self.entry.arguments);
+        };
         Some(ToolDetail {
             tool_id: Some(self.tool_id.clone()),
             title: super::preview::tool_title(&self.entry.name),
@@ -376,7 +401,15 @@ impl ToolTimelineTool {
     }
 }
 
+/// Tools from MCP servers are named `mcp__<server>__<tool>`.
+pub(super) fn is_mcp_tool(name: &str) -> bool {
+    name.starts_with("mcp__")
+}
+
 pub(in crate::app) fn is_shell_like_tool(name: &str) -> bool {
+    if is_mcp_tool(name) {
+        return false;
+    }
     let normalized = name.to_ascii_lowercase();
     normalized == "shell"
         || normalized == "exec"
@@ -392,6 +425,7 @@ impl ToolTimelineTool {
         self.output
             .as_deref()
             .is_some_and(|out| !out.trim().is_empty())
+            || is_mcp_tool(&self.entry.name)
             || (is_shell_like_tool(&self.entry.name) && self.shell_command().is_some())
     }
 

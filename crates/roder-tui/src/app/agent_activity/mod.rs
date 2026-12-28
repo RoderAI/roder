@@ -51,6 +51,19 @@ pub(super) fn record_timeline_event(timeline: &mut TimelineState, event: &RoderE
                 );
                 timeline.record_tool_completed(&call.id, false, None);
             }
+            InferenceEvent::HostedToolCallUpdated(call) => {
+                timeline.record_tool_requested(
+                    call.id.clone(),
+                    ToolTimelineEntry::new(call.name.clone(), call.arguments.clone()),
+                );
+                if let Some(result) = &call.result {
+                    timeline.record_tool_completed(
+                        &call.id,
+                        result.is_error,
+                        Some(result.output.clone()),
+                    );
+                }
+            }
             _ => {}
         },
         RoderEvent::ToolCallRequested(ev) => {

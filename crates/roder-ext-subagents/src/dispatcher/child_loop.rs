@@ -241,6 +241,7 @@ impl InProcessDispatcher {
                     InferenceEvent::ToolCallDelta(_)
                     | InferenceEvent::HostedToolCallStarted(_)
                     | InferenceEvent::HostedToolCallCompleted(_)
+                    | InferenceEvent::HostedToolCallUpdated(_)
                     | InferenceEvent::Compaction(_)
                     | InferenceEvent::ProviderMetadata(_) => {}
                     InferenceEvent::OutputItemCompleted(item) => {

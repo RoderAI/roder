@@ -256,6 +256,53 @@ fn hosted_tool_start_can_be_public_item_event() {
 }
 
 #[test]
+fn hosted_tool_results_are_kept_on_the_item() {
+    use roder_api::inference::{HostedToolCallUpdated, HostedToolResult};
+    let update = |result| {
+        item_event_kinds_from_inference_event(
+            &InferenceEvent::HostedToolCallUpdated(HostedToolCallUpdated {
+                id: "mcp-1".to_string(),
+                name: "mcp__docs__find".to_string(),
+                arguments: r#"{"q":"x"}"#.to_string(),
+                result,
+            }),
+            "mcp-1",
+            true,
+        )
+    };
+    assert!(update(None).is_empty());
+    let result = |is_error| {
+        Some(HostedToolResult {
+            output: "text".to_string(),
+            is_error,
+        })
+    };
+    for (is_error, expected) in [
+        (false, (ThreadItemStatus::Completed, Some("text"), None)),
+        (true, (ThreadItemStatus::Failed, None, Some("text"))),
+    ] {
+        let events = update(result(is_error));
+        let [
+            ThreadItemEventKind::ItemCompleted {
+                item:
+                    ThreadItem::ToolExecution {
+                        status,
+                        input,
+                        output,
+                        error,
+                        ..
+                    },
+            },
+        ] = events.as_slice()
+        else {
+            panic!("expected one completed tool, got {events:?}");
+        };
+        assert_eq!((*status, output.as_deref(), error.as_deref()), expected);
+        assert_eq!(input, &Some(json!({"q": "x"})));
+    }
+}
+
+#[test]
 fn transcript_tool_start_and_result_share_tool_execution_id() {
     let timestamp = OffsetDateTime::UNIX_EPOCH;
     let start = TranscriptItem::ToolCall(ToolCallRecord {

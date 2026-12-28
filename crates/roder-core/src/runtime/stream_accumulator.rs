@@ -324,7 +324,8 @@ impl Runtime {
                 }
                 InferenceEvent::Compaction(_)
                 | InferenceEvent::HostedToolCallStarted(_)
-                | InferenceEvent::HostedToolCallCompleted(_) => {}
+                | InferenceEvent::HostedToolCallCompleted(_)
+                | InferenceEvent::HostedToolCallUpdated(_) => {}
                 InferenceEvent::ToolCallStarted(call) => {
                     patch_progress.start(&call.id, &call.name);
                 }

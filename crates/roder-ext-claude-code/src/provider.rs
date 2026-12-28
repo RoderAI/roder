@@ -18,6 +18,7 @@ use crate::options::build_options;
 
 mod continuity;
 mod failure;
+mod hosted_results;
 mod reconnect;
 mod stream;
 #[cfg(test)]
@@ -110,12 +111,13 @@ impl ClaudeCodeRunner for SdkClaudeCodeRunner {
 
     async fn stream_with_cleanup(
         &self,
-        options: ClaudeAgentOptions,
+        mut options: ClaudeAgentOptions,
         content: UserMessageInput,
     ) -> anyhow::Result<ClaudeCodeStream> {
+        let results = hosted_results::capture(&mut options);
         let stream = ClaudeAgentClient::spawn_stream_message_supervised(options, content);
         Ok(ClaudeCodeStream {
-            events: stream.events,
+            events: hosted_results::merge(stream.events, results),
             cleanup: Some(Arc::new(SdkClaudeCodeCleanup {
                 cleanup: stream.cleanup,
             })),
