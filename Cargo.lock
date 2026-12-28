@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.90"
+version = "0.7.91"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -9391,7 +9391,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.52"
+version = "0.5.53"
 dependencies = [
  "anyhow",
  "async-trait",
