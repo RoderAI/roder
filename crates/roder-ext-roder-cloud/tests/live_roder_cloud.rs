@@ -1,22 +1,21 @@
-//! Opt-in live checks against a real roder.cloud deployment (or a local
-//! godex `bin/dev` stack). Never run by default.
+//! Opt-in live checks against roder.cloud or a local copy of it. They spend
+//! credit, and never run by default.
 //!
 //! ```sh
 //! RODER_RODER_CLOUD_LIVE=1 \
 //! RODER_CLOUD_API_KEY=roder_... \
-//! RODER_CLOUD_BASE_URL=http://127.0.0.1:8080/v1 \
-//! RODER_CLOUD_WEB_URL=http://localhost:3000 \
+//! RODER_CLOUD_WEB_URL=http://127.0.0.1:3000 \
+//! RODER_CLOUD_LIVE_MODEL=... \
 //! cargo test -p roder-ext-roder-cloud --test live_roder_cloud -- --ignored
 //! ```
 
 use roder_api::inference::{
-    AgentInferenceRequest, InferenceEngine, InferenceEvent, InferenceProviderContext,
-    InferenceTurnContext, InstructionBundle, ModelSelection, OutputConfig, ReasoningConfig,
-    RuntimeHints,
+    AgentInferenceRequest, InferenceEngine, InferenceEvent, InferenceTurnContext,
+    InstructionBundle, ModelSelection, OutputConfig, ReasoningConfig, RuntimeHints,
 };
 use roder_api::tools::ToolChoice;
 use roder_api::transcript::{TranscriptItem, UserMessage};
-use roder_ext_roder_cloud::RoderCloudEngine;
+use roder_ext_roder_cloud::{RoderCloudEngine, refresh_models, web_url};
 
 fn live_enabled() -> bool {
     std::env::var("RODER_RODER_CLOUD_LIVE").as_deref() == Ok("1")
@@ -24,35 +23,29 @@ fn live_enabled() -> bool {
 
 fn live_engine() -> RoderCloudEngine {
     RoderCloudEngine::new(
-        std::env::var("RODER_CLOUD_API_KEY").ok(),
+        std::sync::Arc::new(roder_ext_roder_cloud::api_key),
         std::env::var("RODER_CLOUD_BASE_URL").ok(),
         std::env::var("RODER_CLOUD_WEB_URL").ok(),
     )
 }
 
-fn live_model() -> String {
-    std::env::var("RODER_CLOUD_LIVE_MODEL").unwrap_or_else(|_| "roder.cloud/free".to_string())
-}
-
 #[tokio::test]
-#[ignore = "requires RODER_RODER_CLOUD_LIVE=1, RODER_CLOUD_API_KEY, and RODER_CLOUD_BASE_URL"]
-async fn live_models_and_free_turn() {
+#[ignore = "requires RODER_RODER_CLOUD_LIVE=1 and RODER_CLOUD_API_KEY"]
+async fn live_models_and_turn() {
     if !live_enabled() {
         eprintln!("skipping: RODER_RODER_CLOUD_LIVE != 1");
         return;
     }
     let engine = live_engine();
 
-    let models = engine
-        .list_models(InferenceProviderContext {
-            provider_id: "roder-cloud",
-        })
+    let models = refresh_models(&format!("{}/v1", web_url()))
         .await
         .expect("live model list");
     assert!(!models.is_empty(), "live model list must not be empty");
 
+    let model = std::env::var("RODER_CLOUD_LIVE_MODEL").unwrap_or_else(|_| models[0].id.clone());
     let request = AgentInferenceRequest {
-        model: ModelSelection::roder("roder-cloud".to_string(), live_model()),
+        model: ModelSelection::roder("roder-cloud".to_string(), model),
         instructions: InstructionBundle {
             system: Some("Reply with one short sentence.".to_string()),
             developer: None,

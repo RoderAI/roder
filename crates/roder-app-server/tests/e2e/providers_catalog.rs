@@ -269,7 +269,7 @@ async fn providers_list_exposes_fireworks_account_scoped_model_without_auth() {
 }
 
 #[tokio::test]
-async fn providers_list_exposes_roder_cloud_free_model_without_auth() {
+async fn providers_list_offers_roder_cloud_sign_in() {
     let _guard = PROVIDER_TEST_LOCK.lock().await;
     let registry = build_default_registry(isolated_default_registry_config()).unwrap();
     let runtime = Arc::new(Runtime::new(registry, Default::default()).unwrap());
@@ -281,13 +281,11 @@ async fn providers_list_exposes_roder_cloud_free_model_without_auth() {
         .iter()
         .find(|provider| provider.id == roder_api::catalog::PROVIDER_RODER_CLOUD)
         .expect("roder-cloud provider should be listed");
-    assert_eq!(roder_cloud.auth_type, ProviderAuthType::ApiKey);
+    assert_eq!(roder_cloud.auth_type, ProviderAuthType::OAuth);
     assert!(!roder_cloud.authenticated);
     assert!(
-        roder_cloud
-            .models
-            .iter()
-            .any(|model| model.id == "roder.cloud/free")
+        roder_cloud.models.is_empty(),
+        "models come from the service"
     );
 }
 

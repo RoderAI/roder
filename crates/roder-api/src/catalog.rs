@@ -346,14 +346,3 @@ pub const OPENROUTER_REASONING: &[ReasoningOption] = &[
         description: "High OpenRouter reasoning effort",
     },
 ];
-
-/**
- * The roder.cloud Responses-subset edge is synchronous text-only today: it
- * does not stream SSE and drops function-call payloads from upstream output,
- * so hosted models advertise no tool/image/structured support until the edge
- * grows those surfaces.
- */
-pub const RODER_CLOUD_REASONING: &[ReasoningOption] = &[ReasoningOption {
-    effort: REASONING_NONE,
-    description: "roder.cloud forwards no reasoning controls",
-}];

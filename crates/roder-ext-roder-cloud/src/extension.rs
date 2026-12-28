@@ -9,12 +9,11 @@ use crate::engine::RoderCloudEngine;
 
 #[derive(Debug, Clone, Default)]
 pub struct RoderCloudConfig {
-    /// Long-lived `roder_` team API key from the roder.cloud dashboard.
+    /// A `roder_` API key set at startup. Without one, the key saved by signing in is used.
     pub api_key: Option<String>,
-    /// Inference edge base URL including `/v1` (deploy-specific; local dev
-    /// is `http://127.0.0.1:8080/v1`).
+    /// API base URL including `/v1`; defaults to `{web_url}/v1`.
     pub base_url: Option<String>,
-    /// Dashboard / token-exchange host; defaults to `https://roder.cloud`.
+    /// The Roder Cloud site; defaults to `https://roder.cloud`.
     pub web_url: Option<String>,
 }
 
@@ -47,8 +46,11 @@ impl RoderExtension for RoderCloudExtension {
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
+        // A key that was read from the saved config must stop working after signing out.
+        let saved = roder_config::provider_api_key(PROVIDER_RODER_CLOUD);
+        let explicit = self.config.api_key.clone().filter(|_| saved.is_none());
         registry.inference_engine(Arc::new(RoderCloudEngine::new(
-            self.config.api_key.clone(),
+            Arc::new(move || crate::auth::api_key().or_else(|| explicit.clone())),
             self.config.base_url.clone(),
             self.config.web_url.clone(),
         )));

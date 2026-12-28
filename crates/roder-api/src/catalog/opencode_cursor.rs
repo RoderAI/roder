@@ -160,34 +160,6 @@ pub(super) const MODEL_16: ModelCatalogEntry = with_openai_harness_policy(openco
     &[],
 ));
 
-pub(super) const MODEL_17: ModelCatalogEntry = roder_cloud_model(
-    "roder.cloud/free",
-    "Roder Free",
-    "Free hosted model on roder.cloud.",
-    32_768,
-);
-
-pub(super) const MODEL_18: ModelCatalogEntry = retired(roder_cloud_model(
-    "roder.cloud/openai/gpt-5.5",
-    "GPT-5.5 (Roder Cloud)",
-    "roder.cloud hosted route for OpenAI GPT-5.5.",
-    400_000,
-));
-
-pub(super) const MODEL_19: ModelCatalogEntry = roder_cloud_model(
-    "roder.cloud/anthropic/claude-opus-4-7",
-    "Claude Opus 4.7 (Roder Cloud)",
-    "roder.cloud hosted route for Anthropic Claude Opus 4.7.",
-    200_000,
-);
-
-pub(super) const MODEL_20: ModelCatalogEntry = roder_cloud_model(
-    "roder.cloud/google/gemini-3.1-pro-preview",
-    "Gemini 3.1 Pro (Roder Cloud)",
-    "roder.cloud hosted route for Google Gemini 3.1 Pro Preview.",
-    200_000,
-);
-
 pub(super) const MODEL_23: ModelCatalogEntry = cursor_model(
     "composer-2.5-fast",
     "Composer 2.5 Fast",

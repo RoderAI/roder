@@ -67,6 +67,12 @@ impl ProviderAuthFlow {
                 login_method: "auth/supergrok/login",
                 logout_method: "auth/supergrok/logout",
             }),
+            "roder-cloud" => Some(Self {
+                provider_id: "roder-cloud",
+                display_name: "Roder Cloud",
+                login_method: "auth/roder-cloud/login",
+                logout_method: "auth/roder-cloud/logout",
+            }),
             "kimi-code" => Some(Self {
                 provider_id: "kimi-code",
                 display_name: "Kimi Code",

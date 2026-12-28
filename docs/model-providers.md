@@ -36,7 +36,7 @@ Quickstart for bundled native (`roder`) chat providers:
 | Kimi Code | `roder auth login kimi-code` or `export KIMI_CODE_API_KEY=...` | `roder/kimi-code/kimi-for-coding` |
 | Xiaomi MiMo | `export MIMO_API_KEY=...` | `roder/xiaomi-mimo/mimo-v2.5-pro` |
 | Xiaomi MiMo Token Plan | `export MIMO_TOKEN_PLAN_API_KEY=tp-...` | `roder/xiaomi-mimo-token-plan/mimo-v2.5-pro` |
-| Roder Cloud | `export RODER_CLOUD_API_KEY=...` and configure a base URL if needed | `roder/roder-cloud/roder.cloud/free` |
+| Roder Cloud | `roder auth login roder-cloud` or `export RODER_CLOUD_API_KEY=...` | `roder/roder-cloud/<model-id>`, listed by `/model` after signing in |
 | Synthetic | `export SYNTHETIC_API_KEY=...` | `roder/synthetic/syn:large:text` |
 | DeepSeek Platform | `export DEEPSEEK_API_KEY=...` | `roder/deepseek/deepseek-flash` |
 | Hopper | `export HOPPER_API_KEY=...` | `roder/hopper/deepseek-v4.1-flash-1017` |

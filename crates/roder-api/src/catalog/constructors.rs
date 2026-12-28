@@ -229,34 +229,6 @@ pub(super) const fn opencode_model(
     }
 }
 
-pub(super) const fn roder_cloud_model(
-    id: &'static str,
-    display_name: &'static str,
-    description: &'static str,
-    context_window: u32,
-) -> ModelCatalogEntry {
-    ModelCatalogEntry {
-        id,
-        display_name,
-        description,
-        provider: PROVIDER_RODER_CLOUD,
-        default_reasoning: REASONING_NONE,
-        supported_reasoning: RODER_CLOUD_REASONING,
-        context_window,
-        max_context_window: context_window,
-        auto_compact_token_limit: 0,
-        supports_compaction: false,
-        supports_images: false,
-        supports_tools: false,
-        supports_structured: false,
-        edit_tool: None,
-        schema_policy: ModelSchemaPolicy::RequiredFirstFlat,
-        instruction_overlay: ModelInstructionOverlay::LiteralToolOutputs,
-        parallel_tool_calls: false,
-        hidden: false,
-    }
-}
-
 pub(super) const fn cursor_model(
     id: &'static str,
     display_name: &'static str,

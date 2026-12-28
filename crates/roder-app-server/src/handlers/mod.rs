@@ -11,6 +11,8 @@ mod media_memory;
 mod plan_review;
 mod provider;
 mod roadmap;
+#[cfg(feature = "roder-cloud")]
+mod roder_cloud_auth;
 mod runners;
 mod system;
 mod tasks;

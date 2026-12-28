@@ -159,11 +159,9 @@ pub const BUILT_IN_PROVIDERS: &[ProviderCatalogEntry] = &[
         id: PROVIDER_RODER_CLOUD,
         name: "Roder Cloud",
         kind: PROVIDER_KIND_RODER_CLOUD,
-        default_model: "roder.cloud/free",
-        // The production inference edge hostname is deploy-specific; clients
-        // must configure base_url (or RODER_CLOUD_BASE_URL) until it is
-        // stable. Local dev: http://127.0.0.1:8080/v1.
-        base_url: None,
+        // Models come only from the service's own list.
+        default_model: "",
+        base_url: Some("https://roder.cloud/v1"),
         env_key: Some("RODER_CLOUD_API_KEY"),
         env_aliases: &["RODER_CLOUD_TOKEN"],
         requires_auth: true,

@@ -20,10 +20,12 @@ path = "tests/patch_contract.rs"
 [features]
 # Kimi Code sign-in methods (auth/kimi-code/*).
 kimi-code = ["dep:roder-ext-kimi-code", "roder-extension-host/kimi-code"]
+# Roder Cloud sign-in methods (auth/roder-cloud/*).
+roder-cloud = ["dep:roder-ext-roder-cloud", "roder-extension-host/roder-cloud"]
 # Webwright methods (webwright/*).
 webwright = ["dep:roder-ext-webwright", "roder-extension-host/webwright"]
 # Opt in for the large JSON-RPC integration suite (tests/e2e.rs).
-e2e-tests = ["webwright", "kimi-code"]
+e2e-tests = ["webwright", "kimi-code", "roder-cloud"]
 
 [[test]]
 name = "e2e"
@@ -117,6 +119,7 @@ roder-ext-mcp.workspace = true
 roder-dynamic-workflows.workspace = true
 roder-evals.workspace = true
 roder-ext-kimi-code = { workspace = true, optional = true }
+roder-ext-roder-cloud = { workspace = true, optional = true }
 roder-extension-host.workspace = true
 roder-ext-webwright = { workspace = true, optional = true }
 roder-protocol.workspace = true

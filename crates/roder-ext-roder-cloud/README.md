@@ -4,7 +4,7 @@
 
 ## What It Does
 
-It exchanges `roder_` API keys for hosted tokens and routes inference through roder.cloud.
+It signs in to roder.cloud with a browser and runs models there through the Responses API, with streaming and tools, paid from Roder Cloud credit.
 
 ## How It Fits Into Roder
 
