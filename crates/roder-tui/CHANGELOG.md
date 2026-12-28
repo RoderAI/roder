@@ -1,3 +1,11 @@
+## 0.5.46 (2026-12-28)
+
+### Fixes
+
+#### Show links inside bold text as links
+
+Markdown links inside bold or italic text now show as a clickable label instead of raw `[label](url)` text. Bare `http://` and `https://` addresses are clickable too, and underscores in addresses and names like `foo_bar_baz` are no longer dropped.
+
 ## 0.5.45 (2026-12-28)
 
 ### Fixes
