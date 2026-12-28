@@ -1,6 +1,6 @@
 [package]
 name = "roder"
-version = "0.7.85"
+version = "0.7.86"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
