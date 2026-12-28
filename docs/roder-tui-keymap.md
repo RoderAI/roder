@@ -19,7 +19,7 @@ The TUI keeps keyboard actions aligned with mouse interactions so clickable regi
 | Focus next region | `tab` |
 | Focus previous region | `shift+tab` |
 | Queue a prompt while a turn is running | `tab` (composer has content) |
-| Rotate the local queue | `alt+up`, `alt+down` |
+| Reorder queued prompts | `alt+up` or `alt+down` picks one; then `up`/`down` choose, `alt+up`/`alt+down` move, `enter` finishes. Or click a row's `↑` or `↓`, or drag it. |
 | Resume a recovered queue | `enter` with an empty composer |
 | Steer the running turn | `enter` (while a turn is active) |
 | Expand or collapse a tool call | `enter` |

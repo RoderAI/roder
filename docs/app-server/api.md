@@ -104,6 +104,7 @@ Provider auth is provider-specific:
 
 Config persistence is opt-in on the `AppServer` instance. When enabled,
 `providers/select`, Manual `model/select`, `settings/set_web_search`,
+`settings/set_image_model`,
 `settings/set_shell`, `settings/set_default_mode`,
 `settings/set_model_context_window`, and
 `settings/set_file_backed_dynamic_context` write the selected defaults to
@@ -195,6 +196,7 @@ Core:
 | `inference/routing/status` | Read the latest adaptive inference routing decision status for a thread or turn. |
 | `settings/get` | Read hosted web search mode, search-index status, shell command shell, default policy mode, model context-window override, and file-backed context status. |
 | `settings/set_web_search` | Set hosted web search mode, or choose an external provider and save its API key. |
+| `settings/set_image_model` | Choose the image provider and model used when a request names none. |
 | `settings/set_search_index` | Enable or disable the persistent regex search index. |
 | `settings/set_shell` | Set the shell used by the `shell` tool and default `exec_command` calls. |
 | `settings/set_default_mode` | Set default policy mode. |
@@ -206,6 +208,14 @@ Core:
 | `auth/supergrok/login` | Start SuperGrok OAuth login. |
 | `auth/supergrok/status` | Read SuperGrok OAuth status. |
 | `auth/supergrok/logout` | Clear SuperGrok OAuth credentials. |
+| `mcp/servers/list` | List configured MCP servers with their state, tools and sign-in, plus config files that could not be read. |
+| `mcp/servers/add` | Add or replace a server: `{name, config, project?}`. `config` is the entry under `mcpServers`; `project` writes the workspace's `.mcp.json`. |
+| `mcp/servers/remove` | Remove a server and its stored sign-in. |
+| `mcp/servers/setEnabled` | Turn a server on or off: `{name, enabled}`. Turning on a project server approves its current entry. |
+| `mcp/servers/reconnect` | Drop a server's connection and make a new one. |
+| `mcp/servers/reload` | Read the MCP config files again. File changes are also noticed within about a second. |
+| `mcp/servers/login` | Start a browser sign-in and return its `authUrl`. The state is `signingIn` until the browser returns to the app-server's machine. |
+| `mcp/servers/logout` | Forget a server's sign-in. |
 | `speech/providers/list` | List speech transcription providers and models. |
 | `speech/transcribe` | Transcribe audio through a registered speech provider. |
 | `speech/synthesis/providers/list` | List speech synthesis providers and TTS models. |
@@ -1119,6 +1129,21 @@ Behavior:
 - Responses never include a key. Each entry in `providers` reports `configured`,
   `api_key_saved` (saved in config, which wins), `api_key_env` (the variable's name)
   and `api_key_env_set` (whether the app-server process has it).
+
+### `settings/set_image_model`
+
+Purpose: Choose the image model used when a request names none. Applies to
+running threads. Fails when the model is unknown or its provider has no API key.
+`media/image/providers/list` reports the choices and the current one.
+
+Request, and response:
+
+```json
+{
+  "provider": "google",
+  "model": "gemini-nano-banana-3"
+}
+```
 
 ### `settings/set_search_index`
 
@@ -4992,6 +5017,7 @@ Response:
 ```json
 {
   "defaultProvider": "",
+  "defaultModel": "",
   "providers": [
     {
       "id": "openai",
@@ -5082,8 +5108,8 @@ Behavior:
   inline images before the provider call), `count`, `aspectRatio`, `size`,
   `imageSize`, `quality`, `outputFormat`, `background`, `outputCompression`,
   `moderation`, and bounded `providerOptions`.
-- `defaultProvider` is empty unless `[media.image_generation] default_provider`
-  is set. Without a default, generation requires an explicit `provider`.
+- `defaultProvider` and `defaultModel` are empty until a default is chosen with
+  `settings/set_image_model` or `[media.image_generation]`. Without a default, generation requires an explicit `provider`.
   Select `fake` only for offline tests; it returns a transparent pixel.
 - Each generated output is written to the media artifact store first, then
   `media/artifactCreated` and `media/previewReady` notifications are emitted

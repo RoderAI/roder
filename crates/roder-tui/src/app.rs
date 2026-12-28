@@ -65,6 +65,7 @@ mod prompt_admission;
 mod prompt_queue;
 mod prompt_recovery;
 pub mod provider_setup;
+mod queue_reorder;
 #[allow(dead_code)]
 mod remote;
 mod remote_node;

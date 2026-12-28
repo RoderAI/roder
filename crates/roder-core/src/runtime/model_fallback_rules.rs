@@ -24,7 +24,7 @@ pub(super) const FRONTIER_FALLBACK_PRIORITY: &[(&str, &str)] = &[
     ("claude-code", "claude-sonnet-5-5"),
     ("anthropic", "claude-sonnet-5-6"),
     ("anthropic", "claude-sonnet-5-5"),
-    ("gemini", "gemini-3.1-pro-preview"),
+    ("gemini", "gemini-4-carbon"),
 ];
 
 const REASONING_STRENGTH_ORDER: &[&str] = &["ultra", "max", "xhigh", "high", "medium", "low"];

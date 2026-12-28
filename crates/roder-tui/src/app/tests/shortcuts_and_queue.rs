@@ -248,13 +248,26 @@ fn queued_prompt_shortcut_starts_when_idle_and_queues_when_busy() {
 fn queued_prompt_buttons_create_actions_for_visible_rows() {
     let buttons = queued_prompt_buttons(Rect::new(10, 20, 100, 5), 2);
 
-    assert_eq!(buttons.len(), 6);
+    let actions: Vec<_> = buttons[..5].iter().map(|button| button.action).collect();
+    assert_eq!(
+        actions,
+        [
+            QueuedPromptAction::MoveUp,
+            QueuedPromptAction::MoveDown,
+            QueuedPromptAction::Edit,
+            QueuedPromptAction::Steer,
+            QueuedPromptAction::Delete,
+        ]
+    );
+    assert!(
+        buttons[..5]
+            .windows(2)
+            .all(|pair| pair[0].area.right() <= pair[1].area.x)
+    );
+    assert_eq!(buttons.len(), 10);
     assert_eq!(buttons[0].index, 0);
-    assert_eq!(buttons[0].action, QueuedPromptAction::Edit);
-    assert_eq!(buttons[1].action, QueuedPromptAction::Steer);
-    assert_eq!(buttons[2].action, QueuedPromptAction::Delete);
-    assert_eq!(buttons[3].index, 1);
-    assert_eq!(buttons[3].area.y, 22);
+    assert_eq!(buttons[5].index, 1);
+    assert_eq!(buttons[5].area.y, 22);
 }
 
 #[test]

@@ -140,6 +140,7 @@ pub(super) const fn gemini_model(
     display_name: &'static str,
     description: &'static str,
     default_reasoning: &'static str,
+    supported_reasoning: &'static [ReasoningOption],
 ) -> ModelCatalogEntry {
     ModelCatalogEntry {
         id,
@@ -147,7 +148,7 @@ pub(super) const fn gemini_model(
         description,
         provider,
         default_reasoning,
-        supported_reasoning: GEMINI_REASONING,
+        supported_reasoning,
         context_window: 1_048_576,
         max_context_window: 1_048_576,
         auto_compact_token_limit: 943_718,

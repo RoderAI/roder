@@ -7,6 +7,7 @@ use roder_protocol::{
 };
 use roder_tui::{TuiApp, TuiStartup};
 
+use crate::McpStart;
 use crate::RODER_STACK_SIZE;
 use crate::args::{CliOptions, decode_response};
 use crate::bootstrap::build_runtime_from_config;
@@ -49,6 +50,7 @@ pub(crate) fn run_roadmap_tui_on_large_stack(args: Vec<String>) -> anyhow::Resul
 async fn run_roadmap_tui(plan: Option<String>) -> anyhow::Result<()> {
     let cli_options = CliOptions {
         startup: TuiStartup::RoadmapOpen { path: plan.clone() },
+        mcp_start: McpStart::Background,
         ..CliOptions::default()
     };
     let (runtime, default_model) = build_runtime_from_config(cli_options).await?;
@@ -202,7 +204,11 @@ pub(crate) async fn run_team_cli(args: &[String]) -> anyhow::Result<()> {
             let Some(member_id) = member_id else {
                 anyhow::bail!("roder team attach requires --member <member-id>");
             };
-            let (runtime, default_model) = build_runtime_from_config(CliOptions::default()).await?;
+            let cli_options = CliOptions {
+                mcp_start: McpStart::Background,
+                ..CliOptions::default()
+            };
+            let (runtime, default_model) = build_runtime_from_config(cli_options).await?;
             let app_server = Arc::new(
                 AppServer::with_feature_config(runtime, resolve_local_app_server_feature_config()?)
                     .with_user_config_persistence(),

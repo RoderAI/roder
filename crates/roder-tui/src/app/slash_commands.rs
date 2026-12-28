@@ -116,6 +116,10 @@ where
             "knowledge" => {
                 self.run_knowledge_slash_command(&args).await;
             }
+            // Another agent backend can bring its own.
+            "mcp" if !self.backend_has_command("mcp") => {
+                self.run_mcp_slash_command(&args);
+            }
             "voice" => {
                 self.run_voice_slash_command(&args).await;
             }
@@ -132,6 +136,12 @@ where
                 self.run_custom_slash_command(name, args).await;
             }
         }
+    }
+
+    fn backend_has_command(&self, name: &str) -> bool {
+        self.command_catalog
+            .iter()
+            .any(|command| command.name == name && command.source != "built-in")
     }
 
     pub(in crate::app) async fn run_custom_slash_command(&mut self, name: String, args: String) {

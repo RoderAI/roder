@@ -175,7 +175,7 @@ pub(crate) async fn build_runtime_with_config(
     let mut extra_extensions =
         stats::extensions_with_usage_analytics(distribution_extensions(), cfg.analytics.clone());
     if let Some(mcp_ext) =
-        auto_and_mcp::discover_http_mcp_extension(&extra_extensions, workspace.as_deref()).await
+        auto_and_mcp::mcp_extension(&extra_extensions, workspace.clone(), options.mcp_start).await
     {
         extra_extensions.0.push(mcp_ext);
     }

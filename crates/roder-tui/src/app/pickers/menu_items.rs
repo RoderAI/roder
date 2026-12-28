@@ -145,8 +145,10 @@ pub(in crate::app) fn main_provider_menu_items() -> Vec<ProviderMenuItem> {
         ProviderMenuItem::RunnerSettings,
         ProviderMenuItem::ResumeThreads,
         ProviderMenuItem::WebSearchSettings,
+        ProviderMenuItem::ImageModelSettings,
         ProviderMenuItem::SpinnerSettings,
         ProviderMenuItem::ThemesSettings,
+        ProviderMenuItem::McpServers,
         ProviderMenuItem::MarketplacesSettings,
     ]
 }

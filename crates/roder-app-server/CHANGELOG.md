@@ -1,3 +1,33 @@
+## 0.9.18 (2026-12-28)
+
+### Fixes
+
+#### Choose the image model from the menu, and update Gemini
+
+Ctrl+P has a new "Image model" screen with every OpenAI and Google image model. Your choice is saved and applies to running threads, and Roder uses it unless you ask for another model. If the provider has no API key yet, you can paste one there.
+
+- Google images now default to Nano Banana 3, with sizes up to 8K and transparent backgrounds. Nano Banana 2.1 and Nano Banana 2 Lite are new too.
+- Gemini and Vertex AI add Gemini Helium (the new default), Neon, Carbon, Hydrogen, 3.6 Flash and 3.5 Flash-Lite. Gemini 3.5 Flash, 3.7 Flash, 3 Flash Preview and 3.1 Flash-Lite Preview are no longer listed.
+- Each Gemini model offers only the thinking levels Google accepts, including `xhigh` where supported.
+- Gemini's thinking is shown as it works, and thinking tokens count as output in usage.
+- A blocked prompt or an error in the middle of a Gemini reply is reported instead of ending the turn silently.
+- The Gemini API key is no longer part of the request URL.
+
+## 0.9.17 (2026-12-28)
+
+### Fixes
+
+#### Set up MCP servers from inside Roder
+
+Ask Roder to add an MCP server and it can now do it by itself, without a restart. `/mcp`, or Ctrl+P and "MCP servers", shows every server with its state and tools, and lets you turn it on or off, sign in or out, reconnect or remove it. `roder mcp` does the same from a shell.
+
+- Local servers (a `command`) now work with every model, not only Claude.
+- `~/.roder/mcp.json` is read without setting `RODER_CONFIG_DIR`, and changes to it or to a project's `.mcp.json` apply right away.
+- Servers that need a sign-in open the browser. Logins are stored privately and renewed automatically.
+- A project server that runs a program or reads your environment stays off until you allow it.
+- `${NAME}` in a server entry reads an environment variable.
+- The terminal opens without waiting for MCP servers to answer.
+
 ## 0.9.16 (2026-12-28)
 
 ### Fixes

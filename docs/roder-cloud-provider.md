@@ -30,7 +30,7 @@ The model list comes from the service, so Roder has no built-in names or default
 roder exec --model roder/roder-cloud/<model-id> "..."
 ```
 
-Some models also run faster at a higher price. Ask for that with `--service-tier fast` or `--service-tier ultrafast`.
+Some models also run faster at a higher price. Ask for that with `roder exec --service-tier fast` or `ultrafast`.
 
 Balance, prices and usage charts are at <https://roder.cloud/inference>.
 

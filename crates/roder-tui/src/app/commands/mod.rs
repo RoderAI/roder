@@ -85,6 +85,10 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
             "chrome",
             "Set up and control the Roder Chrome browser extension.",
         ),
+        (
+            "mcp",
+            "Turn MCP servers on or off, sign in to them and see their tools.",
+        ),
         ("voice", "Toggle voice dictation into the composer."),
         ("roadmap", "Open document-first roadmapping mode."),
         (
@@ -128,6 +132,7 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
             ),
             "knowledge" => Some("[list [kind]|search <text>|read <id>]".to_string()),
             "chrome" => Some("[status|enable|disable|reconnect|pair|panel]".to_string()),
+            "mcp" => Some("[server]".to_string()),
             "voice" => Some("[hold|tap|off|status]".to_string()),
             "roadmap" => Some("[plan]".to_string()),
             "agent-swarm" | "swarm" => Some("[on|off|status|<prompt>]".to_string()),

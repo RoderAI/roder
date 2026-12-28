@@ -19,6 +19,9 @@ pub(crate) fn register(router: &mut RpcRouter) {
         .typed("settings/set_model_context_window", |s, p| {
             Box::pin(s.handle_settings_set_model_context_window(p))
         })
+        .typed("settings/set_image_model", |s, p| {
+            Box::pin(s.handle_settings_set_image_model(p))
+        })
         .typed("settings/set_web_search", |s, p| {
             Box::pin(s.handle_settings_set_web_search(p))
         })

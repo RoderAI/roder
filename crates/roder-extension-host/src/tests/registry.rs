@@ -84,7 +84,7 @@ fn default_registry_installs_image_generation_providers_without_keys() {
         .expect("google image provider installed");
     assert_eq!(
         google.descriptor().default_model.as_deref(),
-        Some("gemini-3.1-flash-image")
+        Some("gemini-nano-banana-3")
     );
     assert!(
         registry

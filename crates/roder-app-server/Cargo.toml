@@ -1,6 +1,6 @@
 [package]
 name = "roder-app-server"
-version = "0.9.16"
+version = "0.9.18"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
@@ -8,6 +8,10 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 autotests = false
+
+[[test]]
+name = "mcp_servers"
+path = "tests/mcp_servers.rs"
 
 [[test]]
 name = "patch_contract"

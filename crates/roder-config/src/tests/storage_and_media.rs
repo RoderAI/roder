@@ -416,3 +416,25 @@ fn context_config_deserializes_saves_and_env_overrides_apply() {
     assert!(!saved.context.unwrap().file_backed_dynamic_context);
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn saving_an_image_model_keeps_other_media_settings() {
+    let path = temp_config_dir("image-model").join("config.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        "[media.image_generation]\ndefault_provider = \"openai\"\nmax_outputs = 2\n",
+    )
+    .unwrap();
+    save_default_image_model_to_path(&path, "google", "gemini-nano-banana-3").unwrap();
+
+    let config = load_config_file_from_path(&path).unwrap();
+    validate_media_config(&config).unwrap();
+    let images = config.media.unwrap().image_generation.unwrap();
+    assert_eq!(images.default_provider.as_deref(), Some("google"));
+    assert_eq!(
+        images.default_model.as_deref(),
+        Some("gemini-nano-banana-3")
+    );
+    assert_eq!(images.max_outputs, Some(2));
+}

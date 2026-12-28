@@ -153,6 +153,7 @@ where
             needs_redraw |= self.poll_older_resume_history(terminal).await;
             needs_redraw |= self.poll_sign_in().await;
             needs_redraw |= self.poll_native_models().await;
+            needs_redraw |= self.poll_mcp(now).await;
             needs_redraw |= self.poll_thread_switcher().await;
             needs_redraw |= self.poll_claude_menu(now).await;
             needs_redraw |= self.poll_side_chat().await;

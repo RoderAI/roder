@@ -1,4 +1,4 @@
-//! The API key screen, shared by model providers and web search providers.
+//! The API key screen, shared by model, web search and image providers.
 
 use super::super::*;
 use super::settings::WebSearchKey;
@@ -8,6 +8,7 @@ use super::settings::WebSearchKey;
 pub(in crate::app) enum ApiKeyTarget {
     Provider(ProviderChoice),
     WebSearch(WebSearchProviderStatus),
+    Images(ImageModelChoice),
 }
 
 impl ApiKeyTarget {
@@ -15,6 +16,11 @@ impl ApiKeyTarget {
         match self {
             Self::Provider(provider) => provider.name.clone(),
             Self::WebSearch(status) => web_search_provider_name(&status.id),
+            Self::Images(choice) => match choice.key_provider() {
+                Some("gemini") => "Google Gemini".to_string(),
+                Some("openai") => "OpenAI".to_string(),
+                _ => choice.provider_id.clone(),
+            },
         }
     }
 
@@ -22,6 +28,7 @@ impl ApiKeyTarget {
         match self {
             Self::Provider(provider) => provider.authenticated,
             Self::WebSearch(status) => status.configured,
+            Self::Images(choice) => choice.configured,
         }
     }
 
@@ -29,6 +36,7 @@ impl ApiKeyTarget {
         match self {
             Self::Provider(provider) => provider_api_key_url(&provider.provider_id),
             Self::WebSearch(status) => web_search_api_key_url(&status.id),
+            Self::Images(choice) => choice.key_provider().and_then(provider_api_key_url),
         }
     }
 
@@ -159,6 +167,7 @@ where
             ProviderMenuItem::WebSearchProvider(status) => {
                 Some(ApiKeyTarget::WebSearch(status.clone()))
             }
+            ProviderMenuItem::ImageModel(choice) => Some(ApiKeyTarget::Images(choice.clone())),
             _ => None,
         }
     }
@@ -176,7 +185,7 @@ where
     }
 
     /// Esc on the key screen returns to the list it was opened from.
-    pub(in crate::app) fn close_api_key_prompt(&mut self) {
+    pub(in crate::app) async fn close_api_key_prompt(&mut self) {
         match self.pending_api_key.take() {
             Some(ApiKeyTarget::WebSearch(status)) => {
                 self.open_web_search_submenu();
@@ -187,6 +196,7 @@ where
                     self.select_provider_menu_index(row);
                 }
             }
+            Some(ApiKeyTarget::Images(_)) => self.open_image_models_submenu().await,
             _ => self.open_providers_submenu(),
         }
     }
@@ -203,16 +213,22 @@ where
                     .await
                 {
                     self.provider_menu_filter.clear();
-                    self.close_api_key_prompt();
+                    self.close_api_key_prompt().await;
                 }
             }
-            None => self.close_or_back_provider_popup(),
+            Some(ApiKeyTarget::Images(choice)) => {
+                self.save_image_api_key(choice, api_key).await;
+            }
+            None => self.close_or_back_provider_popup().await,
         }
     }
 
-    async fn save_provider_api_key(&mut self, provider: ProviderChoice, api_key: String) {
-        let provider_id = provider.provider_id;
-        let res = self
+    pub(in crate::app) async fn configure_provider_key(
+        &self,
+        provider: &str,
+        api_key: String,
+    ) -> anyhow::Result<()> {
+        let response = self
             .client
             .send_request(JsonRpcRequest {
                 jsonrpc: "2.0".to_string(),
@@ -220,15 +236,20 @@ where
                 method: "providers/configure".to_string(),
                 params: Some(
                     serde_json::to_value(ProviderConfigureParams {
-                        provider: provider_id.clone(),
+                        provider: provider.to_string(),
                         api_key,
                     })
                     .unwrap(),
                 ),
             })
             .await;
-        match decode_response::<ProviderConfigureResult>(res) {
-            Ok(_) => {
+        decode_response::<ProviderConfigureResult>(response).map(drop)
+    }
+
+    async fn save_provider_api_key(&mut self, provider: ProviderChoice, api_key: String) {
+        let provider_id = provider.provider_id;
+        match self.configure_provider_key(&provider_id, api_key).await {
+            Ok(()) => {
                 self.timeline
                     .push_system(format!("configured API key for {}.", provider.name));
                 self.push_event(format!("provider configured: {provider_id}"));

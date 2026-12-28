@@ -48,7 +48,7 @@ pub(in crate::app) const WORKING_SHEEN_ACTIVE_FRAMES: u64 =
 
 pub(in crate::app) const WORKING_SHEEN_WIDTH: usize = 3;
 
-pub(in crate::app) const MAX_VISIBLE_SLASH_COMMANDS: usize = 18;
+pub(in crate::app) const MAX_VISIBLE_SLASH_COMMANDS: usize = 20;
 
 /// Reminder prepended to swarm-mode prompts so the model reaches for the
 /// `agent_swarm` fanout tool when a task splits into many similar subtasks.
@@ -116,6 +116,10 @@ pub(in crate::app) struct ImageAttachmentRemoveButton {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub(in crate::app) enum QueuedPromptAction {
+    /// Choose the row, then drag it or use the arrow keys.
+    Pick,
+    MoveUp,
+    MoveDown,
     Edit,
     Steer,
     Delete,

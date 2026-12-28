@@ -18,6 +18,8 @@ pub struct ImageProviderCatalogEntry {
     pub base_url: &'static str,
     pub env_key: &'static str,
     pub env_aliases: &'static [&'static str],
+    /// The inference provider whose saved API key this provider shares.
+    pub key_provider: &'static str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -67,25 +69,30 @@ const IMAGE_PROVIDERS: &[ImageProviderCatalogEntry] = &[
         base_url: "https://api.openai.com/v1",
         env_key: "OPENAI_API_KEY",
         env_aliases: &[],
+        key_provider: super::PROVIDER_OPENAI,
     },
     ImageProviderCatalogEntry {
         id: IMAGE_PROVIDER_GOOGLE,
         name: "Google Gemini Images",
-        default_model: "gemini-3.1-flash-image",
+        default_model: "gemini-nano-banana-3",
         base_url: "https://generativelanguage.googleapis.com/v1beta",
         env_key: "GEMINI_API_KEY",
         env_aliases: &["GEMINI_API_TOKEN", "GOOGLE_API_KEY"],
+        key_provider: super::PROVIDER_GEMINI,
     },
 ];
 
 const OPENAI_SIZES: &[&str] = &["auto", "1024x1024", "1536x1024", "1024x1536"];
 
-/// All Nano Banana models share the same documented aspect ratio set.
 const GOOGLE_ASPECT_RATIOS: &[&str] = &[
     "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9",
 ];
 
-const GOOGLE_IMAGE_SIZES: &[&str] = &["1K", "2K", "4K"];
+/// Nano Banana 2 and newer add the very wide and very tall ratios.
+const GOOGLE_WIDE_ASPECT_RATIOS: &[&str] = &[
+    "1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9",
+    "21:9",
+];
 
 const IMAGE_MODELS: &[ImageModelCatalogEntry] = &[
     ImageModelCatalogEntry {
@@ -201,16 +208,44 @@ const IMAGE_MODELS: &[ImageModelCatalogEntry] = &[
         supports_partial_images: false,
     },
     ImageModelCatalogEntry {
-        id: "gemini-3.1-flash-image",
-        display_name: "Nano Banana 2",
+        id: "gemini-nano-banana-3",
+        display_name: "Nano Banana 3",
         provider: IMAGE_PROVIDER_GOOGLE,
         is_default: true,
         legacy: false,
         supports_edit: true,
         supports_multiple_outputs: false,
-        supported_aspect_ratios: GOOGLE_ASPECT_RATIOS,
+        supported_aspect_ratios: GOOGLE_WIDE_ASPECT_RATIOS,
         supported_sizes: &[],
-        supported_image_sizes: GOOGLE_IMAGE_SIZES,
+        supported_image_sizes: &["1K", "2K", "4K", "8K"],
+        supports_transparent_background: true,
+        supports_partial_images: false,
+    },
+    ImageModelCatalogEntry {
+        id: "gemini-nano-banana-2.1",
+        display_name: "Nano Banana 2.1",
+        provider: IMAGE_PROVIDER_GOOGLE,
+        is_default: false,
+        legacy: false,
+        supports_edit: true,
+        supports_multiple_outputs: false,
+        supported_aspect_ratios: GOOGLE_WIDE_ASPECT_RATIOS,
+        supported_sizes: &[],
+        supported_image_sizes: &["1K", "2K", "4K"],
+        supports_transparent_background: false,
+        supports_partial_images: false,
+    },
+    ImageModelCatalogEntry {
+        id: "gemini-3.1-flash-lite-image",
+        display_name: "Nano Banana 2 Lite",
+        provider: IMAGE_PROVIDER_GOOGLE,
+        is_default: false,
+        legacy: false,
+        supports_edit: true,
+        supports_multiple_outputs: false,
+        supported_aspect_ratios: GOOGLE_WIDE_ASPECT_RATIOS,
+        supported_sizes: &[],
+        supported_image_sizes: &["1K"],
         supports_transparent_background: false,
         supports_partial_images: false,
     },
@@ -224,7 +259,21 @@ const IMAGE_MODELS: &[ImageModelCatalogEntry] = &[
         supports_multiple_outputs: false,
         supported_aspect_ratios: GOOGLE_ASPECT_RATIOS,
         supported_sizes: &[],
-        supported_image_sizes: GOOGLE_IMAGE_SIZES,
+        supported_image_sizes: &["1K", "2K", "4K"],
+        supports_transparent_background: false,
+        supports_partial_images: false,
+    },
+    ImageModelCatalogEntry {
+        id: "gemini-3.1-flash-image",
+        display_name: "Nano Banana 2",
+        provider: IMAGE_PROVIDER_GOOGLE,
+        is_default: false,
+        legacy: true,
+        supports_edit: true,
+        supports_multiple_outputs: false,
+        supported_aspect_ratios: GOOGLE_WIDE_ASPECT_RATIOS,
+        supported_sizes: &[],
+        supported_image_sizes: &["512", "1K", "2K", "4K"],
         supports_transparent_background: false,
         supports_partial_images: false,
     },
@@ -233,7 +282,7 @@ const IMAGE_MODELS: &[ImageModelCatalogEntry] = &[
         display_name: "Nano Banana",
         provider: IMAGE_PROVIDER_GOOGLE,
         is_default: false,
-        legacy: false,
+        legacy: true,
         supports_edit: true,
         supports_multiple_outputs: false,
         supported_aspect_ratios: GOOGLE_ASPECT_RATIOS,
@@ -303,8 +352,11 @@ mod tests {
         assert_eq!(
             google_ids,
             vec![
-                "gemini-3.1-flash-image",
+                "gemini-nano-banana-3",
+                "gemini-nano-banana-2.1",
+                "gemini-3.1-flash-lite-image",
                 "gemini-3-pro-image",
+                "gemini-3.1-flash-image",
                 "gemini-2.5-flash-image"
             ]
         );
@@ -333,39 +385,43 @@ mod tests {
         }
     }
 
+    /// <https://ai.google.dev/gemini-api/docs/image-generation>
     #[test]
-    fn google_image_size_support_is_model_specific() {
-        let nano_banana = lookup_image_model(IMAGE_PROVIDER_GOOGLE, "gemini-2.5-flash-image")
-            .expect("nano banana entry");
-        assert!(nano_banana.supported_image_sizes.is_empty());
-        assert!(!nano_banana.supported_aspect_ratios.is_empty());
-
-        for id in ["gemini-3.1-flash-image", "gemini-3-pro-image"] {
+    fn google_image_options_are_model_specific() {
+        for (id, name, sizes, wide) in [
+            ("gemini-nano-banana-3", "Nano Banana 3", "1K 2K 4K 8K", true),
+            (
+                "gemini-nano-banana-2.1",
+                "Nano Banana 2.1",
+                "1K 2K 4K",
+                true,
+            ),
+            (
+                "gemini-3.1-flash-lite-image",
+                "Nano Banana 2 Lite",
+                "1K",
+                true,
+            ),
+            ("gemini-3-pro-image", "Nano Banana Pro", "1K 2K 4K", false),
+            (
+                "gemini-3.1-flash-image",
+                "Nano Banana 2",
+                "512 1K 2K 4K",
+                true,
+            ),
+            ("gemini-2.5-flash-image", "Nano Banana", "", false),
+        ] {
             let model = lookup_image_model(IMAGE_PROVIDER_GOOGLE, id).expect("model entry");
-            assert_eq!(model.supported_image_sizes, GOOGLE_IMAGE_SIZES, "{id}");
+            assert_eq!(model.display_name, name);
+            assert_eq!(model.supported_image_sizes.join(" "), sizes, "{id}");
+            assert_eq!(model.supported_aspect_ratios.contains(&"8:1"), wide, "{id}");
+            assert!(model.supported_aspect_ratios.contains(&"16:9"), "{id}");
+            assert_eq!(
+                model.supports_transparent_background,
+                id == "gemini-nano-banana-3",
+                "{id}"
+            );
         }
-    }
-
-    #[test]
-    fn image_models_use_display_aliases_for_nano_banana() {
-        assert_eq!(
-            lookup_image_model(IMAGE_PROVIDER_GOOGLE, "gemini-3.1-flash-image")
-                .unwrap()
-                .display_name,
-            "Nano Banana 2"
-        );
-        assert_eq!(
-            lookup_image_model(IMAGE_PROVIDER_GOOGLE, "gemini-3-pro-image")
-                .unwrap()
-                .display_name,
-            "Nano Banana Pro"
-        );
-        assert_eq!(
-            lookup_image_model(IMAGE_PROVIDER_GOOGLE, "gemini-2.5-flash-image")
-                .unwrap()
-                .display_name,
-            "Nano Banana"
-        );
     }
 
     #[test]

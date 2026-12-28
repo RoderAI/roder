@@ -256,7 +256,7 @@ fn unsupported_configured_gemini_reasoning_is_rejected() {
         builder.build().unwrap(),
         RuntimeConfig {
             default_provider: PROVIDER_GEMINI.to_string(),
-            default_model: "gemini-3.5-flash".to_string(),
+            default_model: "gemini-3.8-flash".to_string(),
             reasoning: Some(REASONING_XHIGH.to_string()),
             ..RuntimeConfig::default()
         },
@@ -267,7 +267,7 @@ fn unsupported_configured_gemini_reasoning_is_rejected() {
 
     assert!(
         err.to_string().contains(
-            "model roder/gemini/gemini-3.5-flash does not support reasoning effort xhigh"
+            "model roder/gemini/gemini-3.8-flash does not support reasoning effort xhigh"
         )
     );
 }

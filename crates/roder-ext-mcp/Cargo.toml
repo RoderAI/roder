@@ -1,6 +1,6 @@
 [package]
 name = "roder-ext-mcp"
-version = "0.3.3"
+version = "0.3.4"
 edition.workspace = true
 description.workspace = true
 license.workspace = true
@@ -25,6 +25,10 @@ docs_url = "https://modelcontextprotocol.io"
 anyhow.workspace = true
 async-trait.workspace = true
 libc.workspace = true
+base64.workspace = true
+rand.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 roder-api.workspace = true
 semver.workspace = true

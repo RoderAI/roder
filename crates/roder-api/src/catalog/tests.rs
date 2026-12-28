@@ -43,38 +43,13 @@ fn openrouter_catalog_entries_are_well_formed() {
 }
 
 #[test]
-fn gemini_38_flash_is_offered_on_both_google_providers() {
-    for provider in [PROVIDER_GEMINI, PROVIDER_VERTEX] {
-        let model = lookup_provider_model(provider, "gemini-3.8-flash").unwrap();
-        assert_eq!(model.provider, provider);
-        assert_eq!(model.display_name, "Gemini 3.8 Flash");
-        assert_eq!(model.context_window, 1_048_576);
-        assert_eq!(model.auto_compact_token_limit, 943_718);
-        assert_eq!(model.default_reasoning, REASONING_MEDIUM);
-        assert!(model.supports_tools);
-        assert!(model.supports_structured);
-        assert!(model.supports_images);
-        assert!(!model.hidden);
-        assert_eq!(
-            model.schema_policy,
-            ModelSchemaPolicy::StandardRequiredFirst
-        );
-        assert_eq!(
-            model.instruction_overlay,
-            ModelInstructionOverlay::IntuitiveContext
-        );
-        assert!(!model.parallel_tool_calls);
-    }
-}
-
-#[test]
 fn provider_model_lists_match_roder_catalog() {
     assert_eq!(models_for_provider(PROVIDER_OPENAI, false).len(), 5);
     assert_eq!(models_for_codex(false).len(), 5);
     assert_eq!(models_for_provider(PROVIDER_ANTHROPIC, false).len(), 13);
     assert_eq!(models_for_provider(PROVIDER_CLAUDE_CODE, false).len(), 15);
-    assert_eq!(models_for_provider(PROVIDER_GEMINI, false).len(), 7);
-    assert_eq!(models_for_provider(PROVIDER_VERTEX, false).len(), 6);
+    assert_eq!(models_for_provider(PROVIDER_GEMINI, false).len(), 9);
+    assert_eq!(models_for_provider(PROVIDER_VERTEX, false).len(), 9);
     assert_eq!(models_for_provider(PROVIDER_BEDROCK, false).len(), 6);
     assert_eq!(models_for_provider(PROVIDER_XAI, false).len(), 6);
     assert_eq!(models_for_provider(PROVIDER_SUPERGROK, false).len(), 3);

@@ -36,6 +36,16 @@ pub(super) const CORE_METHOD_SPECS: &[AppServerMethodSpecSeed] = &crate::methods
     "lifecycle" => {
         "lifecycle/metrics" => (ReadOnly, Idempotent),
     },
+    "mcp" => {
+        "mcp/servers/add" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/list" => (ReadOnly, Idempotent),
+        "mcp/servers/login" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/logout" => (LocalState, NonIdempotent),
+        "mcp/servers/reconnect" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/reload" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/remove" => (LocalState, NonIdempotent),
+        "mcp/servers/setEnabled" => (ExternalProcess, NonIdempotent),
+    },
     "models" => {
         "model/list" => (ReadOnly, Idempotent),
         "model/select" => (LocalState, NonIdempotent),
@@ -60,6 +70,7 @@ pub(super) const CORE_METHOD_SPECS: &[AppServerMethodSpecSeed] = &crate::methods
         "settings/get" => (ReadOnly, Idempotent),
         "settings/set_default_mode" => (LocalState, NonIdempotent),
         "settings/set_file_backed_dynamic_context" => (LocalState, NonIdempotent),
+        "settings/set_image_model" => (LocalState, NonIdempotent),
         "settings/set_model_context_window" => (LocalState, NonIdempotent),
         "settings/set_search_index" => (LocalState, NonIdempotent),
         "settings/set_shell" => (LocalState, NonIdempotent),

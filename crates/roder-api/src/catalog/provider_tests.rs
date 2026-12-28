@@ -13,19 +13,19 @@ fn openrouter_catalog_resolves_kimi_k3_with_live_limits() {
 }
 
 #[test]
-fn gemini_provider_defaults_to_stable_35_flash() {
+fn gemini_provider_defaults_to_helium() {
     let provider = BUILT_IN_PROVIDERS
         .iter()
         .find(|provider| provider.id == PROVIDER_GEMINI)
         .unwrap();
 
-    assert_eq!(provider.default_model, "gemini-3.5-flash");
+    assert_eq!(provider.default_model, "gemini-helium");
 
-    let model = lookup_provider_model(PROVIDER_GEMINI, "gemini-3.5-flash").unwrap();
-    assert_eq!(model.display_name, "Gemini 3.5 Flash");
+    let model = lookup_provider_model(PROVIDER_GEMINI, "gemini-helium").unwrap();
+    assert_eq!(model.display_name, "Gemini Helium");
     assert_eq!(model.provider, PROVIDER_GEMINI);
     assert_eq!(model.context_window, 1_048_576);
-    assert_eq!(model.default_reasoning, REASONING_MEDIUM);
+    assert_eq!(model.default_reasoning, REASONING_HIGH);
     assert!(model.supports_tools);
     assert!(model.supports_structured);
     assert_eq!(
@@ -38,7 +38,8 @@ fn gemini_provider_defaults_to_stable_35_flash() {
             REASONING_MINIMAL,
             REASONING_LOW,
             REASONING_MEDIUM,
-            REASONING_HIGH
+            REASONING_HIGH,
+            REASONING_XHIGH,
         ]
     );
 }
@@ -85,19 +86,24 @@ fn catalog_contains_roder_visible_models() {
             "claude-opus-4-8",
             "claude-fable-5",
             "claude-fable-5-1",
+            "gemini-helium",
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-4-hydrogen",
             "gemini-3.8-flash",
-            "gemini-3.5-flash",
-            "gemini-3.7-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
-            "gemini-3-flash-preview",
-            "gemini-3.1-flash-lite-preview",
+            "gemini-helium",
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-4-hydrogen",
             "gemini-3.8-flash",
-            "gemini-3.5-flash",
-            "gemini-3.7-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
             "gemini-3.1-pro-preview",
-            "gemini-3-flash-preview",
-            "gemini-3.1-flash-lite-preview",
+            "gemini-3.1-pro-preview-customtools",
             "grok-4.7",
             "grok-4.6",
             "grok-4.3",

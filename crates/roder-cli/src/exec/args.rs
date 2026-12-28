@@ -109,7 +109,7 @@ impl OptionValue<'_> {
 pub(crate) fn parse_exec_cli(args: &[String]) -> anyhow::Result<ExecCli> {
     let mut cli_options = CliOptions {
         one_shot: true,
-        ..CliOptions::default()
+        ..CliOptions::for_turns()
     };
     let mut explicit_backend = None;
     let mut raw_model = None;
@@ -386,5 +386,11 @@ mod tests {
         assert_eq!(parsed.service_tier.as_deref(), Some("priority"));
         assert_eq!(parsed.cli_options.verbosity.as_deref(), Some("low"));
         assert_eq!(parsed.model, None);
+    }
+
+    #[test]
+    fn the_first_turn_waits_for_mcp_servers() {
+        let parsed = parse_exec_cli(&["hello".to_string()]).unwrap();
+        assert_eq!(parsed.cli_options.mcp_start, crate::McpStart::Wait);
     }
 }

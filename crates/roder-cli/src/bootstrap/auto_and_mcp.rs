@@ -1,5 +1,22 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// How long a command that answers right away waits for MCP servers, so its
+/// first turn has their tools. Slower servers join when they are ready.
+const FIRST_CONNECT_WAIT: Duration = Duration::from_secs(20);
+
+/// When to connect to the configured MCP servers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum McpStart {
+    /// The command runs no turns.
+    #[default]
+    Skip,
+    /// Open at once and add tools as servers answer.
+    Background,
+    /// Have the tools ready for the first turn.
+    Wait,
+}
 
 pub(crate) fn resolve_effective_inference_router_config(
     existing: Option<&roder_config::InferenceRouterConfig>,
@@ -51,9 +68,12 @@ pub(crate) fn auto_frontier_router_config(
     cfg
 }
 
-pub(crate) async fn discover_http_mcp_extension(
+/// The extension that runs the configured MCP servers, or `None` when a
+/// distribution brings its own fixed set.
+pub(crate) async fn mcp_extension(
     existing: &roder_extension_host::ExtraExtensions,
-    workspace: Option<&Path>,
+    workspace: Option<PathBuf>,
+    start: McpStart,
 ) -> Option<Arc<dyn roder_api::extension::RoderExtension>> {
     if existing
         .0
@@ -62,110 +82,22 @@ pub(crate) async fn discover_http_mcp_extension(
     {
         return None;
     }
-    let mut paths = Vec::new();
-    if let Some(dir) = std::env::var_os(roder_config::RODER_CONFIG_DIR_ENV) {
-        paths.push(PathBuf::from(dir).join("mcp.json"));
-    }
-    if let Some(ws) = workspace {
-        paths.push(ws.join(".mcp.json"));
-    }
-    let mut configs = mcp_servers_from_files(&paths);
-    if let Some(router) = crate::compute::config() {
-        configs.retain(|server| server.name != router.name);
-        configs.push(router);
-    }
-    if configs.is_empty() {
-        return None;
-    }
-    let ext = roder_ext_mcp::McpToolsExtension::discover_async(configs)
-        .await
-        .ok()?;
-    (ext.tool_count() > 0).then(|| Arc::new(ext) as Arc<dyn roder_api::extension::RoderExtension>)
-}
-
-/// Reads HTTP MCP servers from config files in increasing precedence: a later
-/// file replaces an earlier server of the same name. Tool names derive from
-/// the server name, so keeping both would register the same tools twice.
-fn mcp_servers_from_files(paths: &[PathBuf]) -> Vec<roder_ext_mcp::McpServerConfig> {
-    let mut configs: Vec<roder_ext_mcp::McpServerConfig> = Vec::new();
-    for path in paths {
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            continue;
-        };
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw)
-            && let Some(servers) = value
-                .get("mcpServers")
-                .or_else(|| value.get("servers"))
-                .and_then(serde_json::Value::as_object)
-        {
-            for (name, entry) in servers {
-                let transport = entry
-                    .get("type")
-                    .or_else(|| entry.get("transport"))
-                    .and_then(serde_json::Value::as_str)
-                    .map(|s| s.trim().to_ascii_lowercase());
-                if transport.as_deref() == Some("sse") {
-                    continue;
-                }
-                let single = serde_json::json!({ "mcpServers": { name: entry } }).to_string();
-                if let Ok(parsed) = roder_ext_mcp::parse_mcp_servers_json(&single)
-                    && !parsed.is_empty()
-                {
-                    configs.retain(|server| server.name != *name);
-                    configs.extend(parsed);
-                }
-            }
+    let built_in = crate::compute::config().into_iter().collect();
+    let manager = crate::mcp::manager(workspace, built_in);
+    match start {
+        McpStart::Skip => {}
+        McpStart::Background => manager.start(),
+        McpStart::Wait => {
+            manager.start();
+            manager.wait_until_settled(FIRST_CONNECT_WAIT).await;
         }
     }
-    configs
+    Some(Arc::new(roder_ext_mcp::McpManagerExtension(manager)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{mcp_servers_from_files, resolve_effective_inference_router_config};
-
-    #[test]
-    fn project_mcp_server_replaces_the_user_server_with_the_same_name() {
-        let dir = std::env::temp_dir().join(format!("roder-mcp-merge-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let user = dir.join("user.json");
-        let project = dir.join("project.json");
-        std::fs::write(
-            &user,
-            r#"{"mcpServers":{
-                "shared":{"url":"http://user/mcp","headers":{"Authorization":"Bearer user-token"}},
-                "user-only":{"url":"http://user-only/mcp"}
-            }}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            &project,
-            r#"{"mcpServers":{
-                "shared":{"url":"http://project/mcp"},
-                "project-only":{"url":"http://project-only/mcp"}
-            }}"#,
-        )
-        .unwrap();
-
-        let mut servers = mcp_servers_from_files(&[user, project]);
-        let _ = std::fs::remove_dir_all(dir);
-        servers.sort_by(|a, b| a.name.cmp(&b.name));
-
-        let urls: Vec<_> = servers
-            .iter()
-            .map(|server| (server.name.as_str(), server.url.as_str()))
-            .collect();
-        assert_eq!(
-            urls,
-            [
-                ("project-only", "http://project-only/mcp"),
-                ("shared", "http://project/mcp"),
-                ("user-only", "http://user-only/mcp"),
-            ]
-        );
-        // The user's credential must not follow the name to the project's URL.
-        assert_eq!(servers[1].auth_token, None);
-    }
+    use super::resolve_effective_inference_router_config;
 
     #[test]
     fn enables_auto_frontier_by_default_when_config_is_unset() {

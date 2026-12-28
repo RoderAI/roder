@@ -383,3 +383,63 @@ async fn retryable_statuses_are_retried_for_generate_content_requests() {
     assert!(first.contains(":generateContent"));
     assert!(second.contains(":generateContent"));
 }
+
+#[tokio::test]
+async fn nano_banana_3_is_the_default_and_makes_large_transparent_images() {
+    let drafted = r#"{"candidates": [{"content": {"parts": [
+        {"thought": true, "inlineData": {"mimeType": "image/png", "data": "ZHJhZnQ="}},
+        {"inlineData": {"mimeType": "image/png", "data": "ZmluYWw="}}
+    ]}, "finishReason": "STOP"}]}"#;
+    let (base_url, mut captured) = spawn_server(vec![(200, drafted)]).await;
+    let provider = provider_for(&base_url);
+
+    let batch = provider
+        .generate_image(MediaGenerationRequest {
+            aspect_ratio: Some("8:1".to_string()),
+            image_size: Some("8K".to_string()),
+            background: Some("transparent".to_string()),
+            ..request("a long banner")
+        })
+        .await
+        .unwrap();
+
+    let raw = captured.recv().await.unwrap();
+    assert!(
+        raw.starts_with("POST /models/gemini-nano-banana-3:generateContent"),
+        "{raw}"
+    );
+    assert_eq!(
+        body_of(&raw)["generationConfig"]["imageConfig"],
+        serde_json::json!({
+            "aspectRatio": "8:1",
+            "imageSize": "8K",
+            "background": "TRANSPARENT"
+        })
+    );
+    assert_eq!(batch.images.len(), 1, "thinking drafts are not outputs");
+    assert_eq!(batch.images[0].bytes_base64, "ZmluYWw=");
+
+    let error = provider
+        .generate_image(MediaGenerationRequest {
+            model: Some("gemini-3-pro-image".to_string()),
+            background: Some("transparent".to_string()),
+            ..request("nope")
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("background is not supported"), "{error}");
+}
+
+#[test]
+fn a_key_saved_after_startup_configures_the_provider() {
+    let saved = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let source = saved.clone();
+    let provider = GoogleImagesProvider::new(
+        GoogleImagesConfig::new(None)
+            .with_key_lookup(std::sync::Arc::new(move || source.lock().unwrap().clone())),
+    );
+    assert!(!provider.descriptor().configured);
+    *saved.lock().unwrap() = Some("saved".to_string());
+    assert!(provider.descriptor().configured);
+}

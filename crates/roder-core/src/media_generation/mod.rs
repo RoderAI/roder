@@ -6,7 +6,7 @@
 //! `media_generate_image` tool used by the runtime tool pipeline.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use base64::Engine;
 use roder_api::media::{
@@ -48,6 +48,16 @@ impl Default for RuntimeMediaGenerationConfig {
 pub struct MediaGenerationService {
     providers: Vec<Arc<dyn MediaGeneratorProvider>>,
     config: RuntimeMediaGenerationConfig,
+    /// Changes while running when the user picks another image model.
+    default: RwLock<ImageDefault>,
+}
+
+/// Used for requests that name no provider or model.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImageDefault {
+    pub provider: Option<String>,
+    /// The provider's own default when absent.
+    pub model: Option<String>,
 }
 
 impl MediaGenerationService {
@@ -61,7 +71,15 @@ impl MediaGenerationService {
         {
             providers.push(Arc::new(FakeImageProvider));
         }
-        Self { providers, config }
+        let default = RwLock::new(ImageDefault {
+            provider: config.default_provider.clone(),
+            model: config.default_model.clone(),
+        });
+        Self {
+            providers,
+            config,
+            default,
+        }
     }
 
     pub fn config(&self) -> &RuntimeMediaGenerationConfig {
@@ -75,8 +93,57 @@ impl MediaGenerationService {
             .collect()
     }
 
-    pub fn default_provider_id(&self) -> Option<&str> {
-        self.config.default_provider.as_deref()
+    /// The current default, with the provider's own default model filled in.
+    pub fn default_selection(&self) -> ImageDefault {
+        let mut default = self.default.read().unwrap().clone();
+        if default.model.is_none()
+            && let Some(id) = default.provider.as_deref()
+        {
+            default.model = self
+                .provider(id)
+                .and_then(|provider| provider.descriptor().default_model);
+        }
+        default
+    }
+
+    /// Whether `provider` can generate with `model` now.
+    pub fn check_selection(&self, provider: &str, model: &str) -> anyhow::Result<()> {
+        let descriptor = self
+            .provider(provider)
+            .ok_or_else(|| self.unknown_provider(provider))?
+            .descriptor();
+        if !descriptor
+            .image_models
+            .iter()
+            .any(|entry| entry.id == model)
+        {
+            anyhow::bail!("{provider} has no image model {model:?}");
+        }
+        if !descriptor.configured {
+            anyhow::bail!("{} needs an API key", descriptor.display_name);
+        }
+        Ok(())
+    }
+
+    /// Applies to running threads. Call [`Self::check_selection`] first.
+    pub fn set_default(&self, provider: String, model: String) {
+        *self.default.write().unwrap() = ImageDefault {
+            provider: Some(provider),
+            model: Some(model),
+        };
+    }
+
+    fn provider(&self, id: &str) -> Option<&Arc<dyn MediaGeneratorProvider>> {
+        self.providers
+            .iter()
+            .find(|provider| provider.provider_id() == id)
+    }
+
+    fn unknown_provider(&self, id: &str) -> anyhow::Error {
+        anyhow::anyhow!(
+            "image provider {id:?} is not available; installed providers: {}",
+            self.provider_ids().join(", ")
+        )
     }
 
     pub fn store(&self) -> anyhow::Result<MediaArtifactStore> {
@@ -121,33 +188,27 @@ impl MediaGenerationService {
             );
         }
 
+        let default = self.default_selection();
         let provider_id = request
             .provider
-            .as_deref()
-            .or_else(|| self.default_provider_id())
+            .clone()
+            .or_else(|| default.provider.clone())
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "No default image provider. Run `roder media providers` and select a live \
-                     provider explicitly or set [media.image_generation] default_provider in \
-                     config.toml. The fake provider only produces a transparent test pixel."
+                    "No default image provider. Choose an image model in the Roder menu (Ctrl+P), \
+                     or run `roder media providers` and select a live provider explicitly. The \
+                     fake provider only produces a transparent test pixel."
                 )
             })?;
         let provider = self
-            .providers
-            .iter()
-            .find(|provider| provider.provider_id() == provider_id)
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "image provider {provider_id:?} is not available; installed providers: {}",
-                    self.provider_ids().join(", ")
-                )
-            })?;
+            .provider(&provider_id)
+            .ok_or_else(|| self.unknown_provider(&provider_id))?;
 
-        if request.model.is_none() && Some(provider_id) == self.default_provider_id() {
-            request.model = self.config.default_model.clone();
+        if request.model.is_none() && Some(&provider_id) == default.provider.as_ref() {
+            request.model = default.model;
         }
 
-        request.provider = Some(provider_id.to_owned());
+        request.provider = Some(provider_id);
         let store = self.store()?;
         self.resolve_input_artifacts(&store, &mut request)?;
 
@@ -341,6 +402,17 @@ impl MediaGenerateImageTool {
 #[async_trait::async_trait]
 impl ToolExecutor for MediaGenerateImageTool {
     fn spec(&self) -> ToolSpec {
+        let default = self.service.default_selection();
+        let (provider, model) = match (default.provider, default.model) {
+            (Some(provider), Some(model)) => (
+                format!("Image provider id (openai or google). The user chose {provider}, used when this is left out. Set it only when the user asks for another provider."),
+                format!("Image model id. The user chose {model}, used when this is left out. Set it only when the user asks for another model."),
+            ),
+            _ => (
+                "Image provider id (openai or google). Required, as the user has not chosen a default. Use fake only for explicit offline tests; it returns a transparent pixel.".to_string(),
+                "Image model id, e.g. gpt-image-2.6-flare or gemini-nano-banana-3.".to_string(),
+            ),
+        };
         ToolSpec {
             name: "media_generate_image".to_string(),
             description:
@@ -350,17 +422,17 @@ impl ToolExecutor for MediaGenerateImageTool {
                 "type": "object",
                 "properties": {
                     "prompt": { "type": "string", "description": "Text description of the image(s) to generate." },
-                    "provider": { "type": "string", "description": "Image provider id (openai or google). Required unless a default is configured. Use fake only for explicit offline tests; it returns a transparent pixel." },
-                    "model": { "type": "string", "description": "Image model id, e.g. gpt-image-2.6-flare or gemini-3.1-flash-image." },
+                    "provider": { "type": "string", "description": provider },
+                    "model": { "type": "string", "description": model },
                     "action": { "type": "string", "enum": ["auto", "generate", "edit"] },
                     "inputArtifacts": { "type": "array", "items": { "type": "string" }, "description": "Roder media artifact ids used as reference/edit inputs." },
                     "count": { "type": "integer", "minimum": 1 },
                     "aspectRatio": { "type": "string", "description": "Aspect ratio such as 16:9 (Gemini models)." },
                     "size": { "type": "string", "description": "Pixel size such as 1536x1024 (OpenAI models)." },
-                    "imageSize": { "type": "string", "description": "Resolution tier such as 1K, 2K, or 4K (Gemini models)." },
+                    "imageSize": { "type": "string", "description": "Resolution tier such as 1K, 2K, or 4K (Gemini models; 8K on gemini-nano-banana-3)." },
                     "quality": { "type": "string" },
                     "outputFormat": { "type": "string", "enum": ["png", "jpeg", "webp"] },
-                    "background": { "type": "string", "enum": ["auto", "transparent", "opaque"] },
+                    "background": { "type": "string", "enum": ["auto", "transparent", "opaque"], "description": "OpenAI models and gemini-nano-banana-3." },
                     "outputCompression": { "type": "integer", "minimum": 0, "maximum": 100 },
                     "moderation": { "type": "string" }
                 },

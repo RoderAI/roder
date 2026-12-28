@@ -97,6 +97,7 @@ fn built_in_catalog_contains_expected_slash_commands() {
             "plugin",
             "remote",
             "chrome",
+            "mcp",
             "voice",
             "roadmap",
             "agent-swarm",

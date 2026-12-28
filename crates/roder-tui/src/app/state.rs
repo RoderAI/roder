@@ -117,6 +117,7 @@ where
     pub(in crate::app) show_palette: bool,
     pub(in crate::app) supports_a2ui: bool,
     pub(in crate::app) native_models: palette_ui::NativeModelPicker,
+    pub(in crate::app) mcp: pickers::McpMenu,
     pub(in crate::app) palette_entries: Vec<PaletteEntry>,
     pub(in crate::app) switcher: super::palette_ui::ThreadSwitcher,
     pub(in crate::app) palette_query: String,
@@ -169,6 +170,7 @@ where
     pub(in crate::app) image_attachments: Vec<PromptAttachment>,
     pub(in crate::app) desktop_queue: super::desktop_queue::DesktopQueue,
     pub(in crate::app) queued_prompts: PromptQueue,
+    pub(in crate::app) queue_reorder: queue_reorder::QueueReorder,
     pub(in crate::app) drafts: super::drafts::DraftStore,
     pub(in crate::app) agent_backend: AgentBackendChoice,
     /// Model picks stay with the thread instead of becoming the saved default.

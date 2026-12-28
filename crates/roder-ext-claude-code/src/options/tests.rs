@@ -633,3 +633,22 @@ async fn offers_mcp_tools_that_only_roder_can_run() {
         .unwrap();
     assert!(matches!(verdict, PermissionResult::Allow { .. }));
 }
+
+#[test]
+fn servers_left_to_roder_are_not_loaded_by_claude() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mcp.json");
+    std::fs::write(
+        &file,
+        r#"{"mcpServers":{
+            "off":{"command":"off-server"},
+            "files":{"type":"http","url":"http://127.0.0.1:1/mcp"}
+        }}"#,
+    )
+    .unwrap();
+    roder_api::mcp_servers::set_roder_managed([(file, "off".to_string())].into());
+
+    let servers = super::external_mcp::discover_external_mcp_servers(Some(dir.path()), None);
+
+    assert_eq!(servers.keys().collect::<Vec<_>>(), ["files"]);
+}
