@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.88"
+version = "0.7.89"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7619,7 +7619,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.25"
+version = "0.5.26"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7675,7 +7675,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.9.17"
+version = "0.9.18"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7805,7 +7805,7 @@ dependencies = [
 
 [[package]]
 name = "roder-config"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -7850,7 +7850,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8269,7 +8269,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-gemini"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8330,7 +8330,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-google-images"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8597,7 +8597,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-openai-images"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9030,7 +9030,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-vertex"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9130,7 +9130,7 @@ dependencies = [
 
 [[package]]
 name = "roder-extension-host"
-version = "0.9.13"
+version = "0.9.14"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9270,7 +9270,7 @@ dependencies = [
 
 [[package]]
 name = "roder-protocol"
-version = "0.6.10"
+version = "0.6.11"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -9318,7 +9318,7 @@ dependencies = [
 
 [[package]]
 name = "roder-skills"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -9391,7 +9391,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.50"
+version = "0.5.51"
 dependencies = [
  "anyhow",
  "async-trait",

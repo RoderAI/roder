@@ -1,6 +1,6 @@
 {
   "name": "@roderai/roder",
-  "version": "0.7.88",
+  "version": "0.7.89",
   "private": true,
   "description": "Roder native coding agent CLI",
   "license": "MIT",
