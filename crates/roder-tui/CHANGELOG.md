@@ -1,3 +1,11 @@
+## 0.5.47 (2026-12-28)
+
+### Fixes
+
+#### Inspect MCP calls in the terminal
+
+Click an MCP call, or select it and press Enter, to see its arguments and result. Calls that Claude Code runs itself, such as Claude in Chrome, now report their real output and errors. They stay marked as running until the result arrives, and calls without arguments no longer look stuck.
+
 ## 0.5.46 (2026-12-28)
 
 ### Fixes

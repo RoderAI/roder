@@ -100,16 +100,16 @@ wasm-bindgen = "0.2.129"
 which = "8.0.6"
 zstd = "0.13"
 
-roder-api = { path = "crates/roder-api", version = "0.5.22" }
+roder-api = { path = "crates/roder-api", version = "0.5.23" }
 roder-api-transcript = { path = "crates/roder-api-transcript", version = "0.1.0" }
 roder-automations = { path = "crates/roder-automations", version = "0.3.2" }
 roder-app-client = { path = "crates/roder-app-client", version = "0.2.3" }
-roder-app-server = { path = "crates/roder-app-server", version = "0.9.14" }
+roder-app-server = { path = "crates/roder-app-server", version = "0.9.15" }
 roder-codex-auth = { path = "crates/roder-codex-auth", version = "0.2.3" }
 roder-commands = { path = "crates/roder-commands", version = "0.3.2" }
 roder-config = { path = "crates/roder-config", version = "0.8.0" }
 roder-context = { path = "crates/roder-context", version = "0.3.2" }
-roder-core = { path = "crates/roder-core", version = "0.8.1" }
+roder-core = { path = "crates/roder-core", version = "0.8.2" }
 roder-durable = { path = "crates/roder-durable", version = "0.1.3" }
 roder-code-index = { path = "crates/roder-code-index", version = "0.3.2" }
 roder-dynamic-workflows = { path = "crates/roder-dynamic-workflows", version = "0.4.0" }
@@ -123,7 +123,7 @@ cua-driver-core = { git = "https://github.com/trycua/cua", rev = "c2682cdced1d56
 platform-macos = { git = "https://github.com/trycua/cua", rev = "c2682cdced1d5636cff59624dc5eb8318a0636ba" }
 roder-ext-chrome = { path = "crates/roder-ext-chrome", version = "0.3.7" }
 roder-ext-jev = { path = "crates/roder-ext-jev", version = "0.6.8" }
-roder-ext-claude-code = { path = "crates/roder-ext-claude-code", version = "0.4.20" }
+roder-ext-claude-code = { path = "crates/roder-ext-claude-code", version = "0.4.21" }
 roder-ext-cursor = { path = "crates/roder-ext-cursor", version = "0.3.3" }
 roder-ext-decisions = { path = "crates/roder-ext-decisions", version = "0.1.1" }
 roder-ext-deepseek = { path = "crates/roder-ext-deepseek", version = "0.3.5" }
@@ -173,7 +173,7 @@ roder-ext-runner-runloop = { path = "crates/roder-ext-runner-runloop", version =
 roder-ext-runner-sprites = { path = "crates/roder-ext-runner-sprites", version = "0.4.5" }
 roder-ext-runner-unix-local = { path = "crates/roder-ext-runner-unix-local", version = "0.4.0" }
 roder-ext-runner-vercel = { path = "crates/roder-ext-runner-vercel", version = "0.4.0" }
-roder-ext-subagents = { path = "crates/roder-ext-subagents", version = "0.3.4" }
+roder-ext-subagents = { path = "crates/roder-ext-subagents", version = "0.3.5" }
 roder-ext-synthetic = { path = "crates/roder-ext-synthetic", version = "0.3.5" }
 roder-ext-synthetic-search = { path = "crates/roder-ext-synthetic-search", version = "0.4.0" }
 roder-ext-task-ledger = { path = "crates/roder-ext-task-ledger", version = "0.4.0" }
@@ -195,7 +195,7 @@ roder-skills = { path = "crates/roder-skills", version = "0.3.6" }
 roder-theme = { path = "crates/roder-theme", version = "0.1.2" }
 roder-tasks = { path = "crates/roder-tasks", version = "0.3.1" }
 roder-tools = { path = "crates/roder-tools", version = "0.4.6" }
-roder-tui = { path = "crates/roder-tui", version = "0.5.46" }
+roder-tui = { path = "crates/roder-tui", version = "0.5.47" }
 roder-web-search = { path = "crates/roder-web-search", version = "0.1.4" }
 
 [profile.dev]
