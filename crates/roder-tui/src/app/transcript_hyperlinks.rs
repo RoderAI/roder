@@ -284,6 +284,63 @@ mod tests {
     }
 
     #[test]
+    fn links_inside_emphasis_and_bare_urls_are_clickable() {
+        let cases = [
+            (
+                "- **[Sign up](https://e.org/a_b_c):** has `x`",
+                "- Sign up: has x",
+                "Sign up",
+                "https://e.org/a_b_c",
+            ),
+            (
+                "- _[Sign up](https://e.org/a_b) now_",
+                "- Sign up now",
+                "Sign up",
+                "https://e.org/a_b",
+            ),
+            (
+                "See https://e.org/a_b_c.",
+                "See https://e.org/a_b_c.",
+                "https://e.org/a_b_c",
+                "https://e.org/a_b_c",
+            ),
+            (
+                "(**https://e.org/x**)",
+                "(https://e.org/x)",
+                "https://e.org/x",
+                "https://e.org/x",
+            ),
+            (
+                "**foo_bar_baz at https://e.org**",
+                "foo_bar_baz at https://e.org",
+                "https://e.org",
+                "https://e.org",
+            ),
+            ("***[Go](https://e.org)***", "Go", "Go", "https://e.org"),
+        ];
+        for (markdown, visible, label, url) in cases {
+            let mut app = test_app();
+            app.timeline.push_assistant_delta(markdown, None);
+            let buffer = draw::<80>(&mut app);
+            let row = (0..24)
+                .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+                .position(|row| row.contains(visible))
+                .unwrap_or_else(|| panic!("{markdown} should show {visible}"))
+                as u16;
+            let linked: String = (0..80)
+                .filter(|x| {
+                    app.transcript_links
+                        .clicked(click(*x, row, KeyModifiers::CONTROL))
+                        .as_deref()
+                        == Some(url)
+                })
+                .map(|x| buffer[(x, row)].symbol())
+                .collect();
+            assert_eq!(linked, label, "{markdown}");
+        }
+    }
+
+    #[test]
     fn table_and_scrolled_links_keep_their_own_destinations() {
         let mut app = test_app();
         app.timeline.push_assistant_delta(

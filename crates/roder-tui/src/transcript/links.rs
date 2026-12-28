@@ -17,16 +17,16 @@ pub fn parse_leading_markdown_link(text: &str) -> Option<MarkdownLink> {
     if text.starts_with('!') || text.starts_with('[') {
         return parse_inline_link(text);
     }
-    parse_autolink(text)
+    parse_autolink(text).or_else(|| parse_bare_url(text))
 }
 
 pub(crate) fn find_link_start(text: &str) -> Option<usize> {
     let mut offset = 0;
     while offset < text.len() {
         let rest = &text[offset..];
-        let next = [rest.find('['), rest.find('<')]
+        let next = ["[", "<", "https://", "http://"]
             .into_iter()
-            .flatten()
+            .filter_map(|start| rest.find(start))
             .min()?;
         let abs = offset + next;
         let start = if abs > 0 && text[..abs].ends_with('!') && text[abs..].starts_with('[') {
@@ -34,12 +34,19 @@ pub(crate) fn find_link_start(text: &str) -> Option<usize> {
         } else {
             abs
         };
-        if parse_leading_markdown_link(&text[start..]).is_some() {
+        if can_start_link(&text[..start], &text[start..])
+            && parse_leading_markdown_link(&text[start..]).is_some()
+        {
             return Some(start);
         }
         offset = abs + 1;
     }
     None
+}
+
+/// A bare URL cannot begin in the middle of a word. Bracketed links can.
+pub(crate) fn can_start_link(before: &str, text: &str) -> bool {
+    !text.starts_with("http") || !before.ends_with(char::is_alphanumeric)
 }
 
 pub fn linkify_transcript_text(text: &str) -> Vec<TranscriptLink> {
@@ -180,6 +187,36 @@ fn parse_autolink(text: &str) -> Option<MarkdownLink> {
         label: destination.clone(),
         destination,
         consumed: text.len() - after.len(),
+    })
+}
+
+fn parse_bare_url(text: &str) -> Option<MarkdownLink> {
+    let scheme = ["https://", "http://"]
+        .into_iter()
+        .find(|scheme| text.starts_with(scheme))?;
+    let end = text
+        .find(|ch: char| {
+            ch.is_whitespace() || ch.is_control() || matches!(ch, '<' | '>' | '"' | '`' | '*' | '|')
+        })
+        .unwrap_or(text.len());
+    let mut url = &text[..end];
+    // Leave sentence punctuation and an enclosing bracket outside the link.
+    while let Some(last) = url.chars().next_back() {
+        let trailing = match last {
+            '.' | ',' | ':' | ';' | '!' | '?' | '\'' | '_' => true,
+            ')' => url.matches(')').count() > url.matches('(').count(),
+            ']' => url.matches(']').count() > url.matches('[').count(),
+            _ => false,
+        };
+        if !trailing {
+            break;
+        }
+        url = &url[..url.len() - last.len_utf8()];
+    }
+    (url.len() > scheme.len()).then(|| MarkdownLink {
+        label: url.to_string(),
+        destination: url.to_string(),
+        consumed: url.len(),
     })
 }
 
