@@ -104,6 +104,12 @@ impl<C: AppClient> TuiApp<C> {
             }
             // Picked when pressed: see `drag_queued_prompt`.
             MouseAction::QueuedPrompt(_, QueuedPromptAction::Pick) => {}
+            MouseAction::QueuedPrompt(index, QueuedPromptAction::MoveUp) => {
+                self.move_queued_prompt(index, true);
+            }
+            MouseAction::QueuedPrompt(index, QueuedPromptAction::MoveDown) => {
+                self.move_queued_prompt(index, false);
+            }
             MouseAction::QueuedPrompt(index, QueuedPromptAction::Edit) => {
                 self.edit_queued_prompt_by_index(index);
             }

@@ -1,4 +1,5 @@
-//! Choosing a queued prompt and moving it, with the keyboard or by dragging.
+//! Choosing a queued prompt and moving it, with the keyboard, its arrow buttons
+//! or by dragging.
 
 use std::ops::Range;
 
@@ -66,6 +67,23 @@ impl<C: AppClient> TuiApp<C> {
             self.change_local_queue(id, NativeQueueAction::Move { target_id, after });
             self.show_queue_position(first, to);
         }
+    }
+
+    /// Move the prompt at queue `index` one place. It stays picked, so it is
+    /// highlighted and the rows follow it.
+    pub(super) fn move_queued_prompt(&mut self, index: usize, up: bool) {
+        let Some(position) = self
+            .visible_queued_prompts()
+            .position(|(queued, _)| queued == index)
+        else {
+            return;
+        };
+        self.pick_queue_position(position);
+        self.move_picked_prompt(if up {
+            position.saturating_sub(1)
+        } else {
+            position + 1
+        });
     }
 
     /// Alt+Up/Down picks a prompt. While one is picked, Up/Down pick another,
@@ -159,6 +177,15 @@ impl<C: AppClient> TuiApp<C> {
             mouse.queue_row(row(offset + 1), indices[position]);
         }
         for button in queued_prompt_buttons(area, window.len()) {
+            let position = window.start + button.index;
+            let nowhere_to_go = match button.action {
+                QueuedPromptAction::MoveUp => position == 0,
+                QueuedPromptAction::MoveDown => position + 1 == indices.len(),
+                _ => false,
+            };
+            if nowhere_to_go {
+                continue;
+            }
             f.render_widget(Clear, button.area);
             f.render_widget(
                 Paragraph::new(queued_prompt_action_label(button.action))
@@ -167,7 +194,7 @@ impl<C: AppClient> TuiApp<C> {
             );
             mouse.button(
                 button.area,
-                MouseAction::QueuedPrompt(indices[window.start + button.index], button.action),
+                MouseAction::QueuedPrompt(indices[position], button.action),
             );
         }
     }
@@ -181,7 +208,7 @@ impl<C: AppClient> TuiApp<C> {
         } else if self.queue_paused() {
             "  paused: empty Enter resumes"
         } else if count > 1 {
-            "  Up edits, drag or Alt+Up/Down reorders"
+            "  Up edits; ↑ ↓, drag or Alt+Up/Down reorder"
         } else {
             "  Up edits"
         };
@@ -329,5 +356,24 @@ mod tests {
         let delete = MouseAction::QueuedPrompt(1, QueuedPromptAction::Delete);
         screen.click(&mut app, &delete).await;
         assert_eq!(order(&app), "two four one");
+    }
+
+    #[tokio::test]
+    async fn arrow_buttons_move_a_row_and_are_absent_at_the_ends() {
+        let up = |index| MouseAction::QueuedPrompt(index, QueuedPromptAction::MoveUp);
+        let down = |index| MouseAction::QueuedPrompt(index, QueuedPromptAction::MoveDown);
+        let mut app = app(&["one", "two", "three", "four"]);
+        let mut screen = Screen::new(100, 30);
+        screen.draw(&mut app);
+        assert!(app.mouse.position_of(&up(0)).is_none());
+
+        screen.click(&mut app, &up(1)).await;
+        assert_eq!(order(&app), "two one three four");
+        screen.click(&mut app, &down(2)).await;
+        assert_eq!(order(&app), "two one four three");
+        let text = screen.draw(&mut app);
+        assert!(text.contains("↳ three  #4"), "follows the row: {text}");
+        assert!(app.mouse.position_of(&up(3)).is_some());
+        assert!(app.mouse.position_of(&down(3)).is_none());
     }
 }

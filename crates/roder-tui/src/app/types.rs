@@ -118,6 +118,8 @@ pub(in crate::app) struct ImageAttachmentRemoveButton {
 pub(in crate::app) enum QueuedPromptAction {
     /// Choose the row, then drag it or use the arrow keys.
     Pick,
+    MoveUp,
+    MoveDown,
     Edit,
     Steer,
     Delete,
