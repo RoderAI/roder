@@ -1,3 +1,8 @@
+use crossterm::{
+    execute, queue,
+    terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
+};
+
 use super::*;
 
 mod native_wait;
@@ -140,6 +145,7 @@ where
             let live_before = terminal && self.is_ui_live();
             advance_top_status_animation(&mut self.animation_frame, &mut next_animation_tick, now);
             let anim_changed = terminal && self.tick_streaming_animations(now, surface.width()?);
+            let scrolled = self.advance_scroll(now);
             self.recover_stuck_turn_if_needed(now);
             needs_redraw |= self.finish_turn_requests_if_ready().await;
             needs_redraw |= self.poll_prompt_receipt().await;
@@ -185,11 +191,25 @@ where
             // animation cadence, which over a long idle period removes a
             // continuous stream of full-frame renders. `record_ui_frames` forces
             // a frame every iteration so transcript recordings stay complete.
-            if needs_redraw || live || live_before || anim_changed || options.record_ui_frames {
+            needs_redraw |=
+                scrolled || live || live_before || anim_changed || options.record_ui_frames;
+            // While a view glides, everything else waits for its next frame.
+            // Otherwise each event in a trackpad burst would repaint the screen.
+            let between_scroll_frames = !scrolled
+                && self
+                    .next_scroll_frame(now)
+                    .is_some_and(|wait| !wait.is_zero());
+            if needs_redraw && !between_scroll_frames {
                 match &mut surface {
                     surface::Surface::Native(host) => host.publish(self.native_view_state()),
                     surface::Surface::Terminal(session) => {
-                        session.terminal_mut().draw(|f| {
+                        // Without this the terminal can show a half-written frame.
+                        // Terminals that lack synchronized updates ignore it.
+                        queue!(
+                            session.terminal_mut().backend_mut(),
+                            BeginSynchronizedUpdate
+                        )?;
+                        let drawn = session.terminal_mut().draw(|f| {
                             self.render(f);
                             if options.record_ui_frames
                                 && let Some(recorder) = &options.transcript_recorder
@@ -203,7 +223,10 @@ where
                                 });
                             }
                             self.transcript_links.encode_osc8(f.buffer_mut());
-                        })?;
+                        });
+                        let drawn = drawn.map(|_| ());
+                        execute!(session.terminal_mut().backend_mut(), EndSynchronizedUpdate)?;
+                        drawn?;
                     }
                 }
                 needs_redraw = false;
@@ -470,6 +493,7 @@ where
         let Some(member_id) = self.team_ui.focused_member_id() else {
             return;
         };
+        self.timeline.stop_scroll();
         self.team_timelines
             .insert(member_id.to_string(), std::mem::take(&mut self.timeline));
     }

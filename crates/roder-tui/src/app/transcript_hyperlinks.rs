@@ -365,6 +365,7 @@ mod tests {
                 modifiers: KeyModifiers::NONE,
             });
         }
+        app.timeline.finish_scroll_for_test();
         draw::<60>(&mut app);
         let urls = app
             .transcript_links

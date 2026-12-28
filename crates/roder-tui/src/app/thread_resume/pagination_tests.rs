@@ -417,7 +417,16 @@ async fn resume_fetches_old_pages_on_scroll_without_overwriting_live_output() {
             .handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE,))
     );
     assert_eq!(app.timeline.scroll_offset(), 0);
-    app.load_older_resume_history_if_needed();
+    // Scrolling up against the top asks for the older page.
+    app.handle_mouse(crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::ScrollUp,
+        column: 1,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    });
+    let now = Instant::now();
+    assert!(app.advance_scroll(now));
+    assert_eq!(app.next_scroll_frame(now), None);
     app.load_older_resume_history_if_needed();
     tokio::time::timeout(Duration::from_secs(2), client.waiting.notified())
         .await

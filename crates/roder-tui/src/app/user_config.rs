@@ -8,6 +8,7 @@ pub(in crate::app) struct TuiUserConfig {
     pub(in crate::app) keymap_warnings: Vec<String>,
     pub(in crate::app) scroll_acceleration: Option<TuiScrollAccelerationConfig>,
     pub(in crate::app) scroll_speed: Option<f32>,
+    pub(in crate::app) smooth_scroll: Option<bool>,
     pub(in crate::app) timeline: Option<TuiTimelineConfig>,
     pub(in crate::app) voice: Option<VoiceConfig>,
 }
@@ -33,6 +34,7 @@ impl TuiUserConfig {
                 .scroll_speed
                 .filter(|speed| speed.is_finite() && *speed >= 0.001)
                 .unwrap_or_else(|| ScrollSettings::default().fixed_rows_per_tick),
+            smooth: self.smooth_scroll.unwrap_or(true),
         }
     }
 
@@ -115,6 +117,10 @@ pub(in crate::app) fn load_tui_config() -> anyhow::Result<TuiUserConfig> {
             .map(|config| TuiScrollAccelerationConfig {
                 enabled: config.get("enabled").and_then(|enabled| enabled.as_bool()),
             }),
+        smooth_scroll: value
+            .get("tui")
+            .and_then(|tui| tui.get("smooth_scroll"))
+            .and_then(|smooth| smooth.as_bool()),
         scroll_speed: value
             .get("tui")
             .and_then(|tui| tui.get("scroll_speed"))

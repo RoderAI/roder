@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use ratatui::{
     Frame,
@@ -103,6 +105,7 @@ impl ToolDetailModal {
 
     fn show_output_only(&mut self, output_only: bool) {
         self.output_only = output_only;
+        self.scroll_accel.reset();
         self.scroll = 0;
         self.horizontal_scroll = 0;
     }
@@ -128,16 +131,19 @@ impl ToolDetailModal {
     }
 
     fn scroll_by_wheel(&mut self, direction: ScrollDirection) {
-        let rows = self
-            .scroll_accel
-            .tick(direction, std::time::Instant::now())
-            .min(i16::MAX as isize) as i16;
-        let signed_rows = match direction {
-            ScrollDirection::Down => rows,
-            ScrollDirection::Up => -rows,
-        };
-        let next = i32::from(self.scroll) + i32::from(signed_rows);
-        self.scroll = next.max(0).min(i32::from(u16::MAX)) as u16;
+        self.scroll_accel.wheel(direction, Instant::now());
+    }
+
+    pub(super) fn advance_scroll(&mut self, now: Instant) -> bool {
+        let rows = self.scroll_accel.advance(now);
+        self.scroll = usize::from(self.scroll)
+            .saturating_add_signed(rows)
+            .min(usize::from(u16::MAX)) as u16;
+        rows != 0
+    }
+
+    pub(super) fn next_scroll_frame(&self, now: Instant) -> Option<Duration> {
+        self.scroll_accel.next_frame(now)
     }
 }
 

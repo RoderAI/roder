@@ -335,13 +335,14 @@ impl AgentActivityState {
         self.selected = index;
     }
 
+    pub(super) fn scrolling_timeline(&mut self) -> Option<&mut TimelineState> {
+        let agent = self.agents.get_mut(self.inspecting.as_ref()?)?;
+        Some(&mut agent.timeline)
+    }
+
     pub(super) fn scroll(&mut self, mouse: MouseEvent) {
-        if let Some(agent) = self
-            .inspecting
-            .as_ref()
-            .and_then(|id| self.agents.get_mut(id))
-        {
-            agent.timeline.handle_mouse(mouse);
+        if let Some(timeline) = self.scrolling_timeline() {
+            timeline.handle_mouse(mouse);
         }
     }
 

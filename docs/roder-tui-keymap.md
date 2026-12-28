@@ -59,6 +59,20 @@ their built-in keys. Unknown action ids, actions that cannot be rebound yet, and
 keys that do not parse are ignored, and the TUI shows a warning for each one
 when it starts.
 
+## Scrolling
+
+The wheel and trackpad glide to the new position. Terminals draw whole rows, so
+the glide moves in one-row steps at its finest. Settings go under `[tui]`:
+
+```toml
+[tui]
+smooth_scroll = true   # false jumps straight to the new position
+scroll_speed = 10      # rows per wheel event; lower suits trackpads
+
+[tui.scroll_acceleration]
+enabled = true         # repeated events travel up to 2.4 times further
+```
+
 Command execution shell can be configured under `[tools]`; it is also exposed
 from the Ctrl+P settings menu.
 

@@ -2,6 +2,7 @@ use super::*;
 
 impl TimelineState {
     pub fn handle_key(&mut self, key: KeyEvent) -> bool {
+        self.stop_scroll();
         if let KeyCode::Char(ch @ ('[' | ']' | '{' | '}')) = key.code
             && (key.modifiers - KeyModifiers::SHIFT).is_empty()
         {
@@ -74,7 +75,9 @@ impl TimelineState {
                 self.scroll_by_wheel(ScrollDirection::Up);
                 return true;
             }
-            MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Down(MouseButton::Right) => {}
+            MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Down(MouseButton::Right) => {
+                self.stop_scroll();
+            }
             // A terminal click commonly arrives as Down followed by Up. Only the
             // Down edge should activate rows; otherwise a click on an already
             // expanded tool collapses on Down and immediately re-expands on Up.
@@ -352,17 +355,41 @@ impl TimelineState {
     }
 
     pub(super) fn scroll_by(&mut self, amount: isize) {
-        self.scroll_accel.reset();
         self.scroll_to(self.scroll_offset.saturating_add_signed(amount));
     }
 
     pub(super) fn scroll_by_wheel(&mut self, direction: ScrollDirection) {
-        let rows = self.scroll_accel.tick(direction, std::time::Instant::now());
-        let signed_rows = match direction {
-            ScrollDirection::Down => rows,
-            ScrollDirection::Up => -rows,
-        };
-        self.scroll_to(self.scroll_offset.saturating_add_signed(signed_rows));
+        self.scroll_accel
+            .wheel(direction, std::time::Instant::now());
+    }
+
+    /// Show the wheel movement due by `now`. Returns the signed rows moved.
+    pub(in crate::app) fn advance_scroll(&mut self, now: std::time::Instant) -> isize {
+        let rows = self.scroll_accel.advance(now);
+        if rows != 0 {
+            self.move_to(self.scroll_offset.saturating_add_signed(rows));
+        }
+        rows
+    }
+
+    pub(in crate::app) fn next_scroll_frame(
+        &self,
+        now: std::time::Instant,
+    ) -> Option<std::time::Duration> {
+        self.scroll_accel.next_frame(now)
+    }
+
+    pub(in crate::app) fn stop_scroll(&mut self) {
+        self.scroll_accel.reset();
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn finish_scroll_for_test(&mut self) {
+        let mut now = std::time::Instant::now();
+        while self.next_scroll_frame(now).is_some() {
+            self.advance_scroll(now);
+            now += ScrollAccelState::FRAME;
+        }
     }
 
     pub(super) fn page_scroll_rows(&self) -> isize {
@@ -372,6 +399,11 @@ impl TimelineState {
     }
 
     pub(super) fn scroll_to(&mut self, offset: usize) {
+        self.stop_scroll();
+        self.move_to(offset);
+    }
+
+    fn move_to(&mut self, offset: usize) {
         self.pending_scroll_from_end = None;
         self.scroll_anchor = None;
         self.scroll_offset = offset;

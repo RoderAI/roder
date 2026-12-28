@@ -8,7 +8,16 @@ pub(super) enum Wait {
 }
 
 impl<C: AppClient> TuiApp<C> {
-    pub(super) fn input_wait(&self, terminal: bool, next_tick: Instant, now: Instant) -> Wait {
+    pub(super) fn input_wait(&mut self, terminal: bool, next_tick: Instant, now: Instant) -> Wait {
+        let wait = self.input_wait_without_scroll(terminal, next_tick, now);
+        match (wait, self.next_scroll_frame(now)) {
+            (Wait::Poll(wait), Some(frame)) => Wait::Poll(wait.min(frame)),
+            (Wait::NativeIdle(wait), Some(frame)) => Wait::NativeIdle(wait.min(frame)),
+            (wait, None) => wait,
+        }
+    }
+
+    fn input_wait_without_scroll(&self, terminal: bool, next_tick: Instant, now: Instant) -> Wait {
         if !terminal && self.resume_history.pending.is_some() {
             // Deliver prefetched pages promptly even when a thread is otherwise idle.
             return Wait::Poll(Duration::from_millis(8));
