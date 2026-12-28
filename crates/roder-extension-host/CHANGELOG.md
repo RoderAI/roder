@@ -1,3 +1,11 @@
+## 0.9.13 (2026-12-28)
+
+### Fixes
+
+#### Generate images with GPT Image 2.6
+
+OpenAI image generation now defaults to `gpt-image-2.6-flare`, and `gpt-image-2.6-sunburst` is available for detailed work and editing. The GPT Image 2.5 models stay selectable. The image tool no longer suggests the older `gpt-image-2` to agents.
+
 ## 0.9.12 (2026-12-28)
 
 ### Fixes
