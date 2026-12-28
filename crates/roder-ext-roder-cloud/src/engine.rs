@@ -86,6 +86,11 @@ impl ResponsesDialect for RoderCloudDialect {
         }
     }
 
+    /// Roder Cloud charges for the speed that ran, and refuses one a model lacks.
+    fn supports_request_service_tier(&self) -> bool {
+        true
+    }
+
     fn supports_context_management(&self) -> bool {
         false
     }

@@ -34,6 +34,7 @@ fn request(reasoning: Option<&str>) -> AgentInferenceRequest {
                 mode: HostedWebSearchMode::Cached,
             },
             auto_compact_token_limit: Some(1000),
+            service_tier: Some("ultrafast".into()),
             ..RuntimeHints::default()
         },
         metadata: Value::Null,
@@ -106,6 +107,7 @@ async fn a_turn_streams_text_and_tool_calls() {
     assert_eq!(body["stream"], true);
     assert_eq!(body["store"], false);
     assert_eq!(body["prompt_cache_key"], "thread-1");
+    assert_eq!(body["service_tier"], "ultrafast");
     assert_eq!(
         body["tools"].as_array().unwrap().len(),
         1,
