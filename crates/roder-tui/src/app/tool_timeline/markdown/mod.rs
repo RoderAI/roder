@@ -150,7 +150,7 @@ fn ordered_list_item(line: &str) -> Option<(String, &str)> {
     Some((format!("{}. ", &line[..dot]), rest.trim_start()))
 }
 
-const MAX_INLINE_LINK_DEPTH: u8 = 4;
+const MAX_INLINE_DEPTH: u8 = 4;
 
 fn inline_spans(
     text: &str,
@@ -185,10 +185,28 @@ fn inline_spans_with_depth(
 
         match mark {
             InlineMark::Token(token) => {
-                if !consume_emphasis(&mut spans, &mut rest, token, base_style) {
+                let before = &text[..text.len() - rest.len()];
+                let Some(content) = emphasis_content(before, rest, token) else {
                     spans.push(Span::styled(token, base_style));
                     rest = &rest[token.len()..];
+                    continue;
+                };
+                let style = base_style.add_modifier(match token {
+                    "*" | "_" => Modifier::ITALIC,
+                    _ => Modifier::BOLD,
+                });
+                if token == "`" || depth >= MAX_INLINE_DEPTH {
+                    spans.push(Span::styled(content.to_string(), style));
+                } else {
+                    spans.extend(inline_spans_with_depth(
+                        content,
+                        style,
+                        theme,
+                        targets,
+                        depth + 1,
+                    ));
                 }
+                rest = &rest[content.len() + 2 * token.len()..];
             }
             InlineMark::Link(link) => {
                 push_link_spans(&mut spans, &link, base_style, theme, targets, depth);
@@ -230,27 +248,53 @@ fn next_mark(text: &str) -> Option<(usize, InlineMark)> {
     best
 }
 
-fn consume_emphasis(
-    spans: &mut Vec<Span<'static>>,
-    rest: &mut &str,
-    token: &str,
-    base_style: Style,
-) -> bool {
-    let modifier = match token {
-        "**" | "__" | "`" => Modifier::BOLD,
-        "*" | "_" => Modifier::ITALIC,
-        _ => return false,
-    };
-    let Some(end) = rest[token.len()..].find(token) else {
-        return false;
-    };
-    let content = &rest[token.len()..token.len() + end];
-    spans.push(Span::styled(
-        content.to_string(),
-        base_style.add_modifier(modifier),
-    ));
-    *rest = &rest[token.len() + end + token.len()..];
-    true
+/// The text between the emphasis mark that starts `text` and its closing mark.
+fn emphasis_content<'a>(before: &str, text: &'a str, token: &str) -> Option<&'a str> {
+    let body = &text[token.len()..];
+    if token == "`" {
+        return body.find('`').map(|end| &body[..end]);
+    }
+    // Underscores inside words are part of names such as `foo_bar_baz`.
+    let intraword = token.starts_with('_');
+    if body.starts_with(char::is_whitespace)
+        || (intraword && before.ends_with(char::is_alphanumeric))
+    {
+        return None;
+    }
+    let mark = token.chars().next()?;
+    let mut index = 0;
+    while let Some(ch) = body[index..].chars().next() {
+        let rest = &body[index..];
+        // Marks inside code and link destinations do not close emphasis.
+        if ch == '`'
+            && let Some(end) = rest[1..].find('`')
+        {
+            index += end + 2;
+            continue;
+        }
+        if matches!(ch, '[' | '!' | '<' | 'h')
+            && links::can_start_link(&body[..index], rest)
+            && let Some(link) = links::parse_leading_markdown_link(rest)
+        {
+            index += link.consumed;
+            continue;
+        }
+        if ch != mark {
+            index += ch.len_utf8();
+            continue;
+        }
+        let run = rest.chars().take_while(|ch| *ch == mark).count();
+        let closes = index > 0
+            && !body[..index].ends_with(char::is_whitespace)
+            && !(intraword && rest[run..].starts_with(char::is_alphanumeric))
+            && (run == token.len() || run >= 3);
+        if closes {
+            // In `**a *b***` the inner emphasis closes first.
+            return Some(&body[..index + run - token.len()]);
+        }
+        index += run;
+    }
+    None
 }
 
 fn push_link_spans(
@@ -266,7 +310,7 @@ fn push_link_spans(
     } else {
         link.label.as_str()
     };
-    let inner = if link.label.is_empty() || depth >= MAX_INLINE_LINK_DEPTH {
+    let inner = if link.label.is_empty() || depth >= MAX_INLINE_DEPTH {
         vec![Span::styled(visible.to_string(), base_style)]
     } else {
         inline_spans_with_depth(visible, base_style, theme, targets, depth + 1)
