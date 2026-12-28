@@ -1,307 +1,131 @@
+//! Roder Cloud inference: the shared Responses engine, pointed at roder.cloud.
+
 use std::sync::Arc;
 
-use roder_api::catalog::{PROVIDER_RODER_CLOUD, models_for_provider};
+use roder_api::catalog::{PROVIDER_RODER_CLOUD, REASONING_NONE};
 use roder_api::extension::InferenceEngineId;
 use roder_api::inference::{
-    AgentInferenceRequest, CompletionMetadata, InferenceCapabilities, InferenceEngine,
-    InferenceEvent, InferenceEventStream, InferenceProviderContext, InferenceProviderMetadata,
-    InferenceTurnContext, MessageDelta, ModelDescriptor, ProviderAuthType, TokenUsage,
+    AgentInferenceRequest, HostedWebSearchMode, InferenceCapabilities, InferenceEngine,
+    InferenceEventStream, InferenceProviderContext, InferenceProviderMetadata,
+    InferenceTurnContext, ModelDescriptor, ProviderAuthType,
 };
-use roder_ext_openai_responses::{OpenAiResponsesEngine, lazy_cached_models};
-use serde::Deserialize;
+use roder_ext_openai_responses::{
+    OpenAiResponsesEngine, ResponsesDialect, discover_models_for_provider, lazy_cached_models,
+    save_cached_models,
+};
 use serde_json::{Value, json};
 
-use crate::token::{DEFAULT_WEB_URL, RoderCloudTokenSource};
+use crate::auth::{DEFAULT_WEB_URL, trimmed};
 
-/**
- * Request keys forwarded by the roder.cloud Responses subset. Everything
- * else is pruned client-side so the request stays within the documented
- * contract (the edge also rejects `background` outright). Tools are omitted
- * on purpose: the edge drops function-call payloads from upstream output,
- * so advertising or sending tools would produce calls we can never parse.
- */
-const SUPPORTED_REQUEST_KEYS: &[&str] = &[
-    "model",
-    "input",
-    "instructions",
-    "max_output_tokens",
-    "temperature",
-    "top_p",
-];
+/// Resolves the current API key. It runs per call, so signing in and out take
+/// effect without a restart.
+pub type KeySource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
-#[derive(Debug, Deserialize)]
-struct ResponsesPayload {
-    #[serde(default)]
-    id: String,
-    #[serde(default)]
-    output: Vec<OutputItem>,
-    #[serde(default)]
-    output_text: String,
-    #[serde(default)]
-    usage: UsagePayload,
-}
-
-#[derive(Debug, Deserialize)]
-struct OutputItem {
-    #[serde(default)]
-    content: Vec<OutputContent>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OutputContent {
-    #[serde(default)]
-    text: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct UsagePayload {
-    #[serde(default)]
-    input_tokens: u32,
-    #[serde(default)]
-    output_tokens: u32,
-    #[serde(default)]
-    total_tokens: u32,
-}
-
-#[derive(Debug, Deserialize)]
-struct ErrorEnvelope {
-    #[serde(default)]
-    error: ErrorPayload,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct ErrorPayload {
-    #[serde(default)]
-    code: String,
-    #[serde(default)]
-    message: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct ModelsPayload {
-    #[serde(default)]
-    data: Vec<ModelsEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ModelsEntry {
-    #[serde(default)]
-    id: String,
-}
-
-/**
- * Inference engine for the roder.cloud hosted edge. The edge speaks a
- * synchronous (non-streaming) subset of the OpenAI Responses API behind a
- * short-lived JWT minted from the team `roder_` API key, so this engine
- * issues one synchronous request per turn and synthesizes Roder stream
- * events from the completed response.
- */
 pub struct RoderCloudEngine {
-    base_url: Option<String>,
-    token_source: Option<Arc<RoderCloudTokenSource>>,
+    base_url: String,
     web_url: String,
-    client: reqwest::Client,
+    key: KeySource,
 }
 
 impl RoderCloudEngine {
-    pub fn new(api_key: Option<String>, base_url: Option<String>, web_url: Option<String>) -> Self {
-        let web_url = nonempty(web_url).unwrap_or_else(|| DEFAULT_WEB_URL.to_string());
-        let token_source = nonempty(api_key)
-            .map(|api_key| Arc::new(RoderCloudTokenSource::new(web_url.clone(), api_key)));
+    pub fn new(key: KeySource, base_url: Option<String>, web_url: Option<String>) -> Self {
+        let web_url = trimmed(web_url).unwrap_or_else(|| DEFAULT_WEB_URL.to_string());
         Self {
-            base_url: nonempty(base_url).map(|url| url.trim_end_matches('/').to_string()),
-            token_source,
+            base_url: trimmed(base_url).unwrap_or_else(|| format!("{web_url}/v1")),
             web_url,
-            client: roder_http_kit::shared_http_client().clone(),
+            key,
         }
     }
 
-    fn require_base_url(&self) -> anyhow::Result<&str> {
-        self.base_url.as_deref().ok_or_else(|| {
-            anyhow::anyhow!(
-                "roder.cloud inference URL is not configured; set RODER_CLOUD_BASE_URL or \
-                 [providers.roder-cloud].base_url (local dev: http://127.0.0.1:8080/v1)"
-            )
-        })
-    }
-
-    fn require_token_source(&self) -> anyhow::Result<&Arc<RoderCloudTokenSource>> {
-        self.token_source.as_ref().ok_or_else(|| {
-            anyhow::anyhow!(
-                "Roder Cloud API key is missing; create one at {}/teams and set \
-                 RODER_CLOUD_API_KEY or configure it from the provider menu",
-                self.web_url
-            )
-        })
-    }
-
-    /// Map the canonical request onto the roder.cloud Responses subset.
-    /// Public so tests and eval harnesses can snapshot the exact payload.
-    ///
-    /// `input` is sent as a plain string: the godex edge forwards it verbatim
-    /// to heterogeneous upstreams (OpenRouter free routes, Anthropic Messages,
-    /// Google generateContent), and a flat string is the only shape every
-    /// route accepts today.
-    pub fn map_request(request: &AgentInferenceRequest) -> Value {
-        let mapped = OpenAiResponsesEngine::map_request(request);
-        let mut body = json!({ "stream": false });
-        if let Value::Object(mapped) = mapped {
-            for key in SUPPORTED_REQUEST_KEYS {
-                if let Some(value) = mapped.get(*key) {
-                    body[*key] = value.clone();
-                }
-            }
-        }
-        body["input"] = json!(flatten_input(request));
-        body
-    }
-
-    async fn send_turn(&self, body: &Value) -> anyhow::Result<ResponsesPayload> {
-        let base_url = self.require_base_url()?;
-        let token_source = self.require_token_source()?;
-        let url = format!("{base_url}/responses");
-        let mut token = token_source.token().await?;
-        for attempt in 0..2 {
-            let response = self
-                .client
-                .post(&url)
-                .bearer_auth(&token)
-                .json(body)
-                .send()
-                .await
-                .map_err(|err| anyhow::anyhow!("roder.cloud request failed at {url}: {err}"))?;
-            let status = response.status();
-            let bytes = response.bytes().await.unwrap_or_default();
-            if status.is_success() {
-                return serde_json::from_slice::<ResponsesPayload>(&bytes).map_err(|err| {
-                    anyhow::anyhow!("roder.cloud returned malformed response JSON: {err}")
-                });
-            }
-            let error = parse_error(&bytes);
-            // An expired or rotated JWT surfaces as 401 invalid_token; one
-            // forced re-exchange is enough because the key itself is
-            // validated during the exchange.
-            if status == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
-                token = token_source.refresh().await?;
-                continue;
-            }
-            anyhow::bail!(turn_error_message(status, &error, &self.web_url));
-        }
-        unreachable!("retry loop returns or bails");
+    fn inner(&self, key: Option<String>) -> OpenAiResponsesEngine {
+        OpenAiResponsesEngine::new_with_config(
+            key,
+            PROVIDER_RODER_CLOUD,
+            self.base_url.clone(),
+            Vec::new(),
+        )
+        .with_dialect(Arc::new(RoderCloudDialect {
+            web_url: self.web_url.clone(),
+        }))
     }
 }
 
-fn parse_error(bytes: &[u8]) -> ErrorPayload {
-    serde_json::from_slice::<ErrorEnvelope>(bytes)
-        .map(|envelope| envelope.error)
-        .unwrap_or_else(|_| ErrorPayload {
-            code: String::new(),
-            message: String::from_utf8_lossy(bytes).trim().to_string(),
-        })
-}
-
-fn turn_error_message(status: reqwest::StatusCode, error: &ErrorPayload, web_url: &str) -> String {
-    let code = error.code.as_str();
-    let message = error.message.as_str();
-    match code {
-        "quota_exceeded" => format!(
-            "roder.cloud quota exceeded ({message}); monthly request/token limits reset at the \
-             start of the month — manage limits at {web_url}"
-        ),
-        "model_not_allowed" => format!(
-            "roder.cloud rejected the model ({message}); enable it for your team at \
-             {web_url}/teams under Models"
-        ),
-        "invalid_token" | "missing_token" => format!(
-            "roder.cloud authentication failed ({code}: {message}); check RODER_CLOUD_API_KEY"
-        ),
-        "" => format!("roder.cloud error (HTTP {status}): {message}"),
-        _ => format!("roder.cloud error ({code}, HTTP {status}): {message}"),
-    }
-}
-
-/// Flatten the transcript into the `role: text` lines the godex `/v1/messages`
-/// shim also uses. A lone user message is sent raw for cleaner prompts.
-fn flatten_input(request: &AgentInferenceRequest) -> String {
-    use roder_api::transcript::TranscriptItem;
-    let lines = request
-        .transcript
-        .iter()
-        .filter_map(|item| match item {
-            TranscriptItem::UserMessage(message) => Some(("user", message.text.as_str())),
-            TranscriptItem::AssistantMessage(message) => Some(("assistant", message.text.as_str())),
-            TranscriptItem::ContextCompaction(compaction) => {
-                Some(("summary", compaction.summary.as_str()))
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    match lines.as_slice() {
-        [("user", text)] => (*text).to_string(),
-        lines => lines
-            .iter()
-            .map(|(role, text)| format!("{role}: {text}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    }
-}
-
-fn output_text(payload: &ResponsesPayload) -> String {
-    if !payload.output_text.is_empty() {
-        return payload.output_text.clone();
-    }
-    payload
-        .output
-        .iter()
-        .flat_map(|item| item.content.iter())
-        .map(|content| content.text.as_str())
-        .collect::<Vec<_>>()
-        .join("")
-}
-
-/// List the edge's models, keeping catalog metadata for the ids we know.
-async fn discover_models(
-    client: reqwest::Client,
-    base_url: String,
-    token_source: Arc<RoderCloudTokenSource>,
-) -> anyhow::Result<Vec<ModelDescriptor>> {
-    let token = token_source.token().await?;
-    let payload = client
-        .get(format!("{base_url}/models"))
-        .timeout(std::time::Duration::from_secs(8))
-        .bearer_auth(&token)
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<ModelsPayload>()
-        .await?;
-    let catalog = models_for_provider(PROVIDER_RODER_CLOUD, false);
-    let models = payload
-        .data
-        .into_iter()
-        .filter(|entry| !entry.id.trim().is_empty())
-        .map(|entry| {
-            catalog
-                .iter()
-                .find(|model| model.id == entry.id)
-                .cloned()
-                .unwrap_or(ModelDescriptor {
-                    id: entry.id.clone(),
-                    name: entry.id,
-                    context_window: None,
-                    default_reasoning: None,
-                    supported_reasoning: Vec::new(),
-                })
-        })
-        .collect::<Vec<_>>();
-    anyhow::ensure!(!models.is_empty(), "roder.cloud listed no models");
+/// Fetch the models on sale and cache them, so that the model list is ready
+/// right after a sign-in.
+pub async fn refresh_models(base_url: &str) -> anyhow::Result<Vec<ModelDescriptor>> {
+    let models = discover_models_for_provider(PROVIDER_RODER_CLOUD, base_url, None).await?;
+    save_cached_models(PROVIDER_RODER_CLOUD, base_url, &models)?;
     Ok(models)
 }
 
-fn nonempty(value: Option<String>) -> Option<String> {
-    value
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+#[derive(Debug)]
+struct RoderCloudDialect {
+    web_url: String,
+}
+
+impl ResponsesDialect for RoderCloudDialect {
+    fn name(&self) -> &'static str {
+        PROVIDER_RODER_CLOUD
+    }
+
+    fn default_display_name(&self) -> &'static str {
+        "Roder Cloud"
+    }
+
+    fn api_key_env(&self, _provider_id: &str) -> Option<&'static str> {
+        Some("RODER_CLOUD_API_KEY")
+    }
+
+    /// Models that do not list reasoning efforts get no reasoning fields, as
+    /// some providers refuse them.
+    fn apply_reasoning(&self, request: &AgentInferenceRequest, body: &mut Value) {
+        let level = request.reasoning.level.as_deref();
+        if let Some(level) = level.filter(|level| *level != REASONING_NONE) {
+            body["reasoning"] = json!({ "effort": level, "summary": "auto" });
+            body["include"] = json!(["reasoning.encrypted_content"]);
+        }
+    }
+
+    fn supports_context_management(&self) -> bool {
+        false
+    }
+
+    fn apply_prompt_cache(
+        &self,
+        request: &AgentInferenceRequest,
+        thread_id: Option<&str>,
+        body: &mut Value,
+    ) {
+        let key = request.runtime.prompt_cache_key.as_deref();
+        if let Some(key) = key.or(thread_id).filter(|key| !key.is_empty()) {
+            body["prompt_cache_key"] = json!(key);
+        }
+    }
+
+    fn replays_raw_assistant_messages(&self) -> bool {
+        true
+    }
+
+    fn normalizes_foreign_output(&self) -> bool {
+        true
+    }
+
+    fn contextualize_transport_error(&self, err: anyhow::Error) -> anyhow::Error {
+        let text = err.to_string();
+        if text.contains("insufficient_credit") {
+            err.context(format!(
+                "Not enough Roder Cloud credit. Add some at {}/inference",
+                self.web_url
+            ))
+        } else if text.contains("invalid_api_key") {
+            err.context(format!(
+                "Roder Cloud sign-in is no longer valid (invalid_api_key). Run `{}`",
+                roder_api::cli_identity::auth_login_command(PROVIDER_RODER_CLOUD)
+            ))
+        } else {
+            err.context("Roder Cloud error")
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -310,32 +134,25 @@ impl InferenceEngine for RoderCloudEngine {
         PROVIDER_RODER_CLOUD.to_string()
     }
 
+    fn tool_result_image_input(&self, _model: &str) -> bool {
+        true
+    }
+
     fn capabilities(&self) -> InferenceCapabilities {
         InferenceCapabilities {
-            // The engine surfaces an event stream even though the edge is
-            // synchronous: deltas are synthesized from the completed body.
-            streaming: true,
-            tool_calls: false,
-            parallel_tool_calls: false,
-            reasoning_summaries: false,
-            structured_output: false,
-            image_input: false,
-            prompt_cache: false,
-            provider_metadata: false,
             tool_search: false,
+            ..self.inner(None).capabilities()
         }
     }
 
     fn metadata(&self) -> InferenceProviderMetadata {
         InferenceProviderMetadata {
             name: "Roder Cloud".to_string(),
-            description: Some(
-                "roder.cloud hosted models (roder_ API key with JWT exchange)".to_string(),
-            ),
-            auth_type: ProviderAuthType::ApiKey,
-            auth_label: Some("RODER_CLOUD_API_KEY".to_string()),
-            auth_configured: Some(self.token_source.is_some()),
-            recommended: false,
+            description: Some("Models paid with Roder Cloud credit".to_string()),
+            auth_type: ProviderAuthType::OAuth,
+            auth_label: Some("Roder Cloud account".to_string()),
+            auth_configured: Some((self.key)().is_some()),
+            recommended: true,
             sort_order: 19,
         }
     }
@@ -344,49 +161,32 @@ impl InferenceEngine for RoderCloudEngine {
         &self,
         _ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        let catalog = models_for_provider(PROVIDER_RODER_CLOUD, false);
-        let (Some(base_url), Some(token_source)) = (self.base_url.as_deref(), &self.token_source)
-        else {
-            return Ok(catalog);
+        let base_url = self.base_url.clone();
+        let refresh = async move {
+            discover_models_for_provider(PROVIDER_RODER_CLOUD, &base_url, None).await
         };
-        let refresh = discover_models(
-            self.client.clone(),
-            base_url.to_string(),
-            Arc::clone(token_source),
-        );
-        Ok(lazy_cached_models(PROVIDER_RODER_CLOUD, base_url, true, refresh).unwrap_or(catalog))
+        let signed_in = (self.key)().is_some();
+        let models = lazy_cached_models(PROVIDER_RODER_CLOUD, &self.base_url, signed_in, refresh);
+        Ok(models.unwrap_or_default())
     }
 
     async fn stream_turn(
         &self,
-        _ctx: InferenceTurnContext<'_>,
-        request: AgentInferenceRequest,
+        ctx: InferenceTurnContext<'_>,
+        mut request: AgentInferenceRequest,
     ) -> anyhow::Result<InferenceEventStream> {
-        let body = Self::map_request(&request);
-        let payload = self.send_turn(&body).await?;
-        let text = output_text(&payload);
-        let mut events = Vec::new();
-        if !text.is_empty() {
-            events.push(Ok(InferenceEvent::MessageDelta(MessageDelta {
-                text,
-                phase: None,
-            })));
-        }
-        let usage = TokenUsage::new(
-            payload.usage.input_tokens,
-            payload.usage.output_tokens,
-            payload.usage.total_tokens,
+        let key = (self.key)();
+        anyhow::ensure!(
+            key.is_some(),
+            "Sign in to Roder Cloud with `{}` or set RODER_CLOUD_API_KEY",
+            roder_api::cli_identity::auth_login_command(PROVIDER_RODER_CLOUD)
         );
-        if !usage.is_empty() {
-            events.push(Ok(InferenceEvent::Usage(usage)));
-        }
-        events.push(Ok(InferenceEvent::Completed(CompletionMetadata {
-            stop_reason: Some("stop".to_string()),
-            provider_response_id: (!payload.id.is_empty()).then(|| payload.id.clone()),
-        })));
-        Ok(Box::pin(futures::stream::iter(events)))
+        // Roder Cloud has no search of its own. Roder's web search tools still work.
+        request.runtime.hosted_web_search.mode = HostedWebSearchMode::Disabled;
+        self.inner(key).stream_turn(ctx, request).await
     }
 }
 
 #[cfg(test)]
+#[path = "engine_tests.rs"]
 mod tests;

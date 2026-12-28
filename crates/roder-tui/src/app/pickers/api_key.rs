@@ -73,7 +73,6 @@ pub(in crate::app) fn provider_api_key_url(provider_id: &str) -> Option<&'static
         "openai" => "https://platform.openai.com/api-keys",
         "opencode" | "opencode-go" => "https://opencode.ai/auth",
         "openrouter" => "https://openrouter.ai/settings/keys",
-        "roder-cloud" => "https://roder.cloud",
         "synthetic" => "https://synthetic.new/user-settings/api",
         "xai" => "https://console.x.ai/team/default/api-keys",
         "xiaomi-mimo" => "https://platform.xiaomimimo.com/console/api-keys",

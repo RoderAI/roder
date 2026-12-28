@@ -1,27 +1,8 @@
 # Roder Cloud Provider
 
-Roder exposes the roder.cloud hosted service as a first-class provider id:
+Run models on [roder.cloud](https://roder.cloud) and pay with Roder Cloud credit. The provider ID is `roder-cloud`.
 
-```text
-roder-cloud
-```
-
-The default model is the free hosted alias:
-
-```text
-roder.cloud/free
-```
-
-The built-in catalog also lists the other hosted aliases (`roder.cloud/anthropic/claude-opus-4-7`, `roder.cloud/google/gemini-3.1-pro-preview`). Team-enabled models — including BYOK aliases like `openai/gpt-6-sol` — appear automatically once a key is configured, because the model list comes from the service.
-
-## Authentication
-
-roder.cloud uses two credentials:
-
-1. A long-lived team API key with the `roder_` prefix, created once in the dashboard at `https://roder.cloud` (Team -> API keys; the secret is shown once).
-2. A short-lived JWT that Roder mints automatically by exchanging the API key at `POST /api/v1/inference_tokens`. The JWT lives ~10 minutes; Roder caches it and refreshes before expiry or after an `invalid_token` rejection. The API key itself is never sent to the inference edge.
-
-The guided setup validates the key with one real token exchange before saving it to user config:
+## Sign in
 
 ```sh
 roder auth login roder-cloud
@@ -29,68 +10,44 @@ roder auth status roder-cloud
 roder auth logout roder-cloud
 ```
 
-Or configure it directly:
+Your browser opens. Choose who pays, yourself or an organization you own or administer, and approve. Roder then saves an API key in its config and loads the models on sale. Over SSH, open the printed link on any device.
+
+You can also sign in without leaving the app: `/auth roder-cloud` in the terminal, or **Sign in to Roder Cloud** under Accounts in Flash. Clients of the app-server call `auth/roder-cloud/login`, `auth/roder-cloud/status` and `auth/roder-cloud/logout`.
+
+Signing out deletes the key from your account. A key you made by hand stays valid.
+
+For scripts, create a key at <https://roder.cloud/inference> and set it in the environment. It is used before a saved one:
 
 ```sh
 export RODER_CLOUD_API_KEY="roder_..."
 ```
 
-Supported key env vars:
+## Models
 
-```text
-RODER_CLOUD_API_KEY
-RODER_CLOUD_TOKEN
-```
-
-The TUI stores keys through `providers/configure` under:
-
-```toml
-[providers.roder-cloud]
-api_key = "roder_..."
-```
-
-## Endpoints
-
-The inference edge URL is deploy-specific and must be configured (it is not hardcoded). Include the `/v1` suffix:
-
-```toml
-provider = "roder-cloud"
-model = "roder.cloud/free"
-
-[providers.roder-cloud]
-base_url = "https://<inference-host>/v1"
-api_key_env = "RODER_CLOUD_API_KEY"
-```
-
-Env equivalents:
-
-```text
-RODER_CLOUD_BASE_URL   # inference edge incl /v1 (local dev: http://127.0.0.1:8080/v1)
-RODER_CLOUD_WEB_URL    # dashboard/token-exchange host (default https://roder.cloud)
-```
-
-## Requests and Limitations
-
-roder.cloud speaks a synchronous subset of the OpenAI Responses API:
-
-- `POST {base_url}/responses` returns one completed JSON body; there is no SSE. Roder synthesizes its stream events from the completed response.
-- `input` is sent as a flat string (`role: text` lines, matching the godex `/v1/messages` shim) because the edge forwards it verbatim to heterogeneous upstream routes that do not all accept structured Responses input items.
-- Tool calls are not supported: the edge does not round-trip function-call payloads, so the provider advertises `tool_calls: false` and prunes `tools` from requests.
-- `background`, reasoning controls, prompt-cache keys, and structured output are not part of the subset and are never sent.
-- `GET {base_url}/models` returns the team-filtered model list used by the model picker.
-
-Quota errors surface as actionable messages: `quota_exceeded` (HTTP 429, monthly request/token limits) and `model_not_allowed` (HTTP 403, enable the model for your team in the dashboard).
-
-## Live Checks
-
-Offline tests use fake HTTP servers for both the token exchange and the inference edge. Live checks are opt-in:
+The model list comes from the service, so Roder has no built-in names or default model. Choose one with `/model`, or:
 
 ```sh
-RODER_RODER_CLOUD_LIVE=1 \
-RODER_CLOUD_API_KEY="roder_..." \
-RODER_CLOUD_BASE_URL="http://127.0.0.1:8080/v1" \
-RODER_CLOUD_WEB_URL="http://localhost:3000" \
-cargo test -p roder-ext-roder-cloud --test live_roder_cloud -- --ignored
+roder exec --model roder/roder-cloud/<model-id> "..."
 ```
 
-Against a local godex stack, run `bin/dev` in the godex repo first and create a team API key from the dashboard.
+Balance, prices and usage charts are at <https://roder.cloud/inference>.
+
+## How it works
+
+Turns go to `POST {base_url}/responses`, the OpenAI Responses API, streamed. Function tools, parallel calls, images and prompt caching work as they do with OpenAI. Reasoning efforts are offered for the models that accept them. Requests set `store` to false, so Roder Cloud keeps no copy of the conversation.
+
+There is no hosted web search. Roder's own web search tools work.
+
+| Setting | Meaning |
+| --- | --- |
+| `RODER_CLOUD_WEB_URL` | The site to sign in to. Defaults to `https://roder.cloud`. |
+| `[providers.roder-cloud].base_url` or `RODER_CLOUD_BASE_URL` | API address including `/v1`. Defaults to `/v1` on that site. |
+
+## Live check
+
+This spends credit:
+
+```sh
+RODER_RODER_CLOUD_LIVE=1 RODER_CLOUD_API_KEY="roder_..." \
+cargo test -p roder-ext-roder-cloud --test live_roder_cloud -- --ignored
+```

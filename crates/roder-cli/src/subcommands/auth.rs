@@ -1,11 +1,9 @@
 #[cfg(feature = "kimi-code")]
 use roder_api::catalog::PROVIDER_KIMI_CODE;
-#[cfg(feature = "roder-cloud")]
-use roder_api::catalog::PROVIDER_RODER_CLOUD;
 
 #[cfg(feature = "antigravity")]
 use crate::antigravity_auth;
-#[cfg(any(feature = "kimi-code", feature = "roder-cloud"))]
+#[cfg(feature = "kimi-code")]
 use crate::bootstrap::env_nonempty;
 
 pub(crate) async fn run_auth(args: &[String]) -> anyhow::Result<()> {
@@ -88,14 +86,11 @@ pub(crate) async fn run_auth(args: &[String]) -> anyhow::Result<()> {
                 }
                 #[cfg(feature = "roder-cloud")]
                 AuthProviderKind::RoderCloud => {
-                    let configured = env_nonempty("RODER_CLOUD_API_KEY")
-                        .or_else(|| env_nonempty("RODER_CLOUD_TOKEN"))
-                        .or_else(|| roder_config::provider_api_key(PROVIDER_RODER_CLOUD))
-                        .is_some();
+                    let configured = roder_ext_roder_cloud::api_key().is_some();
                     if configured {
-                        println!("roder-cloud: API key configured");
+                        println!("roder-cloud: signed in");
                     } else {
-                        println!("roder-cloud: no API key configured");
+                        println!("roder-cloud: signed out");
                     }
                 }
             }
@@ -125,8 +120,8 @@ pub(crate) async fn run_auth(args: &[String]) -> anyhow::Result<()> {
                 }
                 #[cfg(feature = "roder-cloud")]
                 AuthProviderKind::RoderCloud => {
-                    roder_config::delete_provider_api_key(PROVIDER_RODER_CLOUD)?;
-                    println!("roder-cloud: API key removed from config");
+                    roder_ext_roder_cloud::logout().await?;
+                    println!("roder-cloud: signed out");
                 }
             }
             Ok(())
@@ -200,35 +195,27 @@ pub(crate) fn parse_kimi_code_login_mode(args: &[String]) -> anyhow::Result<Kimi
     }
 }
 
-/**
- * roder.cloud has no device-auth flow today, so login is a dashboard-key
- * paste: point the user at the API-keys page, read the `roder_` key, validate
- * it with one real token exchange, and only then persist it to config.
- */
 #[cfg(feature = "roder-cloud")]
 async fn roder_cloud_login() -> anyhow::Result<()> {
-    let web_url = env_nonempty("RODER_CLOUD_WEB_URL")
-        .unwrap_or_else(|| roder_ext_roder_cloud::DEFAULT_WEB_URL.to_string());
-    eprintln!("Create an API key in the roder.cloud dashboard:");
-    eprintln!("  {web_url}/teams (Team -> API keys)");
-    eprint!("Paste your roder_ API key: ");
-    let mut key = String::new();
-    std::io::stdin().read_line(&mut key)?;
-    let key = key.trim().to_string();
-    if key.is_empty() {
-        anyhow::bail!("no API key entered");
+    let account = roder_ext_roder_cloud::login(&roder_ext_roder_cloud::web_url(), |prompt| {
+        match prompt.browser_error {
+            None => eprintln!("Continue in your browser. If it did not open, visit:"),
+            Some(_) => eprintln!("Open this link in a browser, on any device:"),
+        }
+        eprintln!("  {}", prompt.url);
+        eprintln!("Code: {}", prompt.code);
+    })
+    .await?;
+    let models = roder_ext_roder_cloud::save_account(&account).await?;
+    eprintln!(
+        "Signed in to Roder Cloud as {}, paying from {}",
+        account.account, account.workspace
+    );
+    if models == 0 {
+        eprintln!("No models are on sale there right now");
+    } else {
+        eprintln!("{models} models are ready; choose one with /model");
     }
-    if !key.starts_with(roder_ext_roder_cloud::API_KEY_PREFIX) {
-        anyhow::bail!(
-            "that does not look like a roder.cloud API key (expected the {} prefix)",
-            roder_ext_roder_cloud::API_KEY_PREFIX
-        );
-    }
-    eprintln!("Validating key against {web_url}...");
-    let source = roder_ext_roder_cloud::RoderCloudTokenSource::new(web_url, key.clone());
-    source.token().await?;
-    roder_config::save_provider_api_key(PROVIDER_RODER_CLOUD, &key)?;
-    eprintln!("Saved roder.cloud API key to user config");
     Ok(())
 }
 

@@ -150,9 +150,6 @@ fn catalog_contains_roder_visible_models() {
             "mistralai/mistral-large-4-0",
             "meta/muse-spark-1.3",
             "accounts/fireworks/models/qwen3-235b-a22b",
-            "roder.cloud/free",
-            "roder.cloud/anthropic/claude-opus-4-7",
-            "roder.cloud/google/gemini-3.1-pro-preview",
             "mimo-v2.5-pro",
             "mimo-v2-pro",
             "mimo-v2.5",
@@ -373,7 +370,6 @@ fn retired_gpt_5_models_are_hidden_but_still_resolvable() {
         (PROVIDER_OPENAI, "gpt-5.4"),
         (PROVIDER_OPENAI, "gpt-5.4-mini"),
         (PROVIDER_CODEX, "gpt-5.3-codex-spark"),
-        (PROVIDER_RODER_CLOUD, "roder.cloud/openai/gpt-5.5"),
     ] {
         assert!(
             !visible.contains(&id),

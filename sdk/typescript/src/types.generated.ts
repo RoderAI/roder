@@ -113,6 +113,33 @@ export const appServerManifest = {
       "sideEffect": "readOnly"
     },
     {
+      "method": "auth/roder-cloud/login",
+      "paramsType": "AuthRoderCloudLoginParams",
+      "resultType": "AuthRoderCloudLoginResult",
+      "stability": "stable",
+      "featureGroup": "auth",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
+      "method": "auth/roder-cloud/logout",
+      "paramsType": "AuthRoderCloudLogoutParams",
+      "resultType": "AuthRoderCloudLogoutResult",
+      "stability": "stable",
+      "featureGroup": "auth",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "auth/roder-cloud/status",
+      "paramsType": "AuthRoderCloudStatusParams",
+      "resultType": "AuthRoderCloudStatusResult",
+      "stability": "stable",
+      "featureGroup": "auth",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
       "method": "auth/supergrok/login",
       "paramsType": "AuthSupergrokLoginParams",
       "resultType": "AuthSupergrokLoginResult",
@@ -2995,6 +3022,9 @@ export const appServerMethods = [
   "auth/kimi-code/login",
   "auth/kimi-code/logout",
   "auth/kimi-code/status",
+  "auth/roder-cloud/login",
+  "auth/roder-cloud/logout",
+  "auth/roder-cloud/status",
   "auth/supergrok/login",
   "auth/supergrok/logout",
   "auth/supergrok/status",

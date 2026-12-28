@@ -37,6 +37,18 @@ pub(crate) fn register(router: &mut RpcRouter) {
         .no_params("auth/kimi-code/logout", |s| {
             Box::pin(s.handle_kimi_code_auth_logout())
         });
+
+    #[cfg(feature = "roder-cloud")]
+    router
+        .no_params("auth/roder-cloud/login", |s| {
+            Box::pin(s.handle_roder_cloud_auth_login())
+        })
+        .no_params("auth/roder-cloud/status", |s| {
+            Box::pin(s.handle_roder_cloud_auth_status())
+        })
+        .no_params("auth/roder-cloud/logout", |s| {
+            Box::pin(s.handle_roder_cloud_auth_logout())
+        });
 }
 
 impl AppServer {
@@ -227,6 +239,11 @@ pub(crate) async fn provider_auth_status(
                 Ok(None) | Err(_) => (false, metadata.auth_label.clone()),
             }
         }
+        // The engine knows its own key, whether saved or from the environment.
+        ProviderAuthType::OAuth if provider_id == roder_api::catalog::PROVIDER_RODER_CLOUD => (
+            metadata.auth_configured == Some(true),
+            metadata.auth_label.clone(),
+        ),
         ProviderAuthType::OAuth => (false, metadata.auth_label.clone()),
     }
 }

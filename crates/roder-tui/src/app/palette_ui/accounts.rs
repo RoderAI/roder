@@ -49,7 +49,7 @@ impl<C: AppClient> TuiApp<C> {
                 );
             }
             if self.agent_backend == AgentBackendChoice::Roder {
-                for id in ["codex", "supergrok", "kimi-code"] {
+                for id in ["roder-cloud", "codex", "supergrok", "kimi-code"] {
                     let Some(flow) = ProviderAuthFlow::for_provider(id) else {
                         continue;
                     };
