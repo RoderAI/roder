@@ -67,6 +67,7 @@ pub(super) const CORE_METHOD_SPECS: &[AppServerMethodSpecSeed] = &crate::methods
         "settings/get" => (ReadOnly, Idempotent),
         "settings/set_default_mode" => (LocalState, NonIdempotent),
         "settings/set_file_backed_dynamic_context" => (LocalState, NonIdempotent),
+        "settings/set_image_model" => (LocalState, NonIdempotent),
         "settings/set_model_context_window" => (LocalState, NonIdempotent),
         "settings/set_search_index" => (LocalState, NonIdempotent),
         "settings/set_shell" => (LocalState, NonIdempotent),

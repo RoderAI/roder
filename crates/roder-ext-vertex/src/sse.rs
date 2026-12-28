@@ -284,7 +284,8 @@ mod tests {
                 "usageMetadata": {
                     "promptTokenCount": 10,
                     "candidatesTokenCount": 5,
-                    "totalTokenCount": 15,
+                    "thoughtsTokenCount": 7,
+                    "totalTokenCount": 22,
                     "cachedContentTokenCount": 4
                 }
             })))
@@ -322,7 +323,11 @@ mod tests {
         let terminal = state.finish();
         assert_eq!(
             terminal[0],
-            InferenceEvent::Usage(TokenUsage::new(10, 5, 15).with_cached_prompt_tokens(4))
+            InferenceEvent::Usage(
+                TokenUsage::new(10, 12, 22)
+                    .with_cached_prompt_tokens(4)
+                    .with_reasoning_tokens(7)
+            )
         );
         let InferenceEvent::ProviderMetadata(metadata) = &terminal[1] else {
             panic!("expected ProviderMetadata, got {:?}", terminal[1]);

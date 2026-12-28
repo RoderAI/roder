@@ -44,11 +44,11 @@ fn vertex_provider_mirrors_gemini_models_under_vertex_id() {
         .find(|provider| provider.id == PROVIDER_VERTEX)
         .unwrap();
 
-    assert_eq!(provider.default_model, "gemini-3.5-flash");
+    assert_eq!(provider.default_model, "gemini-helium");
     assert_eq!(provider.env_key, Some("GOOGLE_APPLICATION_CREDENTIALS"));
     assert_eq!(provider.env_aliases, &["VERTEX_CREDENTIALS_JSON"]);
 
-    let model = lookup_provider_model(PROVIDER_VERTEX, "gemini-3.5-flash").unwrap();
+    let model = lookup_provider_model(PROVIDER_VERTEX, "gemini-helium").unwrap();
     assert_eq!(model.provider, PROVIDER_VERTEX);
     assert_eq!(model.context_window, 1_048_576);
     assert!(model.supports_tools);

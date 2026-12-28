@@ -133,6 +133,32 @@ async fn media_image_generation_lists_providers_generates_reads_and_attaches() {
             .any(|model| model.id == "gpt-image-2.6-flare" && model.is_default)
     );
 
+    // A chosen model becomes the default for later requests.
+    for unusable in [
+        serde_json::json!({ "provider": "fake", "model": "missing" }),
+        serde_json::json!({ "provider": "missing", "model": "fake-image" }),
+    ] {
+        let error = request_error(&client, "settings/set_image_model", Some(unusable)).await;
+        assert_eq!(error.code, -32602, "{}", error.message);
+    }
+    let _: serde_json::Value = request(
+        &client,
+        "settings/set_image_model",
+        Some(serde_json::json!({ "provider": "fake", "model": "fake-image" })),
+    )
+    .await;
+    let chosen: MediaImageProvidersListResult =
+        request(&client, "media/image/providers/list", None).await;
+    assert_eq!(chosen.default_provider, "fake");
+    assert_eq!(chosen.default_model, "fake-image");
+    let by_default: MediaImageGenerateResult = request(
+        &client,
+        "media/image/generate",
+        Some(serde_json::json!({ "prompt": "no provider named" })),
+    )
+    .await;
+    assert_eq!(by_default.response.provider, "fake");
+
     // Fake provider generates deterministic artifacts through public methods.
     let generated: MediaImageGenerateResult = request(
         &client,
@@ -221,4 +247,47 @@ async fn media_image_generation_lists_providers_generates_reads_and_attaches() {
         "{}",
         bad_option.message
     );
+}
+
+/// The Gemini chat provider is not registered without a key, but its key can
+/// still be saved for images.
+#[tokio::test]
+async fn a_saved_gemini_key_makes_google_images_usable_without_a_restart() {
+    let _provider_guard = PROVIDER_TEST_LOCK.lock().await;
+    let _config_guard = RODER_CONFIG_DIR_TEST_LOCK.lock().await;
+    let dir = std::env::temp_dir().join(format!("roder-image-key-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _credentials = without_provider_credentials(&dir);
+    let registry = build_default_registry(isolated_default_registry_config()).unwrap();
+    assert!(
+        registry
+            .inference_engines
+            .iter()
+            .all(|engine| engine.id() != "gemini")
+    );
+    let runtime = Arc::new(Runtime::new(registry, Default::default()).unwrap());
+    let client = LocalAppClient::new(Arc::new(app_server(runtime).with_user_config_persistence()));
+    let choice = serde_json::json!({ "provider": "google", "model": "gemini-nano-banana-3" });
+
+    let error = request_error(&client, "settings/set_image_model", Some(choice.clone())).await;
+    assert!(
+        error.message.contains("needs an API key"),
+        "{}",
+        error.message
+    );
+
+    let _: ProviderConfigureResult = request(
+        &client,
+        "providers/configure",
+        Some(serde_json::json!({ "provider": "gemini", "api_key": "saved" })),
+    )
+    .await;
+    let _: serde_json::Value = request(&client, "settings/set_image_model", Some(choice)).await;
+
+    let saved = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    assert!(
+        saved.contains("default_model = \"gemini-nano-banana-3\""),
+        "{saved}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

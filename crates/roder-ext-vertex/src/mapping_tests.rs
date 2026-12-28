@@ -174,10 +174,18 @@ fn normalizes_tool_schema_for_vertex_tools() {
 }
 
 #[test]
-fn rejects_unsupported_thinking_levels() {
-    assert_eq!(vertex_thinking_config(Some("xhigh")), None);
-    assert_eq!(vertex_thinking_config(Some("none")), None);
-    assert_eq!(vertex_thinking_config(None), None);
+fn maps_thinking_levels_and_leaves_out_unknown_ones() {
+    assert_eq!(
+        vertex_thinking_config(Some("xhigh")),
+        json!({ "includeThoughts": true, "thinkingLevel": "XHIGH" })
+    );
+    // The model's own default applies.
+    for level in [Some("none"), Some("max"), None] {
+        assert_eq!(
+            vertex_thinking_config(level),
+            json!({ "includeThoughts": true })
+        );
+    }
 }
 
 #[test]

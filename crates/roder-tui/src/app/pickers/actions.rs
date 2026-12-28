@@ -90,6 +90,12 @@ where
             ProviderMenuItem::WebSearchSettings => {
                 self.open_web_search_submenu();
             }
+            ProviderMenuItem::ImageModelSettings => {
+                self.open_image_models_submenu().await;
+            }
+            ProviderMenuItem::ImageModel(choice) => {
+                self.choose_image_model(choice).await;
+            }
             ProviderMenuItem::VoiceModelSettings => {
                 self.open_voice_models_submenu().await;
             }
@@ -153,7 +159,7 @@ where
                     .set_web_search_external_provider(provider, WebSearchKey::Keep)
                     .await
                 {
-                    self.close_api_key_prompt();
+                    self.close_api_key_prompt().await;
                 }
             }
             ProviderMenuItem::UseWebSearchEnvKey { provider, .. } => {
@@ -161,7 +167,7 @@ where
                     .set_web_search_external_provider(provider, WebSearchKey::Environment)
                     .await
                 {
-                    self.close_api_key_prompt();
+                    self.close_api_key_prompt().await;
                 }
             }
             ProviderMenuItem::OpenApiKeyPage(_) => {
@@ -224,7 +230,7 @@ where
                 self.load_thread(thread.id).await;
             }
             ProviderMenuItem::Back => {
-                self.close_or_back_provider_popup();
+                self.close_or_back_provider_popup().await;
             }
         }
     }

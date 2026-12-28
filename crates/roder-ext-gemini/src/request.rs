@@ -200,23 +200,19 @@ fn gemini_generation_config(request: &AgentInferenceRequest) -> Value {
             config["responseSchema"] = schema.clone();
         }
     }
-    if request.reasoning.enabled
-        && let Some(thinking_config) = gemini_thinking_config(request.reasoning.level.as_deref())
-    {
-        config["thinkingConfig"] = thinking_config;
+    if request.reasoning.enabled {
+        config["thinkingConfig"] = gemini_thinking_config(request.reasoning.level.as_deref());
     }
     config
 }
 
-fn gemini_thinking_config(level: Option<&str>) -> Option<Value> {
-    match level {
-        Some("minimal") => Some(json!({ "thinkingLevel": "MINIMAL" })),
-        Some("low") => Some(json!({ "thinkingLevel": "LOW" })),
-        Some("medium") => Some(json!({ "thinkingLevel": "MEDIUM" })),
-        Some("high") => Some(json!({ "thinkingLevel": "HIGH" })),
-        None => None,
-        Some(_) => None,
+/// Gemini leaves its thinking out of the response unless asked for it.
+fn gemini_thinking_config(level: Option<&str>) -> Value {
+    let mut config = json!({ "includeThoughts": true });
+    if let Some(level @ ("minimal" | "low" | "medium" | "high" | "xhigh")) = level {
+        config["thinkingLevel"] = json!(level.to_ascii_uppercase());
     }
+    config
 }
 
 fn parse_json_object(raw: &str) -> Value {

@@ -208,10 +208,7 @@ pub(crate) fn select_initial_auto_baseline(
         return (PROVIDER_OPENAI.to_string(), "gpt-6.3-astra".to_string());
     }
     if keys.gemini.is_some() {
-        return (
-            PROVIDER_GEMINI.to_string(),
-            "gemini-3.1-pro-preview".to_string(),
-        );
+        return (PROVIDER_GEMINI.to_string(), "gemini-helium".to_string());
     }
     if keys.openrouter.is_some() {
         return (

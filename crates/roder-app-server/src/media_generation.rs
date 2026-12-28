@@ -3,21 +3,40 @@
 
 use roder_api::events::RoderEvent;
 use roder_protocol::{
-    JsonRpcError, MediaImageGenerateParams, MediaImageGenerateResult, MediaImageProvidersListResult,
+    JsonRpcError, MediaImageGenerateParams, MediaImageGenerateResult,
+    MediaImageProvidersListResult, SettingsSetImageModelParams, SettingsSetImageModelResult,
 };
 
-use crate::server::{AppServer, internal_error};
+use crate::server::{AppServer, internal_error, invalid_params};
 
 impl AppServer {
     pub(crate) async fn handle_media_image_providers_list(
         &self,
     ) -> Result<serde_json::Value, JsonRpcError> {
         let service = self.runtime.media_generation();
+        let default = service.default_selection();
         Ok(serde_json::to_value(MediaImageProvidersListResult {
-            default_provider: service.default_provider_id().unwrap_or_default().to_owned(),
+            default_provider: default.provider.unwrap_or_default(),
+            default_model: default.model.unwrap_or_default(),
             providers: service.provider_descriptors(),
         })
         .unwrap())
+    }
+
+    pub(crate) async fn handle_settings_set_image_model(
+        &self,
+        params: SettingsSetImageModelParams,
+    ) -> Result<serde_json::Value, JsonRpcError> {
+        let SettingsSetImageModelParams { provider, model } = params;
+        let service = self.runtime.media_generation();
+        service
+            .check_selection(&provider, &model)
+            .map_err(|error| invalid_params(error.to_string()))?;
+        if self.persist_user_config {
+            roder_config::save_default_image_model(&provider, &model).map_err(internal_error)?;
+        }
+        service.set_default(provider.clone(), model.clone());
+        Ok(serde_json::to_value(SettingsSetImageModelResult { provider, model }).unwrap())
     }
 
     pub(crate) async fn handle_media_image_generate(

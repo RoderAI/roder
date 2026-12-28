@@ -13,9 +13,12 @@ attached to a later turn.
 | `openai` | `gpt-image-2.6-flare` | GPT Image 2.6 Flare | Default; fast everyday generation. |
 | `openai` | `gpt-image-2.6-sunburst` | GPT Image 2.6 Sunburst | Precision generation and editing. |
 | `openai` | `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1`, `gpt-image-1-mini` | — | Older model ids remain explicitly selectable. |
-| `google` | `gemini-3.1-flash-image` | Nano Banana 2 | Supports aspect ratio and `1K`/`2K`/`4K` image sizes. |
-| `google` | `gemini-3-pro-image` | Nano Banana Pro | Supports aspect ratio and `1K`/`2K`/`4K` image sizes. |
-| `google` | `gemini-2.5-flash-image` | Nano Banana | Supports aspect ratio only (no `imageSize`). |
+| `google` | `gemini-nano-banana-3` | Nano Banana 3 | Default; `1K` to `8K`, and transparent backgrounds. |
+| `google` | `gemini-nano-banana-2.1` | Nano Banana 2.1 | `1K`/`2K`/`4K`. |
+| `google` | `gemini-3.1-flash-lite-image` | Nano Banana 2 Lite | Fastest and cheapest; `1K` only. |
+| `google` | `gemini-3-pro-image` | Nano Banana Pro | `1K`/`2K`/`4K`; no `1:4`, `4:1`, `1:8` or `8:1` aspect ratios. |
+| `google` | `gemini-3.1-flash-image` | Nano Banana 2 | Older; `512`/`1K`/`2K`/`4K`. |
+| `google` | `gemini-2.5-flash-image` | Nano Banana | Older; aspect ratio only (no `imageSize`). Google shuts it down on March 15, 2027. |
 | `fake` | `fake-image` | Fake Image | Deterministic offline provider; always available. |
 
 Notes on provider semantics:
@@ -41,6 +44,15 @@ Notes on provider semantics:
 - Image generation models live in a dedicated media catalog and never appear in
   chat model pickers or chat model profile lists.
 
+## Choosing a model
+
+Press Ctrl+P and open **Image model** to choose the model used when a request
+names none. The choice is saved to `config.toml` and applies to running threads.
+Choosing a model whose provider has no API key asks for one first; the key is
+shared with the matching chat provider (`openai` or `gemini`).
+
+App-server clients use `settings/set_image_model`.
+
 ## Configuration
 
 ```toml
@@ -61,7 +73,7 @@ base_url = "https://api.openai.com/v1"
 [media.image_generation.providers.google]
 enabled = true
 api_key_env = "GEMINI_API_KEY"
-default_model = "gemini-3.1-flash-image"
+default_model = "gemini-nano-banana-3"
 ```
 
 - The base CLI includes OpenAI and Google image providers. Run `roder media
@@ -117,8 +129,8 @@ default_model = "gemini-3.1-flash-image"
   `outputFormat` (`png`/`jpeg`/`webp`), `background`
   (`transparent` supported), `outputCompression`, `moderation`, `count`, and
   the documented `providerOptions` pass-through key `user`.
-- Google options: `aspectRatio` (all Nano Banana models) and `imageSize`
-  (`1K`/`2K`/`4K`, Nano Banana 2 and Nano Banana Pro only). Gemini models
+- Google options: `aspectRatio`, `imageSize` (see the table above) and, on Nano
+  Banana 3, `background` (`auto`, `transparent` or `opaque`). Gemini models
   generate one image per request.
 - Unsupported option combinations fail with clear errors before any network
   call.

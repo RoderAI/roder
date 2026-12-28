@@ -110,15 +110,19 @@ fn provider_menu_starts_with_models_then_submenus() {
     ));
     assert!(matches!(
         items.get(8),
-        Some(ProviderMenuItem::SpinnerSettings)
+        Some(ProviderMenuItem::ImageModelSettings)
     ));
     assert!(matches!(
         items.get(9),
+        Some(ProviderMenuItem::SpinnerSettings)
+    ));
+    assert!(matches!(
+        items.get(10),
         Some(ProviderMenuItem::ThemesSettings)
     ));
-    assert!(matches!(items.get(10), Some(ProviderMenuItem::McpServers)));
+    assert!(matches!(items.get(11), Some(ProviderMenuItem::McpServers)));
     assert!(matches!(
-        items.get(11),
+        items.get(12),
         Some(ProviderMenuItem::MarketplacesSettings)
     ));
 }

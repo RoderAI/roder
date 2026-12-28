@@ -6,6 +6,8 @@
 //! Responses API hosted `image_generation` tool is intentionally out of
 //! scope for this provider.
 
+use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
@@ -26,20 +28,47 @@ const ERROR_EXCERPT_LIMIT: usize = 600;
 /// Documented pass-through `providerOptions` keys for this provider.
 const ALLOWED_PROVIDER_OPTIONS: &[&str] = &["user"];
 
-#[derive(Debug, Clone)]
+/// Finds a key saved after startup.
+pub type KeyLookup = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+#[derive(Clone)]
 pub struct OpenAiImagesConfig {
     pub api_key: Option<String>,
+    pub key_lookup: Option<KeyLookup>,
     pub base_url: String,
     pub retry_policy: ReliabilityRequestPolicy,
+}
+
+impl fmt::Debug for OpenAiImagesConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenAiImagesConfig")
+            .field("has_api_key", &self.api_key.is_some())
+            .field("base_url", &self.base_url)
+            .finish_non_exhaustive()
+    }
 }
 
 impl OpenAiImagesConfig {
     pub fn new(api_key: Option<String>) -> Self {
         Self {
             api_key,
+            key_lookup: None,
             base_url: DEFAULT_BASE_URL.to_string(),
             retry_policy: ReliabilityRequestPolicy::default(),
         }
+    }
+
+    /// Used while there is no startup key, so a key saved from the menu works
+    /// without a restart.
+    pub fn with_key_lookup(mut self, lookup: KeyLookup) -> Self {
+        self.key_lookup = Some(lookup);
+        self
+    }
+
+    fn resolve_api_key(&self) -> Option<String> {
+        self.api_key
+            .clone()
+            .or_else(|| self.key_lookup.as_ref().and_then(|lookup| lookup()))
     }
 
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
@@ -62,8 +91,8 @@ impl OpenAiImagesProvider {
         Self { config }
     }
 
-    fn api_key(&self) -> anyhow::Result<&str> {
-        self.config.api_key.as_deref().ok_or_else(|| {
+    fn api_key(&self) -> anyhow::Result<String> {
+        self.config.resolve_api_key().ok_or_else(|| {
             anyhow::anyhow!(
                 "OpenAI image generation API key is missing; set OPENAI_API_KEY or configure media.image_generation.providers.openai"
             )
@@ -180,7 +209,7 @@ impl OpenAiImagesProvider {
             attempt += 1;
             let response = http
                 .post(&url)
-                .bearer_auth(api_key)
+                .bearer_auth(&api_key)
                 .json(&body)
                 .send()
                 .await
@@ -346,7 +375,7 @@ impl MediaGeneratorProvider for OpenAiImagesProvider {
             display_name: "OpenAI GPT Image".to_string(),
             supports_images: true,
             supports_videos: false,
-            configured: self.config.api_key.is_some(),
+            configured: self.config.resolve_api_key().is_some(),
             default_model: Some(DEFAULT_MODEL.to_string()),
             image_models: roder_api::catalog::image_model_descriptors(OPENAI_IMAGES_PROVIDER_ID),
         }

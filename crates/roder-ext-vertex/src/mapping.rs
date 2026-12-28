@@ -216,23 +216,19 @@ fn vertex_generation_config(request: &AgentInferenceRequest) -> Value {
             config["responseSchema"] = schema.clone();
         }
     }
-    if request.reasoning.enabled
-        && let Some(thinking_config) = vertex_thinking_config(request.reasoning.level.as_deref())
-    {
-        config["thinkingConfig"] = thinking_config;
+    if request.reasoning.enabled {
+        config["thinkingConfig"] = vertex_thinking_config(request.reasoning.level.as_deref());
     }
     config
 }
 
-fn vertex_thinking_config(level: Option<&str>) -> Option<Value> {
-    match level {
-        Some("minimal") => Some(json!({ "thinkingLevel": "MINIMAL" })),
-        Some("low") => Some(json!({ "thinkingLevel": "LOW" })),
-        Some("medium") => Some(json!({ "thinkingLevel": "MEDIUM" })),
-        Some("high") => Some(json!({ "thinkingLevel": "HIGH" })),
-        None => None,
-        Some(_) => None,
+/// Gemini leaves its thinking out of the response unless asked for it.
+fn vertex_thinking_config(level: Option<&str>) -> Value {
+    let mut config = json!({ "includeThoughts": true });
+    if let Some(level @ ("minimal" | "low" | "medium" | "high" | "xhigh")) = level {
+        config["thinkingLevel"] = json!(level.to_ascii_uppercase());
     }
+    config
 }
 
 fn parse_json_object(raw: &str) -> Value {
@@ -280,14 +276,18 @@ pub(crate) fn part_tool_call(part: &Value) -> Option<ToolCallCompleted> {
 }
 
 pub(crate) fn extract_usage(usage: &Value) -> TokenUsage {
+    // `candidatesTokenCount` leaves out thinking, which is billed as output.
+    let thinking = number_to_u32(usage.get("thoughtsTokenCount")).unwrap_or_default();
+    let answer = number_to_u32(usage.get("candidatesTokenCount")).unwrap_or_default();
     TokenUsage::new(
         number_to_u32(usage.get("promptTokenCount")).unwrap_or_default(),
-        number_to_u32(usage.get("candidatesTokenCount")).unwrap_or_default(),
+        answer.saturating_add(thinking),
         number_to_u32(usage.get("totalTokenCount")).unwrap_or_default(),
     )
     .with_cached_prompt_tokens(
         number_to_u32(usage.get("cachedContentTokenCount")).unwrap_or_default(),
     )
+    .with_reasoning_tokens(thinking)
 }
 
 /**

@@ -16,6 +16,7 @@ Live methods currently available through the app-server / desktop request bridge
 
 - Runtime settings:
   - `settings/set_web_search` with `{ "mode": "disabled" | "cached" | "live" }`, or `{ "external_provider": "firecrawl" }` (also `tavily`, `perplexity`, `parallel`) to use a provider whose key is saved or set in the environment.
+  - `settings/set_image_model` with `{ "provider": "google", "model": "gemini-nano-banana-3" }`. `media/image/providers/list` lists the choices.
   - `settings/set_search_index` with `{ "enabled": true | false }`.
   - `settings/set_shell` with `{ "shell": "bash" }` or another supported shell.
   - `settings/set_default_mode` with `{ "mode": "..." }`.

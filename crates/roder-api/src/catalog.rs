@@ -7,7 +7,7 @@ mod bedrock;
 mod constructors;
 mod context_window;
 mod deepseek;
-mod gemini_xai;
+mod gemini;
 mod hopper;
 pub mod image_models;
 mod lookup;
@@ -23,6 +23,7 @@ mod providers;
 mod synthetic;
 #[cfg(test)]
 mod tests;
+mod xai;
 mod xiaomi_mimo;
 
 use constructors::*;

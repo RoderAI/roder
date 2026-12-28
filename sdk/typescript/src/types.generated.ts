@@ -1757,6 +1757,15 @@ export const appServerManifest = {
       "sideEffect": "localState"
     },
     {
+      "method": "settings/set_image_model",
+      "paramsType": "SettingsSetImageModelParams",
+      "resultType": "SettingsSetImageModelResult",
+      "stability": "stable",
+      "featureGroup": "settings",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "settings/set_model_context_window",
       "paramsType": "SettingsSetModelContextWindowParams",
       "resultType": "SettingsSetModelContextWindowResult",
@@ -3248,6 +3257,7 @@ export const appServerMethods = [
   "settings/get",
   "settings/set_default_mode",
   "settings/set_file_backed_dynamic_context",
+  "settings/set_image_model",
   "settings/set_model_context_window",
   "settings/set_search_index",
   "settings/set_shell",

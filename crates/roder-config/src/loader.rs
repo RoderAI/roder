@@ -100,6 +100,27 @@ pub fn provider_api_key(provider: &str) -> Option<String> {
     })
 }
 
+/// Saves the image model used when a request names none.
+pub fn save_default_image_model(provider: &str, model: &str) -> anyhow::Result<()> {
+    save_default_image_model_to_path(config_path(), provider, model)
+}
+
+pub fn save_default_image_model_to_path(
+    path: impl AsRef<Path>,
+    provider: &str,
+    model: &str,
+) -> anyhow::Result<()> {
+    update_config_file(path, |config| {
+        let images = config
+            .media
+            .get_or_insert_with(Default::default)
+            .image_generation
+            .get_or_insert_with(Default::default);
+        images.default_provider = Some(provider.to_string());
+        images.default_model = Some(model.to_string());
+    })
+}
+
 pub fn save_skills_config(skills: &roder_skills::SkillsConfig) -> anyhow::Result<()> {
     save_skills_config_to_path(config_path(), skills)
 }

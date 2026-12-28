@@ -18,11 +18,11 @@
 |                        │  › Runners                                                           │                        |
 |                        │  › Resume thread                                                     │                        |
 |                        │  › Web search provider                                               │                        |
+|                        │  › Image model                                                       │                        |
 |                        │  › Working spinner                                                   │                        |
 |                        │  › Themes                                                            │                        |
 |                        │  › MCP servers                                                       │                        |
 |                        │  › Plugin marketplaces                                               │                        |
-|                        │                                                                      │                        |
 |                        ╰──────────────────────────────────────────────────────────────────────╯                        |
 |                                                                                                                        |
 |                                                                                                                        |
@@ -329,6 +329,12 @@
   },
   "21,24": {
     "fg": "5f5fd7"
+  },
+  "21,27": {
+    "fg": "808080"
+  },
+  "21,28": {
+    "fg": "808080"
   },
   "21,95": {
     "fg": "5f5fd7"

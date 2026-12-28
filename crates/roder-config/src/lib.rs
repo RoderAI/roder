@@ -28,15 +28,15 @@ pub use dynamic_workflows::{DynamicWorkflowApprovalConfig, DynamicWorkflowsConfi
 pub use loader::{
     RODER_CONFIG_DIR_ENV, RODER_DATA_DIR_ENV, build_skills_registry, config_dir, config_file_path,
     delete_provider_api_key, delete_provider_api_key_to_path, load_config, provider_api_key,
-    save_default_model_ref, save_default_model_ref_reasoning,
-    save_default_model_ref_reasoning_to_path, save_default_model_ref_to_path,
-    save_default_policy_mode, save_default_policy_mode_to_path, save_default_provider_model,
-    save_default_provider_model_reasoning, save_default_provider_model_reasoning_to_path,
-    save_default_provider_model_to_path, save_file_backed_dynamic_context,
-    save_file_backed_dynamic_context_to_path, save_memory_embedding_provider,
-    save_memory_embedding_provider_to_path, save_provider_api_key, save_provider_api_key_to_path,
-    save_search_index_enabled, save_search_index_enabled_to_path, save_skills_config,
-    save_skills_config_to_path, save_tools_shell, save_tools_shell_to_path,
+    save_default_image_model, save_default_image_model_to_path, save_default_model_ref,
+    save_default_model_ref_reasoning, save_default_model_ref_reasoning_to_path,
+    save_default_model_ref_to_path, save_default_policy_mode, save_default_policy_mode_to_path,
+    save_default_provider_model, save_default_provider_model_reasoning,
+    save_default_provider_model_reasoning_to_path, save_default_provider_model_to_path,
+    save_file_backed_dynamic_context, save_file_backed_dynamic_context_to_path,
+    save_memory_embedding_provider, save_memory_embedding_provider_to_path, save_provider_api_key,
+    save_provider_api_key_to_path, save_search_index_enabled, save_search_index_enabled_to_path,
+    save_skills_config, save_skills_config_to_path, save_tools_shell, save_tools_shell_to_path,
 };
 pub use marketplaces::*;
 pub use overlay::ConfigOverlay;

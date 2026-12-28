@@ -1,6 +1,7 @@
 mod actions;
 mod api_key;
 mod auth;
+mod images;
 mod mcp;
 mod menu_items;
 mod settings;
@@ -8,6 +9,7 @@ mod submenus;
 mod types;
 
 pub(in crate::app) use api_key::*;
+pub(in crate::app) use images::*;
 pub(in crate::app) use mcp::*;
 pub(in crate::app) use menu_items::*;
 pub(in crate::app) use types::*;
@@ -94,6 +96,9 @@ where
             ProviderPopupScreen::WebSearch => {
                 " Web search provider (Enter select, Ctrl+O get key, Esc back) ".to_string()
             }
+            ProviderPopupScreen::ImageModels => {
+                " Image model (Enter select, Ctrl+O get key, Esc back) ".to_string()
+            }
             ProviderPopupScreen::VoiceModels => {
                 " Voice model (Enter select, Esc back) ".to_string()
             }
@@ -156,6 +161,7 @@ where
                             "✓ "
                         }
                         ProviderMenuItem::WebSearchProvider(status) if status.active => "✓ ",
+                        ProviderMenuItem::ImageModel(choice) if choice.active => "✓ ",
                         ProviderMenuItem::VoiceModel(choice)
                             if self.voice.provider() == Some(choice.provider_id.as_str())
                                 && self.voice.model() == Some(choice.model_id.as_str()) =>
@@ -184,6 +190,7 @@ where
                         | ProviderMenuItem::RunnerSettings
                         | ProviderMenuItem::SpinnerSettings
                         | ProviderMenuItem::WebSearchSettings
+                        | ProviderMenuItem::ImageModelSettings
                         | ProviderMenuItem::VoiceModelSettings
                         | ProviderMenuItem::ShellSettings(_)
                         | ProviderMenuItem::StreamAnimationSettings(_)
@@ -323,7 +330,7 @@ where
         self.request_model_catalog();
     }
 
-    pub(in crate::app) fn close_or_back_provider_popup(&mut self) {
+    pub(in crate::app) async fn close_or_back_provider_popup(&mut self) {
         if self.provider_popup_screen == ProviderPopupScreen::ContextWindow {
             self.open_settings_submenu();
             return;
@@ -339,26 +346,7 @@ where
             return;
         }
         if self.provider_popup_screen == ProviderPopupScreen::ApiKey {
-            self.close_api_key_prompt();
-            return;
-        }
-        if self.provider_popup_screen == ProviderPopupScreen::Settings {
-            self.open_main_provider_menu();
-            return;
-        }
-        if self.provider_popup_screen == ProviderPopupScreen::Runners {
-            self.open_main_provider_menu();
-            return;
-        }
-        if matches!(
-            self.provider_popup_screen,
-            ProviderPopupScreen::Spinner | ProviderPopupScreen::AgentBackends
-        ) {
-            self.open_main_provider_menu();
-            return;
-        }
-        if self.provider_popup_screen == ProviderPopupScreen::WebSearch {
-            self.open_main_provider_menu();
+            self.close_api_key_prompt().await;
             return;
         }
         if self.provider_popup_screen == ProviderPopupScreen::StreamAnimation {
@@ -385,10 +373,6 @@ where
             self.open_settings_submenu();
             return;
         }
-        if self.provider_popup_screen == ProviderPopupScreen::Resume {
-            self.open_main_provider_menu();
-            return;
-        }
         if self.provider_popup_screen == ProviderPopupScreen::Themes {
             // Leaving the themes screen without committing — revert any live
             // preview before returning to the main menu.
@@ -401,10 +385,6 @@ where
             ProviderPopupScreen::McpServers | ProviderPopupScreen::McpServer
         ) {
             self.leave_mcp_screen();
-            return;
-        }
-        if self.provider_popup_screen == ProviderPopupScreen::Marketplaces {
-            self.open_main_provider_menu();
             return;
         }
         if self.provider_popup_screen != ProviderPopupScreen::Main {

@@ -98,7 +98,10 @@ pub(crate) fn install_inference_providers(
     }))?;
     #[cfg(feature = "gemini")]
     if declared(InferenceProviderSelection::Gemini) {
-        builder.install(GeminiExtension::new(config.gemini_api_key.clone()))?;
+        builder.install(
+            GeminiExtension::new(config.gemini_api_key.clone())
+                .with_key_lookup(Arc::new(|| roder_config::provider_api_key("gemini"))),
+        )?;
     }
     #[cfg(feature = "vertex")]
     if declared(InferenceProviderSelection::Vertex) {

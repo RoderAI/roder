@@ -21,7 +21,7 @@ fn request(prompt: &str) -> MediaGenerationRequest {
 async fn unconfigured_generation_never_creates_a_placeholder() {
     let (config, dir) = temp_config();
     let service = MediaGenerationService::new(Vec::new(), config);
-    assert_eq!(service.default_provider_id(), None);
+    assert_eq!(service.default_selection(), ImageDefault::default());
     let error = service
         .generate_image(request("cover art"))
         .await
@@ -229,4 +229,26 @@ async fn media_generate_image_tool_returns_canonical_payload() {
     assert_eq!(result.data["mediaPreviews"][0]["strategy"], "thumbnail");
     assert_eq!(result.data["mediaGeneration"]["provider"], "fake");
     assert!(result.text.contains("generated 1 image artifact(s)"));
+}
+
+#[tokio::test]
+async fn choosing_a_model_applies_to_later_requests_and_the_tool_description() {
+    let (config, _dir) = temp_config();
+    let service = Arc::new(MediaGenerationService::new(Vec::new(), config));
+    let tool = MediaGenerateImageTool::new(service.clone());
+    let described = |tool: &MediaGenerateImageTool| {
+        tool.spec().parameters["properties"]["model"]["description"].to_string()
+    };
+    assert!(!described(&tool).contains("The user chose"));
+
+    for (provider, model) in [("missing", "fake-image"), ("fake", "missing")] {
+        assert!(service.check_selection(provider, model).is_err());
+    }
+    service.check_selection("fake", "fake-image").unwrap();
+    service.set_default("fake".to_string(), "fake-image".to_string());
+
+    assert!(described(&tool).contains("The user chose fake-image"));
+    let response = service.generate_image(request("tiny")).await.unwrap();
+    assert_eq!(response.provider, "fake");
+    assert_eq!(response.model.as_deref(), Some("fake-image"));
 }

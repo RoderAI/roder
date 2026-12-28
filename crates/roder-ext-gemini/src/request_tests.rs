@@ -255,8 +255,30 @@ fn replays_gemini_function_call_content_with_thought_signature() {
 }
 
 #[test]
-fn rejects_unsupported_gemini_thinking_levels() {
-    assert_eq!(gemini_thinking_config(Some("xhigh")), None);
-    assert_eq!(gemini_thinking_config(Some("none")), None);
-    assert_eq!(gemini_thinking_config(None), None);
+fn every_thinking_level_is_sent_and_thoughts_are_requested() {
+    let mut request = request();
+    for (level, wire) in [
+        ("minimal", "MINIMAL"),
+        ("low", "LOW"),
+        ("medium", "MEDIUM"),
+        ("high", "HIGH"),
+        ("xhigh", "XHIGH"),
+    ] {
+        request.reasoning.level = Some(level.to_string());
+        let body = GeminiEngine::map_request(&request).unwrap();
+        assert_eq!(
+            body["generationConfig"]["thinkingConfig"],
+            json!({ "thinkingLevel": wire, "includeThoughts": true })
+        );
+    }
+    // The model's own default applies.
+    for level in [Some("none"), Some("max"), None] {
+        assert_eq!(
+            gemini_thinking_config(level),
+            json!({ "includeThoughts": true })
+        );
+    }
+    request.reasoning.enabled = false;
+    let body = GeminiEngine::map_request(&request).unwrap();
+    assert!(body["generationConfig"].get("thinkingConfig").is_none());
 }

@@ -4,6 +4,8 @@
 //! with text and inline image parts, parses inline image data parts, and
 //! records the documented SynthID watermark in generation metadata.
 
+use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use roder_api::catalog::{IMAGE_PROVIDER_GOOGLE, image_models_for_provider, lookup_image_model};
@@ -17,26 +19,54 @@ use serde_json::{Value, json};
 pub const GOOGLE_IMAGES_PROVIDER_ID: &str = IMAGE_PROVIDER_GOOGLE;
 
 const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_MODEL: &str = "gemini-3.1-flash-image";
+const DEFAULT_MODEL: &str = "gemini-nano-banana-3";
+const BACKGROUNDS: &[&str] = &["auto", "transparent", "opaque"];
 const ERROR_EXCERPT_LIMIT: usize = 600;
 
 /// All Gemini image outputs carry a SynthID watermark per Google's docs.
 const SYNTHID_WATERMARK: &str = "synthid";
 
-#[derive(Debug, Clone)]
+/// Finds a key saved after startup.
+pub type KeyLookup = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+#[derive(Clone)]
 pub struct GoogleImagesConfig {
     pub api_key: Option<String>,
+    pub key_lookup: Option<KeyLookup>,
     pub base_url: String,
     pub retry_policy: ReliabilityRequestPolicy,
+}
+
+impl fmt::Debug for GoogleImagesConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GoogleImagesConfig")
+            .field("has_api_key", &self.api_key.is_some())
+            .field("base_url", &self.base_url)
+            .finish_non_exhaustive()
+    }
 }
 
 impl GoogleImagesConfig {
     pub fn new(api_key: Option<String>) -> Self {
         Self {
             api_key,
+            key_lookup: None,
             base_url: DEFAULT_BASE_URL.to_string(),
             retry_policy: ReliabilityRequestPolicy::default(),
         }
+    }
+
+    /// Used while there is no startup key, so a key saved from the menu works
+    /// without a restart.
+    pub fn with_key_lookup(mut self, lookup: KeyLookup) -> Self {
+        self.key_lookup = Some(lookup);
+        self
+    }
+
+    fn resolve_api_key(&self) -> Option<String> {
+        self.api_key
+            .clone()
+            .or_else(|| self.key_lookup.as_ref().and_then(|lookup| lookup()))
     }
 
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
@@ -59,8 +89,8 @@ impl GoogleImagesProvider {
         Self { config }
     }
 
-    fn api_key(&self) -> anyhow::Result<&str> {
-        self.config.api_key.as_deref().ok_or_else(|| {
+    fn api_key(&self) -> anyhow::Result<String> {
+        self.config.resolve_api_key().ok_or_else(|| {
             anyhow::anyhow!(
                 "Gemini image generation API key is missing; set GEMINI_API_KEY or GEMINI_API_TOKEN, or configure media.image_generation.providers.google"
             )
@@ -97,7 +127,7 @@ impl GoogleImagesProvider {
         if let Some(image_size) = request.image_size.as_deref() {
             if entry.supported_image_sizes.is_empty() {
                 anyhow::bail!(
-                    "imageSize is not supported by {model}; use gemini-3.1-flash-image or gemini-3-pro-image for 1K/2K/4K output"
+                    "imageSize is not supported by {model}; use {DEFAULT_MODEL} for larger output"
                 );
             }
             if !entry.supported_image_sizes.contains(&image_size) {
@@ -112,9 +142,19 @@ impl GoogleImagesProvider {
                 "Gemini image models use `aspectRatio` and `imageSize`, not pixel `size` values"
             );
         }
+        if let Some(background) = request.background.as_deref() {
+            if !entry.supports_transparent_background {
+                anyhow::bail!("background is not supported by {model}; use {DEFAULT_MODEL}");
+            }
+            if !BACKGROUNDS.contains(&background) {
+                anyhow::bail!(
+                    "background {background:?} is not supported; use one of: {}",
+                    BACKGROUNDS.join(", ")
+                );
+            }
+        }
         for (field, present) in [
             ("quality", request.quality.is_some()),
-            ("background", request.background.is_some()),
             ("outputFormat", request.output_format.is_some()),
             ("outputCompression", request.output_compression.is_some()),
             ("moderation", request.moderation.is_some()),
@@ -156,6 +196,12 @@ impl GoogleImagesProvider {
         if let Some(image_size) = request.image_size.as_deref() {
             image_config.insert("imageSize".to_string(), json!(image_size));
         }
+        if let Some(background) = request.background.as_deref() {
+            image_config.insert(
+                "background".to_string(),
+                json!(background.to_ascii_uppercase()),
+            );
+        }
         if !image_config.is_empty() {
             generation_config
                 .as_object_mut()
@@ -180,7 +226,7 @@ impl GoogleImagesProvider {
             let response = http
                 .post(&url)
                 // Header auth keeps the key out of URLs, logs, and error text.
-                .header("x-goog-api-key", api_key)
+                .header("x-goog-api-key", &api_key)
                 .json(body)
                 .send()
                 .await
@@ -240,6 +286,10 @@ impl GoogleImagesProvider {
                 .cloned()
                 .unwrap_or_default();
             for part in &parts {
+                // A draft from the model's thinking, not the finished image.
+                if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                    continue;
+                }
                 let inline = part.get("inlineData").or_else(|| part.get("inline_data"));
                 let Some(inline) = inline else { continue };
                 let Some(data) = inline.get("data").and_then(Value::as_str) else {
@@ -289,7 +339,7 @@ impl MediaGeneratorProvider for GoogleImagesProvider {
             display_name: "Google Gemini Images".to_string(),
             supports_images: true,
             supports_videos: false,
-            configured: self.config.api_key.is_some(),
+            configured: self.config.resolve_api_key().is_some(),
             default_model: Some(DEFAULT_MODEL.to_string()),
             image_models: roder_api::catalog::image_model_descriptors(GOOGLE_IMAGES_PROVIDER_ID),
         }
