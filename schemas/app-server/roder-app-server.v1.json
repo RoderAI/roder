@@ -1755,6 +1755,15 @@
       "sideEffect": "localState"
     },
     {
+      "method": "settings/set_image_model",
+      "paramsType": "SettingsSetImageModelParams",
+      "resultType": "SettingsSetImageModelResult",
+      "stability": "stable",
+      "featureGroup": "settings",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
       "method": "settings/set_model_context_window",
       "paramsType": "SettingsSetModelContextWindowParams",
       "resultType": "SettingsSetModelContextWindowResult",

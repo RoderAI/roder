@@ -229,12 +229,13 @@ where
             return;
         }
         match key.code {
-            KeyCode::Esc => self.close_or_back_provider_popup(),
+            KeyCode::Esc => self.close_or_back_provider_popup().await,
             KeyCode::Char('o')
                 if matches!(
                     self.provider_popup_screen,
                     ProviderPopupScreen::ApiKey
                         | ProviderPopupScreen::WebSearch
+                        | ProviderPopupScreen::ImageModels
                         | ProviderPopupScreen::Providers
                 ) && key.modifiers.contains(KeyModifiers::CONTROL) =>
             {

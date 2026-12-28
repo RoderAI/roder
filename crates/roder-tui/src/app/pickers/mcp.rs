@@ -539,10 +539,10 @@ mod tests {
             app.provider_menu_items[app.provider_state.selected().unwrap()].label(),
             "Sign in"
         );
-        app.close_or_back_provider_popup();
+        app.close_or_back_provider_popup().await;
         assert_eq!(app.provider_popup_screen, ProviderPopupScreen::McpServers);
         assert_eq!(app.provider_state.selected(), Some(2));
-        app.close_or_back_provider_popup();
+        app.close_or_back_provider_popup().await;
         assert!(!app.show_provider_popup);
     }
 

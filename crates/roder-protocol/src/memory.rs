@@ -397,7 +397,23 @@ pub struct MediaImageProvidersListParams {}
 #[serde(rename_all = "camelCase")]
 pub struct MediaImageProvidersListResult {
     pub default_provider: String,
+    /// The model used when a request names none. Empty without a default provider.
+    #[serde(default)]
+    pub default_model: String,
     pub providers: Vec<roder_api::media::MediaProviderDescriptor>,
+}
+
+/// Chooses the image model used when a request names none.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingsSetImageModelParams {
+    pub provider: String,
+    pub model: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingsSetImageModelResult {
+    pub provider: String,
+    pub model: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

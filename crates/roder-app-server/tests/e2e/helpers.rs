@@ -161,6 +161,9 @@ impl EnvVarGuard {
 pub(crate) fn without_provider_credentials(config_dir: &std::path::Path) -> Vec<EnvVarGuard> {
     let mut guards = vec![EnvVarGuard::set("RODER_CONFIG_DIR", config_dir)];
     for key in [
+        "GEMINI_API_KEY",
+        "GEMINI_API_TOKEN",
+        "GOOGLE_API_KEY",
         "CURSOR_API_KEY",
         "RODER_CURSOR_API_KEY",
         "CURSOR_ACCESS_TOKEN",

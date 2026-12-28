@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use roder_api::inference::{
-    CompletionMetadata, InferenceEvent, MessageDelta, ReasoningDelta, TokenUsage, ToolCallCompleted,
+    CompletionMetadata, InferenceEvent, InferenceFailure, MessageDelta, ReasoningDelta, TokenUsage,
+    ToolCallCompleted,
 };
 use roder_api::reliability::{
     ReliabilityRequestPolicy, provider_retry_delay_ms, provider_retry_metadata,
@@ -13,6 +14,7 @@ use serde_json::Value;
 
 pub(crate) async fn handle_gemini_stream(
     url: String,
+    api_key: String,
     body: Value,
     policy: Option<ReliabilityRequestPolicy>,
     tx: tokio::sync::mpsc::UnboundedSender<anyhow::Result<InferenceEvent>>,
@@ -25,7 +27,11 @@ pub(crate) async fn handle_gemini_stream(
 
     let mut response_opt = None;
     for attempt in 1..=attempts {
-        let response = client.post(&url).json(&body).send().await;
+        let response = client
+            .post(&url)
+            // A header keeps the key out of URLs, and so out of error text.
+            .header("x-goog-api-key", &api_key)
+            .json(&body).send().await;
         match response {
             Ok(res) if res.status().is_success() => {
                 response_opt = Some(res);
@@ -81,12 +87,16 @@ pub(crate) async fn handle_gemini_stream(
     while let Some(chunk_result) = stream.next().await {
         let chunk = chunk_result?;
         for frame in decoder.push(&chunk) {
-            process_sse_frame(&frame, &mut last_response_id, &mut last_finish_reason, &tx);
+            if !process_sse_frame(&frame, &mut last_response_id, &mut last_finish_reason, &tx) {
+                return Ok(());
+            }
         }
     }
 
-    if let Some(frame) = decoder.finish() {
-        process_sse_frame(&frame, &mut last_response_id, &mut last_finish_reason, &tx);
+    if let Some(frame) = decoder.finish()
+        && !process_sse_frame(&frame, &mut last_response_id, &mut last_finish_reason, &tx)
+    {
+        return Ok(());
     }
 
     let _ = tx.send(Ok(InferenceEvent::Completed(CompletionMetadata {
@@ -97,19 +107,24 @@ pub(crate) async fn handle_gemini_stream(
     Ok(())
 }
 
+/// Returns false once the turn has failed and the stream is over.
 fn process_sse_frame(
     frame: &SseFrame,
     last_response_id: &mut Option<String>,
     last_finish_reason: &mut Option<String>,
     tx: &tokio::sync::mpsc::UnboundedSender<anyhow::Result<InferenceEvent>>,
-) {
+) -> bool {
     let data_trimmed = frame.data.trim();
     if data_trimmed.is_empty() || frame.is_done() {
-        return;
+        return true;
     }
     let Ok(value) = serde_json::from_str::<Value>(data_trimmed) else {
-        return;
+        return true;
     };
+    if let Some(message) = stream_failure(&value) {
+        let _ = tx.send(Ok(InferenceEvent::Failed(InferenceFailure { message })));
+        return false;
+    }
     if let Some(id) = value.get("responseId").and_then(Value::as_str) {
         *last_response_id = Some(id.to_string());
     }
@@ -140,6 +155,22 @@ fn process_sse_frame(
         let _ = tx.send(Ok(InferenceEvent::Usage(usage)));
     }
     let _ = tx.send(Ok(InferenceEvent::ProviderMetadata(value)));
+    true
+}
+
+/// An error sent mid-stream, or a prompt Google refused. Neither has any
+/// output, so without this the turn would end with nothing.
+fn stream_failure(value: &Value) -> Option<String> {
+    if let Some(error) = value.get("error") {
+        let field = |name| error.get(name).and_then(Value::as_str).unwrap_or("unknown");
+        return Some(format!(
+            "Gemini stream error ({}): {}",
+            field("status"),
+            field("message")
+        ));
+    }
+    let reason = value.pointer("/promptFeedback/blockReason")?.as_str()?;
+    Some(format!("Gemini blocked the prompt ({reason})"))
 }
 
 async fn retry_sleep(policy: &ReliabilityRequestPolicy, attempt: u32) {
@@ -235,15 +266,19 @@ pub(crate) fn extract_tool_calls(value: &Value) -> Vec<ToolCallCompleted> {
 
 pub(crate) fn extract_usage(value: &Value) -> Option<TokenUsage> {
     let usage = value.get("usageMetadata")?;
+    // `candidatesTokenCount` leaves out thinking, which is billed as output.
+    let thinking = number_to_u32(usage.get("thoughtsTokenCount")).unwrap_or_default();
+    let answer = number_to_u32(usage.get("candidatesTokenCount")).unwrap_or_default();
     Some(
         TokenUsage::new(
             number_to_u32(usage.get("promptTokenCount")).unwrap_or_default(),
-            number_to_u32(usage.get("candidatesTokenCount")).unwrap_or_default(),
+            answer.saturating_add(thinking),
             number_to_u32(usage.get("totalTokenCount")).unwrap_or_default(),
         )
         .with_cached_prompt_tokens(
             number_to_u32(usage.get("cachedContentTokenCount")).unwrap_or_default(),
-        ),
+        )
+        .with_reasoning_tokens(thinking),
     )
 }
 
@@ -273,7 +308,8 @@ mod tests {
             "usageMetadata": {
                 "promptTokenCount": 10,
                 "candidatesTokenCount": 3,
-                "totalTokenCount": 13,
+                "thoughtsTokenCount": 5,
+                "totalTokenCount": 18,
                 "cachedContentTokenCount": 9
             }
         });
@@ -288,7 +324,11 @@ mod tests {
         );
         assert_eq!(
             extract_usage(&value),
-            Some(TokenUsage::new(10, 3, 13).with_cached_prompt_tokens(9))
+            Some(
+                TokenUsage::new(10, 8, 18)
+                    .with_cached_prompt_tokens(9)
+                    .with_reasoning_tokens(5)
+            )
         );
     }
 
@@ -334,7 +374,7 @@ mod tests {
             ..ReliabilityRequestPolicy::default()
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        handle_gemini_stream(url, json!({}), Some(policy), tx)
+        handle_gemini_stream(url, "secret".to_string(), json!({}), Some(policy), tx)
             .await
             .unwrap();
 
@@ -359,6 +399,36 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn blocked_prompts_and_stream_errors_fail_the_turn() {
+        for (body, message) in [
+            (
+                "data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\n\n",
+                "Gemini blocked the prompt (SAFETY)",
+            ),
+            (
+                "data: {\"error\":{\"status\":\"UNAVAILABLE\",\"message\":\"overloaded\"}}\n\n",
+                "Gemini stream error (UNAVAILABLE): overloaded",
+            ),
+        ] {
+            let url = spawn_retry_server(vec![(200, body)]).await;
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            handle_gemini_stream(url, "secret".to_string(), json!({}), None, tx)
+                .await
+                .unwrap();
+            let mut events = Vec::new();
+            while let Ok(event) = rx.try_recv() {
+                events.push(event.unwrap());
+            }
+            assert_eq!(
+                events,
+                vec![InferenceEvent::Failed(InferenceFailure {
+                    message: message.to_string(),
+                })]
+            );
+        }
+    }
+
     async fn spawn_retry_server(responses: Vec<(u16, &'static str)>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -366,7 +436,10 @@ mod tests {
             for (status, body) in responses {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut buf = [0_u8; 4096];
-                let _ = stream.read(&mut buf).await.unwrap();
+                let read = stream.read(&mut buf).await.unwrap();
+                let request = String::from_utf8_lossy(&buf[..read]);
+                assert!(request.contains("x-goog-api-key: secret"), "{request}");
+                assert!(!request.contains("key=secret"), "{request}");
                 let reason = if status == 200 { "OK" } else { "Retry" };
                 let content_type = if status == 200 {
                     "text/event-stream"
@@ -380,6 +453,6 @@ mod tests {
                 stream.write_all(response.as_bytes()).await.unwrap();
             }
         });
-        format!("http://{addr}/v1beta/models/test:streamGenerateContent?alt=sse&key=secret")
+        format!("http://{addr}/v1beta/models/test:streamGenerateContent?alt=sse")
     }
 }

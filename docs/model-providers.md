@@ -23,8 +23,8 @@ Quickstart for bundled native (`roder`) chat providers:
 | OpenAI | `export OPENAI_API_KEY=...` | `roder/openai/gpt-6-sol` |
 | Codex | `roder auth login codex` | `roder/codex/gpt-6-sol` |
 | Anthropic | `export ANTHROPIC_API_KEY=...` | `roder/anthropic/claude-sonnet-4-6` |
-| Gemini | `export GEMINI_API_KEY=...` | `roder/gemini/gemini-3.5-flash` |
-| Vertex AI | `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json` | `roder/vertex/gemini-3.5-flash` |
+| Gemini | `export GEMINI_API_KEY=...` | `roder/gemini/gemini-helium` |
+| Vertex AI | `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json` | `roder/vertex/gemini-helium` |
 | xAI | `export XAI_API_KEY=...` | `roder/xai/grok-4.5` |
 | SuperGrok | `roder auth login supergrok` | `roder/supergrok/grok-4.5` |
 | OpenCode Zen | `export OPENCODE_API_KEY=...` | `roder/opencode/gpt-6-sol` |
@@ -64,7 +64,7 @@ Media and speech providers use their own commands:
 ```sh
 roder media providers
 roder media generate "a tiny blue dot" --provider openai --model gpt-image-2.6-flare --size 1024x1024
-roder media generate "a product hero image" --provider google --model gemini-3.1-flash-image
+roder media generate "a product hero image" --provider google --model gemini-nano-banana-3
 roder speech synthesize "Hello from MiMo" --provider xiaomi-mimo --model mimo-v2.5-tts --voice Chloe --output hello.wav
 ```
 

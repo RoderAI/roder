@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use roder_api::catalog::{PROVIDER_GEMINI, models_for_provider};
 use roder_api::extension::InferenceEngineId;
 use roder_api::inference::{
@@ -10,14 +12,34 @@ use serde_json::Value;
 use crate::request::build_gemini_request;
 use crate::stream::handle_gemini_stream;
 
+/// Finds a key saved after startup.
+pub type KeyLookup = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 pub struct GeminiEngine {
     /// Absent keys still register the engine; inference fails at call time.
     api_key: Option<String>,
+    key_lookup: Option<KeyLookup>,
 }
 
 impl GeminiEngine {
     pub fn new(api_key: Option<String>) -> Self {
-        Self { api_key }
+        Self {
+            api_key,
+            key_lookup: None,
+        }
+    }
+
+    /// Used while there is no startup key, so a key saved from the provider
+    /// menu works without a restart.
+    pub fn with_key_lookup(mut self, lookup: KeyLookup) -> Self {
+        self.key_lookup = Some(lookup);
+        self
+    }
+
+    fn resolve_api_key(&self) -> Option<String> {
+        self.api_key
+            .clone()
+            .or_else(|| self.key_lookup.as_ref().and_then(|lookup| lookup()))
     }
 
     pub fn map_request(request: &AgentInferenceRequest) -> anyhow::Result<Value> {
@@ -56,7 +78,7 @@ impl InferenceEngine for GeminiEngine {
             description: Some("Gemini API key provider".to_string()),
             auth_type: ProviderAuthType::ApiKey,
             auth_label: Some("API key".to_string()),
-            auth_configured: Some(self.api_key.is_some()),
+            auth_configured: Some(self.resolve_api_key().is_some()),
             recommended: false,
             sort_order: 40,
         }
@@ -74,22 +96,22 @@ impl InferenceEngine for GeminiEngine {
         _ctx: InferenceTurnContext<'_>,
         request: AgentInferenceRequest,
     ) -> anyhow::Result<InferenceEventStream> {
-        let Some(api_key) = self.api_key.as_deref() else {
+        let Some(api_key) = self.resolve_api_key() else {
             anyhow::bail!(
                 "Gemini API key is missing; set GEMINI_API_KEY or configure it from the provider menu"
             )
         };
         let body = Self::map_request(&request)?;
         let url = format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse&key={}",
-            request.model.model, api_key
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse",
+            request.model.model
         );
 
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let policy = request.runtime.reliability.as_ref().cloned();
 
         tokio::spawn(async move {
-            if let Err(err) = handle_gemini_stream(url, body, policy, tx.clone()).await {
+            if let Err(err) = handle_gemini_stream(url, api_key, body, policy, tx.clone()).await {
                 let _ = tx.send(Err(err));
             }
         });
@@ -137,21 +159,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn gemini_lists_37_flash_with_one_million_token_context() {
+    async fn gemini_lists_helium_with_its_thinking_levels() {
         let models = GeminiEngine::new(None)
             .list_models(InferenceProviderContext {
                 provider_id: PROVIDER_GEMINI,
             })
             .await
             .unwrap();
-        let flash = models
+        let helium = models
             .iter()
-            .find(|model| model.id == "gemini-3.7-flash")
-            .expect("Gemini 3.7 Flash in catalog");
+            .find(|model| model.id == "gemini-helium")
+            .expect("Gemini Helium in catalog");
 
-        assert_eq!(flash.name, "Gemini 3.7 Flash");
-        assert_eq!(flash.context_window, Some(1_048_576));
-        assert_eq!(flash.default_reasoning.as_deref(), Some("high"));
+        assert_eq!(helium.name, "Gemini Helium");
+        assert_eq!(helium.context_window, Some(1_048_576));
+        assert_eq!(helium.default_reasoning.as_deref(), Some("high"));
+        let levels: Vec<_> = helium
+            .supported_reasoning
+            .iter()
+            .map(|level| level.effort.as_str())
+            .collect();
+        assert_eq!(levels, ["minimal", "low", "medium", "high", "xhigh"]);
+    }
+
+    #[test]
+    fn a_key_saved_after_startup_is_used() {
+        let saved = Arc::new(std::sync::Mutex::new(None));
+        let source = saved.clone();
+        let engine = GeminiEngine::new(None)
+            .with_key_lookup(Arc::new(move || source.lock().unwrap().clone()));
+        assert_eq!(engine.metadata().auth_configured, Some(false));
+
+        *saved.lock().unwrap() = Some("saved".to_string());
+        assert_eq!(engine.metadata().auth_configured, Some(true));
+        assert_eq!(engine.resolve_api_key().as_deref(), Some("saved"));
     }
 
     #[test]

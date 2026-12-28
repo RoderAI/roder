@@ -104,6 +104,7 @@ Provider auth is provider-specific:
 
 Config persistence is opt-in on the `AppServer` instance. When enabled,
 `providers/select`, Manual `model/select`, `settings/set_web_search`,
+`settings/set_image_model`,
 `settings/set_shell`, `settings/set_default_mode`,
 `settings/set_model_context_window`, and
 `settings/set_file_backed_dynamic_context` write the selected defaults to
@@ -195,6 +196,7 @@ Core:
 | `inference/routing/status` | Read the latest adaptive inference routing decision status for a thread or turn. |
 | `settings/get` | Read hosted web search mode, search-index status, shell command shell, default policy mode, model context-window override, and file-backed context status. |
 | `settings/set_web_search` | Set hosted web search mode, or choose an external provider and save its API key. |
+| `settings/set_image_model` | Choose the image provider and model used when a request names none. |
 | `settings/set_search_index` | Enable or disable the persistent regex search index. |
 | `settings/set_shell` | Set the shell used by the `shell` tool and default `exec_command` calls. |
 | `settings/set_default_mode` | Set default policy mode. |
@@ -1127,6 +1129,21 @@ Behavior:
 - Responses never include a key. Each entry in `providers` reports `configured`,
   `api_key_saved` (saved in config, which wins), `api_key_env` (the variable's name)
   and `api_key_env_set` (whether the app-server process has it).
+
+### `settings/set_image_model`
+
+Purpose: Choose the image model used when a request names none. Applies to
+running threads. Fails when the model is unknown or its provider has no API key.
+`media/image/providers/list` reports the choices and the current one.
+
+Request, and response:
+
+```json
+{
+  "provider": "google",
+  "model": "gemini-nano-banana-3"
+}
+```
 
 ### `settings/set_search_index`
 
@@ -5000,6 +5017,7 @@ Response:
 ```json
 {
   "defaultProvider": "",
+  "defaultModel": "",
   "providers": [
     {
       "id": "openai",
@@ -5090,8 +5108,8 @@ Behavior:
   inline images before the provider call), `count`, `aspectRatio`, `size`,
   `imageSize`, `quality`, `outputFormat`, `background`, `outputCompression`,
   `moderation`, and bounded `providerOptions`.
-- `defaultProvider` is empty unless `[media.image_generation] default_provider`
-  is set. Without a default, generation requires an explicit `provider`.
+- `defaultProvider` and `defaultModel` are empty until a default is chosen with
+  `settings/set_image_model` or `[media.image_generation]`. Without a default, generation requires an explicit `provider`.
   Select `fake` only for offline tests; it returns a transparent pixel.
 - Each generated output is written to the media artifact store first, then
   `media/artifactCreated` and `media/previewReady` notifications are emitted

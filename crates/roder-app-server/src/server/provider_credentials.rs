@@ -27,7 +27,14 @@ impl AppServer {
                 .tools
                 .iter()
                 .any(|contributor| contributor.id() == provider);
-        if !inference_provider && !jev_tool_provider {
+        // Without a key the chat provider may not be registered, but image
+        // generation shares its key.
+        let image_key_provider = registry
+            .media_generator_providers
+            .iter()
+            .filter_map(|images| roder_api::catalog::lookup_image_provider(images.provider_id()))
+            .any(|images| images.key_provider == provider);
+        if !inference_provider && !jev_tool_provider && !image_key_provider {
             return Err(invalid_params(format!("unknown provider {provider:?}")));
         }
         if !self.persist_user_config {

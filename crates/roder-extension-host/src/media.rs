@@ -1,4 +1,4 @@
-#[cfg(all(feature = "memory", feature = "embeddings"))]
+#[cfg(any(feature = "images", all(feature = "memory", feature = "embeddings")))]
 use std::sync::Arc;
 
 #[cfg(all(feature = "memory", feature = "embeddings"))]
@@ -211,6 +211,12 @@ fn parse_zeroentropy_latency(value: &str) -> Option<ZeroEntropyLatency> {
     }
 }
 
+/// Reads a key saved to user config after the registry was built.
+#[cfg(feature = "images")]
+fn saved_key(provider: &'static str) -> Arc<dyn Fn() -> Option<String> + Send + Sync> {
+    Arc::new(move || roder_config::provider_api_key(provider))
+}
+
 #[cfg(feature = "images")]
 fn image_provider_config(provider_id: &str) -> Option<roder_config::ImageProviderConfig> {
     roder_config::load_config()
@@ -240,7 +246,7 @@ fn openai_images_config(openai_api_key: Option<String>) -> Option<OpenAiImagesCo
         .and_then(env_nonempty)
         .or(openai_api_key)
         .or_else(|| env_nonempty("OPENAI_API_KEY"));
-    let mut images_config = OpenAiImagesConfig::new(api_key);
+    let mut images_config = OpenAiImagesConfig::new(api_key).with_key_lookup(saved_key("openai"));
     if let Some(base_url) = env_nonempty("RODER_OPENAI_IMAGES_BASE_URL")
         .or_else(|| provider_config.and_then(|provider| provider.base_url))
     {
@@ -269,7 +275,7 @@ fn google_images_config(gemini_api_key: Option<String>) -> Option<GoogleImagesCo
         .or_else(|| env_nonempty("GEMINI_API_TOKEN"))
         .or_else(|| env_nonempty("GEMINI_API_KEY"))
         .or_else(|| env_nonempty("GOOGLE_API_KEY"));
-    let mut images_config = GoogleImagesConfig::new(api_key);
+    let mut images_config = GoogleImagesConfig::new(api_key).with_key_lookup(saved_key("gemini"));
     if let Some(base_url) = env_nonempty("RODER_GOOGLE_IMAGES_BASE_URL")
         .or_else(|| provider_config.and_then(|provider| provider.base_url))
     {

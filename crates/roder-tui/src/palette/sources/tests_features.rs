@@ -53,14 +53,14 @@ fn media_source_lists_image_providers_with_default_models() {
             .subtitle
             .as_deref()
             .unwrap()
-            .contains("Nano Banana 2")
+            .contains("Nano Banana 3")
     );
     assert!(
         google
             .item
             .keywords
             .iter()
-            .any(|keyword| keyword == "nano banana 2")
+            .any(|keyword| keyword == "nano banana 3")
     );
 }
 
