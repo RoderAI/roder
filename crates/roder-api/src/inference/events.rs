@@ -47,6 +47,26 @@ pub struct HostedToolCallCompleted {
     pub arguments: String,
 }
 
+/// Progress of a hosted call whose provider reports the tool's result.
+///
+/// Sent without a `result` once the arguments are complete and the tool is
+/// running, then again with the `result`. Providers that never see results
+/// send [`HostedToolCallCompleted`] instead.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostedToolCallUpdated {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<HostedToolResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostedToolResult {
+    pub output: String,
+    pub is_error: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct TokenUsage {
     pub prompt_tokens: u32,
@@ -248,6 +268,7 @@ pub enum InferenceEvent {
     OutputItemCompleted(serde_json::Value),
     HostedToolCallStarted(HostedToolCallStarted),
     HostedToolCallCompleted(HostedToolCallCompleted),
+    HostedToolCallUpdated(HostedToolCallUpdated),
     Compaction(CompactionProgress),
     /// Cumulative usage for this inference stream. Later snapshots replace
     /// earlier ones; consumers add final snapshots across separate streams.

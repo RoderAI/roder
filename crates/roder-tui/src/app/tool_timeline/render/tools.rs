@@ -92,12 +92,7 @@ impl ToolTimelineTool {
         ));
 
         // Expand affordance
-        let affordance = if command.is_some()
-            || self
-                .output
-                .as_deref()
-                .is_some_and(|out| !out.trim().is_empty())
-        {
+        let affordance = if self.can_expand() {
             if expanded { "▼" } else { "▶" }
         } else {
             " "

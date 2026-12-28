@@ -109,6 +109,7 @@ async fn live_claude_in_chrome_browser_tool_is_invoked() {
         .expect("start live Claude-in-Chrome turn");
 
     let mut hosted_browser_tools: Vec<String> = Vec::new();
+    let mut results = 0;
     let mut completed = false;
     while let Some(event) = stream.next().await {
         match event.expect("live stream event") {
@@ -118,6 +119,7 @@ async fn live_claude_in_chrome_browser_tool_is_invoked() {
             {
                 hosted_browser_tools.push(call.name);
             }
+            InferenceEvent::HostedToolCallUpdated(call) if call.result.is_some() => results += 1,
             InferenceEvent::Completed(_) => {
                 completed = true;
                 break;
@@ -134,6 +136,7 @@ async fn live_claude_in_chrome_browser_tool_is_invoked() {
         !hosted_browser_tools.is_empty(),
         "the model must invoke at least one claude-in-chrome browser tool"
     );
+    assert!(results > 0, "browser tool results must be reported");
     eprintln!(
         "live Claude-in-Chrome invoked browser tools: {:?}",
         hosted_browser_tools

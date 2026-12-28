@@ -159,6 +159,7 @@ where
             {
                 self.clear_prompts_for_turn(&ev.turn_id);
                 self.flush_streaming_animation_for_thread(&ev.thread_id);
+                self.timeline.stop_running_mcp_calls();
                 self.active_turn_id = None;
                 self.lagged_during_active_turn = false;
                 self.active_turn_timer.reset();
@@ -197,6 +198,7 @@ where
                 let recover_auth =
                     active && !self.flash && self.focused_thread_id() == ev.thread_id;
                 if active {
+                    self.timeline.stop_running_mcp_calls();
                     self.active_turn_id = None;
                     self.active_turn_timer.reset();
                     self.progress.set(TerminalProgress::Error);
@@ -488,6 +490,17 @@ where
                     ToolTimelineEntry::new(call.name, call.arguments),
                 );
                 self.record_tool_completed(&tool_id, false, None);
+            }
+            roder_api::inference::InferenceEvent::HostedToolCallUpdated(call) => {
+                self.record_tool_requested_with_id(
+                    call.id.clone(),
+                    ToolTimelineEntry::new(call.name, call.arguments),
+                );
+                if let Some(result) = call.result {
+                    self.record_tool_completed(&call.id, result.is_error, Some(result.output));
+                } else {
+                    self.refresh_open_tool_detail(&call.id);
+                }
             }
             roder_api::inference::InferenceEvent::Compaction(compaction) => {
                 self.record_compaction_progress(&compaction);

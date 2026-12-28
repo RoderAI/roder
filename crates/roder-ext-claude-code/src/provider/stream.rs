@@ -5,15 +5,16 @@ use async_stream::try_stream;
 use claude_code_sdk_rust::{MessageResponse, StreamEvent};
 use roder_api::catalog::PROVIDER_CLAUDE_CODE;
 use roder_api::inference::{
-    CompletionMetadata, HostedToolCallCompleted, HostedToolCallStarted, InferenceEvent,
-    InferenceEventStream, InferenceFailure, MessageDelta, ReasoningDelta, TokenUsage,
-    ToolCallCompleted, ToolCallDelta,
+    CompletionMetadata, HostedToolCallCompleted, HostedToolCallStarted, HostedToolCallUpdated,
+    HostedToolResult, InferenceEvent, InferenceEventStream, InferenceFailure, MessageDelta,
+    ReasoningDelta, TokenUsage, ToolCallCompleted, ToolCallDelta,
 };
 use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::continuity::{SessionContinuity, clear_session, commit_session};
 use super::failure::{cause, failure_message};
+use super::hosted_results::output_text;
 use super::reconnect::{Reconnect, network_failure};
 
 pub(super) fn map_stream_events(
@@ -66,8 +67,8 @@ pub(super) fn map_stream_events(
         // surfaced as hosted tool calls for visibility instead of runtime tool
         // calls -- emitting `ToolCallCompleted` would make the runtime try to
         // execute a tool it never registered. `hosted_pending` maps a started
-        // id to its tool name until the matching completion has been emitted.
-        let mut hosted_pending: HashMap<String, String> = HashMap::new();
+        // id to its tool name and arguments until its result arrives.
+        let mut hosted_pending: HashMap<String, (String, String)> = HashMap::new();
         let mut hosted_done: HashSet<String> = HashSet::new();
         while let Some(event) = events.recv().await {
             match event {
@@ -125,26 +126,27 @@ pub(super) fn map_stream_events(
                         // `include_partial_messages` the same tool-use arrives
                         // twice: once at `content_block_start` (empty input) and
                         // once in the final assistant message (full input); emit
-                        // `started` on first sight and `completed` once the full
-                        // input is known (or at the tool result / turn end).
+                        // `started` on first sight, an update once the full input
+                        // is known, and another with the tool's result.
                         mcp_tool_ids.insert(id.clone());
                         if hosted_done.contains(&id) {
                             continue;
                         }
                         if !hosted_pending.contains_key(&id) {
-                            hosted_pending.insert(id.clone(), name.clone());
+                            hosted_pending.insert(id.clone(), (name.clone(), "{}".to_string()));
                             yield InferenceEvent::HostedToolCallStarted(HostedToolCallStarted {
                                 id: id.clone(),
                                 name: name.clone(),
                             });
                         }
                         if !input.is_empty() {
-                            hosted_pending.remove(&id);
-                            hosted_done.insert(id.clone());
-                            yield InferenceEvent::HostedToolCallCompleted(HostedToolCallCompleted {
+                            let arguments = serde_json::Value::Object(input).to_string();
+                            hosted_pending.insert(id.clone(), (name.clone(), arguments.clone()));
+                            yield InferenceEvent::HostedToolCallUpdated(HostedToolCallUpdated {
                                 id,
                                 name,
-                                arguments: serde_json::Value::Object(input).to_string(),
+                                arguments,
+                                result: None,
                             });
                         }
                         continue;
@@ -164,16 +166,20 @@ pub(super) fn map_stream_events(
                     yield InferenceEvent::ToolCallDelta(ToolCallDelta { id, arguments_delta: partial_input });
                 }
                 StreamEvent::ToolResult { tool_use_id, content, is_error } => {
-                    // Close out a hosted (CLI-executed) tool that never carried
-                    // a full input on its tool-use block (e.g. a no-argument
-                    // browser tool), so its UI row does not stay in progress.
-                    if let Some(name) = hosted_pending.remove(&tool_use_id) {
+                    if let Some((name, arguments)) = hosted_pending.remove(&tool_use_id) {
                         hosted_done.insert(tool_use_id.clone());
-                        yield InferenceEvent::HostedToolCallCompleted(HostedToolCallCompleted {
+                        yield InferenceEvent::HostedToolCallUpdated(HostedToolCallUpdated {
                             id: tool_use_id,
                             name,
-                            arguments: "{}".to_string(),
+                            arguments,
+                            result: Some(HostedToolResult {
+                                output: output_text(content.as_ref()),
+                                is_error: is_error.unwrap_or(false),
+                            }),
                         });
+                        continue;
+                    }
+                    if hosted_done.contains(&tool_use_id) {
                         continue;
                     }
                     yield InferenceEvent::ProviderMetadata(json!({
@@ -232,12 +238,13 @@ pub(super) fn map_stream_events(
                     if completed {
                         continue;
                     }
-                    for (id, name) in std::mem::take(&mut hosted_pending) {
+                    // A call the CLI refused to run never gets a result.
+                    for (id, (name, arguments)) in std::mem::take(&mut hosted_pending) {
                         hosted_done.insert(id.clone());
                         yield InferenceEvent::HostedToolCallCompleted(HostedToolCallCompleted {
                             id,
                             name,
-                            arguments: "{}".to_string(),
+                            arguments,
                         });
                     }
                     if let Some(usage) = usage_from_response(&response) {
@@ -304,11 +311,11 @@ pub(super) fn map_stream_events(
         // Complete any hosted tool rows still open so they never hang in the UI
         // if the stream ended before their results arrived.
         if !completed {
-            for (id, name) in std::mem::take(&mut hosted_pending) {
+            for (id, (name, arguments)) in std::mem::take(&mut hosted_pending) {
                 yield InferenceEvent::HostedToolCallCompleted(HostedToolCallCompleted {
                     id,
                     name,
-                    arguments: "{}".to_string(),
+                    arguments,
                 });
             }
         }

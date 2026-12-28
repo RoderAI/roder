@@ -287,11 +287,16 @@ fn section(label: &'static str, theme: Theme) -> Line<'static> {
 fn arguments_lines(arguments: &str, theme: Theme, lines: &mut Vec<Line<'static>>) {
     if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(arguments) {
         for (key, value) in fields {
-            let value = serde_json::to_string(&value).unwrap_or_default();
-            lines.push(Line::from(vec![
-                Span::styled(format!("{key}: "), theme.muted()),
-                Span::styled(value, theme.text()),
-            ]));
+            let (value, nested) = argument_text(&value);
+            let key = Span::styled(format!("{key}: "), theme.muted());
+            if nested {
+                lines.push(Line::from(key));
+                lines.extend(value.lines().map(|line| {
+                    Line::styled(format!("  {}", line.replace('\t', "    ")), theme.text())
+                }));
+            } else {
+                lines.push(Line::from(vec![key, Span::styled(value, theme.text())]));
+            }
         }
     } else {
         lines.extend(
@@ -300,6 +305,18 @@ fn arguments_lines(arguments: &str, theme: Theme, lines: &mut Vec<Line<'static>>
                 .map(|line| Line::styled(line.to_string(), theme.text())),
         );
     }
+}
+
+/// Scripts and structured values get their own indented block.
+fn argument_text(value: &serde_json::Value) -> (String, bool) {
+    if let Some(text) = value.as_str().filter(|text| text.trim_end().contains('\n')) {
+        return (text.to_string(), true);
+    }
+    let compact = value.to_string();
+    if (value.is_array() || value.is_object()) && compact.len() > 60 {
+        return (serde_json::to_string_pretty(value).unwrap_or(compact), true);
+    }
+    (compact, false)
 }
 
 fn controls_line(modal: &ToolDetailModal, theme: Theme) -> Paragraph<'static> {
@@ -388,6 +405,30 @@ mod tests {
         assert!(lines.iter().any(|line| line == r#"workdir: "/project""#));
         assert!(lines.iter().any(|line| line == "tty: false"));
         assert!(lines.iter().any(|line| line == "hi"));
+    }
+
+    #[test]
+    fn scripts_and_nested_arguments_are_laid_out_over_several_lines() {
+        let arguments = serde_json::json!({
+            "actions": [{"name": "navigate", "input": {"url": "http://localhost:5173/", "tabId": 1}}],
+            "text": "const a = 1;\na + 1",
+        });
+        let modal = modal("x", &arguments.to_string());
+        let lines = detail_lines_for_test(&modal, Theme::for_dark_background(true));
+        for expected in [
+            "actions: ",
+            "      \"name\": \"navigate\"",
+            "text: ",
+            "  const a = 1;",
+            "  a + 1",
+        ] {
+            assert!(
+                lines
+                    .iter()
+                    .any(|line| line.trim_end_matches(',') == expected),
+                "missing {expected:?} in {lines:#?}"
+            );
+        }
     }
 
     #[test]

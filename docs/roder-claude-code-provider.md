@@ -143,9 +143,10 @@ can use the browser:
 - It pre-authorizes the `mcp__claude-in-chrome__*` tools through the SDK
   `can_use_tool` callback (every other unmapped CLI tool stays denied).
 - Because the CLI executes these tools itself, the provider surfaces them as
-  hosted tool calls (`HostedToolCallStarted` / `HostedToolCallCompleted`) so the
+  hosted tool calls (`HostedToolCallStarted` / `HostedToolCallUpdated`) so the
   activity shows in the UI without the runtime trying to re-run a tool it never
-  registered.
+  registered. Their results come from the CLI's `PostToolUse` and
+  `PostToolUseFailure` hooks. Images in a result are named, not stored.
 
 ### Enabling
 

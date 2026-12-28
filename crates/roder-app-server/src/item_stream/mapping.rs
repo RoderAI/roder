@@ -15,6 +15,7 @@ pub(super) fn item_id_for_inference_event(turn_id: &str, event: &InferenceEvent)
         }
         InferenceEvent::HostedToolCallStarted(call) => Some(call.id.clone()),
         InferenceEvent::HostedToolCallCompleted(call) => Some(call.id.clone()),
+        InferenceEvent::HostedToolCallUpdated(call) => Some(call.id.clone()),
         _ => None,
     }
 }
@@ -93,6 +94,30 @@ pub(super) fn item_event_kinds_from_inference_event(
                     input: serde_json::from_str(&call.arguments).ok(),
                     output: None,
                     error: None,
+                },
+            }]
+        }
+        InferenceEvent::HostedToolCallUpdated(call) => {
+            // The item already exists while the tool runs. Its input is
+            // recorded together with the result.
+            let Some(result) = &call.result else {
+                return Vec::new();
+            };
+            let output = Some(result.output.clone());
+            let (status, output, error) = if result.is_error {
+                (ThreadItemStatus::Failed, None, output)
+            } else {
+                (ThreadItemStatus::Completed, output, None)
+            };
+            vec![ThreadItemEventKind::ItemCompleted {
+                item: ThreadItem::ToolExecution {
+                    id: call.id.clone(),
+                    tool_call_id: call.id.clone(),
+                    tool_name: call.name.clone(),
+                    status,
+                    input: serde_json::from_str(&call.arguments).ok(),
+                    output,
+                    error,
                 },
             }]
         }
