@@ -105,6 +105,7 @@ pub(in crate::app) fn queued_prompt_line(
 
 pub(in crate::app) fn queued_prompt_action_label(action: QueuedPromptAction) -> &'static str {
     match action {
+        QueuedPromptAction::Pick => "",
         QueuedPromptAction::Edit => "edit",
         QueuedPromptAction::Steer => "steer",
         QueuedPromptAction::Delete => "del",
@@ -116,7 +117,7 @@ pub(in crate::app) fn queued_prompt_action_style(
     theme: Theme,
 ) -> Style {
     match action {
-        QueuedPromptAction::Edit => theme.subtle(),
+        QueuedPromptAction::Pick | QueuedPromptAction::Edit => theme.subtle(),
         QueuedPromptAction::Steer => theme.accent_soft(),
         QueuedPromptAction::Delete => theme.error(),
     }
@@ -250,62 +251,6 @@ where
                     .border_style(self.theme.border())
                     .title(Span::styled(" attached images ", self.theme.muted())),
             )
-            .wrap(Wrap { trim: false })
-    }
-
-    pub(in crate::app) fn render_queued_prompt_bar(
-        &self,
-        f: &mut Frame<'_>,
-        area: Rect,
-        mouse: &mut MouseLayer,
-    ) {
-        f.render_widget(self.queued_prompt_bar(), area);
-        let indices = self
-            .visible_queued_prompts()
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-        for button in queued_prompt_buttons(area, indices.len()) {
-            f.render_widget(Clear, button.area);
-            f.render_widget(
-                Paragraph::new(queued_prompt_action_label(button.action))
-                    .style(queued_prompt_action_style(button.action, self.theme)),
-                button.area,
-            );
-            mouse.button(
-                button.area,
-                MouseAction::QueuedPrompt(indices[button.index], button.action),
-            );
-        }
-    }
-
-    pub(in crate::app) fn queued_prompt_bar(&self) -> Paragraph<'static> {
-        let hidden = self.queued_prompt_count().saturating_sub(3);
-        let mut lines = Vec::new();
-        lines.push(Line::from(vec![
-            Span::styled("Queued follow-up inputs", self.theme.strong()),
-            Span::styled(
-                if self.queue_paused() {
-                    "  paused: empty Enter resumes"
-                } else {
-                    "  Up edits, Alt+Up/Down reorders"
-                },
-                self.theme.subtle(),
-            ),
-        ]));
-        lines.extend(
-            self.visible_queued_prompts()
-                .take(3)
-                .enumerate()
-                .map(|(index, (_, prompt))| queued_prompt_line(index, &prompt.display, self.theme)),
-        );
-        if hidden > 0 {
-            lines.push(Line::from(Span::styled(
-                format!("↳ ... {hidden} more queued input{}", plural_s(hidden)),
-                self.theme.muted(),
-            )));
-        }
-        Paragraph::new(Text::from(lines))
-            .style(self.theme.text())
             .wrap(Wrap { trim: false })
     }
 

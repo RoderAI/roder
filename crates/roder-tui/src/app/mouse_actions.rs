@@ -20,7 +20,9 @@ impl<C: AppClient> TuiApp<C> {
             self.update_context_counter_hover(&mouse);
         }
         let down = matches!(mouse.kind, MouseEventKind::ScrollDown);
-        match self.mouse.handle(mouse) {
+        let outcome = self.mouse.handle(mouse);
+        self.drag_queued_prompt(mouse.kind);
+        match outcome {
             MouseOutcome::Activate(action) => return self.run_mouse_action(action, host).await,
             MouseOutcome::Hover(list, index) => {
                 if list.selects_on_hover() {
@@ -100,6 +102,8 @@ impl<C: AppClient> TuiApp<C> {
                     self.push_event(format!("detached image {}", attachment.label()));
                 }
             }
+            // Picked when pressed: see `drag_queued_prompt`.
+            MouseAction::QueuedPrompt(_, QueuedPromptAction::Pick) => {}
             MouseAction::QueuedPrompt(index, QueuedPromptAction::Edit) => {
                 self.edit_queued_prompt_by_index(index);
             }
