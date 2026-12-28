@@ -6,8 +6,9 @@ use roder_api::tools::{
     ToolSpec,
 };
 
-use crate::client::{McpHttpClient, McpToolDescriptor};
+use crate::client::{McpHttpClient, McpToolDescriptor, McpToolOutcome};
 use crate::config::McpToolCallAuthMode;
+use crate::manager::LocalServer;
 
 pub const MCP_TOOL_PROVIDER_ID: &str = "mcp-tools";
 
@@ -40,6 +41,92 @@ impl ToolContributor for McpToolContributor {
     }
 }
 
+/// How Roder presents a server's tool to the model.
+fn tool_spec(server: &str, descriptor: &McpToolDescriptor) -> ToolSpec {
+    ToolSpec {
+        name: mcp_tool_name(server, &descriptor.name),
+        description: descriptor
+            .description
+            .clone()
+            .unwrap_or_else(|| format!("MCP tool {}", descriptor.name)),
+        parameters: descriptor
+            .input_schema
+            .clone()
+            .unwrap_or_else(|| serde_json::json!({ "type": "object", "properties": {} })),
+    }
+}
+
+fn call_arguments(call: &ToolCall) -> serde_json::Value {
+    if call.arguments.is_object() {
+        call.arguments.clone()
+    } else {
+        serde_json::json!({})
+    }
+}
+
+fn tool_result(call: ToolCall, outcome: anyhow::Result<McpToolOutcome>) -> ToolResult {
+    let (text, data, is_error) = match outcome {
+        Ok(outcome) => {
+            let data = match outcome.image_url {
+                Some(url) => with_image(outcome.data, &url),
+                None => outcome.data,
+            };
+            (outcome.text, data, outcome.is_error)
+        }
+        Err(error) => (
+            format!("MCP tool call failed: {error:#}"),
+            serde_json::Value::Null,
+            true,
+        ),
+    };
+    ToolResult {
+        id: call.id,
+        name: call.name,
+        text,
+        data,
+        is_error,
+    }
+}
+
+/// Adds an image where every provider looks for one.
+fn with_image(data: serde_json::Value, url: &str) -> serde_json::Value {
+    let mut data = match data {
+        serde_json::Value::Object(data) => data,
+        serde_json::Value::Null => serde_json::Map::new(),
+        other => serde_json::Map::from_iter([("structuredContent".to_string(), other)]),
+    };
+    data.insert(
+        roder_api::transcript::VIEW_IMAGE_DISPLAY_KEY.to_string(),
+        serde_json::json!({ "image_url": url }),
+    );
+    serde_json::Value::Object(data)
+}
+
+/// One tool of a local server.
+pub(crate) struct McpLocalTool {
+    pub server: Arc<LocalServer>,
+    pub descriptor: McpToolDescriptor,
+}
+
+#[async_trait::async_trait]
+impl ToolExecutor for McpLocalTool {
+    fn spec(&self) -> ToolSpec {
+        tool_spec(self.server.name(), &self.descriptor)
+    }
+
+    fn execution_mode(&self) -> roder_api::tools::ToolExecutionMode {
+        roder_api::tools::ToolExecutionMode::Exclusive
+    }
+
+    async fn execute(&self, _: ToolExecutionContext, call: ToolCall) -> anyhow::Result<ToolResult> {
+        let outcome = self
+            .server
+            .call_tool(&self.descriptor.name, call_arguments(&call))
+            .await;
+        Ok(tool_result(call, outcome))
+    }
+}
+
 /// One remote MCP tool proxied through `tools/call`.
 pub struct McpRemoteTool {
     client: McpHttpClient,
@@ -59,19 +146,7 @@ impl McpRemoteTool {
 #[async_trait::async_trait]
 impl ToolExecutor for McpRemoteTool {
     fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: mcp_tool_name(&self.client.config().name, &self.descriptor.name),
-            description: self
-                .descriptor
-                .description
-                .clone()
-                .unwrap_or_else(|| format!("MCP tool {}", self.descriptor.name)),
-            parameters: self
-                .descriptor
-                .input_schema
-                .clone()
-                .unwrap_or_else(|| serde_json::json!({ "type": "object", "properties": {} })),
-        }
+        tool_spec(&self.client.config().name, &self.descriptor)
     }
 
     fn execution_mode(&self) -> roder_api::tools::ToolExecutionMode {
@@ -96,12 +171,6 @@ impl ToolExecutor for McpRemoteTool {
         ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> anyhow::Result<ToolResult> {
-        let arguments = if call.arguments.is_object() {
-            call.arguments.clone()
-        } else {
-            serde_json::json!({})
-        };
-
         let client = match execution_client(&self.client, &ctx.thread_id) {
             Ok(client) => client,
             Err(error) => {
@@ -115,22 +184,10 @@ impl ToolExecutor for McpRemoteTool {
             }
         };
 
-        match client.call_tool(&self.descriptor.name, arguments).await {
-            Ok(outcome) => Ok(ToolResult {
-                id: call.id,
-                name: call.name,
-                text: outcome.text,
-                data: outcome.data,
-                is_error: outcome.is_error,
-            }),
-            Err(error) => Ok(ToolResult {
-                id: call.id,
-                name: call.name,
-                text: format!("MCP tool call failed: {error:#}"),
-                data: serde_json::Value::Null,
-                is_error: true,
-            }),
-        }
+        let outcome = client
+            .call_tool(&self.descriptor.name, call_arguments(&call))
+            .await;
+        Ok(tool_result(call, outcome))
     }
 }
 

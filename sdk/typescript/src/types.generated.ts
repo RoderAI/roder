@@ -950,6 +950,78 @@ export const appServerManifest = {
       "sideEffect": "readOnly"
     },
     {
+      "method": "mcp/servers/add",
+      "paramsType": "McpServersAddParams",
+      "resultType": "McpServersAddResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
+      "method": "mcp/servers/list",
+      "paramsType": "McpServersListParams",
+      "resultType": "McpServersListResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
+    },
+    {
+      "method": "mcp/servers/login",
+      "paramsType": "McpServersLoginParams",
+      "resultType": "McpServersLoginResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
+      "method": "mcp/servers/logout",
+      "paramsType": "McpServersLogoutParams",
+      "resultType": "McpServersLogoutResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "mcp/servers/reconnect",
+      "paramsType": "McpServersReconnectParams",
+      "resultType": "McpServersReconnectResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
+      "method": "mcp/servers/reload",
+      "paramsType": "McpServersReloadParams",
+      "resultType": "McpServersReloadResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
+      "method": "mcp/servers/remove",
+      "paramsType": "McpServersRemoveParams",
+      "resultType": "McpServersRemoveResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState"
+    },
+    {
+      "method": "mcp/servers/setEnabled",
+      "paramsType": "McpServersSetEnabledParams",
+      "resultType": "McpServersSetEnabledResult",
+      "stability": "stable",
+      "featureGroup": "mcp",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "externalProcess"
+    },
+    {
       "method": "media/attachToTurn",
       "paramsType": "MediaAttachToTurnParams",
       "resultType": "MediaAttachToTurnResult",
@@ -3088,6 +3160,14 @@ export const appServerMethods = [
   "marketplaces/refresh",
   "marketplaces/remove",
   "marketplaces/search",
+  "mcp/servers/add",
+  "mcp/servers/list",
+  "mcp/servers/login",
+  "mcp/servers/logout",
+  "mcp/servers/reconnect",
+  "mcp/servers/reload",
+  "mcp/servers/remove",
+  "mcp/servers/setEnabled",
   "media/attachToTurn",
   "media/delete",
   "media/image/generate",

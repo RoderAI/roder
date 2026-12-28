@@ -2,12 +2,14 @@ use std::sync::Arc;
 
 use roder_api::capabilities::CapabilityRequest;
 use roder_api::extension::{
-    ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension,
+    ExtensionManifest, ExtensionRegistryBuilder, ProvidedService, RoderExtension, ToolProviderId,
 };
+use roder_api::tools::{LiveTools, ToolContributor, ToolRegistry};
 use semver::Version;
 
 use crate::client::{McpHttpClient, McpToolDescriptor};
 use crate::config::McpServerConfig;
+use crate::manager::McpManager;
 use crate::tool::{McpRemoteTool, McpToolContributor};
 
 /// MCP client extension: discovers tools from the configured servers at
@@ -62,24 +64,60 @@ impl McpToolsExtension {
 
 impl RoderExtension for McpToolsExtension {
     fn manifest(&self) -> ExtensionManifest {
-        ExtensionManifest {
-            id: "roder-ext-mcp".to_string(),
-            name: "MCP Tools".to_string(),
-            version: Version::new(0, 1, 0),
-            api_version: "0.1.0".to_string(),
-            description: Some(
-                "Exposes tools from MCP servers (streamable HTTP) to the agent".to_string(),
-            ),
-            provides: vec![ProvidedService::ToolProvider(
-                crate::tool::MCP_TOOL_PROVIDER_ID.to_string(),
-            )],
-            required_capabilities: vec![CapabilityRequest::new("network.mcp")],
-        }
+        manifest()
     }
 
     fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
         registry.tool_contributor(Arc::new(McpToolContributor::new(self.tools.clone())));
         Ok(())
+    }
+}
+
+/// MCP client extension whose servers follow the config files.
+pub struct McpManagerExtension(pub McpManager);
+
+impl RoderExtension for McpManagerExtension {
+    fn manifest(&self) -> ExtensionManifest {
+        manifest()
+    }
+
+    fn install(&self, registry: &mut ExtensionRegistryBuilder) -> anyhow::Result<()> {
+        registry.tool_contributor(Arc::new(ManagedTools(self.0.clone())));
+        Ok(())
+    }
+}
+
+struct ManagedTools(McpManager);
+
+impl ToolContributor for ManagedTools {
+    fn id(&self) -> ToolProviderId {
+        crate::tool::MCP_TOOL_PROVIDER_ID.to_string()
+    }
+
+    fn contribute(&self, registry: &mut ToolRegistry) -> anyhow::Result<()> {
+        registry.register_live(self.0.live_tools().clone())
+    }
+
+    fn live_tools(&self) -> Option<&LiveTools> {
+        Some(self.0.live_tools())
+    }
+
+    fn manager(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        Some(&self.0)
+    }
+}
+
+fn manifest() -> ExtensionManifest {
+    ExtensionManifest {
+        id: "roder-ext-mcp".to_string(),
+        name: "MCP Tools".to_string(),
+        version: Version::new(0, 1, 0),
+        api_version: "0.1.0".to_string(),
+        description: Some("Exposes tools from MCP servers to the agent".to_string()),
+        provides: vec![ProvidedService::ToolProvider(
+            crate::tool::MCP_TOOL_PROVIDER_ID.to_string(),
+        )],
+        required_capabilities: vec![CapabilityRequest::new("network.mcp")],
     }
 }
 

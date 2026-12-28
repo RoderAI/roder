@@ -26,6 +26,7 @@ mod forks;
 mod inference_provider_selection;
 mod knowledge;
 mod marketplace;
+mod mcp;
 mod media;
 mod packages;
 mod replay;
@@ -48,6 +49,7 @@ pub(crate) use args::{
     parse_backend, parse_cli_options, parse_policy_mode, parse_runtime_profile,
     require_native_backend,
 };
+pub(crate) use bootstrap::auto_and_mcp::McpStart;
 pub(crate) use bootstrap::provider_keys::ProviderKeys;
 #[cfg(test)]
 pub(crate) use bootstrap::providers::custom_inference_providers;
@@ -129,6 +131,7 @@ async fn run_cli() -> anyhow::Result<()> {
         Some("remove") => packages::run_remove_cli(&args[1..]),
         Some("update") => packages::run_update_cli(&args[1..]),
         Some("packages" | "package") => packages::run_packages_cli(&args[1..]),
+        Some("mcp") => mcp::run_mcp_cli(&args[1..]).await,
         Some("memory") => subcommands::memory::run_memory_cli(&args[1..]).await,
         Some("knowledge") => knowledge::run_knowledge_cli(&args[1..]).await,
         Some("speech") => speech::run_speech_cli(&args[1..]).await,

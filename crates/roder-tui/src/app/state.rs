@@ -117,6 +117,7 @@ where
     pub(in crate::app) show_palette: bool,
     pub(in crate::app) supports_a2ui: bool,
     pub(in crate::app) native_models: palette_ui::NativeModelPicker,
+    pub(in crate::app) mcp: pickers::McpMenu,
     pub(in crate::app) palette_entries: Vec<PaletteEntry>,
     pub(in crate::app) switcher: super::palette_ui::ThreadSwitcher,
     pub(in crate::app) palette_query: String,

@@ -6,6 +6,7 @@ mod auth;
 mod automations;
 pub(crate) mod commands;
 mod extensions;
+mod mcp;
 mod media_memory;
 mod plan_review;
 mod provider;
@@ -48,6 +49,7 @@ pub(crate) fn build_router() -> RpcRouter {
     webwright::register(&mut router);
     commands::register(&mut router);
     workflows::register(&mut router);
+    mcp::register(&mut router);
     media_memory::register(&mut router);
     extensions::register(&mut router);
     automations::register(&mut router);

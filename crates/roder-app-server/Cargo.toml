@@ -10,6 +10,10 @@ readme = "README.md"
 autotests = false
 
 [[test]]
+name = "mcp_servers"
+path = "tests/mcp_servers.rs"
+
+[[test]]
 name = "patch_contract"
 path = "tests/patch_contract.rs"
 

@@ -33,6 +33,16 @@ pub(super) const CORE_METHOD_SPECS: &[AppServerMethodSpecSeed] = &crate::methods
     "lifecycle" => {
         "lifecycle/metrics" => (ReadOnly, Idempotent),
     },
+    "mcp" => {
+        "mcp/servers/add" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/list" => (ReadOnly, Idempotent),
+        "mcp/servers/login" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/logout" => (LocalState, NonIdempotent),
+        "mcp/servers/reconnect" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/reload" => (ExternalProcess, NonIdempotent),
+        "mcp/servers/remove" => (LocalState, NonIdempotent),
+        "mcp/servers/setEnabled" => (ExternalProcess, NonIdempotent),
+    },
     "models" => {
         "model/list" => (ReadOnly, Idempotent),
         "model/select" => (LocalState, NonIdempotent),

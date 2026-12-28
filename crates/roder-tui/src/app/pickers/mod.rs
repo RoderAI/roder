@@ -1,14 +1,18 @@
 mod actions;
 mod api_key;
 mod auth;
+mod mcp;
 mod menu_items;
 mod settings;
 mod submenus;
 mod types;
 
 pub(in crate::app) use api_key::*;
+pub(in crate::app) use mcp::*;
 pub(in crate::app) use menu_items::*;
 pub(in crate::app) use types::*;
+
+use roder_api::mcp_servers::McpServerStatus;
 
 use super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use super::*;
@@ -98,6 +102,9 @@ where
             }
             ProviderPopupScreen::Resume => " Resume thread (Enter select, Esc back) ".to_string(),
             ProviderPopupScreen::Themes => " Themes (Enter select, Esc back) ".to_string(),
+            ProviderPopupScreen::McpServers | ProviderPopupScreen::McpServer => {
+                self.mcp_screen_title()
+            }
             ProviderPopupScreen::Marketplaces => {
                 " Plugin marketplaces (Enter select, Esc back) ".to_string()
             }
@@ -126,7 +133,12 @@ where
                 .iter()
                 .map(|item| {
                     let marker = match item {
-                        ProviderMenuItem::Section(_) => "  ",
+                        ProviderMenuItem::Section(_) | ProviderMenuItem::McpNote(_) => "  ",
+                        ProviderMenuItem::McpServer(server)
+                            if server.status == McpServerStatus::Connected =>
+                        {
+                            "✓ "
+                        }
                         ProviderMenuItem::Provider(provider) if provider.authenticated => "✓ ",
                         ProviderMenuItem::DefaultMode(mode) if *mode == self.policy_mode => "✓ ",
                         ProviderMenuItem::Spinner(spinner) if *spinner == self.working_spinner => {
@@ -178,6 +190,8 @@ where
                         | ProviderMenuItem::ContextWindowSettings(_)
                         | ProviderMenuItem::ThemesSettings
                         | ProviderMenuItem::MarketplacesSettings
+                        | ProviderMenuItem::McpServers
+                        | ProviderMenuItem::McpServer(_)
                         | ProviderMenuItem::PluginBrowser
                         | ProviderMenuItem::ResumeThreads
                         | ProviderMenuItem::Reasoning(_) => "› ",
@@ -380,6 +394,13 @@ where
             // preview before returning to the main menu.
             self.cancel_theme_preview();
             self.open_main_provider_menu();
+            return;
+        }
+        if matches!(
+            self.provider_popup_screen,
+            ProviderPopupScreen::McpServers | ProviderPopupScreen::McpServer
+        ) {
+            self.leave_mcp_screen();
             return;
         }
         if self.provider_popup_screen == ProviderPopupScreen::Marketplaces {

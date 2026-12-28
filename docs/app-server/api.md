@@ -206,6 +206,14 @@ Core:
 | `auth/supergrok/login` | Start SuperGrok OAuth login. |
 | `auth/supergrok/status` | Read SuperGrok OAuth status. |
 | `auth/supergrok/logout` | Clear SuperGrok OAuth credentials. |
+| `mcp/servers/list` | List configured MCP servers with their state, tools and sign-in, plus config files that could not be read. |
+| `mcp/servers/add` | Add or replace a server: `{name, config, project?}`. `config` is the entry under `mcpServers`; `project` writes the workspace's `.mcp.json`. |
+| `mcp/servers/remove` | Remove a server and its stored sign-in. |
+| `mcp/servers/setEnabled` | Turn a server on or off: `{name, enabled}`. Turning on a project server approves its current entry. |
+| `mcp/servers/reconnect` | Drop a server's connection and make a new one. |
+| `mcp/servers/reload` | Read the MCP config files again. File changes are also noticed within about a second. |
+| `mcp/servers/login` | Start a browser sign-in and return its `authUrl`. The state is `signingIn` until the browser returns to the app-server's machine. |
+| `mcp/servers/logout` | Forget a server's sign-in. |
 | `speech/providers/list` | List speech transcription providers and models. |
 | `speech/transcribe` | Transcribe audio through a registered speech provider. |
 | `speech/synthesis/providers/list` | List speech synthesis providers and TTS models. |

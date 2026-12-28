@@ -1,3 +1,5 @@
+use roder_api::mcp_servers::McpServerInfo;
+
 use super::super::*;
 
 #[derive(Debug, Clone)]
@@ -95,6 +97,8 @@ pub(in crate::app) enum ProviderPopupScreen {
     Resume,
     Themes,
     Marketplaces,
+    McpServers,
+    McpServer,
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +127,13 @@ pub(in crate::app) enum ProviderMenuItem {
     StreamAnimation(StreamAnimation),
     ThemesSettings,
     MarketplacesSettings,
+    McpServers,
+    McpServer(McpServerInfo),
+    McpAction(McpAction),
+    McpAdd,
+    McpTool(String),
+    /// Text about a server; not a choice.
+    McpNote(String),
     PluginBrowser,
     ResumeThreads,
     DefaultMode(PolicyMode),
@@ -197,6 +208,12 @@ impl ProviderMenuItem {
             }
             Self::ThemesSettings => "Themes".to_string(),
             Self::MarketplacesSettings => "Plugin marketplaces".to_string(),
+            Self::McpServers => "MCP servers".to_string(),
+            Self::McpServer(server) => mcp_server_label(server),
+            Self::McpAction(action) => action.label().to_string(),
+            Self::McpAdd => "Add a server…".to_string(),
+            Self::McpTool(name) => name.clone(),
+            Self::McpNote(text) => text.clone(),
             Self::PluginBrowser => "Browse installable plugins".to_string(),
             Self::ResumeThreads => "Resume thread".to_string(),
             Self::DefaultMode(mode) => {
@@ -249,7 +266,7 @@ impl ProviderMenuItem {
     }
 
     pub(in crate::app) fn is_selectable(&self) -> bool {
-        !matches!(self, Self::Section(_))
+        !matches!(self, Self::Section(_) | Self::McpNote(_))
     }
 
     pub(in crate::app) fn is_disabled(&self) -> bool {
@@ -385,6 +402,8 @@ pub(in crate::app) fn provider_menu_item_label_style(
         theme.accent().add_modifier(Modifier::BOLD)
     } else if item.is_disabled() {
         theme.subtle()
+    } else if matches!(item, ProviderMenuItem::McpNote(_)) {
+        theme.muted()
     } else {
         theme.text()
     }

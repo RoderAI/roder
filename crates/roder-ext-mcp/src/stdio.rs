@@ -18,9 +18,7 @@ use tokio::io::{AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
 use tokio::sync::{Mutex, oneshot};
 
-use crate::client::{
-    MCP_PROTOCOL_VERSION, McpToolDescriptor, McpToolOutcome, render_content_text, rpc_result,
-};
+use crate::client::{MCP_PROTOCOL_VERSION, McpToolDescriptor, McpToolOutcome, rpc_result};
 use crate::line_reader::{LineReader, response_id};
 use crate::stdio_process::{self, McpStdioServerConfig, redact_secrets};
 use crate::tool_pages::ToolPages;
@@ -159,17 +157,9 @@ impl McpStdioClient {
         timeout: Duration,
     ) -> anyhow::Result<McpToolOutcome> {
         let result = self.call_tool_raw(name, arguments, timeout).await?;
-        Ok(McpToolOutcome {
-            text: redact_secrets(&render_content_text(&result), &self.config.redact),
-            data: result
-                .get("structuredContent")
-                .cloned()
-                .unwrap_or(Value::Null),
-            is_error: result
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        })
+        let mut outcome = McpToolOutcome::from_result(&result);
+        outcome.text = redact_secrets(&outcome.text, &self.config.redact);
+        Ok(outcome)
     }
 
     /// The last lines the server wrote to stderr, with secrets redacted.

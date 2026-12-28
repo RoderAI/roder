@@ -2,12 +2,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use claude_code_sdk_rust::MCPServerConfig;
+use roder_api::mcp_servers::is_roder_managed;
 use serde_json::Value;
 
 /// Discover external MCP servers from `$RODER_CONFIG_DIR/mcp.json` (when
 /// `config_dir` is provided) and `<cwd>/.mcp.json` (when `cwd` is provided).
 /// Workspace entries override config-dir entries of the same server name.
-/// The reserved `"roder"` server name is skipped.
+/// The reserved `"roder"` server name is skipped, and so are servers left to
+/// Roder: see [`roder_api::mcp_servers`].
 pub(super) fn discover_external_mcp_servers(
     config_dir: Option<&Path>,
     cwd: Option<&Path>,
@@ -29,7 +31,11 @@ fn load_mcp_json_file(path: &Path, out: &mut BTreeMap<String, MCPServerConfig>) 
     let Ok(parsed) = parse_external_mcp_json(&raw) else {
         return;
     };
-    out.extend(parsed);
+    out.extend(
+        parsed
+            .into_iter()
+            .filter(|(name, _)| !is_roder_managed(path, name)),
+    );
 }
 
 pub(super) fn parse_external_mcp_json(

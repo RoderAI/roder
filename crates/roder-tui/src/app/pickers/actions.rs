@@ -106,6 +106,18 @@ where
             ProviderMenuItem::MarketplacesSettings => {
                 self.open_marketplaces_submenu();
             }
+            ProviderMenuItem::McpServers => {
+                self.open_mcp_servers();
+            }
+            ProviderMenuItem::McpServer(server) => {
+                self.open_mcp_server(server.name);
+            }
+            ProviderMenuItem::McpAction(action) => {
+                self.run_mcp_action(action);
+            }
+            ProviderMenuItem::McpAdd => {
+                self.start_adding_mcp_server();
+            }
             ProviderMenuItem::PluginBrowser => {
                 self.open_plugin_browser().await;
             }
@@ -186,7 +198,9 @@ where
             ProviderMenuItem::Model(option) => {
                 self.select_provider_model(option).await;
             }
-            ProviderMenuItem::Section(_) => {}
+            ProviderMenuItem::Section(_)
+            | ProviderMenuItem::McpNote(_)
+            | ProviderMenuItem::McpTool(_) => {}
             ProviderMenuItem::Reasoning(option) => {
                 self.select_provider_model_params(ProviderSelectParams {
                     backend: Some(self.agent_backend.id().to_string()),
