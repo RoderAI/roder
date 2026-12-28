@@ -24,7 +24,7 @@ impl Screen {
             .join("\n")
     }
 
-    async fn send<C: AppClient>(
+    pub(in crate::app) async fn send<C: AppClient>(
         &mut self,
         app: &mut TuiApp<C>,
         kind: MouseEventKind,

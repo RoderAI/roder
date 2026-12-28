@@ -302,6 +302,9 @@ where
     }
 
     async fn handle_composer_area_key(&mut self, key: KeyEvent, native: bool) {
+        if self.picked_queue_position().is_some() && self.handle_queue_reorder_key(key) {
+            return;
+        }
         if key.code == KeyCode::Left
             && key.modifiers.is_empty()
             && !self.timeline.is_focused()
@@ -361,11 +364,7 @@ where
             }
             return;
         }
-        if !native
-            && key.modifiers == KeyModifiers::ALT
-            && matches!(key.code, KeyCode::Up | KeyCode::Down)
-            && self.rotate_queue(key.code == KeyCode::Up)
-        {
+        if !native && self.handle_queue_reorder_key(key) {
             return;
         }
         if key.code == KeyCode::Up && self.can_edit_queued_prompt() {

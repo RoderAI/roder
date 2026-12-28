@@ -277,22 +277,6 @@ where
             && self.queued_prompt_count() > 0
     }
 
-    pub(super) fn rotate_queue(&mut self, up: bool) -> bool {
-        let mut ids = self.visible_queued_prompts().map(|(_, p)| p.client_id);
-        let Some(first) = ids.next() else {
-            return false;
-        };
-        let Some(last) = ids.last() else { return false };
-        let (id, target_id) = if up { (first, last) } else { (last, first) };
-        self.change_local_queue(
-            id,
-            NativeQueueAction::Move {
-                target_id,
-                after: up,
-            },
-        )
-    }
-
     pub(in crate::app) fn edit_latest_queued_prompt(&mut self) -> bool {
         let Some(index) = self.visible_queued_prompts().last().map(|(index, _)| index) else {
             return false;

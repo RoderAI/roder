@@ -226,6 +226,26 @@ impl MouseLayer {
         self.push(area, Some(MouseAction::Row(list, index)), hover);
     }
 
+    pub(super) fn queue_row(&mut self, area: Rect, index: usize) {
+        let action = MouseAction::QueuedPrompt(index, QueuedPromptAction::Pick);
+        self.push(area, Some(action), Hover::Row(area));
+    }
+
+    pub(super) fn queue_row_pressed(&self) -> bool {
+        matches!(
+            self.pressed,
+            Some(MouseAction::QueuedPrompt(_, QueuedPromptAction::Pick))
+        )
+    }
+
+    /// The queued prompt under the pointer, on its text or its buttons.
+    pub(super) fn queue_row_at_pointer(&self) -> Option<usize> {
+        match self.hit(self.pointer?)?.action {
+            Some(MouseAction::QueuedPrompt(index, _)) => Some(index),
+            _ => None,
+        }
+    }
+
     /// Make painted key hints clickable. Hints that were cut off or not shown are skipped.
     pub(super) fn keys(&mut self, buffer: &Buffer, area: Rect, hints: &[(&str, KeyCode)]) {
         for (text, code) in hints {

@@ -136,6 +136,10 @@ const QUEUE_SHORTCUTS: &[Shortcut] = &[
         keys: "up",
         action: "edit latest queued message when input is empty",
     },
+    Shortcut {
+        keys: "alt+up/down",
+        action: "pick a queued message, then move it",
+    },
 ];
 
 const TIMELINE_SHORTCUTS: &[Shortcut] = &[

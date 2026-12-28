@@ -334,7 +334,9 @@ mod tests {
         app.enable_drafts(dir.path().into());
         app.queue_prepared_prompt(PendingPrompt::with_images("a", "a", vec![image()]));
         app.queue_prepared_prompt(PendingPrompt::with_images("b", "b", vec![]));
-        assert!(app.rotate_queue(true));
+        for code in [KeyCode::Up, KeyCode::Up] {
+            assert!(app.handle_queue_reorder_key(KeyEvent::new(code, KeyModifiers::ALT)));
+        }
         app.save_draft(true);
         let mut concurrent = test_app();
         concurrent.enable_drafts(dir.path().into());

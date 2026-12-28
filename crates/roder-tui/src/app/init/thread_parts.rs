@@ -239,6 +239,7 @@ impl<C: AppClient> TuiApp<C> {
             image_attachments: Vec::new(),
             desktop_queue: Default::default(),
             queued_prompts: PromptQueue::default(),
+            queue_reorder: Default::default(),
             drafts: Default::default(),
             agent_backend,
             keep_default_model: false,
