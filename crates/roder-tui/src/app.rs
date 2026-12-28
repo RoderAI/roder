@@ -83,6 +83,7 @@ mod side_chat;
 #[allow(dead_code)]
 mod skills;
 mod slash_commands;
+mod smooth_scroll;
 mod source_copy;
 mod state;
 mod stream_animation;

@@ -105,6 +105,10 @@ impl SideChats {
         }
     }
 
+    pub(super) fn scrolling_timeline(&mut self) -> Option<&mut TimelineState> {
+        self.open.as_mut().map(|chat| &mut chat.timeline)
+    }
+
     pub(super) fn scroll(&mut self, mouse: MouseEvent) {
         if let Some(chat) = &mut self.open {
             chat.timeline.handle_mouse(mouse);

@@ -131,6 +131,7 @@ fn keyboard_and_mouse_can_scroll_timeline() {
 
     let wheel = mouse_event(MouseEventKind::ScrollDown, 2, 4);
     assert!(timeline.handle_mouse(wheel));
+    timeline.finish_scroll_for_test();
     let second_scroll = timeline
         .render(dark_theme(), Rect::new(0, 0, 100, 5))
         .scroll;
@@ -143,6 +144,7 @@ fn mouse_wheel_scrolls_fast_and_reverses_direction_immediately() {
         ScrollSettings {
             acceleration_enabled: false,
             fixed_rows_per_tick: 10.0,
+            smooth: true,
         },
         TimelineSettings::default(),
     );
@@ -154,15 +156,44 @@ fn mouse_wheel_scrolls_fast_and_reverses_direction_immediately() {
 
     let wheel_up = mouse_event(MouseEventKind::ScrollUp, 2, 4);
     assert!(timeline.handle_mouse(wheel_up));
+    timeline.finish_scroll_for_test();
     let after_up = timeline.render(dark_theme(), area).scroll;
 
     assert_eq!(at_bottom - after_up, 10);
 
     let wheel_down = mouse_event(MouseEventKind::ScrollDown, 2, 4);
     assert!(timeline.handle_mouse(wheel_down));
+    timeline.finish_scroll_for_test();
     let after_down = timeline.render(dark_theme(), area).scroll;
 
     assert_eq!(after_down, at_bottom);
+}
+
+#[test]
+fn wheel_glides_and_a_click_or_key_stops_it() {
+    let area = Rect::new(0, 0, 100, 5);
+    for stop in ["click", "key", "prompt"] {
+        let mut timeline = TimelineState::default();
+        for index in 0..40 {
+            timeline.push_system(format!("event {index}"));
+        }
+        let bottom = timeline.render(dark_theme(), area).scroll;
+        timeline.handle_mouse(mouse_event(MouseEventKind::ScrollUp, 2, 4));
+        let now = std::time::Instant::now();
+        let moved = timeline.advance_scroll(now);
+        assert!((-9..0).contains(&moved), "first frame moved {moved}");
+        assert_eq!(
+            timeline.render(dark_theme(), area).scroll,
+            bottom.saturating_add_signed(moved)
+        );
+        assert!(timeline.next_scroll_frame(now).is_some());
+        match stop {
+            "click" => drop(timeline.handle_mouse(left_click(2, 3))),
+            "key" => drop(timeline.handle_key(key(KeyCode::PageUp))),
+            _ => timeline.push_user("next"),
+        }
+        assert_eq!(timeline.next_scroll_frame(now), None, "{stop}");
+    }
 }
 
 #[test]

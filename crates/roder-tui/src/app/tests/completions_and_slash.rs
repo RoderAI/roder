@@ -209,6 +209,16 @@ fn scroll_speed_config_sets_base_rows() {
 }
 
 #[test]
+fn smooth_scrolling_is_on_unless_disabled() {
+    assert!(TuiUserConfig::default().scroll_settings().smooth);
+    let config = TuiUserConfig {
+        smooth_scroll: Some(false),
+        ..TuiUserConfig::default()
+    };
+    assert!(!config.scroll_settings().smooth);
+}
+
+#[test]
 fn message_folding_is_disabled_by_default() {
     assert!(!TuiUserConfig::default().timeline_settings().message_folding);
 }

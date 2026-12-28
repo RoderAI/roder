@@ -30,6 +30,7 @@ impl TimelineState {
     }
 
     pub fn focus_latest(&mut self) {
+        self.stop_scroll();
         self.focus = TimelineFocus::Timeline;
         self.selected = self.selectable_indices().last().copied();
         // Focusing a long reply must not jump to a tool several screens back.
@@ -48,12 +49,14 @@ impl TimelineState {
     }
 
     pub fn focus_composer(&mut self) {
+        self.stop_scroll();
         self.focus = TimelineFocus::Composer;
         self.selected = None;
         self.auto_follow = true;
     }
 
     pub fn follow_latest(&mut self) {
+        self.stop_scroll();
         self.auto_follow = true;
         self.selected = None;
     }
@@ -93,6 +96,7 @@ impl TimelineState {
     }
 
     pub(in crate::app) fn push_prompt(&mut self, text: String, origin: NativePrompt) {
+        self.stop_scroll();
         self.auto_follow = true;
         self.selected = None;
         self.push_item(TimelineItemKind::User(text, Vec::new(), origin));

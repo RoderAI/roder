@@ -228,9 +228,6 @@ where
             return;
         }
         if self.timeline.handle_mouse(mouse) {
-            if matches!(mouse.kind, MouseEventKind::ScrollUp) {
-                self.load_older_resume_history_if_needed();
-            }
             if let Some(detail) = self.timeline.take_requested_detail() {
                 self.tool_detail_modal = Some(ToolDetailModal::new(detail, self.scroll_settings));
                 self.push_event("tool detail opened".to_string());
