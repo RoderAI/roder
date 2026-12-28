@@ -1,6 +1,4 @@
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use roder_api::catalog::PROVIDER_CURSOR;
 use roder_api::extension::InferenceEngineId;
@@ -10,16 +8,14 @@ use roder_api::inference::{
     ProviderAuthType,
 };
 use roder_api::transcript::TranscriptItem;
+use roder_ext_openai_responses::lazy_cached_models;
 
 use crate::agentservice::AgentServiceConfig;
 use crate::auth::CursorAuthConfig;
 use crate::context::{
     CursorContextOptions, discovery_context_frames_from_env, encode_request_context_frame,
 };
-use crate::models::{
-    cache_ttl, cached_models, discover_models, fallback_models, finalize_cursor_models,
-    force_refresh_requested, save_cached_models,
-};
+use crate::models::{discover_models, fallback_models, finalize_cursor_models};
 use crate::proto::{CursorHistoryMessage, CursorImage, CursorMcpTool};
 
 #[derive(Debug, Clone, Default)]
@@ -33,38 +29,11 @@ pub struct CursorConfig {
 
 pub struct CursorInferenceEngine {
     config: CursorConfig,
-    refresh_in_flight: Arc<AtomicBool>,
 }
 
 impl CursorInferenceEngine {
     pub fn new(config: CursorConfig) -> Self {
-        Self {
-            config,
-            refresh_in_flight: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    /// Refresh the Cursor model list from the live picker RPC in the background
-    /// and write it to the on-disk cache. At most one refresh runs at a time.
-    fn schedule_model_refresh(&self, backend_base_url: String, client_version: String) {
-        if self
-            .refresh_in_flight
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
-        }
-        let auth = self.auth_config();
-        let refresh_in_flight = Arc::clone(&self.refresh_in_flight);
-        tokio::spawn(async move {
-            if let Ok(access) = auth.resolve_access_token().await
-                && let Ok(models) =
-                    discover_models(backend_base_url.clone(), access.token, client_version).await
-            {
-                let _ = save_cached_models(&backend_base_url, &models);
-            }
-            refresh_in_flight.store(false, Ordering::Release);
-        });
+        Self { config }
     }
 
     fn auth_config(&self) -> CursorAuthConfig {
@@ -127,30 +96,20 @@ impl InferenceEngine for CursorInferenceEngine {
         &self,
         _ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        let backend_base_url = self.auth_config().backend_base_url();
-        let cached = cached_models(&backend_base_url).ok();
-        let should_refresh = force_refresh_requested()
-            || cached
-                .as_ref()
-                .map(|entry| entry.is_stale(cache_ttl()))
-                .unwrap_or(true);
-
-        // Only attempt a live refresh when auth is configured; otherwise the
-        // static catalog is the best we can do.
-        if should_refresh && self.auth_config().has_auth() {
-            self.schedule_model_refresh(
-                backend_base_url,
-                self.agent_service_config().client_version,
-            );
-        }
-
-        if let Some(entry) = cached
-            && !entry.models.is_empty()
-        {
-            return Ok(finalize_cursor_models(entry.models));
-        }
-
-        Ok(fallback_models())
+        let auth = self.auth_config();
+        let backend_base_url = auth.backend_base_url();
+        // Without credentials the static catalog is the best we can do.
+        let can_refresh = auth.has_auth();
+        let refresh_url = backend_base_url.clone();
+        let client_version = self.agent_service_config().client_version;
+        let refresh = async move {
+            let access = auth.resolve_access_token().await?;
+            discover_models(refresh_url, access.token, client_version).await
+        };
+        Ok(
+            lazy_cached_models(PROVIDER_CURSOR, &backend_base_url, can_refresh, refresh)
+                .map_or_else(fallback_models, finalize_cursor_models),
+        )
     }
 
     async fn stream_turn(

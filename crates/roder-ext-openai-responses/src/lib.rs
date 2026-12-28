@@ -34,7 +34,7 @@ pub use engine::OpenAiResponsesEngine;
 pub use extension::OpenAiResponsesExtension;
 pub use model_cache::{
     CachedProviderModels, ModelEntry, ModelsResponse, cache_ttl, cached_models, discover_models,
-    discover_models_for_provider, force_refresh_requested, save_cached_models,
+    discover_models_for_provider, force_refresh_requested, lazy_cached_models, save_cached_models,
 };
 pub use openrouter_routing::OpenRouterRouting;
 pub use tool_definitions::{

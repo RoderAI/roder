@@ -20,20 +20,14 @@
 //! them verbatim: curated entries keep their metadata; genuinely new base ids
 //! are appended with metadata derived from the picker payload.
 
-use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
 
 use roder_api::catalog::{PROVIDER_CURSOR, built_in_models, models_for_provider};
 use roder_api::inference::{ModelDescriptor, ReasoningEffortDescriptor};
-use serde::{Deserialize, Serialize};
 
 #[path = "models_discovery.rs"]
 mod discovery;
 pub use discovery::discover_models;
-
-const DEFAULT_MODELS_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Base Cursor model ids that also expose a `-fast` AgentService variant.
 const CURSOR_FAST_VARIANT_BASES: &[&str] = &["composer-2.5"];
@@ -192,111 +186,6 @@ fn strip_effort_suffix(s: &str) -> Option<&str> {
         }
     }
     None
-}
-
-// ===== On-disk cache (mirrors the other providers) =====
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct ModelsCacheFile {
-    #[serde(default)]
-    providers: BTreeMap<String, CachedProviderModels>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct CachedProviderModels {
-    fetched_at: u64,
-    backend_base_url: String,
-    pub(crate) models: Vec<ModelDescriptor>,
-}
-
-impl CachedProviderModels {
-    pub(crate) fn is_stale(&self, ttl: Duration) -> bool {
-        ttl.is_zero()
-            || now_unix_secs()
-                .saturating_sub(self.fetched_at)
-                .ge(&ttl.as_secs())
-    }
-}
-
-pub(crate) fn cached_models(backend_base_url: &str) -> anyhow::Result<CachedProviderModels> {
-    let cache: ModelsCacheFile = serde_json::from_str(&fs::read_to_string(cache_path())?)?;
-    cache
-        .providers
-        .get(PROVIDER_CURSOR)
-        .filter(|entry| {
-            entry.backend_base_url.trim_end_matches('/') == backend_base_url.trim_end_matches('/')
-        })
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("no cached models for cursor"))
-}
-
-pub(crate) fn save_cached_models(
-    backend_base_url: &str,
-    models: &[ModelDescriptor],
-) -> anyhow::Result<()> {
-    let path = cache_path();
-    let mut cache = fs::read_to_string(&path)
-        .ok()
-        .and_then(|body| serde_json::from_str::<ModelsCacheFile>(&body).ok())
-        .unwrap_or_default();
-    cache.providers.insert(
-        PROVIDER_CURSOR.to_string(),
-        CachedProviderModels {
-            fetched_at: now_unix_secs(),
-            backend_base_url: backend_base_url.trim_end_matches('/').to_string(),
-            models: models.to_vec(),
-        },
-    );
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, serde_json::to_vec_pretty(&cache)?)?;
-    Ok(())
-}
-
-pub(crate) fn cache_ttl() -> Duration {
-    env_nonempty("RODER_MODELS_CACHE_TTL_SECONDS")
-        .and_then(|value| value.parse::<u64>().ok())
-        .map(Duration::from_secs)
-        .unwrap_or(DEFAULT_MODELS_CACHE_TTL)
-}
-
-pub(crate) fn force_refresh_requested() -> bool {
-    env_nonempty("RODER_MODELS_REFRESH")
-        .map(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
-        .unwrap_or(false)
-}
-
-fn cache_path() -> PathBuf {
-    if let Some(path) = env_nonempty("RODER_MODELS_CACHE_PATH") {
-        return PathBuf::from(path);
-    }
-    roder_data_dir().join("models-cache.json")
-}
-
-fn roder_data_dir() -> PathBuf {
-    std::env::var_os("RODER_DATA_DIR")
-        .or_else(|| std::env::var_os("RODER_CONFIG_DIR"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(".roder")
-        })
-}
-
-fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-fn now_unix_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 #[cfg(test)]

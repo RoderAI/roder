@@ -233,7 +233,8 @@ where
                 self.timeline
                     .push_system(format!("configured API key for {}.", provider.name));
                 self.push_event(format!("provider configured: {provider_id}"));
-                self.open_provider_popup().await;
+                self.invalidate_model_catalog();
+                self.open_provider_popup();
             }
             Err(err) => {
                 self.record_error(format!("providers/configure failed: {err}"));

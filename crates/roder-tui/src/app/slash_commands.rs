@@ -194,7 +194,7 @@ where
                 "Active model: {}. Opening model settings.",
                 model_ref_label(self.agent_backend.id(), &self.provider, &self.model)
             ));
-            self.open_provider_popup().await;
+            self.open_provider_popup();
             self.push_event("slash command: /model".to_string());
             return;
         }

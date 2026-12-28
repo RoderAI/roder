@@ -1,7 +1,6 @@
 //! Core [`OpenAiResponsesEngine`] implementation and `InferenceEngine` adapter.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use roder_api::catalog::{
     PROVIDER_CODEX, PROVIDER_FIREWORKS, PROVIDER_OPENAI, PROVIDER_OPENROUTER, models_for_provider,
@@ -20,10 +19,7 @@ use crate::computer::validate_computer_request;
 use crate::dialect::{
     FireworksDialect, OpenAiDialect, OpenRouterDialect, ResponsesDialect, dialect_for_provider,
 };
-use crate::model_cache::{
-    cache_ttl, cached_models, discover_models_for_provider, force_refresh_requested,
-    save_cached_models,
-};
+use crate::model_cache::{discover_models_for_provider, lazy_cached_models};
 use crate::native_compaction;
 use crate::openrouter_routing::OpenRouterRouting;
 use crate::request_mapping::{RequestMappingOptions, map_request_with_options};
@@ -42,7 +38,6 @@ pub struct OpenAiResponsesEngine {
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) dialect: Arc<dyn ResponsesDialect>,
     discover_models: bool,
-    refresh_in_flight: Arc<AtomicBool>,
     openrouter_routing: Option<OpenRouterRouting>,
     service_tier: Option<String>,
     provider_capabilities: ResponsesProviderCapabilities,
@@ -81,7 +76,6 @@ impl OpenAiResponsesEngine {
             headers,
             dialect,
             discover_models: false,
-            refresh_in_flight: Arc::new(AtomicBool::new(false)),
             service_tier: None,
             openrouter_routing,
             provider_capabilities: Default::default(),
@@ -101,7 +95,6 @@ impl OpenAiResponsesEngine {
             headers,
             dialect: Arc::new(OpenRouterDialect),
             discover_models: true,
-            refresh_in_flight: Arc::new(AtomicBool::new(false)),
             service_tier: None,
             openrouter_routing: Some(OpenRouterRouting::default()),
             provider_capabilities: Default::default(),
@@ -127,7 +120,6 @@ impl OpenAiResponsesEngine {
             dialect: Arc::new(FireworksDialect),
             provider_capabilities: Default::default(),
             discover_models: true,
-            refresh_in_flight: Arc::new(AtomicBool::new(false)),
             service_tier: None,
             openrouter_routing: None,
         }
@@ -148,7 +140,6 @@ impl OpenAiResponsesEngine {
             headers: Vec::new(),
             dialect: Arc::new(OpenAiDialect),
             discover_models: true,
-            refresh_in_flight: Arc::new(AtomicBool::new(false)),
             service_tier: None,
             openrouter_routing: None,
             provider_capabilities: capabilities,
@@ -211,28 +202,6 @@ impl OpenAiResponsesEngine {
     pub fn map_request(request: &AgentInferenceRequest) -> Value {
         map_request_with_options(request, RequestMappingOptions::default()).0
     }
-
-    fn schedule_model_refresh(&self) {
-        if self
-            .refresh_in_flight
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
-        }
-        let provider_id = self.provider_id.clone();
-        let base_url = self.base_url.clone();
-        let api_key = self.api_key.clone();
-        let refresh_in_flight = Arc::clone(&self.refresh_in_flight);
-        tokio::spawn(async move {
-            let result =
-                discover_models_for_provider(&provider_id, &base_url, api_key.as_deref()).await;
-            if let Ok(models) = result {
-                let _ = save_cached_models(&provider_id, &base_url, &models);
-            }
-            refresh_in_flight.store(false, Ordering::Release);
-        });
-    }
 }
 
 fn static_dialect_arc(provider_id: &str) -> Arc<dyn ResponsesDialect> {
@@ -277,23 +246,21 @@ impl InferenceEngine for OpenAiResponsesEngine {
         &self,
         _ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        let cached = cached_models(&self.provider_id, &self.base_url).ok();
-        if self.discover_models {
-            let should_refresh = force_refresh_requested()
-                || cached
-                    .as_ref()
-                    .map(|entry| entry.is_stale(cache_ttl()))
-                    .unwrap_or(true);
-            if should_refresh {
-                self.schedule_model_refresh();
-            }
-        }
-        if let Some(entry) = cached
-            && !entry.models.is_empty()
-        {
-            return Ok(entry.models);
-        }
-        Ok(models_for_provider(&self.provider_id, false))
+        let (provider_id, base_url, api_key) = (
+            self.provider_id.clone(),
+            self.base_url.clone(),
+            self.api_key.clone(),
+        );
+        let refresh = async move {
+            discover_models_for_provider(&provider_id, &base_url, api_key.as_deref()).await
+        };
+        Ok(lazy_cached_models(
+            &self.provider_id,
+            &self.base_url,
+            self.discover_models,
+            refresh,
+        )
+        .unwrap_or_else(|| models_for_provider(&self.provider_id, false)))
     }
 
     fn prompt_cache_lifetime(

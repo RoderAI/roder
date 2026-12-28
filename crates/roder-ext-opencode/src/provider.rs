@@ -1,6 +1,3 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use roder_api::catalog::{PROVIDER_OPENCODE, PROVIDER_OPENCODE_GO, models_for_provider};
 use roder_api::extension::InferenceEngineId;
 use roder_api::inference::{
@@ -8,6 +5,7 @@ use roder_api::inference::{
     InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ModelDescriptor,
     ProviderAuthType,
 };
+use roder_ext_openai_responses::lazy_cached_models;
 
 mod chat;
 mod models;
@@ -16,9 +14,7 @@ mod stream;
 mod tests;
 
 use chat::stream_chat_completions;
-use models::{
-    cache_ttl, cached_models, discover_models, force_refresh_requested, save_cached_models,
-};
+use models::discover_models;
 
 const DEFAULT_ZEN_BASE_URL: &str = "https://opencode.ai/zen/v1";
 const DEFAULT_GO_BASE_URL: &str = "https://opencode.ai/zen/go/v1";
@@ -41,7 +37,6 @@ pub struct OpenCodeProviderSpec {
     pub api_key_aliases: &'static [&'static str],
     pub base_url_env: &'static str,
     pub base_url_aliases: &'static [&'static str],
-    refresh_in_flight: Arc<AtomicBool>,
 }
 
 impl OpenCodeProviderSpec {
@@ -56,7 +51,6 @@ impl OpenCodeProviderSpec {
             api_key_aliases: &["RODER_OPENCODE_API_KEY", "OPENCODE_ZEN_API_KEY"],
             base_url_env: "RODER_OPENCODE_BASE_URL",
             base_url_aliases: &["OPENCODE_BASE_URL", "OPENCODE_ZEN_BASE_URL"],
-            refresh_in_flight: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -71,7 +65,6 @@ impl OpenCodeProviderSpec {
             api_key_aliases: &["RODER_OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"],
             base_url_env: "RODER_OPENCODE_GO_BASE_URL",
             base_url_aliases: &["OPENCODE_GO_BASE_URL"],
-            refresh_in_flight: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -127,25 +120,6 @@ impl OpenCodeInferenceEngine {
         }
         headers
     }
-
-    fn schedule_model_refresh(&self, base_url: String, api_key: Option<String>) {
-        let provider_id = self.spec.provider_id.to_string();
-        let refresh_in_flight = Arc::clone(&self.spec.refresh_in_flight);
-        if refresh_in_flight
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
-        }
-
-        tokio::spawn(async move {
-            let result = discover_models(base_url.clone(), api_key).await;
-            if let Ok(models) = result {
-                let _ = save_cached_models(&provider_id, &base_url, &models);
-            }
-            refresh_in_flight.store(false, Ordering::Release);
-        });
-    }
 }
 
 #[async_trait::async_trait]
@@ -185,24 +159,11 @@ impl InferenceEngine for OpenCodeInferenceEngine {
         _ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
         let base_url = self.base_url();
-        let cached = cached_models(self.spec.provider_id, &base_url).ok();
-        let should_refresh = force_refresh_requested()
-            || cached
-                .as_ref()
-                .map(|entry| entry.is_stale(cache_ttl()))
-                .unwrap_or(true);
-
-        if should_refresh {
-            self.schedule_model_refresh(base_url, self.api_key());
-        }
-
-        if let Some(entry) = cached
-            && !entry.models.is_empty()
-        {
-            return Ok(entry.models);
-        }
-
-        Ok(models_for_provider(self.spec.provider_id, false))
+        let refresh = discover_models(base_url.clone(), self.api_key());
+        Ok(
+            lazy_cached_models(self.spec.provider_id, &base_url, true, refresh)
+                .unwrap_or_else(|| models_for_provider(self.spec.provider_id, false)),
+        )
     }
 
     async fn stream_turn(

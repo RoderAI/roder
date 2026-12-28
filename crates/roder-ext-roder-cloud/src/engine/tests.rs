@@ -369,7 +369,7 @@ async fn missing_base_url_fails_with_guidance() {
 }
 
 #[tokio::test]
-async fn list_models_uses_edge_and_keeps_catalog_metadata() {
+async fn discover_models_uses_edge_and_keeps_catalog_metadata() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let base = spawn_fake_server(
         vec![
@@ -391,12 +391,13 @@ async fn list_models_uses_edge_and_keeps_catalog_metadata() {
     .await;
     let engine = engine_for(&base);
 
-    let models = engine
-        .list_models(InferenceProviderContext {
-            provider_id: PROVIDER_RODER_CLOUD,
-        })
-        .await
-        .unwrap();
+    let models = discover_models(
+        engine.client.clone(),
+        engine.base_url.clone().unwrap(),
+        Arc::clone(engine.token_source.as_ref().unwrap()),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(requests.lock().unwrap()[1].path, "/v1/models");
     assert_eq!(models.len(), 2);

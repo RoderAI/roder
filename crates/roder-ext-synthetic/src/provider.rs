@@ -1,6 +1,3 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use roder_api::catalog::{PROVIDER_SYNTHETIC, SYNTHETIC_DEFAULT_BASE_URL, models_for_provider};
 use roder_api::extension::InferenceEngineId;
 use roder_api::inference::{
@@ -11,9 +8,7 @@ use roder_ext_openai_chat_completions::{
     ChatCompletionsDialect, ChatCompletionsEngine, ChatCompletionsRequestConfig, ChatProviderSpec,
     ChatStreamOptions, ChatThinkingMode, MaxTokensField, StandardChatDialect,
 };
-use roder_ext_openai_responses::{
-    cache_ttl, cached_models, discover_models, force_refresh_requested, save_cached_models,
-};
+use roder_ext_openai_responses::{discover_models, lazy_cached_models};
 
 /// Synthetic's documented OpenAI-compatible Chat Completions base URL.
 pub const DEFAULT_BASE_URL: &str = SYNTHETIC_DEFAULT_BASE_URL;
@@ -73,26 +68,6 @@ pub struct SyntheticConfig {
 
 struct SyntheticDialect {
     standard: StandardChatDialect,
-    refresh_in_flight: Arc<AtomicBool>,
-}
-
-impl SyntheticDialect {
-    fn schedule_model_refresh(&self, base_url: String, api_key: Option<String>) {
-        if self
-            .refresh_in_flight
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
-        }
-        let refresh_in_flight = Arc::clone(&self.refresh_in_flight);
-        tokio::spawn(async move {
-            if let Ok(models) = discover_models(&base_url, api_key.as_deref()).await {
-                let _ = save_cached_models(PROVIDER_SYNTHETIC, &base_url, &models);
-            }
-            refresh_in_flight.store(false, Ordering::Release);
-        });
-    }
 }
 
 #[async_trait::async_trait]
@@ -115,23 +90,13 @@ impl ChatCompletionsDialect for SyntheticDialect {
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
         let base_url = self.standard.base_url();
         let api_key = self.standard.api_key();
-        let cached = cached_models(PROVIDER_SYNTHETIC, &base_url).ok();
-        if api_key.is_some() {
-            let should_refresh = force_refresh_requested()
-                || cached
-                    .as_ref()
-                    .map(|entry| entry.is_stale(cache_ttl()))
-                    .unwrap_or(true);
-            if should_refresh {
-                self.schedule_model_refresh(base_url.clone(), api_key);
-            }
-        }
-        if let Some(entry) = cached
-            && !entry.models.is_empty()
-        {
-            return Ok(entry.models);
-        }
-        Ok(models_for_provider(PROVIDER_SYNTHETIC, false))
+        let can_refresh = api_key.is_some();
+        let refresh_url = base_url.clone();
+        let refresh = async move { discover_models(&refresh_url, api_key.as_deref()).await };
+        Ok(
+            lazy_cached_models(PROVIDER_SYNTHETIC, &base_url, can_refresh, refresh)
+                .unwrap_or_else(|| models_for_provider(PROVIDER_SYNTHETIC, false)),
+        )
     }
 
     async fn resolve_request_config(
@@ -152,7 +117,6 @@ impl SyntheticInferenceEngine {
         Self {
             inner: ChatCompletionsEngine::new(SyntheticDialect {
                 standard: StandardChatDialect::new(SYNTHETIC_SPEC, config.api_key, config.base_url),
-                refresh_in_flight: Arc::new(AtomicBool::new(false)),
             }),
         }
     }

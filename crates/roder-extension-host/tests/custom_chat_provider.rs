@@ -305,14 +305,21 @@ async fn native_custom_chat_discovers_models_with_context_window_override() {
             ..Default::default()
         })
         .unwrap();
-        let models = registry
-            .inference_engine(PROVIDER)
-            .unwrap()
-            .list_models(InferenceProviderContext {
-                provider_id: PROVIDER,
-            })
-            .await
-            .unwrap();
+        // The only test in this binary that reads the model cache.
+        unsafe { std::env::set_var("RODER_MODELS_CACHE_PATH", root.path().join("models.json")) };
+        let engine = registry.inference_engine(PROVIDER).unwrap();
+        let context = || InferenceProviderContext {
+            provider_id: PROVIDER,
+        };
+        // The first listing returns at once and discovers in the background.
+        assert!(engine.list_models(context()).await.unwrap().is_empty());
+        let models = loop {
+            let models = engine.list_models(context()).await.unwrap();
+            if !models.is_empty() {
+                break models;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].id, MODEL);
         assert_eq!(models[0].context_window, Some(16_384));
