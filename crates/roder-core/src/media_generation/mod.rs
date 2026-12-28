@@ -351,7 +351,7 @@ impl ToolExecutor for MediaGenerateImageTool {
                 "properties": {
                     "prompt": { "type": "string", "description": "Text description of the image(s) to generate." },
                     "provider": { "type": "string", "description": "Image provider id (openai or google). Required unless a default is configured. Use fake only for explicit offline tests; it returns a transparent pixel." },
-                    "model": { "type": "string", "description": "Image model id, e.g. gpt-image-2 or gemini-3.1-flash-image." },
+                    "model": { "type": "string", "description": "Image model id, e.g. gpt-image-2.6-flare or gemini-3.1-flash-image." },
                     "action": { "type": "string", "enum": ["auto", "generate", "edit"] },
                     "inputArtifacts": { "type": "array", "items": { "type": "string" }, "description": "Roder media artifact ids used as reference/edit inputs." },
                     "count": { "type": "integer", "minimum": 1 },

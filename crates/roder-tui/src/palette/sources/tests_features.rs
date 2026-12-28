@@ -34,12 +34,12 @@ fn media_source_lists_image_providers_with_default_models() {
             .subtitle
             .as_deref()
             .unwrap()
-            .contains("gpt-image-2.5-flare")
+            .contains("gpt-image-2.6-flare")
     );
     assert_eq!(
         openai.action,
         PaletteAction::InsertComposerText(
-            "/imagegen --provider openai --model gpt-image-2.5-flare ".to_string()
+            "/imagegen --provider openai --model gpt-image-2.6-flare ".to_string()
         )
     );
 
