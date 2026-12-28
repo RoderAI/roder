@@ -67,8 +67,8 @@ impl<C: AppClient> TuiApp<C> {
                 self.handle_review_panel_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE))
                     .await;
             }
-            MouseAction::OpenMenu => self.open_provider_popup().await,
-            MouseAction::OpenModels => self.open_models_menu().await,
+            MouseAction::OpenMenu => self.open_provider_popup(),
+            MouseAction::OpenModels => self.open_models_menu(),
             MouseAction::OpenReasoning => self.open_current_reasoning_menu().await,
             MouseAction::CloseMenu => {
                 self.cancel_theme_preview();

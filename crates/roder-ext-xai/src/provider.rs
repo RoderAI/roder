@@ -5,10 +5,7 @@ use roder_api::inference::{
     InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ModelDescriptor,
     ProviderAuthType,
 };
-use roder_ext_openai_responses::{
-    OpenAiResponsesEngine, cache_ttl, cached_models, discover_models, force_refresh_requested,
-    forwards_tool_result_images, save_cached_models,
-};
+use roder_ext_openai_responses::{OpenAiResponsesEngine, forwards_tool_result_images};
 
 const DEFAULT_XAI_BASE_URL: &str = "https://api.x.ai/v1";
 
@@ -55,30 +52,8 @@ impl InferenceEngine for SuperGrokEngine {
         &self,
         _ctx: InferenceProviderContext<'_>,
     ) -> anyhow::Result<Vec<ModelDescriptor>> {
-        // Refresh the xAI /models cache in the background when OAuth is configured,
-        // but always return the curated SuperGrok catalog so users see the intended
-        // Grok Build / Composer options with hand-tuned context windows.
-        if let Ok(Some(token)) = roder_supergrok_auth::access_token().await {
-            let base = DEFAULT_XAI_BASE_URL;
-            let pid = PROVIDER_SUPERGROK;
-            let cached = cached_models(pid, base).ok();
-            let should_refresh = force_refresh_requested()
-                || cached
-                    .as_ref()
-                    .map(|entry| entry.is_stale(cache_ttl()))
-                    .unwrap_or(true);
-            if should_refresh {
-                let base_for_refresh = base.to_string();
-                let token_for_refresh = token.clone();
-                tokio::spawn(async move {
-                    if let Ok(models) =
-                        discover_models(&base_for_refresh, Some(&token_for_refresh)).await
-                    {
-                        let _ = save_cached_models(pid, &base_for_refresh, &models);
-                    }
-                });
-            }
-        }
+        // The curated catalog is the whole list. Do not touch the OAuth token
+        // here: refreshing an expired one costs network round trips per call.
         Ok(models_for_provider(PROVIDER_SUPERGROK, false))
     }
 

@@ -76,12 +76,25 @@ impl<C: AppClient> TuiApp<C> {
         self.palette_state.select(None);
     }
 
-    pub(super) fn invalidate_model_catalog(&mut self) {
+    pub(in crate::app) fn invalidate_model_catalog(&mut self) {
         self.native_models.catalog = None;
         if let Some(task) = self.native_models.request.take() {
             task.abort();
         }
         self.native_models.loading = false;
+    }
+
+    /// Load the model list in the background. `poll_native_models` applies it.
+    pub(in crate::app) fn request_model_catalog(&mut self) {
+        if self.native_models.request.is_some() {
+            return;
+        }
+        let client = self.client.clone();
+        self.native_models.request =
+            Some(tokio::spawn(
+                async move { request_provider_list(&client).await },
+            ));
+        self.native_models.loading = true;
     }
 
     pub(super) fn open_native_model_picker(&mut self, source: &'static str) {
@@ -91,13 +104,8 @@ impl<C: AppClient> TuiApp<C> {
         {
             let list = Arc::clone(list);
             self.set_native_model_entries(&list);
-        } else if self.native_models.request.is_none() {
-            let client = self.client.clone();
-            self.native_models.request =
-                Some(tokio::spawn(
-                    async move { request_provider_list(&client).await },
-                ));
-            self.native_models.loading = true;
+        } else {
+            self.request_model_catalog();
         }
     }
 
@@ -119,6 +127,8 @@ impl<C: AppClient> TuiApp<C> {
             Ok(list) => {
                 if open {
                     self.set_native_model_entries(&list);
+                } else if self.show_provider_popup {
+                    self.refresh_provider_popup(&list);
                 }
                 self.native_models.catalog = Some((Instant::now(), Arc::new(list)));
             }
@@ -126,9 +136,12 @@ impl<C: AppClient> TuiApp<C> {
                 self.native_models.load_failed = true;
                 self.record_error(format!("Could not load models: {error}"));
             }
+            Err(error) if self.show_provider_popup => {
+                self.record_error(format!("providers/list failed: {error}"));
+            }
             Err(_) => {}
         }
-        open
+        open || self.show_provider_popup
     }
 
     fn set_native_model_entries(&mut self, list: &ProvidersListResult) {
@@ -443,6 +456,28 @@ mod tests {
         })
         .await
         .expect("mock provider catalog");
+    }
+
+    #[tokio::test]
+    async fn provider_menu_opens_before_models_load_and_keeps_the_filter() {
+        let mut app = crate::app::tests::test_app();
+        app.model_options.clear();
+        app.provider_choices.clear();
+        app.open_provider_popup();
+        assert!(app.show_provider_popup);
+        assert!(!app.provider_menu_items.is_empty());
+        assert!(app.native_models.loading);
+
+        app.open_models_submenu();
+        app.provider_menu_filter = "mock".into();
+        finish_catalog(&mut app).await;
+        assert_eq!(app.provider_menu_filter, "mock");
+        assert!(
+            app.filtered_provider_menu_items()
+                .iter()
+                .any(|item| matches!(item, ProviderMenuItem::Model(_)))
+        );
+        assert!(app.provider_state.selected().is_some());
     }
 
     #[tokio::test]

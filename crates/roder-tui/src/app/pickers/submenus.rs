@@ -1,19 +1,64 @@
 use super::super::*;
 
+/// Identifies a row across list reloads.
+fn menu_item_key(item: &ProviderMenuItem) -> String {
+    match item {
+        ProviderMenuItem::Model(option) => format!(
+            "{}/{}/{:?}/{:?}",
+            option.provider_id, option.model_id, option.routing_option_id, option.default_reasoning
+        ),
+        ProviderMenuItem::Provider(choice) => choice.provider_id.clone(),
+        _ => item.label(),
+    }
+}
+
 impl<C> TuiApp<C>
 where
     C: AppClient,
 {
-    pub(in crate::app) fn open_models_submenu(&mut self) {
-        self.provider_popup_screen = ProviderPopupScreen::Models;
-        self.provider_menu_filter.clear();
-        self.provider_menu_items = models_menu_items(
+    fn current_models_menu_items(&self) -> Vec<ProviderMenuItem> {
+        models_menu_items(
             &self.model_options,
             &self.provider_choices,
             Some(self.provider.as_str()),
             self.agent_backend,
             &self.available_agent_backends,
-        );
+        )
+    }
+
+    /// Apply a list that arrived while the menu is open, keeping the user's
+    /// filter and highlighted row.
+    pub(in crate::app) fn refresh_provider_popup(&mut self, list: &ProvidersListResult) {
+        let first_load = self.provider_choices.is_empty() && self.provider_menu_filter.is_empty();
+        self.apply_provider_list(list);
+        let items = match self.provider_popup_screen {
+            ProviderPopupScreen::Models if first_load => return self.open_models_submenu(),
+            ProviderPopupScreen::Providers if first_load => return self.open_providers_submenu(),
+            ProviderPopupScreen::Models => self.current_models_menu_items(),
+            ProviderPopupScreen::Providers => providers_menu_items(&self.provider_choices),
+            _ => return,
+        };
+        let highlighted = self.provider_state.selected().and_then(|index| {
+            self.filtered_provider_menu_items()
+                .get(index)
+                .map(menu_item_key)
+        });
+        self.provider_menu_items = items;
+        let position = highlighted.and_then(|key| {
+            self.filtered_provider_menu_items()
+                .iter()
+                .position(|item| menu_item_key(item) == key)
+        });
+        match position {
+            Some(index) => self.select_provider_menu_index(Some(index)),
+            None => self.clamp_provider_menu_selection(),
+        }
+    }
+
+    pub(in crate::app) fn open_models_submenu(&mut self) {
+        self.provider_popup_screen = ProviderPopupScreen::Models;
+        self.provider_menu_filter.clear();
+        self.provider_menu_items = self.current_models_menu_items();
         let selected = self
             .provider_menu_items
             .iter()
@@ -323,11 +368,9 @@ where
             ));
     }
 
-    pub(in crate::app) async fn open_models_menu(&mut self) {
-        self.open_provider_popup().await;
-        if self.show_provider_popup {
-            self.open_models_submenu();
-        }
+    pub(in crate::app) fn open_models_menu(&mut self) {
+        self.open_provider_popup();
+        self.open_models_submenu();
     }
 
     /// Change the effort of the model in use, without choosing the model again.
@@ -335,7 +378,7 @@ where
         // Auto picks the model for each request, so there is no fixed list of
         // efforts. Choosing one means choosing a model first.
         if self.native_models.has_route() {
-            self.open_models_menu().await;
+            self.open_models_menu();
             return;
         }
         let mut current = self.current_model_with_efforts();

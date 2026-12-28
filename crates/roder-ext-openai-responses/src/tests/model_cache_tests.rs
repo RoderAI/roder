@@ -5,7 +5,70 @@ use roder_api::catalog::PROVIDER_OPENROUTER;
 use roder_api::inference::{InferenceEngine, InferenceProviderContext, ModelDescriptor};
 
 use crate::engine::OpenAiResponsesEngine;
-use crate::model_cache::{discover_models, discover_models_for_provider, save_cached_models};
+use crate::model_cache::{
+    cached_models, discover_models, discover_models_for_provider, lazy_cached_models,
+    save_cached_models,
+};
+
+/// These tests point the process-wide cache path at their own file.
+static CACHE_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn model(id: &str) -> ModelDescriptor {
+    ModelDescriptor {
+        id: id.to_string(),
+        name: id.to_string(),
+        context_window: None,
+        default_reasoning: None,
+        supported_reasoning: Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn lazy_models_refresh_in_background_and_back_off_after_failure() {
+    let _env = CACHE_ENV.lock().await;
+    let path = std::env::temp_dir().join(format!("roder-lazy-models-{}.json", std::process::id()));
+    unsafe { std::env::set_var("RODER_MODELS_CACHE_PATH", &path) };
+    // Another provider's entry in a shape we cannot read must survive.
+    fs::write(&path, r#"{"providers":{"other":{"unknown":1}}}"#).unwrap();
+    let url = "http://lazy.test";
+
+    let (release, gate) = tokio::sync::oneshot::channel::<()>();
+    let refresh = async move {
+        gate.await?;
+        Ok(vec![model("fresh")])
+    };
+    assert_eq!(lazy_cached_models("lazy", url, true, refresh), None);
+    // A second call while the first is in flight must not start another.
+    let duplicate = async { panic!("refreshed twice") };
+    assert_eq!(lazy_cached_models("lazy", url, true, duplicate), None);
+    release.send(()).unwrap();
+    let models = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(entry) = cached_models("lazy", url) {
+                break entry.models;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(models, vec![model("fresh")]);
+    assert!(fs::read_to_string(&path).unwrap().contains("unknown"));
+
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    for _ in 0..3 {
+        let calls = std::sync::Arc::clone(&calls);
+        let failing = async move {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            anyhow::bail!("offline")
+        };
+        assert_eq!(lazy_cached_models("failing", url, true, failing), None);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    unsafe { std::env::remove_var("RODER_MODELS_CACHE_PATH") };
+    let _ = fs::remove_file(path);
+}
 
 #[tokio::test]
 async fn model_discovery_reads_models_endpoint() {
@@ -153,6 +216,7 @@ async fn model_discovery_preserves_fireworks_account_scoped_ids() {
 
 #[tokio::test]
 async fn custom_provider_list_models_returns_cached_models_without_waiting_for_refresh() {
+    let _env = CACHE_ENV.lock().await;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

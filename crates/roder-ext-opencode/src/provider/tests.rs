@@ -13,6 +13,7 @@ use roder_api::tools::{ToolChoice, ToolSpec};
 use roder_api::transcript::{
     AssistantMessage, ToolCallRecord, ToolResultRecord, TranscriptItem, UserMessage,
 };
+use roder_ext_openai_responses::save_cached_models;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -21,7 +22,6 @@ use super::chat::{
     MISSING_TOOL_RESULT_PLACEHOLDER, chat_messages, chat_tool_choice, chat_tools,
     format_chat_completion_error, send_chat_completion_request,
 };
-use super::models::{now_unix_secs, save_cached_models};
 use super::{OpenCodeConfig, OpenCodeInferenceEngine, OpenCodeProviderSpec};
 use roder_api::tool_schema::ToolNameMapper;
 
@@ -53,9 +53,8 @@ fn opencode_metadata_uses_single_provider_id() {
 #[tokio::test]
 async fn list_models_returns_cached_models_without_waiting_for_refresh() {
     let cache_file = std::env::temp_dir().join(format!(
-        "roder-opencode-models-cache-{}-{}.json",
-        std::process::id(),
-        now_unix_secs()
+        "roder-opencode-models-cache-{}.json",
+        std::process::id()
     ));
     let model_id = "cached-opencode-model";
     let base_url = "http://127.0.0.1:9";

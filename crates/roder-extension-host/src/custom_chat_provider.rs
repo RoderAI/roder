@@ -6,7 +6,7 @@ use roder_api::inference::{
 };
 use roder_api::tools::ToolChoice;
 use roder_ext_openai_chat_completions::{ChatCompletionsRequestConfig, stream_chat_completions};
-use roder_ext_openai_responses::discover_models;
+use roder_ext_openai_responses::{discover_models, lazy_cached_models};
 
 pub(crate) struct CustomChatProvider {
     pub id: String,
@@ -86,7 +86,10 @@ impl InferenceEngine for CustomChatProvider {
         }
         // Discovery uses the same OpenAI-compatible /models endpoint as custom Responses.
         // Unknown models remain selectable by name when the endpoint does not list them.
-        let mut models = discover_models(&self.base_url, self.api_key.as_deref()).await?;
+        let (base_url, api_key) = (self.base_url.clone(), self.api_key.clone());
+        let refresh = async move { discover_models(&base_url, api_key.as_deref()).await };
+        let mut models =
+            lazy_cached_models(&self.id, &self.base_url, true, refresh).unwrap_or_default();
         for model in &mut models {
             if self.context_window.is_some() {
                 model.context_window = self.context_window;

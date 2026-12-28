@@ -181,7 +181,7 @@ where
                 self.cancel_theme_preview();
                 self.show_provider_popup = false;
             } else {
-                self.open_provider_popup().await;
+                self.open_provider_popup();
             }
         } else if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('l') {
             self.show_event_log = !self.show_event_log;

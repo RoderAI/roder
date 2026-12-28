@@ -7,7 +7,7 @@ use roder_api::inference::{
     InferenceEvent, InferenceEventStream, InferenceProviderContext, InferenceProviderMetadata,
     InferenceTurnContext, MessageDelta, ModelDescriptor, ProviderAuthType, TokenUsage,
 };
-use roder_ext_openai_responses::OpenAiResponsesEngine;
+use roder_ext_openai_responses::{OpenAiResponsesEngine, lazy_cached_models};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -259,6 +259,45 @@ fn output_text(payload: &ResponsesPayload) -> String {
         .join("")
 }
 
+/// List the edge's models, keeping catalog metadata for the ids we know.
+async fn discover_models(
+    client: reqwest::Client,
+    base_url: String,
+    token_source: Arc<RoderCloudTokenSource>,
+) -> anyhow::Result<Vec<ModelDescriptor>> {
+    let token = token_source.token().await?;
+    let payload = client
+        .get(format!("{base_url}/models"))
+        .timeout(std::time::Duration::from_secs(8))
+        .bearer_auth(&token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<ModelsPayload>()
+        .await?;
+    let catalog = models_for_provider(PROVIDER_RODER_CLOUD, false);
+    let models = payload
+        .data
+        .into_iter()
+        .filter(|entry| !entry.id.trim().is_empty())
+        .map(|entry| {
+            catalog
+                .iter()
+                .find(|model| model.id == entry.id)
+                .cloned()
+                .unwrap_or(ModelDescriptor {
+                    id: entry.id.clone(),
+                    name: entry.id,
+                    context_window: None,
+                    default_reasoning: None,
+                    supported_reasoning: Vec::new(),
+                })
+        })
+        .collect::<Vec<_>>();
+    anyhow::ensure!(!models.is_empty(), "roder.cloud listed no models");
+    Ok(models)
+}
+
 fn nonempty(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())
@@ -310,42 +349,12 @@ impl InferenceEngine for RoderCloudEngine {
         else {
             return Ok(catalog);
         };
-        let Ok(token) = token_source.token().await else {
-            return Ok(catalog);
-        };
-        let url = format!("{base_url}/models");
-        let response = self.client.get(&url).bearer_auth(&token).send().await;
-        let Ok(response) = response else {
-            return Ok(catalog);
-        };
-        if !response.status().is_success() {
-            return Ok(catalog);
-        }
-        let Ok(payload) = response.json::<ModelsPayload>().await else {
-            return Ok(catalog);
-        };
-        let models = payload
-            .data
-            .into_iter()
-            .filter(|entry| !entry.id.trim().is_empty())
-            .map(|entry| {
-                catalog
-                    .iter()
-                    .find(|model| model.id == entry.id)
-                    .cloned()
-                    .unwrap_or(ModelDescriptor {
-                        id: entry.id.clone(),
-                        name: entry.id,
-                        context_window: None,
-                        default_reasoning: None,
-                        supported_reasoning: Vec::new(),
-                    })
-            })
-            .collect::<Vec<_>>();
-        if models.is_empty() {
-            return Ok(catalog);
-        }
-        Ok(models)
+        let refresh = discover_models(
+            self.client.clone(),
+            base_url.to_string(),
+            Arc::clone(token_source),
+        );
+        Ok(lazy_cached_models(PROVIDER_RODER_CLOUD, base_url, true, refresh).unwrap_or(catalog))
     }
 
     async fn stream_turn(

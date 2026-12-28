@@ -167,6 +167,8 @@ where
     }
 
     pub(in crate::app) async fn refresh_providers_list(&mut self) -> anyhow::Result<()> {
+        // Drop a list requested before whatever prompted this refresh.
+        self.invalidate_model_catalog();
         let list = self.providers_list().await?;
         self.apply_provider_list_defaults(&list);
         self.apply_provider_list(&list);

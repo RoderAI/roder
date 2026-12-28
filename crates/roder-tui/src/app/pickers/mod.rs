@@ -295,27 +295,18 @@ where
         stream_animation::paint_preview(f.buffer_mut(), area, shown, self.theme, seconds);
     }
 
-    pub(in crate::app) async fn open_provider_popup(&mut self) {
-        match self.providers_list().await {
-            Ok(list) => {
-                self.apply_provider_list(&list);
-                self.pending_reasoning_model = None;
-                self.pending_api_key = None;
-                self.provider_menu_items = main_provider_menu_items();
-                self.provider_popup_screen = ProviderPopupScreen::Main;
-                self.provider_menu_filter.clear();
-                if self.provider_menu_items.is_empty() {
-                    self.provider_state.select(None);
-                } else {
-                    self.select_provider_menu_index(Some(0));
-                }
-                self.show_provider_popup = true;
-            }
-            Err(err) => {
-                self.show_provider_popup = false;
-                self.record_error(format!("providers/list failed: {err}"));
-            }
-        }
+    /// Show the menu at once. Its first screen needs no model list, so that
+    /// loads in the background for the screens that do.
+    pub(in crate::app) fn open_provider_popup(&mut self) {
+        self.pending_reasoning_model = None;
+        self.pending_api_key = None;
+        self.provider_menu_items = main_provider_menu_items();
+        self.provider_popup_screen = ProviderPopupScreen::Main;
+        self.provider_menu_filter.clear();
+        let selected = (!self.provider_menu_items.is_empty()).then_some(0);
+        self.select_provider_menu_index(selected);
+        self.show_provider_popup = true;
+        self.request_model_catalog();
     }
 
     pub(in crate::app) fn close_or_back_provider_popup(&mut self) {
