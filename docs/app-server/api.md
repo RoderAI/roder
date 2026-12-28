@@ -4999,11 +4999,11 @@ Response:
       "supportsImages": true,
       "supportsVideos": false,
       "configured": true,
-      "defaultModel": "gpt-image-2.5-flare",
+      "defaultModel": "gpt-image-2.6-flare",
       "imageModels": [
         {
-          "id": "gpt-image-2.5-flare",
-          "displayName": "GPT Image 2.5 Flare",
+          "id": "gpt-image-2.6-flare",
+          "displayName": "GPT Image 2.6 Flare",
           "provider": "openai",
           "isDefault": true,
           "legacy": false,

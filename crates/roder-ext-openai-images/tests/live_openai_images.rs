@@ -22,7 +22,7 @@ async fn live_openai_image_generation_smoke_is_explicitly_opt_in() {
     let batch = provider
         .generate_image(MediaGenerationRequest {
             prompt: "A single small blue dot on a white background".to_string(),
-            model: Some("gpt-image-2".to_string()),
+            model: Some("gpt-image-2.6-flare".to_string()),
             size: Some("1024x1024".to_string()),
             quality: Some("low".to_string()),
             ..MediaGenerationRequest::default()

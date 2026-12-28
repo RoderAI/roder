@@ -76,7 +76,7 @@ fn default_registry_installs_image_generation_providers_without_keys() {
             .descriptor()
             .image_models
             .iter()
-            .any(|model| model.id == "gpt-image-2.5-flare" && model.is_default)
+            .any(|model| model.id == "gpt-image-2.6-flare" && model.is_default)
     );
 
     let google = registry

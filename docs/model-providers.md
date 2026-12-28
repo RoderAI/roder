@@ -63,7 +63,7 @@ Media and speech providers use their own commands:
 
 ```sh
 roder media providers
-roder media generate "a tiny blue dot" --provider openai --model gpt-image-2 --size 1024x1024
+roder media generate "a tiny blue dot" --provider openai --model gpt-image-2.6-flare --size 1024x1024
 roder media generate "a product hero image" --provider google --model gemini-3.1-flash-image
 roder speech synthesize "Hello from MiMo" --provider xiaomi-mimo --model mimo-v2.5-tts --voice Chloe --output hello.wav
 ```

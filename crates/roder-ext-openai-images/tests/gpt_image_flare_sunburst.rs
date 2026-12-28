@@ -4,6 +4,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+const MODELS: [&str; 4] = [
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+];
+
 async fn provider() -> (OpenAiImagesProvider, JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
@@ -48,21 +55,21 @@ async fn provider() -> (OpenAiImagesProvider, JoinHandle<String>) {
 }
 
 #[test]
-fn gpt_image_25_models_are_advertised_with_flare_as_default() {
+fn models_are_advertised_with_the_latest_flare_as_default() {
     let descriptor = OpenAiImagesProvider::new(OpenAiImagesConfig::new(None)).descriptor();
     assert_eq!(
         descriptor.default_model.as_deref(),
-        Some("gpt-image-2.5-flare")
+        Some("gpt-image-2.6-flare")
     );
-    for id in ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"] {
+    for id in MODELS {
         let model = descriptor
             .image_models
             .iter()
             .find(|model| model.id == id)
             .unwrap();
         assert_eq!(model.provider, "openai");
-        assert_eq!(model.is_default, id == "gpt-image-2.5-flare");
-        assert!(!model.legacy);
+        assert_eq!(model.is_default, id == "gpt-image-2.6-flare");
+        assert_eq!(model.legacy, id.starts_with("gpt-image-2.5-"));
         assert!(model.supports_edit);
         assert!(model.supports_multiple_outputs);
         assert!(model.supports_transparent_background);
@@ -82,13 +89,13 @@ async fn omitted_model_uses_flare_on_the_wire_and_in_result_metadata() {
     let raw = captured.await.unwrap();
     let body: serde_json::Value =
         serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
-    assert_eq!(body["model"], "gpt-image-2.5-flare");
-    assert_eq!(batch.model, "gpt-image-2.5-flare");
+    assert_eq!(body["model"], "gpt-image-2.6-flare");
+    assert_eq!(batch.model, "gpt-image-2.6-flare");
 }
 
 #[tokio::test]
-async fn both_gpt_image_25_models_preserve_all_documented_quality_levels() {
-    for model in ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"] {
+async fn models_preserve_all_documented_quality_levels() {
+    for model in MODELS {
         for quality in ["auto", "low", "medium", "high", "xhigh", "max"] {
             let (provider, captured) = provider().await;
             let batch = provider
@@ -117,8 +124,8 @@ async fn both_gpt_image_25_models_preserve_all_documented_quality_levels() {
 }
 
 #[tokio::test]
-async fn gpt_image_25_reference_edits_keep_the_requested_model_and_quality() {
-    for model in ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"] {
+async fn reference_edits_keep_the_requested_model_and_quality() {
+    for model in MODELS {
         let (provider, captured) = provider().await;
         let batch = provider
             .generate_image(MediaGenerationRequest {
