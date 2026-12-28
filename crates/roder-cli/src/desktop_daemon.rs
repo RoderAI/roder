@@ -152,6 +152,7 @@ pub(crate) async fn serve(args: &[String], frontend: Frontend) -> Result<()> {
     if frontend == Frontend::Flash && options.backend == crate::args::Backend::Roder {
         options.thread_automations = Some(features.automations.store_path.clone());
     }
+    options.mcp_start = crate::McpStart::Background;
     let (runtime, model) = crate::build_runtime_with_config(options.clone(), cfg).await?;
     let mut server = AppServer::with_feature_config(runtime, features)
         .with_automatic_thread_titles()

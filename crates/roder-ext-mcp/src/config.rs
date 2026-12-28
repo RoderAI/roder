@@ -144,13 +144,12 @@ pub fn parse_mcp_servers_json(raw: &str) -> anyhow::Result<Vec<McpServerConfig>>
         if let Some(headers) = entry.get("headers").and_then(|headers| headers.as_object()) {
             for (key, header_value) in headers {
                 if let Some(header_value) = header_value.as_str() {
-                    if key.eq_ignore_ascii_case("authorization") {
-                        config.auth_token = Some(
-                            header_value
-                                .trim()
-                                .trim_start_matches("Bearer ")
-                                .to_string(),
-                        );
+                    let bearer = key
+                        .eq_ignore_ascii_case("authorization")
+                        .then(|| header_value.trim().strip_prefix("Bearer "))
+                        .flatten();
+                    if let Some(token) = bearer {
+                        config.auth_token = Some(token.trim().to_string());
                     } else {
                         config.headers.insert(key.clone(), header_value.to_string());
                     }

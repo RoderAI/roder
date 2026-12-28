@@ -56,7 +56,7 @@ async fn serve(args: &[String]) -> anyhow::Result<()> {
     let listen = value_of(args, "--listen").unwrap_or_else(|| "127.0.0.1:7878".to_string());
     let node_name = value_of(args, "--name")
         .unwrap_or_else(|| std::env::var("HOSTNAME").unwrap_or_else(|_| "roder-node".to_string()));
-    let (runtime, _) = build_runtime_from_config(CliOptions::default()).await?;
+    let (runtime, _) = build_runtime_from_config(CliOptions::for_turns()).await?;
     let workspace = std::env::current_dir()
         .ok()
         .map(|dir| dir.display().to_string());
@@ -296,7 +296,7 @@ async fn connect(args: &[String]) -> anyhow::Result<()> {
 
     // The remote panel feature still needs a local app-server handle; the
     // conversation itself runs entirely on the remote node.
-    let (runtime, _) = build_runtime_from_config(CliOptions::default()).await?;
+    let (runtime, _) = build_runtime_from_config(CliOptions::for_turns()).await?;
     let panel_server = Arc::new(AppServer::new(runtime));
     let mut tui = roder_tui::TuiApp::new_with_startup_and_remote(
         client,

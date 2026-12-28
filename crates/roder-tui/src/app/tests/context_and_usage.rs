@@ -116,8 +116,9 @@ fn provider_menu_starts_with_models_then_submenus() {
         items.get(9),
         Some(ProviderMenuItem::ThemesSettings)
     ));
+    assert!(matches!(items.get(10), Some(ProviderMenuItem::McpServers)));
     assert!(matches!(
-        items.get(10),
+        items.get(11),
         Some(ProviderMenuItem::MarketplacesSettings)
     ));
 }

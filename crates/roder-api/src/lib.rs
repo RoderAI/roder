@@ -29,6 +29,7 @@ pub mod knowledge;
 pub mod lifecycle;
 pub mod marketplace;
 pub mod mcp_auth;
+pub mod mcp_servers;
 pub mod media;
 pub mod memory;
 pub mod model_ref;

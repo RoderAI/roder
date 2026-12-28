@@ -7,7 +7,7 @@ use roder_protocol::*;
 use crate::{CliOptions, build_runtime_from_config, decode_response};
 
 pub(crate) async fn run_workflows_cli(args: &[String]) -> anyhow::Result<()> {
-    let (runtime, _) = build_runtime_from_config(CliOptions::default()).await?;
+    let (runtime, _) = build_runtime_from_config(CliOptions::for_turns()).await?;
     let client = LocalAppClient::new(Arc::new(AppServer::new(runtime)));
     match args.first().map(String::as_str) {
         Some("plan") => {

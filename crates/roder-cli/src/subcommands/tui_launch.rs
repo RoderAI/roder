@@ -13,6 +13,7 @@ use roder_protocol::{
 };
 use roder_tui::{TuiApp, TuiRunOptions, TuiStartup};
 
+use crate::McpStart;
 #[cfg(feature = "antigravity")]
 use crate::antigravity_setup;
 #[cfg(feature = "antigravity")]
@@ -33,6 +34,7 @@ pub(crate) async fn run_tui_session(args: &[String]) -> anyhow::Result<()> {
     // registry/config below is built.
     let args = packages::apply_ephemeral_package_args(args)?;
     let mut cli_options = parse_cli_options(&args)?;
+    cli_options.mcp_start = McpStart::Background;
     let cfg = roder_config::load_config()?;
     resolve_effective_backend_and_model(&mut cli_options, &cfg)?;
     #[cfg(feature = "antigravity")]

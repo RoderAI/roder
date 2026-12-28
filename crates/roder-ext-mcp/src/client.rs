@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::config::McpServerConfig;
+use crate::oauth::OauthSession;
 use crate::tool_pages::ToolPages;
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -43,7 +44,49 @@ pub struct McpToolOutcome {
     pub text: String,
     pub data: serde_json::Value,
     pub is_error: bool,
+    /// The first image in the result, as a `data:` URL.
+    pub image_url: Option<String>,
 }
+
+impl McpToolOutcome {
+    /// Reads an MCP `CallToolResult`.
+    pub(crate) fn from_result(result: &serde_json::Value) -> Self {
+        let image_url = result["content"].as_array().and_then(|content| {
+            content.iter().find_map(|item| {
+                (item["type"] == "image").then_some(())?;
+                let mime = item["mimeType"].as_str()?;
+                let data = item["data"].as_str().filter(|data| !data.is_empty())?;
+                Some(format!("data:{mime};base64,{data}"))
+            })
+        });
+        Self {
+            text: render_content_text(result),
+            data: result["structuredContent"].clone(),
+            is_error: result["isError"].as_bool().unwrap_or(false),
+            image_url,
+        }
+    }
+}
+
+/// The server refused the request because it needs a (new) sign-in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpAuthRequired {
+    pub server: String,
+    /// The server's `WWW-Authenticate` header, which can say where to sign in.
+    pub challenge: Option<String>,
+}
+
+impl std::fmt::Display for McpAuthRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "MCP server {} needs a sign-in: the user can sign in from /mcp or with `roder mcp login {}`",
+            self.server, self.server
+        )
+    }
+}
+
+impl std::error::Error for McpAuthRequired {}
 
 /// Minimal MCP client over streamable HTTP (stateless-friendly).
 ///
@@ -56,6 +99,7 @@ pub struct McpHttpClient {
     http: reqwest::Client,
     next_id: Arc<AtomicI64>,
     session: Arc<Mutex<Option<Arc<InitializedSession>>>>,
+    oauth: Option<Arc<OauthSession>>,
 }
 
 #[derive(Debug)]
@@ -74,7 +118,19 @@ impl McpHttpClient {
             http,
             next_id: Arc::new(AtomicI64::new(1)),
             session: Arc::new(Mutex::new(None)),
+            oauth: None,
         })
+    }
+
+    /// Signs requests with the user's stored login for this server, unless the
+    /// config already sets a credential.
+    pub fn with_oauth(mut self, oauth: Arc<OauthSession>) -> Self {
+        self.oauth = Some(oauth);
+        self
+    }
+
+    pub(crate) fn oauth(&self) -> Option<&OauthSession> {
+        self.oauth.as_deref()
     }
 
     pub fn config(&self) -> &McpServerConfig {
@@ -94,6 +150,7 @@ impl McpHttpClient {
             http: self.http.clone(),
             next_id: Arc::new(AtomicI64::new(1)),
             session: Arc::new(Mutex::new(None)),
+            oauth: None,
         }
     }
 
@@ -127,20 +184,7 @@ impl McpHttpClient {
             format!("tools/call {name} against MCP server {}", self.config.name)
         })?;
 
-        let is_error = result
-            .get("isError")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false);
-        let text = render_content_text(&result);
-        let data = result
-            .get("structuredContent")
-            .cloned()
-            .unwrap_or(serde_json::Value::Null);
-        Ok(McpToolOutcome {
-            text,
-            data,
-            is_error,
-        })
+        Ok(McpToolOutcome::from_result(&result))
     }
 
     /// Release a stateful HTTP MCP session. Stateless and non-deletable servers need no cleanup.
@@ -158,7 +202,7 @@ impl McpHttpClient {
             .timeout(std::time::Duration::from_secs(3))
             .header("Mcp-Session-Id", id)
             .header("MCP-Protocol-Version", MCP_PROTOCOL_VERSION);
-        if let Some(token) = self.config.resolve_auth_token() {
+        if let Some(token) = self.token().await? {
             request = request.bearer_auth(token);
         }
         for (name, value) in &self.config.headers {
@@ -259,13 +303,51 @@ impl McpHttpClient {
         body: &serde_json::Value,
         session_id: Option<&str>,
     ) -> anyhow::Result<reqwest::Response> {
+        let token = self.token().await?;
+        let response = self.post_once(body, session_id, token.as_deref()).await?;
+        // A 401 means the server did not act, so one retry is safe.
+        if response.status() == StatusCode::UNAUTHORIZED
+            && let (Some(oauth), Some(token)) = (self.active_oauth(), token)
+            && let Some(renewed) = oauth.renew(&token).await?
+        {
+            let response = self.post_once(body, session_id, Some(&renewed)).await?;
+            if response.status() == StatusCode::UNAUTHORIZED {
+                oauth.mark_rejected();
+            }
+            return Ok(response);
+        }
+        Ok(response)
+    }
+
+    /// The stored login, when no configured credential takes its place.
+    fn active_oauth(&self) -> Option<&OauthSession> {
+        self.oauth()
+            .filter(|_| self.config.resolve_auth_token().is_none())
+    }
+
+    async fn token(&self) -> anyhow::Result<Option<String>> {
+        if let Some(token) = self.config.resolve_auth_token() {
+            return Ok(Some(token));
+        }
+        match &self.oauth {
+            Some(oauth) => oauth.access_token().await,
+            None => Ok(None),
+        }
+    }
+
+    async fn post_once(
+        &self,
+        body: &serde_json::Value,
+        session_id: Option<&str>,
+        token: Option<&str>,
+    ) -> anyhow::Result<reqwest::Response> {
         let mut request = self
             .http
             .post(&self.config.url)
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", MCP_PROTOCOL_VERSION)
             .json(body);
-        if let Some(token) = self.config.resolve_auth_token() {
+        if let Some(token) = token {
             request = request.bearer_auth(token);
         }
         if let Some(session_id) = session_id {
@@ -283,6 +365,13 @@ impl McpHttpClient {
 
     async fn check_status(&self, response: reqwest::Response) -> anyhow::Result<reqwest::Response> {
         let status = response.status();
+        if status == StatusCode::UNAUTHORIZED && self.active_oauth().is_some() {
+            return Err(McpAuthRequired {
+                server: self.config.name.clone(),
+                challenge: header_string(&response, "www-authenticate"),
+            }
+            .into());
+        }
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
             anyhow::bail!(
@@ -397,6 +486,7 @@ pub(crate) fn render_content_text(result: &serde_json::Value) -> String {
                 .get("text")
                 .and_then(|text| text.as_str())
                 .map(str::to_string),
+            Some("image") => Some("[image]".to_string()),
             Some(other) => Some(format!("[unsupported MCP content type: {other}]")),
             None => None,
         })
@@ -460,10 +550,7 @@ mod tests {
                 { "type": "image", "data": "...", "mimeType": "image/png" }
             ]
         });
-        assert_eq!(
-            render_content_text(&result),
-            "hello\n[unsupported MCP content type: image]"
-        );
+        assert_eq!(render_content_text(&result), "hello\n[image]");
     }
 
     #[test]

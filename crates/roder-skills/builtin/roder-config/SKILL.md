@@ -1,12 +1,12 @@
 ---
 name: roder-config
-description: Configure and live-reload Roder from pasted config snippets, especially MCP server JSON, without leaking secrets or enabling executable integrations without approval.
+description: Configure Roder itself while it runs - add, fix, sign in to, enable or remove its MCP servers, and change its settings - from a request or a pasted config block, without leaking secrets.
 metadata:
-  short-description: Configure and hot-reload Roder from pasted config snippets, especially MCP server JSON with mcpServers, without leaking secrets.
+  short-description: Configure Roder itself, including adding and managing its MCP servers (mcpServers JSON), without a restart.
 exposure: global
 ---
 
-Use this skill when the user asks to configure Roder, live-reconfigure Roder, change `~/.roder/config.toml`, set up tools, or pastes an MCP config block such as JSON containing `mcpServers` or `servers`.
+Use this skill when the user asks to configure Roder, live-reconfigure Roder, change `~/.roder/config.toml`, set up tools, add or fix an MCP server, or pastes an MCP config block such as JSON containing `mcpServers` or `servers`.
 
 ## Live reconfiguration rule
 
@@ -27,44 +27,71 @@ Live methods currently available through the app-server / desktop request bridge
 - Skills:
   - Use `skills/list` to reload the skill registry for a workspace/root/cwd.
   - Use `skills/setEnabled` and `skills/setExposure` to persist and apply skill config without restart.
-- Workflow/MCP import cache:
+- MCP servers: see "MCP servers" below.
+- Workflow imports:
   - Use `workflow/scan`, `workflow/preview`, `workflow/enable`, `workflow/refresh`, and `workflow/remove` for workflow-import state.
-  - Use `discovery/refresh` after workflow or skill changes so tool/skill/MCP discovery catalogs reflect the new state.
+  - Use `discovery/refresh` after workflow or skill changes so the discovery catalogs reflect the new state.
 
 When operating through Roder Desktop (`../roder-desktop`), the renderer can call the same methods through `window.roderDesktop.request(method, params)`; the existing `src/lib/roder-ipc.ts` wrappers cover some settings and skills but the generic request bridge can reach all app-server methods. Desktop also exposes `window.roderDesktop.restart()` as a fallback; do not use it when a live method works.
 
-## MCP config paste workflow
+## MCP servers
 
-When a user pastes MCP server config into Roder:
+Use the `roder mcp` command. It checks the entry, writes the right file and reports whether the server works. The Roder the user is in picks up the change within about a second: no restart.
 
-1. Treat the pasted config as user data that may contain secrets. Do not echo tokens, API keys, bearer headers, or env values back to the user.
-2. Parse and validate the snippet before writing it. Accept either a full object with `mcpServers`/`servers` or a single named server object if the user clearly supplied one server name.
-3. Prefer writing repository-scoped MCP config to `.mcp.json` at the workspace root using this shape:
+```sh
+roder mcp list                                        # state, errors and tools of every server
+roder mcp add linear https://mcp.linear.app/mcp       # remote server (streamable HTTP)
+roder mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes
+roder mcp add api https://example.com/mcp --header 'Authorization: Bearer ${EXAMPLE_TOKEN}'
+roder mcp add db --env 'DATABASE_URL=${DATABASE_URL}' -- uvx some-db-server
+roder mcp enable|disable|remove <name>
+roder mcp login|logout <name>
+```
 
-   ```json
-   {
-     "mcpServers": {
-       "server-name": {
-         "command": "...",
-         "args": []
-       }
-     }
-   }
-   ```
+Quote `${NAME}` in single quotes, so the shell leaves it for Roder to read.
 
-   If the user explicitly asks for Cursor compatibility, use `.cursor/mcp.json`. If the user explicitly asks for a user-global config, use the configured Roder user root (`~/.roder` by default) and explain that repository-local config is safer for project-specific servers.
-4. Preserve existing servers by merging under `mcpServers`; do not overwrite unrelated entries.
-5. Move raw secrets out of the file when practical. Prefer env-var references and tell the user which environment variables to set. If the pasted config already contains secret-looking values, ask before persisting them; if the task is non-interactive, redact or replace with `${ENV_VAR}` placeholders instead of saving raw secrets.
-6. Hot-refresh workflow discovery after writing the file:
-   - CLI path: run `roder workflow scan`, then `roder workflow preview <item-id>` if an item is detected.
-   - App-server/Desktop path: call `workflow/scan` with `{ "workspace": null, "includeUser": true }`, then `workflow/preview` with `{ "workspace": null, "itemId": "..." }`.
-7. Do not enable or import command-capable MCP servers without explicit user approval. Roder's workflow import path requires `workflow/enable` with `{ "itemId": "...", "approveSideEffects": true }` or `roder workflow import <item-id> --approve-side-effects` for executable MCP entries.
-8. After approval/import, call `workflow/refresh` and `discovery/refresh` so live Roder and Roder Desktop pick up the updated workflow/MCP discovery catalog. If the server was already enabled and its source hash changed, re-run `workflow/enable` for that item after explicit approval.
-9. Report the file path written, the server names configured, and the exact live method or CLI command used. Do not claim the MCP server process or tools are active until the relevant workflow enable/discovery refresh succeeds. If runtime MCP process hot-swap is unsupported for a given provider/backend, say so and restart only that backend/app as a fallback.
+Steps when the user asks for a server or pastes a config block:
+
+1. Find out how the server is reached. For a server the user only named, read its own documentation for the URL or command; do not guess.
+2. Choose the file. The default is the user's own `mcp.json`. Use `--project` only when the user wants everyone working in this repository to have the server: it writes `.mcp.json`, which is usually committed.
+3. Keep secrets out of the files, the command line and your reply. Write `${NAME}` and tell the user which variable to set. Roder reads the environment it was started with, so a newly set variable needs a restart of Roder. If the user wants a raw secret saved, ask first.
+4. A local server is a program that runs on the user's machine. Say what it runs and get the user's agreement before adding it, unless they gave you that exact command.
+5. Run `roder mcp add`, then read the state it prints:
+   - `connected`: done. The tools are named `mcp__<server>__<tool>` and are ready for your next turn. Claude models cannot call them in the turn that added the server, so do not go looking for them: finish, and tell the user to ask again.
+   - `needs a sign-in`: tell the user to open `/mcp`, choose the server and pick "Sign in". `roder mcp login <name>` does the same, but waits up to 10 minutes for the browser, so prefer `/mcp`.
+   - `failed`: fix the reason it gives. A missing variable or program is named there.
+6. Report the server name, the file, and what is left for the user to do.
+
+Never enable a server that shows as added by the project (`needs approval`) by yourself. Show the user what it runs and let them decide.
+
+The user can do all of this by hand: `/mcp`, or Ctrl+P and "MCP servers", lists the servers and turns them on or off, signs in and out, reconnects and removes them.
+
+### Editing the files directly
+
+If `roder mcp` is not available, edit the file yourself. Merge into the existing entries and keep the JSON valid. The user's file is `mcp.json` in the Roder config folder (`~/.roder` unless `RODER_CONFIG_DIR` or `--config-dir` says otherwise); the project's is `.mcp.json` in the workspace root.
+
+```json
+{
+  "mcpServers": {
+    "docs": { "type": "http", "url": "https://example.com/mcp", "headers": { "X-Api-Key": "${DOCS_KEY}" } },
+    "files": { "command": "npx", "args": ["-y", "some-server"], "env": { "MODE": "read" }, "cwd": "." }
+  }
+}
+```
+
+- `"disabled": true` keeps an entry but turns it off.
+- `${NAME}` and `${NAME:-default}` work in every value.
+- A local server gets a small set of ordinary variables such as `PATH` and `HOME`, plus its own `env`. Pass anything else it needs through `env`.
+- For a service that does not register apps on request, add `"oauth": { "clientId": "...", "clientSecret": "${...}", "scopes": ["..."], "callbackPort": 3118 }`. The redirect address to register with the service is `http://localhost:<callbackPort>/callback`.
+- The old SSE transport is not supported. Use the server's streamable HTTP address.
+
+A running app-server offers the same through `mcp/servers/list`, `add`, `remove`, `setEnabled`, `login`, `logout`, `reconnect` and `reload`.
+
+These servers belong to the Roder backend. Codex, Claude Code and other agent backends use their own MCP settings.
 
 ## Roder config.toml workflow
 
-Use `~/.roder/config.toml` (or `--config-dir <path>/config.toml` when supplied) for Roder runtime settings such as provider, model, tool search, sessions, skills, and UI settings. Do not put MCP server definitions there unless the codebase has added a typed parser for them; current MCP discovery scans `.mcp.json`, `.cursor/mcp.json`, `mcp.toml`, and `mcp.yaml`.
+Use `~/.roder/config.toml` (or `--config-dir <path>/config.toml` when supplied) for Roder runtime settings such as provider, model, tool search, sessions, skills, and UI settings. MCP servers do not go there; see above.
 
 For tool discovery involving MCP servers, the relevant `config.toml` setting is:
 
@@ -73,14 +100,14 @@ For tool discovery involving MCP servers, the relevant `config.toml` setting is:
 include_mcp = true
 ```
 
-This affects tool-search visibility only; it does not install or approve MCP servers.
+This affects tool-search visibility only; it does not add MCP servers.
 
 If you change `config.toml` fields that have live app-server setters, call the setter too so the current Roder process updates immediately. If you change fields without live setters, persist them and say they take effect on the next app-server/TUI start.
 
 ## Safety checks
 
 - Before editing, inspect existing files and preserve unrelated user changes.
-- Never run pasted commands, package scripts, hooks, or MCP servers as part of validation.
+- Never run pasted commands, package scripts or hooks to validate them. An MCP server the user agreed to is started by `roder mcp add`, not by you.
 - Use redacted previews in explanations.
 - If parsing fails, explain the JSON/TOML/YAML error and ask for a corrected snippet rather than guessing.
 - Do not hide restart-only behavior. If a setting cannot currently hot-reload, state the limitation and identify the missing method rather than pretending it was live-applied.

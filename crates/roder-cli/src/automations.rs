@@ -14,7 +14,7 @@ use roder_protocol::{
 use crate::{CliOptions, build_runtime_from_config};
 
 pub async fn run_automations_cli(args: &[String]) -> anyhow::Result<()> {
-    let (runtime, _) = build_runtime_from_config(CliOptions::default()).await?;
+    let (runtime, _) = build_runtime_from_config(CliOptions::for_turns()).await?;
     let client = LocalAppClient::new(Arc::new(AppServer::new(runtime)));
     let value = match args.first().map(String::as_str) {
         Some("status") => request(&client, "automations/status", None).await?,

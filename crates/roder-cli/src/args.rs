@@ -15,6 +15,8 @@ use roder_ext_pi_backend::PiBackendExtension;
 use roder_protocol::JsonRpcResponse;
 use roder_tui::TuiStartup;
 
+use crate::McpStart;
+
 pub(crate) fn decode_response<T: serde::de::DeserializeOwned>(
     res: JsonRpcResponse,
 ) -> anyhow::Result<T> {
@@ -58,6 +60,17 @@ pub(crate) struct CliOptions {
     pub(crate) verbosity: Option<String>,
     /// Set by a daemon that wakes threads on schedule: its automation store.
     pub(crate) thread_automations: Option<PathBuf>,
+    pub(crate) mcp_start: McpStart,
+}
+
+impl CliOptions {
+    /// Defaults for a command that runs turns.
+    pub(crate) fn for_turns() -> Self {
+        Self {
+            mcp_start: McpStart::Wait,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -329,7 +342,7 @@ fn cli_home_dir() -> Option<PathBuf> {
 }
 
 pub(crate) fn parse_cli_options(args: &[String]) -> anyhow::Result<CliOptions> {
-    let mut options = CliOptions::default();
+    let mut options = CliOptions::for_turns();
     let mut explicit_backend = None;
     let mut raw_model = None;
     let mut picked_model = false;

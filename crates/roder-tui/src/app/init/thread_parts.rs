@@ -164,6 +164,7 @@ impl<C: AppClient> TuiApp<C> {
             show_palette: false,
             supports_a2ui: false,
             native_models: Default::default(),
+            mcp: Default::default(),
             palette_entries: Vec::new(),
             switcher: Default::default(),
             palette_query: String::new(),

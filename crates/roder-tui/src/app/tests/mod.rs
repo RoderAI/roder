@@ -96,6 +96,7 @@ pub(in crate::app) fn test_app_with_client<C: AppClient>(
         show_palette: false,
         supports_a2ui: false,
         native_models: Default::default(),
+        mcp: Default::default(),
         palette_entries: Vec::new(),
         switcher: Default::default(),
         palette_query: String::new(),

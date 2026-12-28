@@ -460,6 +460,12 @@ pub trait ToolContributor: Send + Sync + 'static {
     fn live_tools(&self) -> Option<&LiveTools> {
         None
     }
+
+    /// The object that manages these tools while they run, for a host that
+    /// knows its type. The MCP extension returns its server manager.
+    fn manager(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        None
+    }
 }
 
 #[cfg(test)]
