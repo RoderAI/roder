@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.86"
+version = "0.7.87"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7619,7 +7619,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.23"
+version = "0.5.24"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7675,7 +7675,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.9.15"
+version = "0.9.16"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7850,7 +7850,7 @@ dependencies = [
 
 [[package]]
 name = "roder-core"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8593,7 +8593,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-openai-images"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9126,7 +9126,7 @@ dependencies = [
 
 [[package]]
 name = "roder-extension-host"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9387,7 +9387,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.48"
+version = "0.5.49"
 dependencies = [
  "anyhow",
  "async-trait",
