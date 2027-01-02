@@ -124,7 +124,10 @@ impl WorkflowLibrary {
         // destroy it.
         let mut builder = tempfile::Builder::new();
         #[cfg(unix)]
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644));
+        builder.permissions(match fs::metadata(&path) {
+            Ok(old) => old.permissions(),
+            Err(_) => std::os::unix::fs::PermissionsExt::from_mode(0o644),
+        });
         let saved = builder.tempfile_in(dir).and_then(|mut file| {
             file.write_all(body.as_bytes())?;
             let moved = if overwrite {
@@ -252,7 +255,16 @@ mod tests {
         let path = library.save(&script, kind, false).unwrap();
         assert!(path.ends_with("project/audit.js"));
         assert!(library.save(&script, kind, false).is_err());
+        #[cfg(unix)]
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
         library.save(&script, kind, true).unwrap();
+        #[cfg(unix)]
+        {
+            let mode = std::os::unix::fs::PermissionsExt::mode(
+                &fs::metadata(&path).unwrap().permissions(),
+            );
+            assert_eq!(mode & 0o777, 0o600, "the file keeps its permissions");
+        }
         assert_eq!(library.find("audit").unwrap().hash, script.hash);
     }
 }

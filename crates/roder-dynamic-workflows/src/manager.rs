@@ -180,14 +180,10 @@ impl WorkflowManager {
     /// Waits for a run to end or pause. One that pauses will report to the host
     /// when it does end, since the caller stops waiting.
     pub async fn wait_or_pause(&self, run_id: &str) -> anyhow::Result<WorkflowRun> {
-        let Some(active) = self.active(run_id) else {
-            return self.get(run_id);
-        };
-        let run = active.wait_or_pause().await;
-        if run.status == WorkflowRunStatus::Paused {
-            active.notify();
+        match self.active(run_id) {
+            Some(active) => Ok(active.wait_or_pause().await),
+            None => self.get(run_id),
         }
-        Ok(run)
     }
 
     pub fn get(&self, run_id: &str) -> anyhow::Result<WorkflowRun> {

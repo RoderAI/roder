@@ -248,8 +248,8 @@ impl Runtime {
                     WorkflowRunStatus::Paused => {
                         let text = format!(
                             "The workflow paused: {}\nOnly the user can continue it, with \
-                             `/workflows resume {id} <agent budget>` here or `roder workflows \
-                             resume {id} --agent-budget N` in a shell. Tell them, and do not start \
+                             `/workflows resume {id} <agent budget>` here or, once this session \
+                             has ended, `roder workflows resume {id} --agent-budget N` in a shell. Tell them, and do not start \
                              it again.",
                             run.pause_reason.as_deref().unwrap_or("no reason given"),
                             id = run.run_id,

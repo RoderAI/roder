@@ -90,24 +90,34 @@ impl ActiveRun {
     }
 
     pub async fn wait(&self) -> WorkflowRun {
-        self.wait_until(WorkflowRunStatus::is_final).await
-    }
-
-    /// Waits until the run ends or needs someone to resume it.
-    pub async fn wait_or_pause(&self) -> WorkflowRun {
-        self.wait_until(|status| status.is_final() || status == WorkflowRunStatus::Paused)
-            .await
-    }
-
-    async fn wait_until(&self, reached: fn(WorkflowRunStatus) -> bool) -> WorkflowRun {
         let mut status = self.status.subscribe();
-        let _ = status.wait_for(|status| reached(*status)).await;
+        let _ = status.wait_for(|status| status.is_final()).await;
         self.snapshot()
     }
 
-    /// Tells the host about the end after all.
-    pub fn notify(&self) {
-        self.notify.store(true, Ordering::SeqCst);
+    /// Waits until the run ends or needs someone to resume it. The caller stops
+    /// waiting at a pause, so the host is told about the end after all.
+    pub async fn wait_or_pause(&self) -> WorkflowRun {
+        let mut status = self.status.subscribe();
+        loop {
+            let reached = status
+                .wait_for(|status| status.is_final() || *status == WorkflowRunStatus::Paused)
+                .await
+                .map(|status| *status);
+            if !matches!(reached, Ok(WorkflowRunStatus::Paused)) {
+                return self.snapshot();
+            }
+            {
+                // Under the lock, so the run cannot end before `notify` is set.
+                let run = self.run.lock().unwrap_or_else(PoisonError::into_inner);
+                if run.status == WorkflowRunStatus::Paused {
+                    self.notify.store(true, Ordering::SeqCst);
+                    return run.clone();
+                }
+            }
+            // Someone resumed it first, so keep waiting.
+            let _ = status.changed().await;
+        }
     }
 
     pub async fn pause(&self, reason: String) -> anyhow::Result<()> {
