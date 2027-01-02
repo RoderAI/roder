@@ -81,9 +81,20 @@ impl Store {
         ttl_seconds: Option<u64>,
     ) -> anyhow::Result<()> {
         let now = OffsetDateTime::now_utc();
+        let expires_at = ttl_seconds
+            .map(|seconds| {
+                i64::try_from(seconds)
+                    .ok()
+                    .and_then(|seconds| now.checked_add(time::Duration::seconds(seconds)))
+                    .ok_or_else(|| anyhow::anyhow!("consent_ttl_seconds is too large"))
+            })
+            .transpose()?;
+        // Two Roder processes may approve at once; neither may lose the other's.
+        fs::create_dir_all(&self.root)?;
+        let lock = fs::File::create(self.root.join("approvals.lock"))?;
+        lock.lock()?;
         let mut consents = self.consents()?;
         consents.retain(|_, consent| consent.expires_at.is_none_or(|at| at > now));
-        let expires_at = ttl_seconds.map(|seconds| now + std::time::Duration::from_secs(seconds));
         consents.insert(consent_key(script_hash, workspace), Consent { expires_at });
         write_json(&self.root.join("approvals.json"), &consents)
     }
@@ -140,6 +151,8 @@ mod tests {
         assert!(!store.has_consent("hash", "/other"));
         assert!(!store.has_consent("edited", "/repo"));
         assert!(!store.has_consent("brief", "/repo"));
+        let endless = store.remember_consent("hash", "/repo", Some(u64::MAX));
+        assert!(endless.is_err());
     }
 
     #[test]

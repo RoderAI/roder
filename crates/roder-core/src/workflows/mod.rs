@@ -12,6 +12,7 @@ use std::sync::Arc;
 use anyhow::ensure;
 use roder_api::dynamic_workflows::*;
 use roder_api::events::{RoderEvent, ThreadId, TurnId};
+use roder_api::thread::validate_thread_workspace;
 use roder_dynamic_workflows::{
     NewWorkflowRun, WorkflowCheck, WorkflowHost, WorkflowLibrary, WorkflowListing, WorkflowManager,
     check_workflow, parse_workflow_script,
@@ -116,7 +117,7 @@ impl Runtime {
         thread_id: Option<&ThreadId>,
     ) -> anyhow::Result<String> {
         match (workspace, thread_id) {
-            (Some(workspace), _) => Ok(workspace),
+            (Some(workspace), _) => validate_thread_workspace(&workspace),
             (None, Some(thread_id)) => self.workspace_for_thread(thread_id).await,
             (None, None) => Ok(self.workspace().display().to_string()),
         }
@@ -207,6 +208,11 @@ impl Runtime {
         if trusted || !config.require_approval || self.workflows.has_consent(&run) {
             return self.workflows.start(self.workflow_host(), run, true);
         }
+        self.request_workflow_approval(run.clone()).await;
+        Ok(run)
+    }
+
+    async fn request_workflow_approval(&self, run: WorkflowRun) {
         self.workflows.add_draft(run.clone());
         self.emit(RoderEvent::WorkflowApprovalRequested(
             WorkflowApprovalRequested {
@@ -214,12 +220,11 @@ impl Runtime {
                 thread_id: run.thread_id.clone(),
                 turn_id: run.turn_id.clone(),
                 approval_id: approval_id(&run.run_id),
-                run: run.clone(),
+                run,
                 timestamp: OffsetDateTime::now_utc(),
             },
         ))
         .await;
-        Ok(run)
     }
 
     pub async fn approve_workflow(
@@ -229,7 +234,8 @@ impl Runtime {
         reason: Option<String>,
     ) -> anyhow::Result<WorkflowRun> {
         let config = self.workflow_config().await?;
-        let mut run = self.workflows.take_draft(run_id)?;
+        let draft = self.workflows.take_draft(run_id)?;
+        let mut run = draft.clone();
         let approval = WorkflowApproval {
             approval_id: approval_id(run_id),
             decision,
@@ -254,13 +260,24 @@ impl Runtime {
             self.emit(decided!(WorkflowRunDenied)).await;
             return Ok(run);
         }
-        if decision == WorkflowApprovalDecision::AlwaysForScriptAndWorkspace && config.allow_always
+        let always = decision == WorkflowApprovalDecision::AlwaysForScriptAndWorkspace;
+        if always
+            && config.allow_always
+            && let Err(error) = self
+                .workflows
+                .remember_consent(&run, config.consent_ttl_seconds)
         {
-            self.workflows
-                .remember_consent(&run, config.consent_ttl_seconds)?;
+            self.request_workflow_approval(draft).await;
+            return Err(error);
         }
+        // Before the start: a short run can end before `start` returns.
         self.emit(decided!(WorkflowRunApproved)).await;
-        self.workflows.start(self.workflow_host(), run, true)
+        let started = self.workflows.start(self.workflow_host(), run, true);
+        if started.is_err() {
+            // Nothing ran, so the user can approve it again.
+            self.request_workflow_approval(draft).await;
+        }
+        started
     }
 
     pub async fn resume_workflow(

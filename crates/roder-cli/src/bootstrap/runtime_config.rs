@@ -252,7 +252,7 @@ pub(crate) fn resolve_dynamic_workflows_config(
         user_dir: Some(roder_config::dynamic_workflows::resolve_user_workflows_dir(
             &cfg,
         )),
-        workspace_dir: cfg.workspace_workflows_dir,
+        workspace_dir: roder_config::dynamic_workflows::resolve_workspace_workflows_dir(&cfg, None),
         data_dir: Some(roder_config::config_dir()),
         require_approval: cfg.approval.require_approval,
         allow_always: cfg.approval.allow_always_for_script_and_workspace,

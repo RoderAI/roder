@@ -277,6 +277,16 @@ async fn one_shot_sessions_wait_for_the_report() {
 }
 
 #[tokio::test]
+async fn waiting_ends_when_the_run_pauses_at_its_budget() {
+    let harness = Harness::new(PolicyMode::Bypass, |config| config.background = false);
+    let parent = harness.thread().await;
+    let call = json!({ "action": "run", "script": SCRIPT, "agent_budget": 1 }).to_string();
+    let reply = harness.say(&parent, &call).await;
+    assert!(reply.contains("budget of 1 agents"), "{reply}");
+    assert!(reply.contains("/workflows resume"), "{reply}");
+}
+
+#[tokio::test]
 async fn the_model_needs_approval_to_run_but_not_to_read_or_check() {
     let harness = Harness::new(PolicyMode::Default, |_| {});
     let parent = harness.thread().await;
@@ -365,6 +375,50 @@ async fn project_workflows_ask_first_and_remember_always() {
     std::fs::write(path, SCRIPT.replace("report:", "edited:")).unwrap();
     let run = runtime.start_workflow(named("sum")).await.unwrap();
     assert_eq!(run.status, WorkflowRunStatus::AwaitingApproval);
+}
+
+#[tokio::test]
+async fn a_run_that_could_not_start_can_be_approved_again() {
+    let harness = Harness::new(PolicyMode::Default, |_| {});
+    harness.save_script("repo/.agents/workflows");
+    let runtime = &harness.runtime;
+    let run = runtime.start_workflow(named("sum")).await.unwrap();
+
+    // A file where the data folder belongs, so nothing can be recorded.
+    let data = harness.dir.path().join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::write(&data, "").unwrap();
+    let once = WorkflowApprovalDecision::RunOnce;
+    let mut events = runtime.subscribe_events();
+    let failed = runtime.approve_workflow(&run.run_id, once, None).await;
+    assert!(failed.is_err());
+
+    std::fs::remove_file(&data).unwrap();
+    runtime
+        .approve_workflow(&run.run_id, once, None)
+        .await
+        .unwrap();
+    let run = runtime.workflows.wait(&run.run_id).await.unwrap();
+    assert_eq!(run.status, WorkflowRunStatus::Completed);
+
+    let mut kinds = Vec::new();
+    while let Ok(envelope) = events.try_recv() {
+        kinds.push(envelope.event.kind());
+    }
+    kinds.retain(|kind| {
+        ["approved", "approvalRequested", "started"]
+            .iter()
+            .any(|name| *kind == format!("workflows/{name}"))
+    });
+    assert_eq!(
+        kinds,
+        [
+            "workflows/approved",
+            "workflows/approvalRequested",
+            "workflows/approved",
+            "workflows/started"
+        ]
+    );
 }
 
 #[tokio::test]

@@ -35,10 +35,12 @@ where
         if task.is_empty() {
             self.timeline
                 .push_system("Usage: /workflow <name> [arguments], or /workflow <task>");
-        } else if self.is_workflow(name).await {
-            self.start_workflow(name, arguments.trim()).await;
         } else {
-            self.submit_workflow_task(task).await;
+            match self.is_workflow(name).await {
+                Ok(true) => self.start_workflow(name, arguments.trim()).await,
+                Ok(false) => self.submit_workflow_task(task).await,
+                Err(err) => self.record_error(format!("could not list workflows: {err}")),
+            }
         }
         self.push_event("slash command: /workflow".to_string());
     }
@@ -160,13 +162,20 @@ where
     }
 
     /// Whether `name` is a saved workflow.
-    async fn is_workflow(&mut self, name: &str) -> bool {
-        self.workflow_request::<WorkflowsScriptsListResult, _>(
+    async fn is_workflow(&self, name: &str) -> anyhow::Result<bool> {
+        let listing = self.list_workflow_scripts().await?;
+        Ok(listing.scripts.iter().any(|script| script.name == name))
+    }
+
+    async fn list_workflow_scripts(&self) -> anyhow::Result<WorkflowsScriptsListResult> {
+        self.workflow_request(
             "workflows/scripts/list",
-            WorkflowsScriptsListParams::default(),
+            WorkflowsScriptsListParams {
+                workspace: None,
+                thread_id: Some(self.focused_thread_id().to_string()),
+            },
         )
         .await
-        .is_ok_and(|listing| listing.scripts.iter().any(|script| script.name == name))
     }
 
     async fn approve_pending_workflow(&mut self, decision: WorkflowApprovalDecision) {
@@ -319,13 +328,7 @@ where
     }
 
     async fn show_workflow_scripts(&mut self) {
-        match self
-            .workflow_request::<WorkflowsScriptsListResult, _>(
-                "workflows/scripts/list",
-                WorkflowsScriptsListParams::default(),
-            )
-            .await
-        {
+        match self.list_workflow_scripts().await {
             Ok(result) => {
                 let mut lines = vec!["Workflows:".to_string()];
                 lines.extend(

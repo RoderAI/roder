@@ -30,7 +30,19 @@ impl AppServer {
         &self,
         params: Option<serde_json::Value>,
     ) -> Result<serde_json::Value, JsonRpcError> {
-        let registry = self.command_registry().await.map_err(internal_error)?;
+        let workspace = match params.as_ref().and_then(|p| p["threadId"].as_str()) {
+            Some(thread_id) if !thread_id.is_empty() => Some(
+                self.runtime
+                    .workspace_for_thread(&thread_id.to_string())
+                    .await
+                    .map_err(internal_error)?,
+            ),
+            _ => None,
+        };
+        let registry = self
+            .command_registry(workspace)
+            .await
+            .map_err(internal_error)?;
         let mut commands: Vec<_> = registry
             .iter()
             .map(|(_, spec)| command_descriptor(spec))
@@ -108,7 +120,10 @@ impl AppServer {
         &self,
         params: CommandsExpandParams,
     ) -> Result<CommandsExpandResult, JsonRpcError> {
-        let registry = self.command_registry().await.map_err(internal_error)?;
+        let registry = self
+            .command_registry(params.workspace.clone())
+            .await
+            .map_err(internal_error)?;
         let spec = registry.get(&params.name).ok_or_else(|| JsonRpcError {
             code: -32602,
             message: format!("unknown command {:?}", params.name),
@@ -157,14 +172,17 @@ impl AppServer {
         })
     }
 
-    async fn command_registry(&self) -> anyhow::Result<CommandsRegistry> {
+    async fn command_registry(
+        &self,
+        workspace: Option<String>,
+    ) -> anyhow::Result<CommandsRegistry> {
         let commands = self
             .command_registry
             .get_or_try_init(|| async { self.build_command_registry().await })
             .await?
             .clone();
         // Read every time, so a workflow works as soon as it is saved.
-        let workflows = self.runtime.list_workflow_scripts(None).await?;
+        let workflows = self.runtime.list_workflow_scripts(workspace).await?;
         Ok(commands.with_workflows(workflows.scripts))
     }
 

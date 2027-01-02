@@ -14,6 +14,7 @@ use boa_engine::builtins::promise::PromiseState;
 use boa_engine::module::IdleModuleLoader;
 use boa_engine::object::builtins::JsPromise;
 use boa_engine::{Context, JsObject, JsResult, JsValue, Module, Source, js_string};
+use roder_api::dynamic_workflows::MAX_WORKFLOW_AGENTS;
 use tokio::sync::{mpsc as async_mpsc, oneshot};
 
 use crate::agent::{AgentOutcome, AgentRequest};
@@ -175,8 +176,13 @@ struct Bridge(JsObject);
 
 impl Bridge {
     fn install(context: &mut Context) -> JsResult<Self> {
-        let value = context.eval(Source::from_bytes(PRELUDE))?;
-        Ok(Self(value.to_object(context)?))
+        let prelude = context.eval(Source::from_bytes(PRELUDE))?;
+        let bridge = prelude.to_object(context)?.call(
+            &JsValue::undefined(),
+            &[JsValue::from(MAX_WORKFLOW_AGENTS)],
+            context,
+        )?;
+        Ok(Self(bridge.to_object(context)?))
     }
 
     fn call(&self, name: &str, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {

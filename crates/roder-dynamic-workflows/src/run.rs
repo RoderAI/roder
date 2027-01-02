@@ -44,17 +44,19 @@ pub(crate) struct ActiveRun {
     store: Store,
     run: Mutex<WorkflowRun>,
     control: watch::Sender<Control>,
-    ended: watch::Sender<bool>,
+    /// Updated once the events of a change are out.
+    status: watch::Sender<WorkflowRunStatus>,
     /// Keeps events in the order their changes were made.
     publishing: tokio::sync::Mutex<()>,
     slots: Semaphore,
-    /// Agents wait here one by one, so the budget is spent in call order.
-    gate: tokio::sync::Mutex<()>,
+    /// The next call to let through. Agents start strictly in call order, so
+    /// the budget is spent on the first calls.
+    next_turn: watch::Sender<u64>,
     agents_started: AtomicU32,
     /// Set while an agent waits for a higher budget.
     needs_budget: AtomicBool,
     /// Whether the host hears about the end, rather than whoever waits for it.
-    notify: bool,
+    notify: AtomicBool,
 }
 
 impl ActiveRun {
@@ -69,14 +71,14 @@ impl ActiveRun {
             host,
             store,
             slots: Semaphore::new(run.limits.max_concurrent_agents.max(1) as usize),
+            status: watch::Sender::new(run.status),
             run: Mutex::new(run),
             control: watch::Sender::new(Control::Run),
-            ended: watch::Sender::new(false),
             publishing: tokio::sync::Mutex::new(()),
-            gate: tokio::sync::Mutex::new(()),
+            next_turn: watch::Sender::new(0),
             agents_started: AtomicU32::new(answered),
             needs_budget: AtomicBool::new(false),
-            notify,
+            notify: AtomicBool::new(notify),
         })
     }
 
@@ -88,14 +90,33 @@ impl ActiveRun {
     }
 
     pub async fn wait(&self) -> WorkflowRun {
-        let _ = self.ended.subscribe().wait_for(|ended| *ended).await;
+        self.wait_until(WorkflowRunStatus::is_final).await
+    }
+
+    /// Waits until the run ends or needs someone to resume it.
+    pub async fn wait_or_pause(&self) -> WorkflowRun {
+        self.wait_until(|status| status.is_final() || status == WorkflowRunStatus::Paused)
+            .await
+    }
+
+    async fn wait_until(&self, reached: fn(WorkflowRunStatus) -> bool) -> WorkflowRun {
+        let mut status = self.status.subscribe();
+        let _ = status.wait_for(|status| reached(*status)).await;
         self.snapshot()
+    }
+
+    /// Tells the host about the end after all.
+    pub fn notify(&self) {
+        self.notify.store(true, Ordering::SeqCst);
     }
 
     pub async fn pause(&self, reason: String) -> anyhow::Result<()> {
         self.ensure_running()?;
         self.control.send_replace(Control::Pause);
         self.change(|run| {
+            if run.status.is_final() {
+                return Vec::new();
+            }
             run.status = WorkflowRunStatus::Paused;
             run.pause_reason = Some(reason.clone());
             vec![event!(run, WorkflowRunPaused { reason: reason })]
@@ -114,6 +135,9 @@ impl ActiveRun {
         );
         self.needs_budget.store(false, Ordering::SeqCst);
         self.change(|run| {
+            if run.status.is_final() {
+                return Vec::new();
+            }
             run.status = WorkflowRunStatus::Running;
             run.pause_reason = None;
             run.limits.max_agents_per_run = budget;
@@ -132,7 +156,7 @@ impl ActiveRun {
 
     fn ensure_running(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            !*self.ended.borrow() && *self.control.borrow() != Control::Stop,
+            !self.status.borrow().is_final() && *self.control.borrow() != Control::Stop,
             "the workflow has ended"
         );
         Ok(())
@@ -148,18 +172,20 @@ impl ActiveRun {
         let _publishing = self.publishing.lock().await;
         let (events, run) = {
             let mut run = self.run.lock().unwrap_or_else(PoisonError::into_inner);
-            let mut events = edit(&mut run);
+            let changes = edit(&mut run);
             let ended = run.status.is_final();
             // A phase is announced before its first agent and after its last.
+            let mut events = Vec::new();
             for phase in phases::refresh(&mut run, ended) {
                 match phase.status {
-                    WorkflowPhaseStatus::Running => {
-                        events.insert(0, event!(run, WorkflowPhaseStarted { phase: phase }));
-                    }
                     WorkflowPhaseStatus::Queued => {}
-                    _ => events.insert(0, event!(run, WorkflowPhaseCompleted { phase: phase })),
+                    WorkflowPhaseStatus::Running => {
+                        events.push(event!(run, WorkflowPhaseStarted { phase: phase }));
+                    }
+                    _ => events.push(event!(run, WorkflowPhaseCompleted { phase: phase })),
                 }
             }
+            events.extend(changes);
             (events, run.clone())
         };
         // The journal is what a resume depends on. Losing a progress update is
@@ -168,6 +194,7 @@ impl ActiveRun {
         for event in events {
             self.host.emit(event).await;
         }
+        self.status.send_replace(run.status);
     }
 
     async fn change_agent(&self, seq: u64, edit: impl FnOnce(&mut WorkflowAgentRun)) {
@@ -256,8 +283,7 @@ impl ActiveRun {
             }
         })
         .await;
-        self.ended.send_replace(true);
-        if self.notify {
+        if self.notify.load(Ordering::SeqCst) {
             self.host.finished(&self.snapshot()).await;
         }
     }
@@ -282,6 +308,7 @@ impl ActiveRun {
         // Dropping the set stops every agent, however this function returns.
         let mut agents = JoinSet::new();
         let mut running = HashMap::new();
+        let mut turn = 0;
         loop {
             tokio::select! {
                 biased;
@@ -293,7 +320,8 @@ impl ActiveRun {
                 }
                 Some(AgentCall { seq, request }) = asked.recv() => {
                     self.queue(seq, &request).await;
-                    let task = agents.spawn(self.clone().run_agent(seq, request));
+                    let task = agents.spawn(self.clone().run_agent(turn, seq, request));
+                    turn += 1;
                     running.insert(task.id(), seq);
                 }
                 Some(ended) = agents.join_next_with_id() => {
@@ -361,11 +389,22 @@ impl ActiveRun {
         .await;
     }
 
-    async fn run_agent(self: Arc<Self>, seq: u64, request: AgentRequest) -> AgentOutcome {
+    async fn run_agent(
+        self: Arc<Self>,
+        turn: u64,
+        seq: u64,
+        request: AgentRequest,
+    ) -> AgentOutcome {
+        let _ = self
+            .next_turn
+            .subscribe()
+            .wait_for(|next| *next == turn)
+            .await;
         let Ok(_slot) = self.slots.acquire().await else {
             return AgentOutcome::cancelled("the run ended");
         };
-        self.pass_gate().await;
+        self.spend_budget().await;
+        self.next_turn.send_replace(turn + 1);
         self.change_agent(seq, |agent| {
             agent.status = WorkflowAgentStatus::Running;
             agent.started_at = Some(OffsetDateTime::now_utc());
@@ -389,8 +428,7 @@ impl ActiveRun {
     }
 
     /// Waits until the run may start another agent, then counts it.
-    async fn pass_gate(&self) {
-        let _turn = self.gate.lock().await;
+    async fn spend_budget(&self) {
         let mut control = self.control.subscribe();
         loop {
             if *control.borrow_and_update() == Control::Run {
@@ -489,13 +527,14 @@ fn preview(text: &str) -> String {
 }
 
 fn truncate(mut text: String, max_bytes: usize) -> String {
+    const CUT: &str = "\n\n[The rest of the report was cut off.]";
     if text.len() > max_bytes {
-        let end = (0..=max_bytes)
+        let end = (0..=max_bytes.saturating_sub(CUT.len()))
             .rev()
             .find(|end| text.is_char_boundary(*end))
             .unwrap_or(0);
         text.truncate(end);
-        text.push_str("\n\n[The rest of the report was cut off.]");
+        text.push_str(CUT);
     }
     text
 }

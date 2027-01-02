@@ -33,6 +33,16 @@ impl FakeHost {
         self.asked.lock().unwrap().clone()
     }
 
+    async fn was_asked(&self, prompt: &str) {
+        for _ in 0..1000 {
+            if self.asked().iter().any(|asked| asked == prompt) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("no agent was asked {prompt:?}; asked: {:?}", self.asked());
+    }
+
     fn kinds(&self) -> Vec<&'static str> {
         let events = self.events.lock().unwrap();
         events.iter().map(|event| event.kind()).collect()
@@ -168,6 +178,11 @@ async fn scripts_see_real_answers_and_can_act_on_them() {
         ]
     );
     assert_eq!(kinds.last(), Some(&"workflows/completed"));
+    let phases: Vec<_> = kinds
+        .iter()
+        .filter_map(|kind| kind.strip_prefix("workflows/phase"))
+        .collect();
+    assert_eq!(phases, ["Started", "Completed", "Started", "Completed"]);
 }
 
 #[tokio::test]
@@ -191,6 +206,7 @@ async fn script_errors_fail_the_run() {
         ("for (;;) {}", "maximum number of iteration"),
         ("await new Promise(() => {})", "never happens"),
         ("return Date.now()", "repeat the same steps"),
+        ("Math.random = () => 4; return 1", "TypeError"),
         ("await import('/etc/hosts')", "Error"),
         ("host.agent('x', { lane: 'scout' })", "no option \"lane\""),
         ("return fetch('https://x.ai')", "fetch is not defined"),
@@ -250,9 +266,22 @@ async fn a_run_pauses_at_its_budget_until_it_is_raised() {
     let api: Arc<dyn WorkflowHost> = Arc::new(Host(host.clone()));
     let id = manager.start(api.clone(), run, false).unwrap().run_id;
 
-    let paused = until(&manager, &id, WorkflowRunStatus::Paused).await;
+    let paused = manager.wait_or_pause(&id).await.unwrap();
     assert!(paused.pause_reason.unwrap().contains("budget of 2"));
-    assert_eq!(host.asked().len(), 2);
+    until(&manager, &id, WorkflowRunStatus::Paused).await;
+    for _ in 0..200 {
+        if host.asked().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let mut asked = host.asked();
+    asked.sort();
+    assert_eq!(
+        asked,
+        ["job 1", "job 2"],
+        "the budget goes to the first calls"
+    );
     for budget in [None, Some(2), Some(0), Some(5000)] {
         assert!(
             manager.resume(api.clone(), &id, budget).await.is_err(),
@@ -262,7 +291,14 @@ async fn a_run_pauses_at_its_budget_until_it_is_raised() {
     manager.resume(api, &id, Some(4)).await.unwrap();
     let run = manager.wait(&id).await.unwrap();
     assert_eq!(run.report.as_deref(), Some("job 1,job 2,job 3,job 4"));
-    assert!(host.finished.lock().unwrap().is_empty());
+    // Whoever waited was told about the pause, so the end is reported.
+    for _ in 0..200 {
+        if !host.finished.lock().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the end was never reported");
 }
 
 #[tokio::test]
@@ -281,9 +317,7 @@ async fn pausing_holds_back_new_agents_and_stopping_ends_running_ones() {
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(!host.asked().contains(&"hang".to_string()));
     manager.resume(api, &id, None).await.unwrap();
-    while !host.asked().contains(&"hang".to_string()) {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    host.was_asked("hang").await;
     let run = manager.stop(&id).await.unwrap();
     assert_eq!(run.status, WorkflowRunStatus::Stopped);
     assert_eq!(run.agents[1].status, WorkflowAgentStatus::Cancelled);
@@ -339,9 +373,7 @@ async fn an_interrupted_run_replays_its_answers_and_continues() {
         .start(Arc::new(Host(host.clone())), run, true)
         .unwrap()
         .run_id;
-    while !host.asked().contains(&"hang".to_string()) {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    host.was_asked("hang").await;
     let other = WorkflowManager::new(dir.path().into());
     assert_eq!(other.get(&id).unwrap().status, WorkflowRunStatus::Running);
     assert!(
@@ -368,9 +400,7 @@ async fn an_interrupted_run_replays_its_answers_and_continues() {
     let host = FakeHost::new(|prompt| Ok(prompt.to_uppercase()));
     let api: Arc<dyn WorkflowHost> = Arc::new(Host(host.clone()));
     manager.resume(api, &id, None).await.unwrap();
-    while host.asked().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    host.was_asked("hang").await;
     assert_eq!(host.asked(), ["hang"], "answered agents must not run again");
     let run = manager.get(&id).unwrap();
     assert_eq!(run.agents.len(), 5);
@@ -391,9 +421,7 @@ async fn a_changed_script_cannot_reuse_recorded_answers() {
     );
     let api: Arc<dyn WorkflowHost> = Arc::new(Host(host.clone()));
     let id = manager.start(api.clone(), run, true).unwrap().run_id;
-    while host.asked().len() < 2 {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    host.was_asked("hang").await;
     let copy = crash(dir.path(), &id);
     let path = copy.path().join("runs").join(&id).join("run.json");
     let edited = std::fs::read_to_string(&path)
@@ -426,7 +454,7 @@ async fn checks_run_the_script_on_sample_answers() {
         ),
         (
             r#"for (;;) await host.agent("x").wait()"#,
-            "more than 1024 agents",
+            "at most 1024 agents",
         ),
         (
             r#"await host.agent("x", { schema: { type: "nope" } }).wait()"#,

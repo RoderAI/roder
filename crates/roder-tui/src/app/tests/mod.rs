@@ -306,6 +306,7 @@ impl AppClient for RecordingClient {
             "thread/set_mode" => {
                 Some(serde_json::json!({"mode": request.params.as_ref().unwrap()["mode"]}))
             }
+            "workflows/scripts/list" => Some(serde_json::json!({"scripts": [], "skipped": []})),
             "speech/transcribe" => Some(serde_json::json!({
                 "provider": "mock",
                 "model": "mock-stt",

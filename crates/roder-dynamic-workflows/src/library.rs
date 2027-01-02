@@ -42,7 +42,14 @@ impl WorkflowLibrary {
             (&self.workspace_dir, WorkflowScriptSourceKind::Workspace),
             (&self.user_dir, WorkflowScriptSourceKind::User),
         ] {
-            for path in script_files(dir) {
+            let files = script_files(dir).unwrap_or_else(|error| {
+                listing.skipped.push(SkippedWorkflow {
+                    path: dir.clone(),
+                    reason: error.to_string(),
+                });
+                Vec::new()
+            });
+            for path in files {
                 let loaded = load(&path, kind).and_then(|script| {
                     let taken = listing
                         .scripts
@@ -113,17 +120,21 @@ impl WorkflowLibrary {
         );
         fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
         let path = dir.join(format!("{}.js", script.name));
-        let mut options = fs::OpenOptions::new();
-        options.write(true);
-        if overwrite {
-            options.create(true).truncate(true);
-        } else {
-            options.create_new(true);
-        }
-        options
-            .open(&path)
-            .and_then(|mut file| file.write_all(body.as_bytes()))
-            .with_context(|| format!("save {}", path.display()))?;
+        // Written beside the old file and swapped in, so a failed save cannot
+        // destroy it.
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644));
+        let saved = builder.tempfile_in(dir).and_then(|mut file| {
+            file.write_all(body.as_bytes())?;
+            let moved = if overwrite {
+                file.persist(&path)
+            } else {
+                file.persist_noclobber(&path)
+            };
+            moved.map_err(|error| error.error)
+        });
+        saved.with_context(|| format!("save {}", path.display()))?;
         Ok(path)
     }
 }
@@ -148,16 +159,22 @@ fn load(path: &Path, kind: WorkflowScriptSourceKind) -> anyhow::Result<WorkflowS
     Ok(script)
 }
 
-fn script_files(dir: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<_> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "js"))
-        .filter(|path| path.is_file())
-        .collect();
+/// A missing folder holds no workflows. One that cannot be read is an error.
+fn script_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|extension| extension == "js") && path.is_file() {
+            files.push(path);
+        }
+    }
     files.sort();
-    files
+    Ok(files)
 }
 
 #[cfg(test)]

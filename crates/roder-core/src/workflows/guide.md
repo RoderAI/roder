@@ -27,8 +27,9 @@ export default async function survey(args) {
     ),
   );
   const findings = notes.flatMap((note) => note.structured?.findings ?? []);
+  const missing = notes.filter((note) => note.status !== "completed").length;
   const report = await host
-    .agent(`Merge these findings into a short report:\n${JSON.stringify(findings)}`, {
+    .agent(`Merge these findings into a short report. Readers that failed: ${missing}; say so if any did.\n${JSON.stringify(findings)}`, {
       label: "Report/merge",
       readonly: true,
     })
@@ -54,5 +55,6 @@ Rules:
 - Agents share one workspace. Do not let two edit the same files at once.
 - The script has no files, network, clock, randomness or imports. Ask an agent, or take values from `args`.
 - `args` is `null`, a JSON object, or `{ query, objective }` holding plain text.
+- Wait for every agent whose work matters. When the script returns, agents still running are stopped.
 - Use `Promise.all` for independent work, bound every loop, and have a separate agent verify findings that matter.
 - Return the final report as a string.

@@ -206,7 +206,11 @@ impl AppServer {
         &self,
         params: WorkflowsScriptsListParams,
     ) -> anyhow::Result<WorkflowsScriptsListResult> {
-        let mut listing = self.runtime.list_workflow_scripts(params.workspace).await?;
+        let workspace = match (params.workspace, params.thread_id) {
+            (None, Some(thread_id)) => Some(self.runtime.workspace_for_thread(&thread_id).await?),
+            (workspace, _) => workspace,
+        };
+        let mut listing = self.runtime.list_workflow_scripts(workspace).await?;
         for script in &mut listing.scripts {
             script.body = None;
         }

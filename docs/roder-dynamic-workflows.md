@@ -78,6 +78,8 @@ The function receives `null` with no arguments, a JSON object when you pass one,
 | `schema` | A JSON Schema for the answer. The parsed value is in `structured`. An agent whose answer does not match gets one chance to correct it. |
 | `model` | `model` or `provider/model`. The default is the conversation's model. |
 
+Wait for every agent whose work matters: when the script returns, agents still running are stopped.
+
 Scripts cannot read files, use the network, import modules, or use the clock or random numbers. Agents do that work.
 
 ## Permissions
@@ -86,7 +88,7 @@ Scripts cannot read files, use the network, import modules, or use the clock or 
 - **Running:** each agent is an ordinary Roder conversation with the permissions of the one that started it. Its approval requests appear as usual. `readonly` is enforced when a tool is called, whatever the permission mode.
 - **Nesting:** an agent cannot start another workflow.
 
-`roder workflows run` cannot ask anyone, so it refuses whatever would need approval.
+With `roder workflows run`, naming the workflow approves it. Its agents have nobody to ask, so their requests for approval are refused.
 
 ## Limits, pausing and resuming
 

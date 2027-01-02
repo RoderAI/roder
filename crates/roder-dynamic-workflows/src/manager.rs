@@ -177,6 +177,19 @@ impl WorkflowManager {
         }
     }
 
+    /// Waits for a run to end or pause. One that pauses will report to the host
+    /// when it does end, since the caller stops waiting.
+    pub async fn wait_or_pause(&self, run_id: &str) -> anyhow::Result<WorkflowRun> {
+        let Some(active) = self.active(run_id) else {
+            return self.get(run_id);
+        };
+        let run = active.wait_or_pause().await;
+        if run.status == WorkflowRunStatus::Paused {
+            active.notify();
+        }
+        Ok(run)
+    }
+
     pub fn get(&self, run_id: &str) -> anyhow::Result<WorkflowRun> {
         if let Some(active) = self.active(run_id) {
             return Ok(active.snapshot());
@@ -207,11 +220,12 @@ impl WorkflowManager {
     /// Whether a thread belongs to an agent of a live run.
     pub fn is_agent_thread(&self, thread_id: &str) -> bool {
         lock(&self.active).values().any(|active| {
-            active
-                .snapshot()
-                .agents
-                .iter()
-                .any(|agent| agent.thread_id.as_deref() == Some(thread_id))
+            let run = active.snapshot();
+            !run.status.is_final()
+                && run
+                    .agents
+                    .iter()
+                    .any(|agent| agent.thread_id.as_deref() == Some(thread_id))
         })
     }
 

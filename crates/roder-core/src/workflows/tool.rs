@@ -238,13 +238,24 @@ impl Runtime {
                     return Ok((text, run_status(&run)));
                 }
                 let mut guard = StopOnDrop(Some((self.clone(), run.run_id.clone())));
-                let run = self.workflows.wait(&run.run_id).await?;
+                let run = self.workflows.wait_or_pause(&run.run_id).await?;
                 guard.0 = None;
                 match run.status {
                     WorkflowRunStatus::Completed => {
                         Ok((run.report.clone().unwrap_or_default(), run_status(&run)))
                     }
                     WorkflowRunStatus::Stopped => anyhow::bail!("the workflow was stopped"),
+                    WorkflowRunStatus::Paused => {
+                        let text = format!(
+                            "The workflow paused: {}\nOnly the user can continue it, with \
+                             `/workflows resume {id} <agent budget>` here or `roder workflows \
+                             resume {id} --agent-budget N` in a shell. Tell them, and do not start \
+                             it again.",
+                            run.pause_reason.as_deref().unwrap_or("no reason given"),
+                            id = run.run_id,
+                        );
+                        Ok((text, run_status(&run)))
+                    }
                     _ => anyhow::bail!(
                         "the workflow failed: {}",
                         run.error.as_deref().unwrap_or("unknown error")

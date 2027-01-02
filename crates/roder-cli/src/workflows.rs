@@ -7,7 +7,7 @@ use anyhow::Context;
 use roder_api::dynamic_workflows::{
     WorkflowApprovalDecision, WorkflowRun, WorkflowRunStatus, WorkflowScriptSourceKind,
 };
-use roder_api::events::RoderEvent;
+use roder_api::events::{EventReceiver, RoderEvent};
 use roder_core::{Runtime, StartWorkflowRequest, WorkflowSelection};
 use roder_dynamic_workflows::workflow_arguments;
 
@@ -62,6 +62,7 @@ pub(crate) async fn run_workflows_cli(args: &[String]) -> anyhow::Result<()> {
             );
         }
         "run" => {
+            let events = runtime.subscribe_events();
             let run = runtime
                 .start_workflow(StartWorkflowRequest {
                     thread_id: None,
@@ -80,11 +81,12 @@ pub(crate) async fn run_workflows_cli(args: &[String]) -> anyhow::Result<()> {
             } else {
                 run
             };
-            finish(&runtime, run).await?;
+            finish(&runtime, events, run).await?;
         }
         "resume" => {
+            let events = runtime.subscribe_events();
             let run = runtime.resume_workflow(target()?, budget).await?;
-            finish(&runtime, run).await?;
+            finish(&runtime, events, run).await?;
         }
         "runs" => {
             for run in runtime
@@ -112,10 +114,14 @@ pub(crate) async fn run_workflows_cli(args: &[String]) -> anyhow::Result<()> {
 }
 
 /// Follows a run to its end, with progress on stderr and the report on stdout.
-async fn finish(runtime: &Arc<Runtime>, run: WorkflowRun) -> anyhow::Result<()> {
+/// `events` was subscribed before the run started, so none can be missed.
+async fn finish(
+    runtime: &Arc<Runtime>,
+    mut events: EventReceiver,
+    run: WorkflowRun,
+) -> anyhow::Result<()> {
     let id = run.run_id;
     eprintln!("{} started ({id})", run.script.name);
-    let mut events = runtime.subscribe_events();
     let ended = runtime.workflows.wait(&id);
     tokio::pin!(ended);
     let run = loop {

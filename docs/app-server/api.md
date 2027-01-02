@@ -504,9 +504,13 @@ Behavior:
   current turn or as a new turn. Agents inherit its model and permissions.
   Without it, read the report from `workflows/completed` or `workflows/get`.
 - `workspace` defaults to the thread's workspace.
-- Workflows from the project, and supplied scripts, return
+- `turnId` is optional and only recorded: it marks the run, and its
+  notifications, as started by that turn.
+- By default, workflows from the project and supplied scripts return
   `approvalRequired: true` with status `awaitingApproval`, and emit
-  `workflows/approvalRequested`. Others start at once.
+  `workflows/approvalRequested`. They start at once when the user has always
+  allowed that exact text in that workspace, or `require_approval` is off.
+  Built-in workflows and the user's own always start at once.
 
 ### `workflows/check`
 
@@ -603,7 +607,7 @@ Purpose: Save, list, read and delete workflow files.
 
 - `workflows/save` takes `runId`, `scope` (`user` or `workspace`) and `overwrite`,
   and returns the `path` it wrote.
-- `workflows/scripts/list` takes an optional `workspace` and returns `scripts`
+- `workflows/scripts/list` takes an optional `workspace` or `threadId` and returns `scripts`
   without their text, and `skipped` files, each with a `path` and `reason`.
 - `workflows/scripts/read` and `workflows/scripts/delete` take a `name` and an
   optional `workspace`. Built-in workflows cannot be deleted.

@@ -2,6 +2,7 @@
 
 use roder_api::events::{EventReceiver, RoderEvent, ThreadId, TurnId};
 use roder_api::inference::{InferenceEvent, TokenUsage};
+use roder_api::lifecycle::TurnLifecycleState;
 use roder_api::transcript::TranscriptItem;
 use tokio::sync::broadcast;
 
@@ -40,9 +41,14 @@ impl Runtime {
                     if self.active_turn_for_thread(thread_id).await.as_ref() == Some(turn_id) {
                         continue;
                     }
-                    return final_answer
-                        .map(|text| TurnAnswer { text, usage: None })
-                        .ok_or_else(|| TurnEnd::Failed("lost track of the turn's answer".into()));
+                    let text = final_answer.unwrap_or(streamed);
+                    return match self.recorded_end(thread_id, turn_id).await {
+                        Some(TurnLifecycleState::Completed) if !text.is_empty() => {
+                            Ok(TurnAnswer { text, usage: None })
+                        }
+                        Some(TurnLifecycleState::Interrupted) => Err(TurnEnd::Interrupted),
+                        _ => Err(TurnEnd::Failed("lost track of the turn's answer".into())),
+                    };
                 }
                 Err(broadcast::error::RecvError::Closed) => {
                     return Err(TurnEnd::Failed("the runtime shut down".into()));
@@ -77,5 +83,18 @@ impl Runtime {
                 _ => {}
             }
         }
+    }
+
+    async fn recorded_end(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+    ) -> Option<TurnLifecycleState> {
+        let snapshot = self.turn_lifecycle_snapshot(thread_id).await.ok()?;
+        let record = snapshot
+            .records
+            .iter()
+            .rfind(|record| record.turn_id == *turn_id)?;
+        Some(record.state)
     }
 }

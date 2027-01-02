@@ -3,11 +3,12 @@
 //! One JSON object per line, flushed to disk before the script continues. A
 //! resumed run replays the file and then carries on live.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use roder_api::dynamic_workflows::MAX_WORKFLOW_AGENTS;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentOutcome;
@@ -28,7 +29,7 @@ pub(crate) struct Entry {
 pub(crate) struct Journal {
     file: Option<File>,
     bytes: u64,
-    recorded: std::collections::VecDeque<Entry>,
+    recorded: VecDeque<Entry>,
     /// Request hashes of calls still running.
     running: BTreeMap<u64, String>,
 }
@@ -59,8 +60,14 @@ impl Journal {
         let recorded = text[..complete]
             .lines()
             .map(serde_json::from_str)
-            .collect::<Result<_, _>>()
+            .collect::<Result<VecDeque<Entry>, _>>()
             .map_err(|error| anyhow::anyhow!("the saved run is damaged: {error}"))?;
+        anyhow::ensure!(
+            recorded
+                .iter()
+                .all(|entry| entry.seq < u64::from(MAX_WORKFLOW_AGENTS)),
+            "the saved run is damaged: it has an impossible agent number"
+        );
         file.set_len(complete as u64)?;
         file.seek(SeekFrom::End(0))?;
         Ok(Self {

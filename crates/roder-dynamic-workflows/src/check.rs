@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use roder_api::dynamic_workflows::{MAX_WORKFLOW_AGENTS, WorkflowScript};
+use roder_api::dynamic_workflows::WorkflowScript;
 use serde_json::Value;
 
 use crate::agent::{AgentOutcome, AgentRequest};
@@ -39,10 +39,6 @@ pub async fn check_workflow(
     let run = async {
         while let Some(call) = asked.recv().await {
             agents += 1;
-            anyhow::ensure!(
-                agents <= MAX_WORKFLOW_AGENTS,
-                "it started more than {MAX_WORKFLOW_AGENTS} agents with sample answers; bound its loops"
-            );
             if let Some(schema) = &call.request.schema {
                 schema::compile(schema)?;
             }

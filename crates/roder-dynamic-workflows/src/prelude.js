@@ -1,8 +1,8 @@
 // Evaluated before the workflow. Returns the engine's side of the bridge; the
 // script only ever sees `host`.
-(() => {
+((maxAgents) => {
   const { stringify, parse } = JSON;
-  const { freeze, keys } = Object;
+  const { defineProperty, freeze, keys } = Object;
   const options = ["label", "readonly", "schema", "model"];
   const waiting = new Map();
   let calls = [];
@@ -16,7 +16,9 @@
       );
     };
   Math.random = unrepeatable("Math.random()");
-  globalThis.Date = Object.assign(unrepeatable("Date"), { now: unrepeatable("Date.now()") });
+  freeze(Math);
+  const date = freeze(Object.assign(unrepeatable("Date"), { now: unrepeatable("Date.now()") }));
+  defineProperty(globalThis, "Date", { value: date, writable: false, configurable: false });
 
   const ignore = () => {};
   globalThis.console = freeze({ log: ignore, info: ignore, warn: ignore, error: ignore, debug: ignore });
@@ -31,12 +33,15 @@
       }
     }
     const { label = null, readonly = false, schema = null, model = null } = given ?? {};
+    if (next >= maxAgents) {
+      throw new Error(`a workflow can start at most ${maxAgents} agents`);
+    }
     const seq = next++;
     const answer = new Promise((resolve) => waiting.set(seq, resolve));
     calls.push({ seq, request: { prompt, label, readonly, schema, model } });
     return freeze({ wait: () => answer });
   };
-  Object.defineProperty(globalThis, "host", { value: freeze({ agent }) });
+  defineProperty(globalThis, "host", { value: freeze({ agent }) });
 
   return freeze({
     args: (json) => parse(json),
@@ -51,4 +56,4 @@
     },
     text: (value) => (typeof value === "string" ? value : (stringify(value, null, 2) ?? "")),
   });
-})();
+})
