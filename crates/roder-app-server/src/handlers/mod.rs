@@ -5,6 +5,7 @@ use crate::router::RpcRouter;
 mod auth;
 mod automations;
 pub(crate) mod commands;
+mod dynamic_workflows;
 mod extensions;
 mod mcp;
 mod media_memory;

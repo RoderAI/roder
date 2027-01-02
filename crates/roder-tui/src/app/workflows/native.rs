@@ -45,9 +45,10 @@ impl WorkflowUiState {
                 let run = self.runs.get(id)?;
                 NativePanel::new(
                     &run.script.name,
-                    run.summary
-                        .as_ref()
-                        .and_then(|s| s.report_preview.as_deref())
+                    run.report
+                        .as_deref()
+                        .or(run.error.as_deref())
+                        .or(run.pause_reason.as_deref())
                         .unwrap_or_default(),
                     run.phases
                         .iter()
@@ -59,10 +60,7 @@ impl WorkflowUiState {
                         ),
                     self.detail_selected,
                 )
-                .keys(&[
-                    ("Restart selected agent", KeyCode::Char('x')),
-                    ("All workflows", KeyCode::Backspace),
-                ])
+                .keys(&[("All workflows", KeyCode::Backspace)])
             }
         };
         Some(panel.keys(&[

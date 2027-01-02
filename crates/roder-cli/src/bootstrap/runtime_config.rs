@@ -243,14 +243,23 @@ pub(crate) fn resolve_reliability_config(
 
 pub(crate) fn resolve_dynamic_workflows_config(
     cfg: Option<&roder_config::DynamicWorkflowsConfig>,
+    one_shot: bool,
 ) -> RuntimeDynamicWorkflowConfig {
-    let mut dynamic = RuntimeDynamicWorkflowConfig::default();
-    if let Some(cfg) = cfg {
-        dynamic.enabled = cfg.enabled;
-        dynamic.auto_with_ultracode = cfg.auto_with_ultracode;
-        dynamic.limits = cfg.limits();
+    let cfg = cfg.cloned().unwrap_or_default();
+    RuntimeDynamicWorkflowConfig {
+        enabled: cfg.enabled,
+        limits: cfg.limits(),
+        user_dir: Some(roder_config::dynamic_workflows::resolve_user_workflows_dir(
+            &cfg,
+        )),
+        workspace_dir: roder_config::dynamic_workflows::resolve_workspace_workflows_dir(&cfg, None),
+        data_dir: Some(roder_config::config_dir()),
+        require_approval: cfg.approval.require_approval,
+        allow_always: cfg.approval.allow_always_for_script_and_workspace,
+        consent_ttl_seconds: cfg.approval.consent_ttl_seconds,
+        // A one-shot run exits with its turn, and would take the workflow with it.
+        background: !one_shot,
     }
-    dynamic
 }
 
 pub(crate) fn model_profile_overrides_from_config(

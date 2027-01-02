@@ -38,7 +38,7 @@ fn method_manifest_covers_broad_app_server_surface() {
         "plan/review/comment",
         "hunk/rollback",
         "workflow/scan",
-        "workflows/plan",
+        "workflows/start",
         "marketplaces/search",
         "plugins/install",
         "packages/install",
@@ -100,13 +100,13 @@ fn method_manifest_records_subscription_notifications() {
     assert!(tasks.notifications.contains(&"task.started"));
     assert!(tasks.notifications.contains(&"task.completed"));
 
-    let workflows_plan = methods
+    let workflows_start = methods
         .iter()
-        .find(|spec| spec.method == "workflows/plan")
-        .expect("workflows plan spec");
-    assert!(workflows_plan.notifications.contains(&"workflows/drafted"));
+        .find(|spec| spec.method == "workflows/start")
+        .expect("workflows start spec");
+    assert!(workflows_start.notifications.contains(&"workflows/started"));
     assert!(
-        workflows_plan
+        workflows_start
             .notifications
             .contains(&"workflows/approvalRequested")
     );

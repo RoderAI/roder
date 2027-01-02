@@ -82,7 +82,7 @@ fn detail_items(run: &WorkflowRun, selected: usize) -> impl Iterator<Item = (usi
         )
 }
 
-const FIRST_PHASE_LINE: usize = 5;
+const FIRST_PHASE_LINE: usize = 6;
 
 /// A window of agents that follows the selection.
 fn visible_agents(run: &WorkflowRun, selected: usize) -> std::ops::Range<usize> {
@@ -101,11 +101,9 @@ pub(super) fn detail_lines(run: &WorkflowRun, selected: usize, theme: Theme) -> 
                 theme.muted(),
             ),
         ]),
-        Line::from(Span::styled(
-            run.script.description.clone().unwrap_or_default(),
-            theme.muted(),
-        )),
+        Line::from(Span::styled(run.script.description.clone(), theme.muted())),
         usage_line(run, theme),
+        outcome_line(run, theme),
         Line::from(""),
         Line::from(Span::styled("Phases", theme.accent_soft())),
     ];
@@ -120,24 +118,32 @@ pub(super) fn detail_lines(run: &WorkflowRun, selected: usize, theme: Theme) -> 
 }
 
 fn usage_line(run: &WorkflowRun, theme: Theme) -> Line<'static> {
-    let usage = run
-        .summary
-        .as_ref()
-        .and_then(|summary| summary.usage.as_ref())
-        .map(|usage| format!("{} tokens", usage.total_tokens))
-        .unwrap_or_else(|| "tokens pending".to_string());
-    let elapsed = run
-        .summary
-        .as_ref()
-        .and_then(|summary| summary.elapsed_ms)
-        .map(elapsed_label)
-        .unwrap_or_else(|| "elapsed pending".to_string());
-    Line::from(vec![
+    let summary = run.summary();
+    let usage = summary.usage.map_or_else(
+        || "no tokens yet".to_string(),
+        |usage| format!("{} tokens", usage.total_tokens),
+    );
+    let mut spans = vec![
         Span::styled("Usage ", theme.accent_soft()),
         Span::styled(usage, theme.text()),
-        Span::styled(" · ", theme.subtle()),
-        Span::styled(elapsed, theme.muted()),
-    ])
+    ];
+    if let Some(elapsed) = summary.elapsed_ms {
+        spans.push(Span::styled(" · ", theme.subtle()));
+        spans.push(Span::styled(elapsed_label(elapsed), theme.muted()));
+    }
+    Line::from(spans)
+}
+
+/// Why the run is waiting, what went wrong, or the start of its report.
+fn outcome_line(run: &WorkflowRun, theme: Theme) -> Line<'static> {
+    let (text, style) = match (&run.error, &run.pause_reason, &run.report) {
+        (Some(error), _, _) => (error, theme.error()),
+        (None, Some(reason), _) => (reason, theme.shell()),
+        (None, None, Some(report)) => (report, theme.text()),
+        _ => return Line::from(""),
+    };
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    Line::from(Span::styled(truncate(&text, 98), style))
 }
 
 fn phase_line(phase: &WorkflowPhase, selected: bool, theme: Theme) -> Line<'static> {
@@ -251,14 +257,14 @@ fn append_selected_detail(
     ]));
     lines.push(Line::from(Span::styled(
         format!(
-            "lane {} · model {} · trace {}",
-            agent
-                .lane
-                .as_ref()
-                .map(|lane| format!("{lane:?}"))
-                .unwrap_or_else(|| "default".to_string()),
+            "{} · model {} · thread {}",
+            if agent.readonly {
+                "read-only"
+            } else {
+                "can edit"
+            },
             agent.model.as_deref().unwrap_or("session"),
-            trace_label(agent)
+            agent.thread_id.as_deref().unwrap_or("pending")
         ),
         theme.muted(),
     )));
@@ -271,19 +277,18 @@ fn append_selected_detail(
             theme.muted(),
         )));
     }
+    if let Some(answer) = &agent.answer {
+        let answer = answer.split_whitespace().collect::<Vec<_>>().join(" ");
+        lines.push(Line::from(Span::styled(
+            truncate(&answer, 280),
+            theme.text(),
+        )));
+    }
     if let Some(error) = &agent.error {
         lines.push(Line::from(Span::styled(
             truncate(error, 180),
             theme.error(),
         )));
-    }
-}
-
-fn trace_label(agent: &WorkflowAgentRun) -> String {
-    match (&agent.thread_id, &agent.turn_id) {
-        (Some(thread_id), Some(turn_id)) => format!("{thread_id}/{turn_id}"),
-        (Some(thread_id), None) => thread_id.clone(),
-        _ => "pending".to_string(),
     }
 }
 
@@ -297,7 +302,7 @@ fn render_detail_footer(f: &mut Frame<'_>, dialog_area: Rect, theme: Theme) {
         1,
     );
     f.render_widget(
-        Paragraph::new("j/k select · x restart agent · b back · p pause · u resume · s stop · v save · Esc close")
+        Paragraph::new("j/k select · b back · p pause · u resume · s stop · v save · Esc close")
             .style(theme.muted()),
         footer,
     );

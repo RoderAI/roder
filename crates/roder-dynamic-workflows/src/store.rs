@@ -1,202 +1,165 @@
-use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+//! Runs and remembered approvals on disk.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::host_api::WorkflowCheckpoint;
-use crate::model::{WorkflowRuntimeError, WorkflowRuntimeErrorKind, WorkflowRuntimeResult};
-use roder_api::subagents::SubagentResult;
-use serde::{Deserialize, Serialize};
+use roder_api::dynamic_workflows::{WorkflowRun, WorkflowRunStatus};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use time::OffsetDateTime;
 
+use crate::journal::Journal;
+
 #[derive(Debug, Clone)]
-pub struct WorkflowCheckpointStore {
+pub(crate) struct Store {
     root: PathBuf,
 }
 
-impl WorkflowCheckpointStore {
-    pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Consent {
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    expires_at: Option<OffsetDateTime>,
+}
+
+impl Store {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
     }
 
-    pub fn append_checkpoint(
-        &self,
-        run_id: &str,
-        checkpoint: &WorkflowCheckpoint,
-    ) -> WorkflowRuntimeResult<()> {
-        let dir = self.run_dir(run_id);
-        fs::create_dir_all(&dir).map_err(store_error)?;
-        let path = dir.join("checkpoints.jsonl");
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .map_err(store_error)?;
-        let line = serde_json::to_string(checkpoint).map_err(|err| {
-            WorkflowRuntimeError::new(
-                WorkflowRuntimeErrorKind::Store,
-                format!("checkpoint is not serializable: {err}"),
-            )
-        })?;
-        writeln!(file, "{line}").map_err(store_error)?;
-        Ok(())
+    fn run_dir(&self, run_id: &str) -> anyhow::Result<PathBuf> {
+        anyhow::ensure!(
+            !run_id.is_empty()
+                && run_id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'),
+            "unknown workflow run {run_id:?}"
+        );
+        Ok(self.root.join("runs").join(run_id))
     }
 
-    pub fn read_checkpoints(&self, run_id: &str) -> WorkflowRuntimeResult<Vec<WorkflowCheckpoint>> {
-        let path = self.run_dir(run_id).join("checkpoints.jsonl");
-        if !path.exists() {
-            return Ok(Vec::new());
+    /// Takes the run for this process.
+    pub fn open_journal(&self, run_id: &str) -> anyhow::Result<Journal> {
+        let dir = self.run_dir(run_id)?;
+        fs::create_dir_all(&dir)?;
+        Journal::open(&dir.join("journal.jsonl"))
+    }
+
+    pub fn save_run(&self, run: &WorkflowRun) -> anyhow::Result<()> {
+        write_json(&self.run_dir(&run.run_id)?.join("run.json"), run)
+    }
+
+    pub fn load_run(&self, run_id: &str) -> anyhow::Result<WorkflowRun> {
+        let path = self.run_dir(run_id)?.join("run.json");
+        let mut run: WorkflowRun =
+            read_json(&path)?.ok_or_else(|| anyhow::anyhow!("unknown workflow run {run_id:?}"))?;
+        // Nobody holds the journal of a run whose process is gone.
+        if matches!(
+            run.status,
+            WorkflowRunStatus::Running | WorkflowRunStatus::Paused
+        ) && self.open_journal(run_id).is_ok()
+        {
+            run.status = WorkflowRunStatus::Interrupted;
+            run.pause_reason = None;
         }
-
-        let file = fs::File::open(path).map_err(store_error)?;
-        let reader = BufReader::new(file);
-        let mut checkpoints = Vec::new();
-        for line in reader.lines() {
-            let line = line.map_err(store_error)?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            let checkpoint = serde_json::from_str(&line).map_err(|err| {
-                WorkflowRuntimeError::new(
-                    WorkflowRuntimeErrorKind::Store,
-                    format!("invalid checkpoint record: {err}"),
-                )
-            })?;
-            checkpoints.push(checkpoint);
-        }
-        Ok(checkpoints)
+        Ok(run)
     }
 
-    pub fn append_agent_result(
-        &self,
-        run_id: &str,
-        result: &WorkflowCachedAgentResult,
-    ) -> WorkflowRuntimeResult<()> {
-        let dir = self.run_dir(run_id);
-        fs::create_dir_all(&dir).map_err(store_error)?;
-        let path = dir.join("agent-results.jsonl");
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .map_err(store_error)?;
-        let line = serde_json::to_string(result).map_err(|err| {
-            WorkflowRuntimeError::new(
-                WorkflowRuntimeErrorKind::Store,
-                format!("agent result is not serializable: {err}"),
-            )
-        })?;
-        writeln!(file, "{line}").map_err(store_error)?;
-        Ok(())
-    }
-
-    pub fn read_agent_results(
-        &self,
-        run_id: &str,
-    ) -> WorkflowRuntimeResult<Vec<WorkflowCachedAgentResult>> {
-        let path = self.run_dir(run_id).join("agent-results.jsonl");
-        if !path.exists() {
-            return Ok(Vec::new());
-        }
-
-        let file = fs::File::open(path).map_err(store_error)?;
-        let reader = BufReader::new(file);
-        let mut results = Vec::new();
-        for line in reader.lines() {
-            let line = line.map_err(store_error)?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            let result = serde_json::from_str(&line).map_err(|err| {
-                WorkflowRuntimeError::new(
-                    WorkflowRuntimeErrorKind::Store,
-                    format!("invalid agent result record: {err}"),
-                )
-            })?;
-            results.push(result);
-        }
-        Ok(results)
-    }
-
-    pub fn find_agent_result(
-        &self,
-        run_id: &str,
-        key: &WorkflowAgentCacheKey,
-    ) -> WorkflowRuntimeResult<Option<WorkflowCachedAgentResult>> {
-        Ok(self
-            .read_agent_results(run_id)?
+    pub fn load_runs(&self) -> Vec<WorkflowRun> {
+        fs::read_dir(self.root.join("runs"))
             .into_iter()
-            .rev()
-            .find(|record| &record.key == key))
+            .flatten()
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .filter_map(|run_id| self.load_run(&run_id).ok())
+            .collect()
     }
 
-    pub fn invalidate_agent_results(
+    pub fn remember_consent(
         &self,
-        run_id: &str,
-        agent_id: &str,
-    ) -> WorkflowRuntimeResult<usize> {
-        let path = self.run_dir(run_id).join("agent-results.jsonl");
-        if !path.exists() {
-            return Ok(0);
+        script_hash: &str,
+        workspace: &str,
+        ttl_seconds: Option<u64>,
+    ) -> anyhow::Result<()> {
+        let now = OffsetDateTime::now_utc();
+        let expires_at = ttl_seconds
+            .map(|seconds| {
+                i64::try_from(seconds)
+                    .ok()
+                    .and_then(|seconds| now.checked_add(time::Duration::seconds(seconds)))
+                    .ok_or_else(|| anyhow::anyhow!("consent_ttl_seconds is too large"))
+            })
+            .transpose()?;
+        // Two Roder processes may approve at once; neither may lose the other's.
+        fs::create_dir_all(&self.root)?;
+        let lock = fs::File::create(self.root.join("approvals.lock"))?;
+        lock.lock()?;
+        let mut consents = self.consents()?;
+        consents.retain(|_, consent| consent.expires_at.is_none_or(|at| at > now));
+        consents.insert(consent_key(script_hash, workspace), Consent { expires_at });
+        write_json(&self.root.join("approvals.json"), &consents)
+    }
+
+    /// Whether the user always allows this exact script in this workspace.
+    pub fn has_consent(&self, script_hash: &str, workspace: &str) -> bool {
+        let now = OffsetDateTime::now_utc();
+        self.consents().is_ok_and(|consents| {
+            consents
+                .get(&consent_key(script_hash, workspace))
+                .is_some_and(|consent| consent.expires_at.is_none_or(|at| at > now))
+        })
+    }
+
+    fn consents(&self) -> anyhow::Result<BTreeMap<String, Consent>> {
+        Ok(read_json(&self.root.join("approvals.json"))?.unwrap_or_default())
+    }
+}
+
+fn consent_key(script_hash: &str, workspace: &str) -> String {
+    format!("{script_hash} {workspace}")
+}
+
+fn read_json<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Replaces the file in one step, readable only by this user: runs hold
+/// prompts and answers.
+fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(&serde_json::to_vec(value)?)?;
+    file.persist(path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn consent_covers_one_script_in_one_workspace_until_it_expires() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().into());
+        store.remember_consent("hash", "/repo", None).unwrap();
+        store.remember_consent("brief", "/repo", Some(0)).unwrap();
+        assert!(store.has_consent("hash", "/repo"));
+        assert!(!store.has_consent("hash", "/other"));
+        assert!(!store.has_consent("edited", "/repo"));
+        assert!(!store.has_consent("brief", "/repo"));
+        let endless = store.remember_consent("hash", "/repo", Some(u64::MAX));
+        assert!(endless.is_err());
+    }
+
+    #[test]
+    fn run_ids_cannot_leave_the_store() {
+        let store = Store::new("/tmp/none".into());
+        for id in ["../x", "a/b", "", ".."] {
+            assert!(store.load_run(id).is_err(), "{id}");
         }
-
-        let results = self.read_agent_results(run_id)?;
-        let original_len = results.len();
-        let retained = results
-            .into_iter()
-            .filter(|record| record.key.agent_id != agent_id)
-            .collect::<Vec<_>>();
-        let removed = original_len.saturating_sub(retained.len());
-        let mut file = OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(path)
-            .map_err(store_error)?;
-        for result in retained {
-            let line = serde_json::to_string(&result).map_err(|err| {
-                WorkflowRuntimeError::new(
-                    WorkflowRuntimeErrorKind::Store,
-                    format!("agent result is not serializable: {err}"),
-                )
-            })?;
-            writeln!(file, "{line}").map_err(store_error)?;
-        }
-        Ok(removed)
     }
-
-    fn run_dir(&self, run_id: &str) -> PathBuf {
-        self.root
-            .join("dynamic-workflows")
-            .join("runs")
-            .join(run_id)
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowAgentCacheKey {
-    pub run_id: String,
-    pub phase_id: String,
-    pub agent_id: String,
-    pub prompt_hash: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(default)]
-    pub tool_scope: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowCachedAgentResult {
-    pub key: WorkflowAgentCacheKey,
-    pub result: SubagentResult,
-    #[serde(with = "time::serde::rfc3339")]
-    pub completed_at: OffsetDateTime,
-}
-
-fn store_error(error: std::io::Error) -> WorkflowRuntimeError {
-    WorkflowRuntimeError::new(WorkflowRuntimeErrorKind::Store, error.to_string())
 }

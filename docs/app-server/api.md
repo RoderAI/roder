@@ -294,18 +294,18 @@ Tools, commands, files, agents, and tasks:
 | `tasks/get` | Read task handle plus logs. |
 | `tasks/cancel` | Cancel a task. |
 | `tasks/subscribe` | Return supported task event kinds. |
-| `workflows/plan` | Draft and validate a dynamic workflow run without starting child agents. |
-| `workflows/approve` | Approve or deny a planned workflow run. |
-| `workflows/list` | List dynamic workflow run summaries. |
-| `workflows/get` | Read one workflow run, optionally including script body and agents. |
-| `workflows/pause` | Pause a workflow and optionally cancel running child agents. |
-| `workflows/resume` | Resume a paused workflow. |
-| `workflows/stop` | Stop a workflow run. |
-| `workflows/restartAgent` | Restart one child agent in a workflow run. |
-| `workflows/save` | Save a workflow run script as a reusable command. |
-| `workflows/scripts/list` | List saved and built-in workflow command scripts. |
-| `workflows/scripts/read` | Read one workflow command script. |
-| `workflows/scripts/delete` | Delete a saved workflow command script. |
+| `workflows/start` | Start a saved or supplied workflow, or ask for its approval. |
+| `workflows/check` | Run a workflow on sample answers without starting agents. |
+| `workflows/approve` | Approve or deny a workflow that is waiting. |
+| `workflows/list` | List workflow runs in a workspace. |
+| `workflows/get` | Read one workflow run with its phases, agents and report. |
+| `workflows/pause` | Start no new agents in a run. |
+| `workflows/resume` | Continue a paused or interrupted run, optionally with a higher agent budget. |
+| `workflows/stop` | Stop a run and its agents for good. |
+| `workflows/save` | Save a run's script as a workflow file. |
+| `workflows/scripts/list` | List built-in and saved workflows, and files that were skipped. |
+| `workflows/scripts/read` | Read one workflow with its text. |
+| `workflows/scripts/delete` | Delete a saved workflow file. |
 | `webwright/prepare` | Create a Webwright workspace with starter artifacts. |
 | `webwright/submit` | Submit a Webwright browser task. |
 | `webwright/artifacts` | Read a structured Webwright workspace summary. |
@@ -456,20 +456,19 @@ Review, hunks, workflow imports, media, and memory:
 
 ## Detailed Method Reference
 
-### `workflows/plan`
+### `workflows/start`
 
-Purpose: Draft a dynamic workflow script, validate it, and return an
-approval-gated run without launching child agents.
+Purpose: Start a dynamic workflow. See `docs/roder-dynamic-workflows.md` for the
+script format.
 
 Request:
 
 ```json
 {
+  "name": "survey",
+  "arguments": "how errors are reported",
   "threadId": "thread-123",
-  "turnId": "turn-123",
-  "prompt": "use a workflow to audit auth flows",
-  "workspace": "/Users/example/project",
-  "arguments": { "scope": "auth" }
+  "agentBudget": 20
 }
 ```
 
@@ -478,85 +477,78 @@ Response:
 ```json
 {
   "run": {
-    "runId": "workflow-123",
-    "status": "awaitingApproval",
+    "runId": "6c6d8a07-3ced-4916-a84a-8467943332e6",
+    "threadId": "thread-123",
+    "workspace": "/Users/example/project",
+    "status": "running",
     "script": {
-      "name": "planned-workflow",
-      "source": { "kind": "generated" },
-      "hostApiVersion": 1
+      "name": "survey",
+      "description": "Survey a topic",
+      "source": { "kind": "user", "path": "/Users/example/.roder/workflows/survey.js" }
     },
-    "phases": [{ "phaseId": "run", "name": "run", "status": "queued" }]
+    "phases": [{ "phaseId": "Explore", "name": "Explore", "status": "queued" }],
+    "agents": []
   },
-  "approvalRequired": true
+  "approvalRequired": false
 }
 ```
 
 Behavior:
 
-- Emits `workflows/drafted` and `workflows/approvalRequested`.
-- `script` may be provided by clients that already have a workflow script;
-  otherwise the app-server generates a constrained script from `prompt`.
-- The script is validated before approval. The workflow runtime may coordinate
-  child agents only through host APIs; scripts cannot directly run shell,
-  access files, read secrets, use network, or call MCP.
-- `arguments` are stored with the draft and passed to the runner only after
-  approval.
+- Give `name` for a saved or built-in workflow, or `script` with the full text of
+  one that is not saved. A supplied script is first run on sample answers and
+  refused if that fails.
+- `arguments` may be any JSON value. A string becomes `{query, objective}`, or
+  the object it spells out as JSON.
+- `threadId` is the conversation that receives the report, as a message in its
+  current turn or as a new turn. Agents inherit its model and permissions.
+  Without it, read the report from `workflows/completed` or `workflows/get`.
+- `workspace` defaults to the thread's workspace.
+- `turnId` is optional and only recorded: it marks the run, and its
+  notifications, as started by that turn.
+- By default, workflows from the project and supplied scripts return
+  `approvalRequired: true` with status `awaitingApproval`, and emit
+  `workflows/approvalRequested`. They start at once when the user has always
+  allowed that exact text in that workspace, or `require_approval` is off.
+  Built-in workflows and the user's own always start at once.
 
-Errors:
+### `workflows/check`
 
-- Invalid JavaScript, unsupported host API versions, or denied ambient APIs
-  return JSON-RPC error code `-32000` with details.
+Purpose: Find mistakes in a workflow before it costs anything.
+
+Request: `name` or `script`, with optional `arguments` and `workspace`.
+
+Response: the `script` without its text, and `agents`, the number it started when
+every agent gave a sample answer. A script that fails returns an error.
 
 ### `workflows/approve`
 
-Purpose: Resolve the approval gate for a planned workflow run.
+Purpose: Approve or deny a run that is `awaitingApproval`.
 
 Request:
 
 ```json
-{
-  "runId": "workflow-123",
-  "decision": "runOnce",
-  "reason": "approved from desktop"
-}
+{ "runId": "6c6d8a07-3ced-4916-a84a-8467943332e6", "decision": "runOnce" }
 ```
 
-Response:
-
-```json
-{
-  "approval": {
-    "runId": "workflow-123",
-    "decision": "runOnce",
-    "approvedCapabilities": ["childAgents"]
-  },
-  "run": { "runId": "workflow-123", "status": "running" }
-}
-```
+Response: `{ "run": { ... } }`
 
 Behavior:
 
-- `decision` is one of `runOnce`, `alwaysForScriptAndWorkspace`, or `deny`.
-- Approving emits `workflows/approved`, `workflows/queued`, then runner
-  lifecycle notifications such as `workflows/started`,
-  `workflows/phaseStarted`, `workflows/agentStarted`, and terminal
-  completion/failure events.
-- Denying emits `workflows/denied` and returns a terminal failed run without
-  launching child agents.
-
-Errors:
-
-- Unknown run ids or runs that are no longer awaiting approval return
-  JSON-RPC error code `-32000`.
+- `decision` is `runOnce`, `alwaysForScriptAndWorkspace` or `deny`. "Always"
+  covers this exact text in this workspace.
+- Approving emits `workflows/approved` and `workflows/started`. Denying emits
+  `workflows/denied` and returns the run as `stopped`.
+- Runs waiting for approval are forgotten when the server exits.
 
 ### `workflows/list` and `workflows/get`
 
-Purpose: Render live or historical workflow progress.
+Purpose: Show live and past runs.
 
 Request:
 
 ```json
-{ "threadId": "thread-123", "includeTerminal": true }
+{ "threadId": "thread-123", "includeEnded": true }
 ```
 
 Response:
@@ -565,114 +557,64 @@ Response:
 {
   "runs": [
     {
-      "runId": "workflow-123",
+      "runId": "6c6d8a07-3ced-4916-a84a-8467943332e6",
       "status": "completed",
-      "title": "planned-workflow",
+      "title": "survey",
       "phaseCount": 2,
       "completedPhaseCount": 2,
-      "agentCount": 12,
-      "completedAgentCount": 11,
-      "failedAgentCount": 1,
-      "concurrencyPeak": 4,
-      "elapsedMs": 12000
+      "agentCount": 3,
+      "completedAgentCount": 3,
+      "failedAgentCount": 0,
+      "elapsedMs": 12000,
+      "reportPreview": "Errors are reported through..."
     }
   ]
 }
 ```
 
-`workflows/get` uses:
-
-```json
-{
-  "runId": "workflow-123",
-  "includeScriptBody": true,
-  "includeAgents": true
-}
-```
+`workflows/get` takes `runId` and `includeScriptBody`, and returns the whole run.
 
 Behavior:
 
-- Summaries include phase counts, agent counts, failure counts, concurrency
-  peak, elapsed time, report preview, and token usage when child agents report
-  usage.
-- `includeScriptBody` controls whether the returned `WorkflowScript` includes
-  the script source body. `includeAgents` controls whether child agent rows are
-  included.
+- Runs are newest first, and include those of earlier server processes.
+  `workspace` defaults to the server's.
+- A run is `awaitingApproval`, `running`, `paused`, `interrupted`, `completed`,
+  `failed` or `stopped`. `interrupted` means its process exited; resume it to
+  continue.
+- `report` is what the script returned, `error` is why it failed, and
+  `pauseReason` is why it is paused. Each agent has its own `threadId`, `usage`,
+  and the start of its `answer`.
 
 ### Workflow control methods
 
-Purpose: Control an active or retained workflow run.
+Purpose: Control a run. Each returns `{ "run": { ... } }`.
 
-Requests:
-
-```json
-{ "runId": "workflow-123", "cancelRunningAgents": false, "reason": "user pause" }
-```
-
-```json
-{ "runId": "workflow-123" }
-```
-
-```json
-{ "runId": "workflow-123", "reason": "user stop" }
-```
-
-```json
-{ "runId": "workflow-123", "agentId": "agent-1" }
-```
-
-Methods:
-
-- `workflows/pause` pauses new child-agent launches and can request running
-  child cancellation with `cancelRunningAgents`.
-- `workflows/resume` resumes a paused run and reuses retained child results.
-- `workflows/stop` emits a terminal stopped run.
-- `workflows/restartAgent` invalidates and reruns one child agent when the run
-  is still active.
+- `workflows/pause` takes `runId` and an optional `reason`. Agents already
+  working finish.
+- `workflows/resume` takes `runId` and an optional `agentBudget` (1 to 1,024). A
+  run that paused at its budget needs a higher one. An interrupted run replays
+  its saved answers, so finished agents do not run again.
+- `workflows/stop` takes `runId` and returns once the run has ended.
 
 Errors:
 
-- Unknown run ids and invalid status transitions return JSON-RPC error code
-  `-32000`.
+- Unknown or ended runs, and runs that belong to another Roder process, return
+  code `-32000`.
 
 ### Workflow script methods
 
-Purpose: Save, list, read, and delete reusable workflow command scripts.
+Purpose: Save, list, read and delete workflow files.
 
-Requests:
-
-```json
-{
-  "runId": "workflow-123",
-  "name": "audit-workflow",
-  "scope": "workspace",
-  "overwrite": false
-}
-```
-
-```json
-{ "workspace": "/Users/example/project", "includeUser": true, "includeBuiltin": true }
-```
-
-```json
-{ "name": "deep-research", "source": "builtIn", "includeBody": true }
-```
-
-Behavior:
-
-- `workflows/save` writes `.workflow.js` scripts either to the workspace
-  workflow directory or the user workflow directory. Existing scripts are not
-  replaced unless `overwrite` is true.
-- `workflows/scripts/list` returns built-in scripts, user scripts, and
-  workspace scripts according to the include flags.
-- `workflows/scripts/delete` can remove a saved script record and, when
-  requested, the backing file. Built-in scripts are read-only.
+- `workflows/save` takes `runId`, `scope` (`user` or `workspace`) and `overwrite`,
+  and returns the `path` it wrote.
+- `workflows/scripts/list` takes an optional `workspace` or `threadId` and returns `scripts`
+  without their text, and `skipped` files, each with a `path` and `reason`.
+- `workflows/scripts/read` and `workflows/scripts/delete` take a `name` and an
+  optional `workspace`. Built-in workflows cannot be deleted.
 
 Notes:
 
-- Dynamic workflow methods use the plural `workflows/*` namespace. Singular
-  `workflow/*` methods remain reserved for workflow-import scanning and enable
-  decisions.
+- The singular `workflow/*` methods are for importing other tools' setup.
 
 ### `initialize`
 
@@ -6597,17 +6539,16 @@ notifications:
 - Workflow imports: `workflow/importsDetected`, `workflow/importPreviewed`,
   `workflow/importEnabled`, `workflow/importDisabled`,
   `workflow/importStale`, `workflow/importFailed`.
-- Dynamic workflows: `workflows/drafted`, `workflows/approvalRequested`,
-  `workflows/approved`, `workflows/denied`, `workflows/queued`,
-  `workflows/started`, `workflows/phaseStarted`,
+- Dynamic workflows: `workflows/approvalRequested`, `workflows/approved`,
+  `workflows/denied`, `workflows/started`, `workflows/phaseStarted`,
   `workflows/phaseCompleted`, `workflows/agentQueued`,
   `workflows/agentStarted`, `workflows/agentCompleted`,
-  `workflows/agentFailed`, `workflows/outputRecorded`,
-  `workflows/checkpointRecorded`, `workflows/paused`,
-  `workflows/resumed`, `workflows/stopped`, `workflows/completed`, and
-  `workflows/failed`. Payloads mirror the corresponding
-  `roder_api::dynamic_workflows` event structs and always include `runId`;
-  child-agent and phase notifications include `agent` or `phase` snapshots.
+  `workflows/agentFailed`, `workflows/paused`, `workflows/resumed`,
+  `workflows/stopped`, `workflows/completed`, and `workflows/failed`. Payloads
+  mirror the corresponding `roder_api::dynamic_workflows` event structs and
+  always include `runId`. `workflows/started` and `workflows/approvalRequested`
+  carry the whole `run`, agent and phase notifications carry `agent` or `phase`,
+  and `workflows/completed` carries the `report`.
 - Discovery: `discovery/catalogBuilt`, `discovery/itemUpdated`,
   `discovery/authRequired`, `discovery/itemRead`,
   `discovery/itemPromoted`, `discovery/promotionReused`,

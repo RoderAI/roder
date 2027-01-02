@@ -1,20 +1,16 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{Terminal, backend::TestBackend};
 use roder_api::{
     dynamic_workflows::{
-        WorkflowAgentRun, WorkflowAgentStatus, WorkflowCostEstimate, WorkflowPhase,
-        WorkflowPhaseStatus, WorkflowRun, WorkflowRunLimits, WorkflowRunStatus, WorkflowRunSummary,
-        WorkflowScript, WorkflowScriptSource, WorkflowScriptSourceKind,
+        WorkflowAgentRun, WorkflowAgentStatus, WorkflowPhase, WorkflowPhaseStatus, WorkflowRun,
+        WorkflowRunLimits, WorkflowRunStatus, WorkflowScript, WorkflowScriptSource,
+        WorkflowScriptSourceKind,
     },
     inference::TokenUsage,
 };
 use time::OffsetDateTime;
 
-use super::{
-    detail::detail_lines,
-    progress::progress_panel_lines,
-    state::{WorkflowUiAction, WorkflowUiState},
-};
+use super::{detail::detail_lines, progress::progress_panel_lines, state::WorkflowUiState};
 use crate::app::{
     Theme,
     mouse_layer::{MouseAction, MouseLayer},
@@ -62,7 +58,7 @@ fn event_updates_active_run_progress_state() {
             run_id: "run-progress".to_string(),
             thread_id: None,
             turn_id: None,
-            status: WorkflowRunStatus::Running,
+            run: workflow_run("run-progress", WorkflowRunStatus::Running),
             timestamp: OffsetDateTime::UNIX_EPOCH,
         },
     ));
@@ -79,8 +75,8 @@ fn event_updates_active_run_progress_state() {
 fn completed_workflow_remains_visible_in_progress_state() {
     let mut state = WorkflowUiState::default();
     let mut run = workflow_run("run-complete", WorkflowRunStatus::Running);
-    let summary = run.summary.clone().unwrap();
-    run.summary = None;
+    run.started_at = Some(OffsetDateTime::UNIX_EPOCH);
+    let summary = run.summary();
     state.record_run(run);
 
     state.apply_event(&roder_api::events::RoderEvent::WorkflowRunCompleted(
@@ -89,7 +85,8 @@ fn completed_workflow_remains_visible_in_progress_state() {
             thread_id: None,
             turn_id: None,
             summary,
-            timestamp: OffsetDateTime::UNIX_EPOCH,
+            report: "All good.".to_string(),
+            timestamp: OffsetDateTime::UNIX_EPOCH + time::Duration::seconds(1),
         },
     ));
 
@@ -112,7 +109,7 @@ fn progress_panel_lists_phases_and_active_phase_agents() {
     let mut run = workflow_run("run-panel", WorkflowRunStatus::Running);
     run.script.name = "react-to-solid-migration".to_string();
     run.script.description =
-        Some("Non-destructive React to Solid port into solid-migration/".to_string());
+        "Non-destructive React to Solid port into solid-migration/".to_string();
     run.phases = vec![
         WorkflowPhase {
             phase_id: "phase-inventory".to_string(),
@@ -172,25 +169,20 @@ fn progress_panel_lists_phases_and_active_phase_agents() {
 }
 
 #[test]
-fn detail_selection_exposes_agent_trace_and_restart_action() {
-    let mut state = WorkflowUiState::default();
-    let mut run = workflow_run("run-detail", WorkflowRunStatus::Running);
+fn detail_shows_why_a_run_waits_and_what_an_agent_answered() {
+    let mut run = workflow_run("run-detail", WorkflowRunStatus::Paused);
+    run.pause_reason = Some("It needs more than its budget of 8 agents.".to_string());
     run.agents.push(workflow_agent("agent-1"));
+    let mut state = WorkflowUiState::default();
     state.show_detail(run.clone());
     state.move_selection(1);
-
-    assert_eq!(
-        state.selected_agent_id(),
-        Some(("run-detail".to_string(), "agent-1".to_string()))
-    );
-    assert_eq!(
-        state.key_action(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
-        Some(WorkflowUiAction::RestartSelectedAgent)
-    );
+    assert_eq!(state.position(), (1, 2));
 
     let rendered = render_text(detail_lines(&run, 1, Theme::for_terminal()));
-    assert!(rendered.contains("trace thread-a/turn-a"));
+    assert!(rendered.contains("budget of 8 agents"));
+    assert!(rendered.contains("read-only · model fake-model · thread thread-a"));
     assert!(rendered.contains("usage 11 prompt + 7 completion = 18 total"));
+    assert!(rendered.contains("It is fine."));
 }
 
 fn render_text(text: ratatui::text::Text<'static>) -> String {
@@ -212,12 +204,11 @@ fn workflow_agent(agent_id: &str) -> WorkflowAgentRun {
         phase_id: "phase-1".to_string(),
         description: "inspect package for workflow regressions".to_string(),
         status: WorkflowAgentStatus::Completed,
-        lane: None,
+        readonly: true,
         model: Some("fake-model".to_string()),
         thread_id: Some("thread-a".to_string()),
-        turn_id: Some("turn-a".to_string()),
         usage: Some(TokenUsage::new(11, 7, 18)),
-        exit_reason: None,
+        answer: Some("It is fine.".to_string()),
         error: None,
         started_at: Some(OffsetDateTime::UNIX_EPOCH),
         completed_at: Some(OffsetDateTime::UNIX_EPOCH),
@@ -229,24 +220,21 @@ fn workflow_run(run_id: &str, status: WorkflowRunStatus) -> WorkflowRun {
         run_id: run_id.to_string(),
         thread_id: None,
         turn_id: None,
+        workspace: "/repo".to_string(),
         script: WorkflowScript {
             script_id: "script-1".to_string(),
             name: "audit-workflow".to_string(),
-            description: Some("Audit workflow".to_string()),
+            description: "Audit workflow".to_string(),
+            when_to_use: None,
+            phases: Vec::new(),
             source: WorkflowScriptSource {
                 kind: WorkflowScriptSourceKind::Generated,
                 path: None,
-                command_name: None,
-                extension_id: None,
             },
             hash: "hash".to_string(),
-            host_api_version: 1,
-            arguments_schema: serde_json::json!({ "type": "object" }),
             body: None,
-            limits: WorkflowRunLimits::default(),
-            created_at: OffsetDateTime::UNIX_EPOCH,
-            updated_at: OffsetDateTime::UNIX_EPOCH,
         },
+        arguments: serde_json::Value::Null,
         status,
         limits: WorkflowRunLimits::default(),
         phases: vec![WorkflowPhase {
@@ -262,44 +250,28 @@ fn workflow_run(run_id: &str, status: WorkflowRunStatus) -> WorkflowRun {
         }],
         agents: Vec::new(),
         approval: None,
-        cost_estimate: Some(WorkflowCostEstimate {
-            min_child_agents: 1,
-            max_child_agents: 3,
-            estimated_prompt_tokens: Some(1200),
-            estimated_completion_tokens: None,
-            warning: None,
-        }),
-        summary: Some(WorkflowRunSummary {
-            run_id: run_id.to_string(),
-            status,
-            title: "audit-workflow".to_string(),
-            phase_count: 1,
-            completed_phase_count: 0,
-            agent_count: 1,
-            completed_agent_count: 0,
-            failed_agent_count: 0,
-            concurrency_peak: 1,
-            usage: Some(TokenUsage::new(11, 7, 18)),
-            elapsed_ms: Some(1200),
-            report_preview: Some("report preview".to_string()),
-        }),
+        pause_reason: None,
+        report: None,
         error: None,
         created_at: OffsetDateTime::UNIX_EPOCH,
-        updated_at: OffsetDateTime::UNIX_EPOCH,
         started_at: None,
         completed_at: None,
     }
 }
 
 #[tokio::test]
-async fn only_the_workflow_command_plans_a_workflow() {
+async fn the_workflow_command_runs_saved_names_and_hands_tasks_to_the_model() {
     use crate::app::tests::{RecordingClient, test_app_with_client};
     use roder_app_server::AppServer;
     use std::sync::Arc;
 
-    for (input, method) in [
-        ("fix the workflow trigger", "turn/start"),
-        ("/workflow audit the crates", "workflows/plan"),
+    for (input, methods) in [
+        ("fix the workflow trigger", vec!["turn/start"]),
+        // The recording client lists no workflows, so this is a task.
+        (
+            "/workflow audit the crates",
+            vec!["workflows/scripts/list", "turn/start"],
+        ),
     ] {
         let client = RecordingClient::new();
         let mut app = test_app_with_client(
@@ -311,13 +283,18 @@ async fn only_the_workflow_command_plans_a_workflow() {
         app.composer.insert_str(input);
         app.handle_key_event(KeyEvent::from(KeyCode::Enter), None)
             .await;
-
-        let request = client.next_request().await;
-        assert_eq!(request.method, method, "{input}");
-        if method == "workflows/plan" {
-            assert_eq!(request.params.unwrap()["prompt"], "audit the crates");
-            // The recording client returns no plan, so the command is restored.
-            assert_eq!(crate::app::composer::composer_text(&app.composer), input);
+        client.next_request().await;
+        while client.requests.lock().unwrap().len() < methods.len() {
+            tokio::task::yield_now().await;
+        }
+        let requests = client.requests.lock().unwrap().clone();
+        for (request, method) in requests.iter().zip(&methods) {
+            assert_eq!(request.method, *method, "{input}");
+        }
+        if input.starts_with('/') {
+            let sent = requests[1].params.clone().unwrap().to_string();
+            assert!(sent.contains("audit the crates"), "{sent}");
+            assert!(sent.contains("`workflow` tool"), "{sent}");
         }
     }
 }

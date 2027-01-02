@@ -17,9 +17,8 @@ use crate::discovery::{
 };
 use crate::dynamic_workflows::{
     WorkflowAgentCompleted, WorkflowAgentFailed, WorkflowAgentQueued, WorkflowAgentStarted,
-    WorkflowApprovalRequested, WorkflowCheckpointRecorded, WorkflowOutputRecorded,
-    WorkflowPhaseCompleted, WorkflowPhaseStarted, WorkflowRunApproved, WorkflowRunCompleted,
-    WorkflowRunDenied, WorkflowRunDrafted, WorkflowRunFailed, WorkflowRunPaused, WorkflowRunQueued,
+    WorkflowApprovalRequested, WorkflowPhaseCompleted, WorkflowPhaseStarted, WorkflowRunApproved,
+    WorkflowRunCompleted, WorkflowRunDenied, WorkflowRunFailed, WorkflowRunPaused,
     WorkflowRunResumed, WorkflowRunStarted, WorkflowRunStopped,
 };
 use crate::goals::{ThreadGoalCleared, ThreadGoalUpdated};
@@ -165,11 +164,9 @@ pub enum RoderEvent {
     WorkflowImportDisabled(WorkflowImportDisabled),
     WorkflowImportStale(WorkflowImportStale),
     WorkflowImportFailed(WorkflowImportFailed),
-    WorkflowRunDrafted(WorkflowRunDrafted),
     WorkflowApprovalRequested(WorkflowApprovalRequested),
     WorkflowRunApproved(WorkflowRunApproved),
     WorkflowRunDenied(WorkflowRunDenied),
-    WorkflowRunQueued(WorkflowRunQueued),
     WorkflowRunStarted(WorkflowRunStarted),
     WorkflowPhaseStarted(WorkflowPhaseStarted),
     WorkflowPhaseCompleted(WorkflowPhaseCompleted),
@@ -177,8 +174,6 @@ pub enum RoderEvent {
     WorkflowAgentStarted(WorkflowAgentStarted),
     WorkflowAgentCompleted(WorkflowAgentCompleted),
     WorkflowAgentFailed(WorkflowAgentFailed),
-    WorkflowOutputRecorded(WorkflowOutputRecorded),
-    WorkflowCheckpointRecorded(WorkflowCheckpointRecorded),
     WorkflowRunPaused(WorkflowRunPaused),
     WorkflowRunResumed(WorkflowRunResumed),
     WorkflowRunStopped(WorkflowRunStopped),

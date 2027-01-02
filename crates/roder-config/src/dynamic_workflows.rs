@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use roder_api::dynamic_workflows::WorkflowRunLimits;
+use roder_api::dynamic_workflows::{MAX_WORKFLOW_AGENTS, WorkflowRunLimits};
 use serde::{Deserialize, Serialize};
 
 use crate::Config;
@@ -9,8 +9,6 @@ use crate::Config;
 pub struct DynamicWorkflowsConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
-    #[serde(default = "default_true")]
-    pub auto_with_ultracode: bool,
     #[serde(default = "default_max_concurrent_agents")]
     pub max_concurrent_agents: u32,
     #[serde(default = "default_max_agents_per_run")]
@@ -19,8 +17,6 @@ pub struct DynamicWorkflowsConfig {
     pub default_agent_timeout_seconds: u64,
     #[serde(default = "default_run_timeout_seconds")]
     pub default_run_timeout_seconds: u64,
-    #[serde(default = "default_checkpoint_bytes")]
-    pub default_checkpoint_bytes: u64,
     #[serde(default = "default_max_report_bytes")]
     pub max_report_bytes: u64,
     #[serde(default = "default_workspace_workflows_dir")]
@@ -29,28 +25,20 @@ pub struct DynamicWorkflowsConfig {
     pub user_workflows_dir: PathBuf,
     #[serde(default)]
     pub approval: DynamicWorkflowApprovalConfig,
-    #[serde(default)]
-    pub live_checks: bool,
-    #[serde(default)]
-    pub deep_research_live: bool,
 }
 
 impl Default for DynamicWorkflowsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            auto_with_ultracode: true,
             max_concurrent_agents: default_max_concurrent_agents(),
             max_agents_per_run: default_max_agents_per_run(),
             default_agent_timeout_seconds: default_agent_timeout_seconds(),
             default_run_timeout_seconds: default_run_timeout_seconds(),
-            default_checkpoint_bytes: default_checkpoint_bytes(),
             max_report_bytes: default_max_report_bytes(),
             workspace_workflows_dir: default_workspace_workflows_dir(),
             user_workflows_dir: default_user_workflows_dir(),
             approval: DynamicWorkflowApprovalConfig::default(),
-            live_checks: false,
-            deep_research_live: false,
         }
     }
 }
@@ -62,7 +50,6 @@ impl DynamicWorkflowsConfig {
             max_agents_per_run: self.max_agents_per_run,
             default_agent_timeout_seconds: self.default_agent_timeout_seconds,
             default_run_timeout_seconds: self.default_run_timeout_seconds,
-            default_checkpoint_bytes: self.default_checkpoint_bytes,
             max_report_bytes: self.max_report_bytes,
         }
     }
@@ -70,6 +57,9 @@ impl DynamicWorkflowsConfig {
     pub fn validate(&self) -> anyhow::Result<()> {
         ensure_positive(self.max_concurrent_agents, "max_concurrent_agents")?;
         ensure_positive(self.max_agents_per_run, "max_agents_per_run")?;
+        if self.max_agents_per_run > MAX_WORKFLOW_AGENTS {
+            anyhow::bail!("dynamic_workflows.max_agents_per_run must be <= {MAX_WORKFLOW_AGENTS}");
+        }
         if self.max_concurrent_agents > self.max_agents_per_run {
             anyhow::bail!("dynamic_workflows.max_concurrent_agents must be <= max_agents_per_run");
         }
@@ -81,7 +71,6 @@ impl DynamicWorkflowsConfig {
             self.default_run_timeout_seconds,
             "default_run_timeout_seconds",
         )?;
-        ensure_positive(self.default_checkpoint_bytes, "default_checkpoint_bytes")?;
         ensure_positive(self.max_report_bytes, "max_report_bytes")?;
         ensure_path(&self.workspace_workflows_dir, "workspace_workflows_dir")?;
         ensure_path(&self.user_workflows_dir, "user_workflows_dir")?;
@@ -174,11 +163,6 @@ pub(crate) fn apply_env_overrides_with(
     {
         config.enabled = enabled;
     }
-    if let Some(auto) = env("RODER_DYNAMIC_WORKFLOWS_AUTO_WITH_ULTRACODE")
-        && let Some(auto) = parse_bool(&auto)
-    {
-        config.auto_with_ultracode = auto;
-    }
     if let Some(max_agents) = env("RODER_DYNAMIC_WORKFLOWS_MAX_AGENTS")
         && let Ok(max_agents) = max_agents.trim().parse::<u32>()
     {
@@ -198,11 +182,6 @@ pub(crate) fn apply_env_overrides_with(
         && let Ok(timeout) = timeout.trim().parse::<u64>()
     {
         config.default_run_timeout_seconds = timeout;
-    }
-    if let Some(bytes) = env("RODER_DYNAMIC_WORKFLOWS_CHECKPOINT_BYTES")
-        && let Ok(bytes) = bytes.trim().parse::<u64>()
-    {
-        config.default_checkpoint_bytes = bytes;
     }
     if let Some(bytes) = env("RODER_DYNAMIC_WORKFLOWS_MAX_REPORT_BYTES")
         && let Ok(bytes) = bytes.trim().parse::<u64>()
@@ -233,12 +212,6 @@ pub(crate) fn apply_env_overrides_with(
         && let Ok(ttl) = ttl.trim().parse::<u64>()
     {
         config.approval.consent_ttl_seconds = Some(ttl);
-    }
-    if let Some(live) = env("RODER_DYNAMIC_WORKFLOWS_LIVE") {
-        config.live_checks = parse_bool(&live).unwrap_or(false);
-    }
-    if let Some(live) = env("RODER_DEEP_RESEARCH_LIVE") {
-        config.deep_research_live = parse_bool(&live).unwrap_or(false);
     }
 }
 
@@ -281,19 +254,15 @@ fn default_max_concurrent_agents() -> u32 {
 }
 
 fn default_max_agents_per_run() -> u32 {
-    1000
+    128
 }
 
 fn default_agent_timeout_seconds() -> u64 {
-    180
+    1_800
 }
 
 fn default_run_timeout_seconds() -> u64 {
     14_400
-}
-
-fn default_checkpoint_bytes() -> u64 {
-    1_048_576
 }
 
 fn default_max_report_bytes() -> u64 {
@@ -326,16 +295,13 @@ mod tests {
             r#"
             [dynamic_workflows]
             enabled = true
-            auto_with_ultracode = true
             max_concurrent_agents = 8
             max_agents_per_run = 32
             default_agent_timeout_seconds = 120
             default_run_timeout_seconds = 3600
-            default_checkpoint_bytes = 131072
             max_report_bytes = 32768
             workspace_workflows_dir = ".agents/workflows"
             user_workflows_dir = "~/.roder/workflows"
-            live_checks = false
 
             [dynamic_workflows.approval]
             require_approval = true
@@ -362,8 +328,6 @@ mod tests {
             "RODER_DYNAMIC_WORKFLOWS_MAX_CONCURRENT_AGENTS" => Some("6".to_string()),
             "RODER_DYNAMIC_WORKFLOWS_WORKSPACE_DIR" => Some(".agents/wf".to_string()),
             "RODER_DYNAMIC_WORKFLOWS_CONSENT_TTL_SECONDS" => Some("30".to_string()),
-            "RODER_DYNAMIC_WORKFLOWS_LIVE" => Some("1".to_string()),
-            "RODER_DEEP_RESEARCH_LIVE" => Some("true".to_string()),
             _ => None,
         });
 
@@ -372,8 +336,6 @@ mod tests {
         assert_eq!(config.max_concurrent_agents, 6);
         assert_eq!(config.workspace_workflows_dir, PathBuf::from(".agents/wf"));
         assert_eq!(config.approval.consent_ttl_seconds, Some(30));
-        assert!(config.live_checks);
-        assert!(config.deep_research_live);
     }
 
     #[test]

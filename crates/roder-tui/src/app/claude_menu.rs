@@ -34,6 +34,7 @@ pub(super) fn add_commands(catalog: &mut Vec<CommandDescriptor>) {
             agent: None,
             has_shell_includes: false,
             has_url_includes: false,
+            workflow: false,
         });
     }
     catalog.sort_by(|a, b| a.name.cmp(&b.name));

@@ -1,31 +1,58 @@
 use roder_api::dynamic_workflows::{
-    WorkflowAgentRun, WorkflowAgentRunId, WorkflowApproval, WorkflowApprovalDecision, WorkflowRun,
-    WorkflowRunId, WorkflowRunSummary, WorkflowScript, WorkflowScriptId, WorkflowScriptSourceKind,
+    WorkflowApprovalDecision, WorkflowRun, WorkflowRunId, WorkflowRunSummary, WorkflowScript,
 };
 use roder_api::events::{ThreadId, TurnId};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// Names a saved workflow, or carries the text of one that is not saved.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowsPlanParams {
+pub struct WorkflowsStartParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+    /// Text becomes `{query, objective}`, or the object it spells out as JSON.
+    #[serde(default)]
+    pub arguments: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_budget: Option<u32>,
+    /// The conversation that receives the report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<ThreadId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<TurnId>,
-    pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
-    #[serde(default)]
-    pub arguments: serde_json::Value,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowsPlanResult {
+pub struct WorkflowsStartResult {
     pub run: WorkflowRun,
+    /// The run waits for `workflows/approve`.
     pub approval_required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowsCheckParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+    #[serde(default)]
+    pub arguments: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowsCheckResult {
+    pub script: WorkflowScript,
+    /// Agents it started when every agent gave a sample answer.
+    pub agents: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -41,21 +68,24 @@ pub struct WorkflowsApproveParams {
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsApproveResult {
     pub run: WorkflowRun,
-    pub approval: WorkflowApproval,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsListParams {
+    /// Defaults to the server's workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<ThreadId>,
     #[serde(default)]
-    pub include_terminal: bool,
+    pub include_ended: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsListResult {
+    /// Newest first.
     pub runs: Vec<WorkflowRunSummary>,
 }
 
@@ -65,8 +95,6 @@ pub struct WorkflowsGetParams {
     pub run_id: WorkflowRunId,
     #[serde(default)]
     pub include_script_body: bool,
-    #[serde(default)]
-    pub include_agents: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -79,8 +107,6 @@ pub struct WorkflowsGetResult {
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsPauseParams {
     pub run_id: WorkflowRunId,
-    #[serde(default)]
-    pub cancel_running_agents: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -95,6 +121,9 @@ pub struct WorkflowsPauseResult {
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsResumeParams {
     pub run_id: WorkflowRunId,
+    /// Required when the run paused at its budget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_budget: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -107,28 +136,12 @@ pub struct WorkflowsResumeResult {
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsStopParams {
     pub run_id: WorkflowRunId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsStopResult {
     pub run: WorkflowRun,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowsRestartAgentParams {
-    pub run_id: WorkflowRunId,
-    pub agent_id: WorkflowAgentRunId,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowsRestartAgentResult {
-    pub run: WorkflowRun,
-    pub agent: WorkflowAgentRun,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -142,49 +155,51 @@ pub enum WorkflowsSaveScope {
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsSaveParams {
     pub run_id: WorkflowRunId,
-    pub name: String,
     pub scope: WorkflowsSaveScope,
     #[serde(default)]
     pub overwrite: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsSaveResult {
-    pub script: WorkflowScript,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowsScriptsListParams {
+    /// Defaults to the thread's workspace, then the server's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowsScriptsListParams {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspace: Option<String>,
-    #[serde(default)]
-    pub include_user: bool,
-    #[serde(default)]
-    pub include_builtin: bool,
+pub struct WorkflowsScriptsListResult {
+    /// Without their text; see `workflows/scripts/read`.
+    pub scripts: Vec<WorkflowScript>,
+    pub skipped: Vec<WorkflowsSkippedScript>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowsScriptsListResult {
-    pub scripts: Vec<WorkflowScript>,
+pub struct WorkflowsSkippedScript {
+    pub path: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsScriptsReadParams {
+    pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script_id: Option<WorkflowScriptId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<WorkflowScriptSourceKind>,
-    #[serde(default)]
-    pub include_body: bool,
+    pub workspace: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsScriptsReadResult {
     pub script: WorkflowScript,
@@ -193,16 +208,15 @@ pub struct WorkflowsScriptsReadResult {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsScriptsDeleteParams {
-    pub script_id: WorkflowScriptId,
-    #[serde(default)]
-    pub delete_file: bool,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowsScriptsDeleteResult {
-    pub script_id: WorkflowScriptId,
-    pub deleted: bool,
+    pub path: String,
 }
 
 #[cfg(test)]
@@ -211,49 +225,24 @@ mod tests {
 
     #[test]
     fn workflow_protocol_params_use_camel_case_fields() {
-        let plan: WorkflowsPlanParams = serde_json::from_value(serde_json::json!({
+        let start: WorkflowsStartParams = serde_json::from_value(serde_json::json!({
             "threadId": "thread-1",
-            "turnId": "turn-1",
-            "prompt": "use a workflow to audit auth",
-            "workspace": "/tmp/repo",
-            "arguments": { "scope": "auth" }
+            "name": "survey",
+            "arguments": "how errors are reported",
+            "agentBudget": 8
         }))
         .unwrap();
-        assert_eq!(plan.thread_id.as_deref(), Some("thread-1"));
-        assert_eq!(plan.turn_id.as_deref(), Some("turn-1"));
+        assert_eq!(start.thread_id.as_deref(), Some("thread-1"));
+        assert_eq!(start.agent_budget, Some(8));
 
         let approve: WorkflowsApproveParams = serde_json::from_value(serde_json::json!({
             "runId": "run-1",
-            "decision": "alwaysForScriptAndWorkspace",
-            "reason": "trusted generated workflow"
+            "decision": "alwaysForScriptAndWorkspace"
         }))
         .unwrap();
         assert_eq!(
             approve.decision,
             WorkflowApprovalDecision::AlwaysForScriptAndWorkspace
         );
-
-        let restart: WorkflowsRestartAgentParams = serde_json::from_value(serde_json::json!({
-            "runId": "run-1",
-            "agentId": "agent-1"
-        }))
-        .unwrap();
-        assert_eq!(restart.agent_id, "agent-1");
-
-        let read: WorkflowsScriptsReadParams = serde_json::from_value(serde_json::json!({
-            "name": "deep-research",
-            "source": "builtIn",
-            "includeBody": true
-        }))
-        .unwrap();
-        assert_eq!(read.source, Some(WorkflowScriptSourceKind::BuiltIn));
-        assert!(read.include_body);
-
-        let delete = serde_json::to_value(WorkflowsScriptsDeleteResult {
-            script_id: "script-1".to_string(),
-            deleted: true,
-        })
-        .unwrap();
-        assert_eq!(delete["scriptId"], "script-1");
     }
 }

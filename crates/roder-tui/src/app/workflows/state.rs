@@ -56,7 +56,6 @@ pub(super) enum WorkflowUiAction {
     ResumeSelected,
     StopSelected,
     SaveSelected,
-    RestartSelectedAgent,
 }
 
 impl WorkflowUiState {
@@ -119,24 +118,19 @@ impl WorkflowUiState {
 
     pub(super) fn record_run(&mut self, run: WorkflowRun) {
         self.progress_run_id = Some(run.run_id.clone());
-        self.summaries
-            .insert(run.run_id.clone(), summary_from_run(&run));
+        self.summaries.insert(run.run_id.clone(), run.summary());
         self.runs.insert(run.run_id.clone(), run);
     }
 
     pub(crate) fn apply_event(&mut self, event: &RoderEvent) -> Option<String> {
         match event {
-            RoderEvent::WorkflowRunDrafted(event) => {
-                self.record_run(event.run.clone());
-                Some(format!("workflow drafted: {}", short_id(&event.run_id)))
-            }
             RoderEvent::WorkflowApprovalRequested(event) => {
                 self.record_run(event.run.clone());
                 if self.approval_run_id().as_deref() != Some(&event.run_id) {
                     self.approval = Some(WorkflowApprovalView {
                         approval_id: event.approval_id.clone(),
                         run: event.run.clone(),
-                        prompt: event.run.script.description.clone().unwrap_or_default(),
+                        prompt: event.run.script.description.clone(),
                         show_script: false,
                     });
                 }
@@ -146,32 +140,34 @@ impl WorkflowUiState {
                 ))
             }
             RoderEvent::WorkflowRunApproved(event) => {
-                self.update_status(&event.run_id, WorkflowRunStatus::Queued);
+                self.update_status(&event.run_id, WorkflowRunStatus::Running);
                 if self.approval_run_id().as_deref() == Some(&event.run_id) {
                     self.clear_approval();
                 }
                 Some(format!("workflow approved: {}", short_id(&event.run_id)))
             }
             RoderEvent::WorkflowRunDenied(event) => {
-                self.update_status(&event.run_id, WorkflowRunStatus::Failed);
+                self.update_status(&event.run_id, WorkflowRunStatus::Stopped);
                 if self.approval_run_id().as_deref() == Some(&event.run_id) {
                     self.clear_approval();
                 }
                 Some(format!("workflow denied: {}", short_id(&event.run_id)))
             }
-            RoderEvent::WorkflowRunQueued(event) => {
-                self.update_status(&event.run_id, event.status);
-                Some(format!("workflow queued: {}", short_id(&event.run_id)))
-            }
             RoderEvent::WorkflowRunStarted(event) => {
-                self.update_status(&event.run_id, event.status);
+                self.record_run(event.run.clone());
                 Some(format!("workflow started: {}", short_id(&event.run_id)))
             }
             RoderEvent::WorkflowRunPaused(event) => {
+                if let Some(run) = self.runs.get_mut(&event.run_id) {
+                    run.pause_reason = Some(event.reason.clone());
+                }
                 self.update_status(&event.run_id, WorkflowRunStatus::Paused);
                 Some(format!("workflow paused: {}", short_id(&event.run_id)))
             }
             RoderEvent::WorkflowRunResumed(event) => {
+                if let Some(run) = self.runs.get_mut(&event.run_id) {
+                    run.pause_reason = None;
+                }
                 self.update_status(&event.run_id, event.status);
                 Some(format!("workflow resumed: {}", short_id(&event.run_id)))
             }
@@ -182,9 +178,8 @@ impl WorkflowUiState {
             RoderEvent::WorkflowRunCompleted(event) => {
                 self.update_status(&event.run_id, WorkflowRunStatus::Completed);
                 if let Some(run) = self.runs.get_mut(&event.run_id) {
-                    run.summary = Some(event.summary.clone());
+                    run.report = Some(event.report.clone());
                     run.completed_at = Some(event.timestamp);
-                    run.updated_at = event.timestamp;
                 }
                 self.summaries
                     .insert(event.run_id.clone(), event.summary.clone());
@@ -194,13 +189,10 @@ impl WorkflowUiState {
                 self.update_status(&event.run_id, WorkflowRunStatus::Failed);
                 if let Some(run) = self.runs.get_mut(&event.run_id) {
                     run.error = Some(event.error.clone());
-                    run.summary = event.summary.clone();
                     run.completed_at = Some(event.timestamp);
-                    run.updated_at = event.timestamp;
                 }
-                if let Some(summary) = &event.summary {
-                    self.summaries.insert(event.run_id.clone(), summary.clone());
-                }
+                self.summaries
+                    .insert(event.run_id.clone(), event.summary.clone());
                 Some(format!("workflow failed: {}", short_id(&event.run_id)))
             }
             RoderEvent::WorkflowPhaseStarted(event) => {
@@ -230,9 +222,6 @@ impl WorkflowUiState {
                     short_id(&event.run_id),
                     event.agent.agent_id
                 ))
-            }
-            RoderEvent::WorkflowOutputRecorded(_) | RoderEvent::WorkflowCheckpointRecorded(_) => {
-                None
             }
             _ => None,
         }
@@ -274,9 +263,6 @@ impl WorkflowUiState {
                 KeyCode::Char('u') => Some(WorkflowUiAction::ResumeSelected),
                 KeyCode::Char('s') => Some(WorkflowUiAction::StopSelected),
                 KeyCode::Char('v') => Some(WorkflowUiAction::SaveSelected),
-                KeyCode::Char('x') if matches!(self.panel, WorkflowPanel::Detail(_)) => {
-                    Some(WorkflowUiAction::RestartSelectedAgent)
-                }
                 _ => None,
             },
         }
@@ -319,17 +305,6 @@ impl WorkflowUiState {
         }
     }
 
-    pub(super) fn selected_agent_id(&self) -> Option<(WorkflowRunId, String)> {
-        let WorkflowPanel::Detail(run_id) = &self.panel else {
-            return None;
-        };
-        let run = self.runs.get(run_id)?;
-        let agent_index = self.detail_selected.checked_sub(run.phases.len())?;
-        run.agents
-            .get(agent_index)
-            .map(|agent| (run_id.clone(), agent.agent_id.clone()))
-    }
-
     pub(super) fn close_panel(&mut self) {
         self.panel = WorkflowPanel::Hidden;
     }
@@ -358,7 +333,7 @@ impl WorkflowUiState {
     pub(super) fn progress_run(&self) -> Option<&WorkflowRun> {
         self.runs
             .values()
-            .find(|run| !terminal_status(run.status))
+            .find(|run| !run.status.is_final())
             .or_else(|| {
                 self.progress_run_id
                     .as_deref()
@@ -383,8 +358,7 @@ impl WorkflowUiState {
         self.progress_run_id = Some(run_id.to_string());
         if let Some(run) = self.runs.get_mut(run_id) {
             run.status = status;
-            self.summaries
-                .insert(run_id.to_string(), summary_from_run(run));
+            self.summaries.insert(run_id.to_string(), run.summary());
         } else if let Some(summary) = self.summaries.get_mut(run_id) {
             summary.status = status;
         }
@@ -402,8 +376,7 @@ impl WorkflowUiState {
             } else {
                 run.phases.push(phase);
             }
-            self.summaries
-                .insert(run_id.to_string(), summary_from_run(run));
+            self.summaries.insert(run_id.to_string(), run.summary());
         }
     }
 
@@ -419,8 +392,7 @@ impl WorkflowUiState {
             } else {
                 run.agents.push(agent);
             }
-            self.summaries
-                .insert(run_id.to_string(), summary_from_run(run));
+            self.summaries.insert(run_id.to_string(), run.summary());
         }
     }
 }
@@ -431,40 +403,4 @@ fn wrap_index(index: usize, count: usize, delta: isize) -> usize {
     } else {
         (index as isize + delta).rem_euclid(count as isize) as usize
     }
-}
-
-fn summary_from_run(run: &WorkflowRun) -> WorkflowRunSummary {
-    run.summary.clone().unwrap_or_else(|| WorkflowRunSummary {
-        run_id: run.run_id.clone(),
-        status: run.status,
-        title: run.script.name.clone(),
-        phase_count: run.phases.len() as u32,
-        completed_phase_count: run
-            .phases
-            .iter()
-            .filter(|phase| phase.completed_at.is_some())
-            .count() as u32,
-        agent_count: run.agents.len() as u32,
-        completed_agent_count: run
-            .agents
-            .iter()
-            .filter(|agent| agent.completed_at.is_some())
-            .count() as u32,
-        failed_agent_count: run
-            .agents
-            .iter()
-            .filter(|agent| agent.error.is_some())
-            .count() as u32,
-        concurrency_peak: run.limits.max_concurrent_agents,
-        usage: None,
-        elapsed_ms: None,
-        report_preview: None,
-    })
-}
-
-pub(super) fn terminal_status(status: WorkflowRunStatus) -> bool {
-    matches!(
-        status,
-        WorkflowRunStatus::Completed | WorkflowRunStatus::Failed | WorkflowRunStatus::Stopped
-    )
 }

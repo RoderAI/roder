@@ -81,6 +81,11 @@ impl PolicyGate for DefaultPolicyGate {
                 matched_rule: matching_rule(&config, &call.name),
             };
         }
+        if crate::workflows::starts_workflow(call) {
+            return PolicyDecision::RequiresApproval {
+                reason: Some("starts a workflow, which runs its own agents".to_string()),
+            };
+        }
         if looks_like_side_effect(call) {
             return PolicyDecision::RequiresApproval {
                 reason: Some("side-effecting tool call".to_string()),

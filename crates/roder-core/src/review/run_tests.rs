@@ -8,7 +8,8 @@ use futures::stream;
 use roder_api::extension::ExtensionRegistryBuilder;
 use roder_api::inference::{
     AgentInferenceRequest, CompletionMetadata, InferenceCapabilities, InferenceEngine,
-    InferenceEventStream, InferenceProviderContext, InferenceTurnContext, MessageDelta,
+    InferenceEvent, InferenceEventStream, InferenceProviderContext, InferenceTurnContext,
+    MessageDelta,
 };
 use roder_ext_jsonl_thread_store::store::JsonlThreadStoreFactory;
 

@@ -164,6 +164,9 @@ where
             return;
         }
         match self.expand_slash_command(&name, &args).await {
+            Ok(expanded) if expanded.command.workflow => {
+                self.start_workflow(&name, args.trim()).await;
+            }
             Ok(expanded) => {
                 let pending = PendingPrompt::with_images(
                     format!("/{name}{suffix}"),

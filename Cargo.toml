@@ -34,6 +34,7 @@ vt100 = "0.18.1"
 png = "0.18.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 boa_engine = { version = "0.22.0", default-features = false }
+jsonschema = { version = "0.46.10", default-features = false }
 bytes = "1.12.1"
 chrono = "0.4.45"
 chrono-tz = "0.10.4"

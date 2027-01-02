@@ -2867,9 +2867,17 @@ export const appServerManifest = {
       "notifications": [
         "workflows/approved",
         "workflows/denied",
-        "workflows/queued",
         "workflows/started"
       ]
+    },
+    {
+      "method": "workflows/check",
+      "paramsType": "WorkflowsCheckParams",
+      "resultType": "WorkflowsCheckResult",
+      "stability": "stable",
+      "featureGroup": "workflows",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
     },
     {
       "method": "workflows/get",
@@ -2899,34 +2907,6 @@ export const appServerManifest = {
       "sideEffect": "localState",
       "notifications": [
         "workflows/paused"
-      ]
-    },
-    {
-      "method": "workflows/plan",
-      "paramsType": "WorkflowsPlanParams",
-      "resultType": "WorkflowsPlanResult",
-      "stability": "stable",
-      "featureGroup": "workflows",
-      "idempotency": "nonIdempotent",
-      "sideEffect": "localState",
-      "notifications": [
-        "workflows/drafted",
-        "workflows/approvalRequested"
-      ]
-    },
-    {
-      "method": "workflows/restartAgent",
-      "paramsType": "WorkflowsRestartAgentParams",
-      "resultType": "WorkflowsRestartAgentResult",
-      "stability": "stable",
-      "featureGroup": "workflows",
-      "idempotency": "nonIdempotent",
-      "sideEffect": "localState",
-      "notifications": [
-        "workflows/agentQueued",
-        "workflows/agentStarted",
-        "workflows/agentCompleted",
-        "workflows/agentFailed"
       ]
     },
     {
@@ -2976,6 +2956,19 @@ export const appServerManifest = {
       "featureGroup": "workflows",
       "idempotency": "idempotent",
       "sideEffect": "readOnly"
+    },
+    {
+      "method": "workflows/start",
+      "paramsType": "WorkflowsStartParams",
+      "resultType": "WorkflowsStartResult",
+      "stability": "stable",
+      "featureGroup": "workflows",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState",
+      "notifications": [
+        "workflows/approvalRequested",
+        "workflows/started"
+      ]
     },
     {
       "method": "workflows/stop",
@@ -3405,16 +3398,16 @@ export const appServerMethods = [
   "workflow/remove",
   "workflow/scan",
   "workflows/approve",
+  "workflows/check",
   "workflows/get",
   "workflows/list",
   "workflows/pause",
-  "workflows/plan",
-  "workflows/restartAgent",
   "workflows/resume",
   "workflows/save",
   "workflows/scripts/delete",
   "workflows/scripts/list",
   "workflows/scripts/read",
+  "workflows/start",
   "workflows/stop",
   "workspace/changes/list",
   "workspace/create",

@@ -14,6 +14,7 @@ use crate::runtime::Runtime;
 pub(crate) fn is_coordinator(name: &str) -> bool {
     crate::agent_control_tools::is_agent_control_tool(name)
         || crate::thread_events::is_event_tool(name)
+        || crate::workflows::is_workflow_tool(name)
 }
 
 impl Runtime {

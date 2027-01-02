@@ -75,6 +75,7 @@ fn command_source_runs_command_by_name() {
         agent: None,
         has_shell_includes: false,
         has_url_includes: false,
+        workflow: false,
     }]);
 
     assert_eq!(source.entries()[0].item.title, "/review");

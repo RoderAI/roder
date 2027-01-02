@@ -57,7 +57,8 @@ pub(crate) async fn build_runtime_with_config(
     let policy_mode = resolve_policy_mode(&options, &cfg)?;
     let runtime_profile = resolve_runtime_profile(&options, &cfg)?;
     let speed_policy = resolve_speed_policy_config(cfg.speed_policy.as_ref());
-    let dynamic_workflows = resolve_dynamic_workflows_config(cfg.dynamic_workflows.as_ref());
+    let dynamic_workflows =
+        resolve_dynamic_workflows_config(cfg.dynamic_workflows.as_ref(), options.one_shot);
     let reliability = resolve_reliability_config(cfg.reliability.as_ref(), runtime_profile);
     let custom_inference_provider_configs = custom_inference_providers(&cfg);
     let skills_config = cfg.skills.clone();

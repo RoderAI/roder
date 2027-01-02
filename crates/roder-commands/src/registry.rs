@@ -5,12 +5,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use roder_api::dynamic_workflows::WorkflowScript;
 
 use crate::{
     built_in_commands,
     loader::load_command_file,
     spec::{CommandSource, CommandSpec},
-    workflows::{WorkflowCommandDirectory, scan_workflow_directory},
+    workflows::workflow_command,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,14 +110,6 @@ impl CommandsRegistry {
         directories: impl IntoIterator<Item = CommandDirectory>,
         options: CommandsRegistryOptions,
     ) -> Result<Self> {
-        Self::from_directories_with_workflows(directories, std::iter::empty(), options)
-    }
-
-    pub fn from_directories_with_workflows(
-        directories: impl IntoIterator<Item = CommandDirectory>,
-        workflow_directories: impl IntoIterator<Item = WorkflowCommandDirectory>,
-        options: CommandsRegistryOptions,
-    ) -> Result<Self> {
         let mut registry = CommandsRegistry {
             commands: BTreeMap::new(),
             override_audits: Vec::new(),
@@ -133,13 +126,16 @@ impl CommandsRegistry {
                 registry.insert(command)?;
             }
         }
-        for directory in workflow_directories {
-            let commands = scan_workflow_directory(&directory.root, directory.source)?;
-            for command in commands {
-                registry.insert(command)?;
-            }
-        }
         Ok(registry)
+    }
+
+    /// Adds saved workflows. One whose name is taken keeps working through
+    /// `/workflow <name>`.
+    pub fn with_workflows(mut self, scripts: impl IntoIterator<Item = WorkflowScript>) -> Self {
+        for command in scripts.into_iter().filter_map(workflow_command) {
+            self.commands.entry(command.name.clone()).or_insert(command);
+        }
+        self
     }
 
     pub fn get(&self, name: &str) -> Option<&CommandSpec> {

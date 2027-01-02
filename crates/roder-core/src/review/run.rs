@@ -14,14 +14,13 @@ use anyhow::Context;
 use roder_api::events::{
     EventReceiver, ReviewCompleted, ReviewFailed, ReviewStarted, RoderEvent, ThreadId, TurnId,
 };
-use roder_api::inference::{InferenceEvent, InstructionBundle};
+use roder_api::inference::InstructionBundle;
 use roder_api::review::{ReviewId, ReviewOutput, ReviewRequest, ReviewTarget};
 use roder_api::transcript::{AssistantMessage, TranscriptItem, UserMessage};
 use roder_api::version_control::{
     VcsProvider, VcsProviderResolution, VcsProviderResolver, VcsResolveRequest,
 };
 use time::OffsetDateTime;
-use tokio::sync::broadcast;
 
 use crate::review::REVIEW_RUBRIC;
 use crate::review::parse::parse_review_output;
@@ -29,7 +28,8 @@ use crate::review::prompt::resolve_review_request;
 use crate::review::render::{
     render_review_output_text, synthetic_user_action, synthetic_user_action_interrupted,
 };
-use crate::runtime::{CreateThreadRequest, FINAL_ANSWER_PHASE, Runtime, StartTurnRequest};
+use crate::runtime::{CreateThreadRequest, Runtime, StartTurnRequest};
+use crate::turn_answer::TurnEnd;
 
 /// The only tools a review thread may call.
 ///
@@ -235,8 +235,14 @@ impl Runtime {
             mut events,
         } = started;
 
-        let collected =
-            collect_final_answer(&mut events, &handle.review_thread_id, &handle.turn_id).await;
+        let collected = self
+            .turn_answer(&mut events, &handle.review_thread_id, &handle.turn_id)
+            .await
+            .map(|answer| answer.text)
+            .map_err(|end| match end {
+                TurnEnd::Failed(error) => anyhow::anyhow!("review turn failed: {error}"),
+                TurnEnd::Interrupted => anyhow::anyhow!("review turn was interrupted"),
+            });
 
         let text = match collected {
             Ok(text) => text,
@@ -358,54 +364,6 @@ impl Runtime {
             reviews.drain(..overflow);
         }
     }
-}
-
-/// Drains the bus until the review turn ends, returning its final answer.
-///
-/// The persisted `final_answer` assistant item is authoritative; streamed
-/// message deltas are only a fallback for providers that end a turn without
-/// one.
-async fn collect_final_answer(
-    events: &mut EventReceiver,
-    thread_id: &ThreadId,
-    turn_id: &TurnId,
-) -> anyhow::Result<String> {
-    let mut final_answer: Option<String> = None;
-    let mut streamed = String::new();
-    loop {
-        let envelope = match events.recv().await {
-            Ok(envelope) => envelope,
-            Err(broadcast::error::RecvError::Lagged(_)) => continue,
-            Err(broadcast::error::RecvError::Closed) => {
-                anyhow::bail!("the runtime event bus closed before the review turn finished")
-            }
-        };
-        if envelope.thread_id.as_ref() != Some(thread_id)
-            || envelope.turn_id.as_ref() != Some(turn_id)
-        {
-            continue;
-        }
-        match &envelope.event {
-            RoderEvent::TranscriptItemAppended(event) => {
-                if let Some(TranscriptItem::AssistantMessage(message)) = &event.item
-                    && message.phase.as_deref() == Some(FINAL_ANSWER_PHASE)
-                {
-                    final_answer = Some(message.text.clone());
-                }
-            }
-            RoderEvent::InferenceEventReceived(event) => {
-                if let InferenceEvent::MessageDelta(delta) = &event.event {
-                    streamed.push_str(&delta.text);
-                }
-            }
-            RoderEvent::TurnCompleted(_) => break,
-            RoderEvent::TurnFailed(event) => {
-                anyhow::bail!("review turn failed: {}", event.error)
-            }
-            _ => {}
-        }
-    }
-    Ok(final_answer.unwrap_or(streamed))
 }
 
 #[cfg(test)]

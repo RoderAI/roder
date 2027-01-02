@@ -141,11 +141,10 @@ use roder_protocol::{
     WorkflowScanResult, WorkspaceChangesListParams, WorkspaceChangesListResult,
 };
 use roder_protocol::{
-    WorkflowsApproveParams, WorkflowsApproveResult, WorkflowsGetParams, WorkflowsGetResult,
-    WorkflowsListParams, WorkflowsListResult, WorkflowsPauseParams, WorkflowsPauseResult,
-    WorkflowsPlanParams, WorkflowsPlanResult, WorkflowsResumeParams, WorkflowsResumeResult,
-    WorkflowsSaveParams, WorkflowsSaveResult, WorkflowsSaveScope, WorkflowsScriptsListParams,
-    WorkflowsScriptsListResult, WorkflowsStopParams, WorkflowsStopResult,
+    WorkflowsApproveParams, WorkflowsApproveResult, WorkflowsCheckParams, WorkflowsCheckResult,
+    WorkflowsGetParams, WorkflowsGetResult, WorkflowsListParams, WorkflowsListResult,
+    WorkflowsSaveParams, WorkflowsSaveResult, WorkflowsSaveScope, WorkflowsStartParams,
+    WorkflowsStartResult,
 };
 use std::collections::HashMap;
 use std::process::Command;
