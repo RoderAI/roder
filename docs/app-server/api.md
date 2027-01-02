@@ -205,9 +205,9 @@ Core:
 | `auth/codex/login` | Start Codex OAuth login. |
 | `auth/codex/status` | Read Codex OAuth status. |
 | `auth/codex/logout` | Clear Codex OAuth credentials. |
-| `auth/supergrok/login` | Start SuperGrok OAuth login. |
-| `auth/supergrok/status` | Read SuperGrok OAuth status. |
-| `auth/supergrok/logout` | Clear SuperGrok OAuth credentials. |
+| `auth/supergrok/login` | Start Grok Build (xAI account) login. |
+| `auth/supergrok/status` | Read Grok Build sign-in status. |
+| `auth/supergrok/logout` | Clear Roder's Grok Build sign-in. `signed_in` stays true while the Grok Build CLI's own xAI sign-in is available. |
 | `mcp/servers/list` | List configured MCP servers with their state, tools and sign-in, plus config files that could not be read. |
 | `mcp/servers/add` | Add or replace a server: `{name, config, project?}`. `config` is the entry under `mcpServers`; `project` writes the workspace's `.mcp.json`. |
 | `mcp/servers/remove` | Remove a server and its stored sign-in. |
@@ -1319,7 +1319,12 @@ Behavior:
 
 ### `auth/codex/*`, `auth/supergrok/*`
 
-Purpose: Manage provider OAuth credentials for Codex and SuperGrok.
+Purpose: Manage provider OAuth credentials for Codex and Grok Build.
+
+For `auth/supergrok/*`, an xAI sign-in kept by the Grok Build CLI counts when
+Roder has none of its own. `status` then reports `signed_in: true` with that
+account's email, if known. `logout` clears only Roder's sign-in and returns the
+resulting status, so `signed_in` can still be `true`.
 
 Request:
 

@@ -1,5 +1,6 @@
 #[cfg(feature = "kimi-code")]
 use roder_api::catalog::PROVIDER_KIMI_CODE;
+use roder_supergrok_auth::AccountSource;
 
 #[cfg(feature = "antigravity")]
 use crate::antigravity_auth;
@@ -31,9 +32,9 @@ pub(crate) async fn run_auth(args: &[String]) -> anyhow::Result<()> {
                     ensure_no_auth_provider_args(provider_args)?;
                     let (_tokens, maybe_email) = roder_supergrok_auth::device_flow().await?;
                     if let Some(email) = maybe_email {
-                        eprintln!("Signed in with SuperGrok account {email}");
+                        eprintln!("Signed in to Grok Build as {email}");
                     } else {
-                        eprintln!("Signed in with SuperGrok");
+                        eprintln!("Signed in to Grok Build");
                     }
                 }
                 #[cfg(feature = "roder-cloud")]
@@ -63,13 +64,7 @@ pub(crate) async fn run_auth(args: &[String]) -> anyhow::Result<()> {
                     Some(_) => println!("codex: signed in"),
                     None => println!("codex: signed out"),
                 },
-                AuthProviderKind::SuperGrok => match roder_supergrok_auth::status().await? {
-                    Some(tokens) if !tokens.email.is_empty() => {
-                        println!("supergrok: signed in ({})", tokens.email);
-                    }
-                    Some(_) => println!("supergrok: signed in"),
-                    None => println!("supergrok: signed out"),
-                },
+                AuthProviderKind::SuperGrok => print_supergrok_status().await?,
                 #[cfg(feature = "kimi-code")]
                 AuthProviderKind::KimiCode => {
                     if roder_config::provider_api_key(PROVIDER_KIMI_CODE).is_some()
@@ -109,8 +104,8 @@ pub(crate) async fn run_auth(args: &[String]) -> anyhow::Result<()> {
                     println!("codex: signed out");
                 }
                 AuthProviderKind::SuperGrok => {
-                    roder_supergrok_auth::logout()?;
-                    println!("supergrok: signed out");
+                    roder_supergrok_auth::logout().await?;
+                    print_supergrok_status().await?;
                 }
                 #[cfg(feature = "kimi-code")]
                 AuthProviderKind::KimiCode => {
@@ -219,6 +214,23 @@ async fn roder_cloud_login() -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn print_supergrok_status() -> anyhow::Result<()> {
+    let Some(account) = roder_supergrok_auth::status().await? else {
+        println!("supergrok: signed out");
+        return Ok(());
+    };
+    let source = match account.source {
+        AccountSource::Roder => "",
+        AccountSource::GrokBuild => " with the Grok Build CLI's sign-in",
+    };
+    if account.email.is_empty() {
+        println!("supergrok: signed in{source}");
+    } else {
+        println!("supergrok: signed in{source} ({})", account.email);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AuthProviderKind {
     Codex,
@@ -240,9 +252,8 @@ pub(crate) fn auth_provider_kind(provider: &str) -> anyhow::Result<AuthProviderK
         "antigravity" => {
             anyhow::bail!("antigravity is not built into this Roder distribution")
         }
-        "supergrok" | "grok-oauth" | "xai-oauth" | "x-ai-oauth" | "xai-grok-oauth" => {
-            Ok(AuthProviderKind::SuperGrok)
-        }
+        "supergrok" | "grok-build" | "grok-oauth" | "xai-oauth" | "x-ai-oauth"
+        | "xai-grok-oauth" => Ok(AuthProviderKind::SuperGrok),
         #[cfg(feature = "kimi-code")]
         "kimi-code" | "kimi_code" | "kimi" | "moonshot" => Ok(AuthProviderKind::KimiCode),
         #[cfg(not(feature = "kimi-code"))]

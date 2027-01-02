@@ -9342,14 +9342,13 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "dirs 7.0.0",
- "rand 0.10.3",
  "reqwest 0.13.5",
  "roder-api",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "tempfile",
+ "time",
  "tokio",
- "urlencoding",
 ]
 
 [[package]]

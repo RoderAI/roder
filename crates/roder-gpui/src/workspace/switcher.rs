@@ -644,6 +644,7 @@ impl Switcher {
                 "login",
                 "sign in",
                 "supergrok",
+                "grok build",
                 "kimi",
             ]
             .iter()

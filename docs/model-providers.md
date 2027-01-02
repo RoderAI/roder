@@ -26,7 +26,7 @@ Quickstart for bundled native (`roder`) chat providers:
 | Gemini | `export GEMINI_API_KEY=...` | `roder/gemini/gemini-helium` |
 | Vertex AI | `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json` | `roder/vertex/gemini-helium` |
 | xAI | `export XAI_API_KEY=...` | `roder/xai/grok-4.5` |
-| SuperGrok | `roder auth login supergrok` | `roder/supergrok/grok-4.5` |
+| Grok Build (SuperGrok) | `roder auth login supergrok` | `roder/supergrok/grok-4.7` |
 | OpenCode Zen | `export OPENCODE_API_KEY=...` | `roder/opencode/gpt-6-sol` |
 | OpenCode Go | `export OPENCODE_GO_API_KEY=...` | `roder/opencode-go/kimi-k2.6` |
 | OpenRouter | `export OPENROUTER_API_KEY=...` | `roder/openrouter/x-ai/grok-build-0.1` |

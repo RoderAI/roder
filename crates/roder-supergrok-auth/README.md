@@ -1,10 +1,10 @@
 # roder-supergrok-auth
 
-`roder-supergrok-auth` is the SuperGrok authentication support for [Roder](https://roder.sh).
+`roder-supergrok-auth` is the Grok Build (xAI account) sign-in support for [Roder](https://roder.sh).
 
 ## What It Does
 
-It manages SuperGrok sign-in, token storage, status, and logout flows used by the Roder CLI and providers.
+It manages sign-in, private token storage, locked refreshes, status, and logout for the Roder CLI and providers. Without a Roder sign-in, it reads the Grok Build CLI's xAI session and never changes it.
 
 ## How It Fits Into Roder
 
