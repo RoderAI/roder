@@ -172,7 +172,7 @@ fn script_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in entries {
         let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == "js") && path.is_file() {
+        if path.extension().is_some_and(|extension| extension == "js") {
             files.push(path);
         }
     }
@@ -217,11 +217,13 @@ mod tests {
             &source("deep-research", "Shadow"),
         );
 
+        fs::create_dir(library.user_dir.join("folder.js")).unwrap();
+
         let listing = library.list();
         let names: Vec<_> = listing.scripts.iter().map(|script| &*script.name).collect();
         assert_eq!(names, ["deep-research", "audit", "mine"]);
         assert_eq!(listing.scripts[1].description, "Project");
-        assert_eq!(listing.skipped.len(), 3);
+        assert_eq!(listing.skipped.len(), 4);
         assert!(
             library
                 .find("wrong")
