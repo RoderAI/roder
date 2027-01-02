@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.7.93"
+version = "0.7.94"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -7619,7 +7619,7 @@ dependencies = [
 
 [[package]]
 name = "roder-api"
-version = "0.5.28"
+version = "0.5.29"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7675,7 +7675,7 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.9.19"
+version = "0.9.20"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -8178,7 +8178,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-cursor"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -9088,7 +9088,7 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-xai"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9225,7 +9225,7 @@ dependencies = [
 
 [[package]]
 name = "roder-gpui"
-version = "0.1.93"
+version = "0.1.94"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -9337,7 +9337,7 @@ dependencies = [
 
 [[package]]
 name = "roder-supergrok-auth"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -9396,7 +9396,7 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.5.54"
+version = "0.5.55"
 dependencies = [
  "anyhow",
  "async-trait",
