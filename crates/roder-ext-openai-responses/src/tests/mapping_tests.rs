@@ -350,29 +350,39 @@ fn xai_mapping_uses_thread_cache_key_and_omits_encrypted_reasoning() {
 
 #[test]
 fn xai_mapping_sends_effort_for_every_catalog_model_that_supports_it() {
-    for (provider, model, expected) in [
-        (PROVIDER_XAI, "grok-4.7", Some("xhigh")),
-        (PROVIDER_SUPERGROK, "grok-4.7", Some("xhigh")),
-        (PROVIDER_SUPERGROK, "grok-4.6", Some("xhigh")),
-        (PROVIDER_SUPERGROK, "grok-composer-2.5-fast", None),
-        (PROVIDER_XAI, "grok-4.20-0309-non-reasoning", None),
+    for (provider, model, supported) in [
+        (PROVIDER_XAI, "grok-4.7", true),
+        (PROVIDER_XAI, "grok-4.6", true),
+        (PROVIDER_XAI, "grok-4.3", true),
+        (PROVIDER_XAI, "grok-4.20-multi-agent-0309", true),
+        (PROVIDER_XAI, "grok-4.20-0309-reasoning", true),
+        (PROVIDER_XAI, "grok-4.20-0309-non-reasoning", false),
+        (PROVIDER_SUPERGROK, "grok-4.7", true),
+        (PROVIDER_SUPERGROK, "grok-4.6", true),
+        (PROVIDER_SUPERGROK, "grok-composer-2.5-fast", false),
+        (PROVIDER_SUPERGROK, "grok-4.3", true),
+        (PROVIDER_SUPERGROK, "grok-4.20-multi-agent-0309", true),
+        (PROVIDER_SUPERGROK, "grok-4.20-0309-reasoning", true),
+        (PROVIDER_SUPERGROK, "grok-4.20-0309-non-reasoning", false),
     ] {
-        let mut request = super::request();
-        request.model.provider = provider.to_string();
-        request.model.model = model.to_string();
-        request.reasoning.level = Some("xhigh".to_string());
-        let (body, _) = map_request_with_options(
-            &request,
-            RequestMappingOptions {
-                dialect: &XaiDialect,
-                thread_id: None,
-            },
-        );
-        assert_eq!(
-            body["reasoning"]["effort"].as_str(),
-            expected,
-            "{provider}/{model}"
-        );
+        for effort in ["low", "medium", "high", "xhigh"] {
+            let mut request = super::request();
+            request.model.provider = provider.to_string();
+            request.model.model = model.to_string();
+            request.reasoning.level = Some(effort.to_string());
+            let (body, _) = map_request_with_options(
+                &request,
+                RequestMappingOptions {
+                    dialect: &XaiDialect,
+                    thread_id: None,
+                },
+            );
+            if supported {
+                assert_eq!(body["reasoning"]["effort"], effort, "{provider}/{model}");
+            } else {
+                assert!(body.get("reasoning").is_none(), "{provider}/{model}");
+            }
+        }
     }
 }
 

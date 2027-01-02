@@ -88,12 +88,17 @@ async fn run_turn(
     prompt: &str,
     tools: Vec<ToolSpec>,
 ) -> (String, Vec<ToolCallCompleted>) {
+    let tool_choice = if tools.is_empty() {
+        ToolChoice::Auto
+    } else {
+        ToolChoice::Any
+    };
     let request = AgentInferenceRequest {
         model: ModelSelection::roder(provider, MODEL),
         instructions: InstructionBundle::default(),
         transcript: vec![TranscriptItem::UserMessage(UserMessage::text(prompt))],
         tools,
-        tool_choice: ToolChoice::Auto,
+        tool_choice,
         reasoning: ReasoningConfig {
             enabled: true,
             level: Some(effort.to_string()),
