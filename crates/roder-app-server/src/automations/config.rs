@@ -118,7 +118,6 @@ impl AppServer {
         } else {
             None
         };
-        let workflows = crate::workflows::AppWorkflowService::new(Arc::clone(&runtime));
         let workspace_registry_path = feature_config
             .workspace_registry_path
             .clone()
@@ -130,7 +129,6 @@ impl AppServer {
             external_tool_executors: Arc::default(),
             runtime,
             agent_backend: None,
-            workflows,
             tasks,
             persist_user_config: false,
             automatic_thread_titles: false,

@@ -140,23 +140,6 @@ pub(super) fn effective_reasoning_for_model(
     provider: &str,
     model: &str,
 ) -> String {
-    let base_reasoning = default_effective_reasoning_for_model(cfg, provider, model);
-    if cfg.dynamic_workflows.effort_profile == DynamicWorkflowEffortProfile::Ultracode {
-        let model_ref = ModelRef::roder(provider, model);
-        return ultracode_reasoning_level_for_model(
-            &model_ref,
-            &cfg.speed_policy.ultracode_reasoning,
-            &base_reasoning,
-        );
-    }
-    base_reasoning
-}
-
-pub(super) fn default_effective_reasoning_for_model(
-    cfg: &RuntimeConfig,
-    provider: &str,
-    model: &str,
-) -> String {
     let Some(entry) = lookup_provider_model(provider, model) else {
         return cfg
             .reasoning

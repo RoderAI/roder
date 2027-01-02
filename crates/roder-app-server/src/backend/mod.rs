@@ -210,6 +210,7 @@ impl AgentBackendBridge {
                 agent: None,
                 has_shell_includes: false,
                 has_url_includes: false,
+                workflow: false,
             })
             .collect())
     }

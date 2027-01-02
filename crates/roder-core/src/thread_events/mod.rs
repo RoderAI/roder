@@ -53,6 +53,11 @@ impl ThreadEvents {
         state.requests.get(thread_id).cloned()
     }
 
+    /// The settings of the thread's latest turn, without its message.
+    pub(crate) async fn last_request(&self, thread_id: &str) -> Option<StartTurnRequest> {
+        self.state.lock().await.requests.get(thread_id).cloned()
+    }
+
     pub(crate) async fn remember(&self, request: &StartTurnRequest) {
         let mut request = request.clone();
         request.message.clear();

@@ -5,12 +5,10 @@
 
 [dynamic_workflows]
 enabled = true
-auto_with_ultracode = true
 max_concurrent_agents = 16
-max_agents_per_run = 1000
-default_agent_timeout_seconds = 180
+max_agents_per_run = 128
+default_agent_timeout_seconds = 1800
 default_run_timeout_seconds = 14400
-default_checkpoint_bytes = 1048576
 max_report_bytes = 65536
 workspace_workflows_dir = ".agents/workflows"
 user_workflows_dir = "~/.roder/workflows"

@@ -191,9 +191,6 @@ pub(super) fn notifications(event: &RoderEvent) -> Option<Vec<JsonRpcNotificatio
                 event.clone(),
             )]
         }
-        RoderEvent::WorkflowRunDrafted(event) => {
-            vec![protocol_notification("workflows/drafted", event.clone())]
-        }
         RoderEvent::WorkflowApprovalRequested(event) => {
             vec![protocol_notification(
                 "workflows/approvalRequested",
@@ -205,9 +202,6 @@ pub(super) fn notifications(event: &RoderEvent) -> Option<Vec<JsonRpcNotificatio
         }
         RoderEvent::WorkflowRunDenied(event) => {
             vec![protocol_notification("workflows/denied", event.clone())]
-        }
-        RoderEvent::WorkflowRunQueued(event) => {
-            vec![protocol_notification("workflows/queued", event.clone())]
         }
         RoderEvent::WorkflowRunStarted(event) => {
             vec![protocol_notification("workflows/started", event.clone())]
@@ -245,18 +239,6 @@ pub(super) fn notifications(event: &RoderEvent) -> Option<Vec<JsonRpcNotificatio
         RoderEvent::WorkflowAgentFailed(event) => {
             vec![protocol_notification(
                 "workflows/agentFailed",
-                event.clone(),
-            )]
-        }
-        RoderEvent::WorkflowOutputRecorded(event) => {
-            vec![protocol_notification(
-                "workflows/outputRecorded",
-                event.clone(),
-            )]
-        }
-        RoderEvent::WorkflowCheckpointRecorded(event) => {
-            vec![protocol_notification(
-                "workflows/checkpointRecorded",
                 event.clone(),
             )]
         }

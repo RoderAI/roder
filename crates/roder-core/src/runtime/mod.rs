@@ -121,10 +121,6 @@ use crate::artifacts::{
     ContextArtifactStore as FilesystemContextArtifactStore, default_context_artifact_dir,
 };
 use crate::bus::EventBus;
-use crate::dynamic_workflows::{
-    DynamicWorkflowEffortProfile, RuntimeDynamicWorkflowConfig, WorkflowTriggerDecision,
-    classify_workflow_trigger, ultracode_reasoning_level_for_model,
-};
 use crate::fake_provider::FakeInferenceEngine;
 use crate::goals::RuntimeGoalController;
 use crate::inference_routing::{
@@ -148,6 +144,7 @@ use crate::teams::{TeamManager, TeamMemberStartRequest, TeamStartRequest, TeamSt
 use crate::thread_item_cache::{ThreadItemCache, ThreadItemCacheEntry};
 use crate::tool_result_images::ToolImages;
 use crate::verification_gate::VerificationGateState;
+use crate::workflows::RuntimeDynamicWorkflowConfig;
 
 use eager_tools::EagerTools;
 use events_cache::{should_persist_thread_event, turn_item_event};
@@ -243,6 +240,7 @@ pub struct Runtime {
     pub(crate) agent_team_spawn_lock: Mutex<()>,
     pub(crate) roadmaps: Mutex<roder_roadmap::RoadmapRuntime>,
     pub(crate) reviews: Mutex<Vec<crate::review::ReviewRecord>>,
+    pub workflows: roder_dynamic_workflows::WorkflowManager,
     pub(crate) goals: Arc<RuntimeGoalController>,
     context_artifacts: roder_api::artifacts::ContextArtifactStore,
     pub(crate) thread_store: Option<Arc<dyn ThreadStore>>,
@@ -289,6 +287,10 @@ impl Runtime {
         }
         crate::agent_control_tools::contribute_agent_control_tools(&mut tool_registry)?;
         crate::thread_events::contribute_tools(&mut tool_registry)?;
+        if config.dynamic_workflows.enabled {
+            crate::workflows::contribute_tools(&mut tool_registry)?;
+        }
+        let workflows = config.dynamic_workflows.manager();
 
         let media_generation = Arc::new(crate::media_generation::MediaGenerationService::new(
             registry.media_generator_providers.clone(),
@@ -368,6 +370,7 @@ impl Runtime {
                 roadmap_data_dir,
             )),
             reviews: Mutex::new(Vec::new()),
+            workflows,
             goals,
             context_artifacts,
             thread_store,

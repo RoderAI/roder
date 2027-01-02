@@ -1,6 +1,6 @@
 use roder_commands::{
     CommandDirectory, CommandExpansionOptions, CommandExpansionRequest, CommandSource, CommandSpec,
-    CommandsRegistry, CommandsRegistryOptions, WorkflowCommandDirectory, expand_command,
+    CommandsRegistry, CommandsRegistryOptions, expand_command,
 };
 use roder_core::StartTurnRequest;
 use roder_protocol::*;
@@ -158,11 +158,14 @@ impl AppServer {
     }
 
     async fn command_registry(&self) -> anyhow::Result<CommandsRegistry> {
-        Ok(self
+        let commands = self
             .command_registry
             .get_or_try_init(|| async { self.build_command_registry().await })
             .await?
-            .clone())
+            .clone();
+        // Read every time, so a workflow works as soon as it is saved.
+        let workflows = self.runtime.list_workflow_scripts(None).await?;
+        Ok(commands.with_workflows(workflows.scripts))
     }
 
     async fn build_command_registry(&self) -> anyhow::Result<CommandsRegistry> {
@@ -192,12 +195,6 @@ impl AppServer {
             .as_deref()
             .map(expand_tilde)
             .or_else(|| Some(roder_config::config_dir().join("commands")));
-        let workflow_dirs = roder_config::dynamic_workflows::resolve_workflow_directories(
-            config.dynamic_workflows.as_ref(),
-            workspace.as_deref(),
-        );
-        let user_workflow_dir = Some(workflow_dirs.user);
-        let workspace_workflow_dir = Some(workflow_dirs.workspace);
         // Package command dirs load first; user/workspace commands shadow
         // package commands regardless of insert order (registry semantics).
         let package_paths = roder_config::packages::PackagePaths::standard(workspace.as_deref());
@@ -210,11 +207,8 @@ impl AppServer {
                 })
                 .collect();
         command_dirs.extend(command_registry_directories(user_dir, workspace_dir));
-        let workflow_dirs =
-            workflow_registry_directories(user_workflow_dir, workspace_workflow_dir);
-        CommandsRegistry::from_directories_with_workflows(
+        CommandsRegistry::from_directories_with_options(
             command_dirs,
-            workflow_dirs,
             CommandsRegistryOptions {
                 include_builtins: true,
                 allow_builtin_override: false,
@@ -233,6 +227,7 @@ fn command_descriptor(spec: &CommandSpec) -> CommandDescriptor {
         agent: spec.agent.clone(),
         has_shell_includes: !spec.include.shell.is_empty(),
         has_url_includes: !spec.include.urls.is_empty(),
+        workflow: spec.workflow.is_some(),
     }
 }
 
@@ -249,26 +244,6 @@ fn command_registry_directories(
     }
     if let Some(root) = workspace_dir {
         directories.push(CommandDirectory {
-            root,
-            source: CommandSource::Workspace,
-        });
-    }
-    directories
-}
-
-fn workflow_registry_directories(
-    user_dir: Option<std::path::PathBuf>,
-    workspace_dir: Option<std::path::PathBuf>,
-) -> Vec<WorkflowCommandDirectory> {
-    let mut directories = Vec::new();
-    if let Some(root) = user_dir {
-        directories.push(WorkflowCommandDirectory {
-            root,
-            source: CommandSource::User,
-        });
-    }
-    if let Some(root) = workspace_dir {
-        directories.push(WorkflowCommandDirectory {
             root,
             source: CommandSource::Workspace,
         });

@@ -2865,9 +2865,17 @@
       "notifications": [
         "workflows/approved",
         "workflows/denied",
-        "workflows/queued",
         "workflows/started"
       ]
+    },
+    {
+      "method": "workflows/check",
+      "paramsType": "WorkflowsCheckParams",
+      "resultType": "WorkflowsCheckResult",
+      "stability": "stable",
+      "featureGroup": "workflows",
+      "idempotency": "idempotent",
+      "sideEffect": "readOnly"
     },
     {
       "method": "workflows/get",
@@ -2897,34 +2905,6 @@
       "sideEffect": "localState",
       "notifications": [
         "workflows/paused"
-      ]
-    },
-    {
-      "method": "workflows/plan",
-      "paramsType": "WorkflowsPlanParams",
-      "resultType": "WorkflowsPlanResult",
-      "stability": "stable",
-      "featureGroup": "workflows",
-      "idempotency": "nonIdempotent",
-      "sideEffect": "localState",
-      "notifications": [
-        "workflows/drafted",
-        "workflows/approvalRequested"
-      ]
-    },
-    {
-      "method": "workflows/restartAgent",
-      "paramsType": "WorkflowsRestartAgentParams",
-      "resultType": "WorkflowsRestartAgentResult",
-      "stability": "stable",
-      "featureGroup": "workflows",
-      "idempotency": "nonIdempotent",
-      "sideEffect": "localState",
-      "notifications": [
-        "workflows/agentQueued",
-        "workflows/agentStarted",
-        "workflows/agentCompleted",
-        "workflows/agentFailed"
       ]
     },
     {
@@ -2974,6 +2954,19 @@
       "featureGroup": "workflows",
       "idempotency": "idempotent",
       "sideEffect": "readOnly"
+    },
+    {
+      "method": "workflows/start",
+      "paramsType": "WorkflowsStartParams",
+      "resultType": "WorkflowsStartResult",
+      "stability": "stable",
+      "featureGroup": "workflows",
+      "idempotency": "nonIdempotent",
+      "sideEffect": "localState",
+      "notifications": [
+        "workflows/approvalRequested",
+        "workflows/started"
+      ]
     },
     {
       "method": "workflows/stop",

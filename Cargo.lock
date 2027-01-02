@@ -7566,6 +7566,7 @@ dependencies = [
  "roder-commands",
  "roder-config",
  "roder-core",
+ "roder-dynamic-workflows",
  "roder-evals",
  "roder-ext-antigravity-backend",
  "roder-ext-browser-use",
@@ -7953,12 +7954,15 @@ dependencies = [
  "anyhow",
  "async-trait",
  "boa_engine",
+ "jsonschema",
  "roder-api",
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "tempfile",
  "time",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -15,14 +15,8 @@ pub use registry::{
     CommandDirectory, CommandOverrideAudit, CommandsRegistry, CommandsRegistryOptions,
     ExtensionCommandDirectory,
 };
-pub use spec::{
-    CommandInclude, CommandSource, CommandSpec, FileInclude, ShellInclude, UrlInclude,
-    WorkflowCommandSpec, structured_workflow_arguments,
-};
-pub use workflows::{
-    WorkflowCommandDirectory, WorkflowCommandSaveRequest, built_in_workflow_commands,
-    load_workflow_command_file, save_workflow_command, workflow_command_arguments,
-};
+pub use spec::{CommandInclude, CommandSource, CommandSpec, FileInclude, ShellInclude, UrlInclude};
+pub use workflows::workflow_command;
 
 pub fn built_in_commands() -> Vec<CommandSpec> {
     let mut commands = [
@@ -168,7 +162,11 @@ pub fn built_in_commands() -> Vec<CommandSpec> {
         path: None,
     })
     .collect::<Vec<_>>();
-    commands.extend(built_in_workflow_commands());
+    commands.extend(
+        roder_dynamic_workflows::built_in_workflows()
+            .into_iter()
+            .filter_map(workflow_command),
+    );
     commands
 }
 

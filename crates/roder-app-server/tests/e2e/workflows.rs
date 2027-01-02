@@ -12,7 +12,6 @@ async fn wait_for_workflow_status(
             WorkflowsGetParams {
                 run_id: run_id.to_string(),
                 include_script_body: false,
-                include_agents: true,
             },
         )
         .await;
@@ -26,25 +25,17 @@ async fn wait_for_workflow_status(
 
 fn workflow_script_fixture(name: &str) -> String {
     format!(
-        r#"
-workflow.define({{
-  name: "{name}",
-  description: "E2E workflow fixture",
-  hostApiVersion: 1,
-  argumentsSchema: {{ type: "object" }},
-  phases: ["run"],
-  limits: {{ maxConcurrentAgents: 1, maxAgentsPerRun: 1 }}
-}}, async (ctx) => {{
-  ctx.phase.start("run");
-  const topic = ctx.run.arguments.topic || "fixture child";
-  const result = await ctx.agents.run("worker", {{
-    lane: "scout",
-    description: "run " + topic,
-    prompt: "Run " + topic,
-    output: "fixture-output:" + topic
-  }});
-  return ctx.report.markdown(result.output);
-}});
+        r#"/**
+ * ---
+ * name: {name}
+ * description: E2E workflow fixture
+ * phase: Run -- One agent answers
+ * ---
+ */
+export default async function fixture(args) {{
+  const first = await host.agent(`Say hello to ${{args.query}}`, {{ label: "Run/hello", readonly: true }}).wait();
+  return `${{first.status}}: ${{first.text}}`;
+}}
 "#
     )
 }
@@ -141,261 +132,134 @@ async fn workflow_import_methods_scan_preview_and_enable_passive_items() {
 }
 
 #[tokio::test]
-async fn workflows_methods_plan_approve_control_save_and_deny() {
-    let repo = std::env::temp_dir().join(format!(
-        "roder-workflows-app-server-{}",
-        uuid::Uuid::new_v4()
-    ));
+async fn workflows_methods_start_approve_run_save_and_deny() {
+    use roder_api::dynamic_workflows::WorkflowRunStatus;
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     let registry = build_default_registry(DefaultRegistryConfig {
         workspace: Some(repo.clone()),
         ..isolated_default_registry_config()
     })
     .unwrap();
-    let runtime = Arc::new(
-        Runtime::new(
-            registry,
-            RuntimeConfig {
-                workspace: Some(repo.display().to_string()),
-                ..RuntimeConfig::default()
-            },
-        )
-        .unwrap(),
-    );
-    let client = start_server_with(runtime);
+    let mut config = RuntimeConfig {
+        workspace: Some(repo.display().to_string()),
+        ..RuntimeConfig::default()
+    };
+    config.dynamic_workflows.data_dir = Some(dir.path().join("data"));
+    let client = start_server_with(Arc::new(Runtime::new(registry, config).unwrap()));
     let mut notifications = client.subscribe_notifications();
-    let plan: WorkflowsPlanResult = rpc_expect_ok(
+    let start = |name: &str| WorkflowsStartParams {
+        script: Some(workflow_script_fixture(name)),
+        arguments: "the crew".into(),
+        ..Default::default()
+    };
+
+    let check: WorkflowsCheckResult = rpc_expect_ok(
         &client,
-        "workflows/plan",
-        WorkflowsPlanParams {
-            thread_id: Some("thread-workflow".to_string()),
-            turn_id: Some("turn-workflow".to_string()),
-            prompt: "run fixture workflow".to_string(),
-            workspace: Some(repo.display().to_string()),
-            arguments: serde_json::json!({ "topic": "Task 6 argument propagation" }),
-            script: Some(workflow_script_fixture("e2e-workflow")),
+        "workflows/check",
+        WorkflowsCheckParams {
+            script: Some(workflow_script_fixture("checked")),
+            arguments: "the crew".into(),
+            ..Default::default()
         },
     )
     .await;
-    assert!(plan.approval_required);
-    assert_eq!(
-        plan.run.status,
-        roder_api::dynamic_workflows::WorkflowRunStatus::AwaitingApproval
-    );
+    assert_eq!(check.agents, 1);
+
+    let started: WorkflowsStartResult =
+        rpc_expect_ok(&client, "workflows/start", start("e2e-workflow")).await;
+    assert!(started.approval_required);
+    assert_eq!(started.run.status, WorkflowRunStatus::AwaitingApproval);
+    let run_id = started.run.run_id;
     let approved: WorkflowsApproveResult = rpc_expect_ok(
         &client,
         "workflows/approve",
         WorkflowsApproveParams {
-            run_id: plan.run.run_id.clone(),
-            decision: WorkflowApprovalDecision::RunOnce,
-            reason: Some("test approval".to_string()),
-        },
-    )
-    .await;
-    assert_eq!(
-        approved.approval.decision,
-        WorkflowApprovalDecision::RunOnce
-    );
-    let paused: WorkflowsPauseResult = rpc_expect_ok(
-        &client,
-        "workflows/pause",
-        WorkflowsPauseParams {
-            run_id: plan.run.run_id.clone(),
-            cancel_running_agents: false,
-            reason: Some("test pause".to_string()),
-        },
-    )
-    .await;
-    assert_eq!(
-        paused.run.status,
-        roder_api::dynamic_workflows::WorkflowRunStatus::Paused
-    );
-    let resumed: WorkflowsResumeResult = rpc_expect_ok(
-        &client,
-        "workflows/resume",
-        WorkflowsResumeParams {
-            run_id: plan.run.run_id.clone(),
-        },
-    )
-    .await;
-    assert_eq!(
-        resumed.run.status,
-        roder_api::dynamic_workflows::WorkflowRunStatus::Running
-    );
-    let completed = wait_for_workflow_status(
-        &client,
-        &plan.run.run_id,
-        roder_api::dynamic_workflows::WorkflowRunStatus::Completed,
-    )
-    .await;
-    assert_eq!(completed.agents.len(), 1);
-    assert!(
-        completed.agents[0]
-            .description
-            .contains("Task 6 argument propagation")
-    );
-    let listed: WorkflowsListResult = rpc_expect_ok(
-        &client,
-        "workflows/list",
-        WorkflowsListParams {
-            thread_id: None,
-            include_terminal: true,
-        },
-    )
-    .await;
-    assert!(listed.runs.iter().any(|run| run.run_id == plan.run.run_id));
-    let saved: WorkflowsSaveResult = rpc_expect_ok(
-        &client,
-        "workflows/save",
-        WorkflowsSaveParams {
-            run_id: plan.run.run_id.clone(),
-            name: "e2e-workflow".to_string(),
-            scope: WorkflowsSaveScope::Workspace,
-            overwrite: true,
-        },
-    )
-    .await;
-    assert!(
-        saved
-            .script
-            .source
-            .path
-            .as_deref()
-            .unwrap()
-            .ends_with(".workflow.js")
-    );
-    let scripts: WorkflowsScriptsListResult = rpc_expect_ok(
-        &client,
-        "workflows/scripts/list",
-        WorkflowsScriptsListParams {
-            workspace: Some(repo.display().to_string()),
-            include_user: false,
-            include_builtin: false,
-        },
-    )
-    .await;
-    assert!(
-        scripts
-            .scripts
-            .iter()
-            .any(|script| script.name == "e2e-workflow")
-    );
-    let stop_plan: WorkflowsPlanResult = rpc_expect_ok(
-        &client,
-        "workflows/plan",
-        WorkflowsPlanParams {
-            thread_id: None,
-            turn_id: None,
-            prompt: "stop fixture workflow".to_string(),
-            workspace: Some(repo.display().to_string()),
-            arguments: serde_json::json!({}),
-            script: Some(workflow_script_fixture("stoppable-workflow")),
-        },
-    )
-    .await;
-    let _: WorkflowsApproveResult = rpc_expect_ok(
-        &client,
-        "workflows/approve",
-        WorkflowsApproveParams {
-            run_id: stop_plan.run.run_id.clone(),
+            run_id: run_id.clone(),
             decision: WorkflowApprovalDecision::RunOnce,
             reason: None,
         },
     )
     .await;
-    let stopped: WorkflowsStopResult = rpc_expect_ok(
+    assert_eq!(approved.run.status, WorkflowRunStatus::Running);
+    let completed = wait_for_workflow_status(&client, &run_id, WorkflowRunStatus::Completed).await;
+    // The fixture model's own words, from a real child conversation.
+    let report = completed.report.unwrap();
+    assert!(report.starts_with("completed: "), "{report}");
+    assert!(report.len() > "completed: ".len(), "{report}");
+    assert!(completed.agents[0].thread_id.is_some());
+    assert_eq!(completed.script.body, None);
+
+    let list = |include_ended| WorkflowsListParams {
+        include_ended,
+        ..Default::default()
+    };
+    let listed: WorkflowsListResult = rpc_expect_ok(&client, "workflows/list", list(true)).await;
+    assert_eq!(listed.runs[0].run_id, run_id);
+    let listed: WorkflowsListResult = rpc_expect_ok(&client, "workflows/list", list(false)).await;
+    assert!(listed.runs.is_empty());
+
+    let saved: WorkflowsSaveResult = rpc_expect_ok(
         &client,
-        "workflows/stop",
-        WorkflowsStopParams {
-            run_id: stop_plan.run.run_id,
-            reason: Some("test stop".to_string()),
+        "workflows/save",
+        WorkflowsSaveParams {
+            run_id,
+            scope: WorkflowsSaveScope::Workspace,
+            overwrite: false,
         },
     )
     .await;
-    assert_eq!(
-        stopped.run.status,
-        roder_api::dynamic_workflows::WorkflowRunStatus::Stopped
+    assert!(saved.path.ends_with(".agents/workflows/e2e-workflow.js"));
+    let expanded: CommandsExpandResult = rpc_expect_ok(
+        &client,
+        "commands/expand",
+        CommandsExpandParams {
+            name: "e2e-workflow".to_string(),
+            arguments: "x".to_string(),
+            workspace: None,
+        },
+    )
+    .await;
+    assert!(
+        expanded.command.workflow,
+        "a saved workflow is a command at once"
     );
-    let deny_plan: WorkflowsPlanResult = rpc_expect_ok(
-        &client,
-        "workflows/plan",
-        WorkflowsPlanParams {
-            thread_id: None,
-            turn_id: None,
-            prompt: "deny fixture workflow".to_string(),
-            workspace: Some(repo.display().to_string()),
-            arguments: serde_json::json!({}),
-            script: Some(workflow_script_fixture("denied-workflow")),
-        },
-    )
-    .await;
+
+    let named = WorkflowsStartParams {
+        name: Some("e2e-workflow".to_string()),
+        arguments: "x".into(),
+        ..Default::default()
+    };
+    let started: WorkflowsStartResult = rpc_expect_ok(&client, "workflows/start", named).await;
     let denied: WorkflowsApproveResult = rpc_expect_ok(
         &client,
         "workflows/approve",
         WorkflowsApproveParams {
-            run_id: deny_plan.run.run_id,
+            run_id: started.run.run_id,
             decision: WorkflowApprovalDecision::Deny,
             reason: Some("not now".to_string()),
         },
     )
     .await;
-    assert_eq!(denied.approval.decision, WorkflowApprovalDecision::Deny);
-    assert_eq!(
-        denied.run.status,
-        roder_api::dynamic_workflows::WorkflowRunStatus::Failed
-    );
-    let notification_methods = wait_for_workflow_notification_methods(
-        &mut notifications,
-        &[
-            "workflows/approvalRequested",
-            "workflows/started",
-            "workflows/agentCompleted",
-            "workflows/completed",
-            "workflows/paused",
-            "workflows/resumed",
-            "workflows/stopped",
-            "workflows/denied",
-        ],
-    )
-    .await;
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/approvalRequested")
-    );
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/started")
-    );
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/agentCompleted")
-    );
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/completed")
-    );
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/paused")
-    );
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/resumed")
-    );
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/stopped")
-    );
-    assert!(
-        notification_methods
-            .iter()
-            .any(|method| method == "workflows/denied")
-    );
+    assert_eq!(denied.run.status, WorkflowRunStatus::Stopped);
+
+    let expected = [
+        "workflows/approvalRequested",
+        "workflows/approved",
+        "workflows/started",
+        "workflows/phaseStarted",
+        "workflows/agentStarted",
+        "workflows/agentCompleted",
+        "workflows/completed",
+        "workflows/denied",
+    ];
+    let methods = wait_for_workflow_notification_methods(&mut notifications, &expected).await;
+    for method in expected {
+        assert!(
+            methods.iter().any(|seen| seen == method),
+            "missing {method}"
+        );
+    }
 }

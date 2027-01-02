@@ -1,189 +1,186 @@
-use boa_engine::{Context, Source};
+//! The front matter that opens a workflow file.
+//!
+//! ```js
+//! /**
+//!  * ---
+//!  * name: survey
+//!  * description: Survey a topic
+//!  * phase: Explore -- Read the code
+//!  * ---
+//!  */
+//! export default async function survey(args) { ... }
+//! ```
 
-use crate::model::{
-    RawWorkflowDefinition, WorkflowDefinition, WorkflowRuntimeError, WorkflowRuntimeErrorKind,
-    WorkflowRuntimeOptions, WorkflowRuntimeResult,
+use anyhow::{Context, bail, ensure};
+use roder_api::dynamic_workflows::{
+    WorkflowScript, WorkflowScriptPhase, WorkflowScriptSource, WorkflowScriptSourceKind,
 };
+use sha2::{Digest, Sha256};
 
-const DENIED_AMBIENT_PATTERNS: &[(&str, &str)] = &[
-    (
-        "import(",
-        "dynamic module loading is not available in workflow scripts",
-    ),
-    (
-        "import ",
-        "module loading is not available in workflow scripts",
-    ),
-    (
-        "require(",
-        "CommonJS loading is not available in workflow scripts",
-    ),
-    ("eval(", "eval is not available in workflow scripts"),
-    (
-        "Function(",
-        "dynamic function construction is not available in workflow scripts",
-    ),
-    (
-        "process.",
-        "ambient process access is not available in workflow scripts",
-    ),
-    (
-        "process[",
-        "ambient process access is not available in workflow scripts",
-    ),
-    (
-        "Deno.",
-        "ambient runtime access is not available in workflow scripts",
-    ),
-    (
-        "Bun.",
-        "ambient runtime access is not available in workflow scripts",
-    ),
-    (
-        "fetch(",
-        "network access is not available in workflow scripts",
-    ),
-    (
-        "XMLHttpRequest",
-        "network access is not available in workflow scripts",
-    ),
-    (
-        "WebSocket",
-        "network access is not available in workflow scripts",
-    ),
-    (
-        "setTimeout(",
-        "ambient timers are not available in workflow scripts",
-    ),
-    (
-        "setInterval(",
-        "ambient timers are not available in workflow scripts",
-    ),
-];
+const MAX_SOURCE_BYTES: usize = 512 * 1024;
+const MAX_NAME: usize = 64;
+const MAX_TEXT: usize = 2_048;
+const MAX_PHASES: usize = 64;
 
-pub fn parse_workflow_definition(
+/// Reads the front matter. It does not run the script; see [`crate::check`].
+pub fn parse_workflow_script(
     source: &str,
-    options: &WorkflowRuntimeOptions,
-) -> WorkflowRuntimeResult<WorkflowDefinition> {
-    preflight_script(source)?;
-    let mut context = new_context(options);
-    install_definition_prelude(&mut context)?;
-    eval_js(
-        &mut context,
-        source,
-        WorkflowRuntimeErrorKind::ScriptExecution,
-    )?;
-    let metadata = read_global_string(&mut context, "globalThis.__roderWorkflowMetadataJson")?
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            WorkflowRuntimeError::new(
-                WorkflowRuntimeErrorKind::MissingDefinition,
-                "script must call workflow.define(metadata, handler)",
-            )
-        })?;
-    parse_definition_json(&metadata, options)
+    kind: WorkflowScriptSourceKind,
+    path: Option<String>,
+) -> anyhow::Result<WorkflowScript> {
+    ensure!(
+        source.len() <= MAX_SOURCE_BYTES,
+        "a workflow file can be at most {} KB",
+        MAX_SOURCE_BYTES / 1024
+    );
+    let mut name = None;
+    let mut description = None;
+    let mut when_to_use = None;
+    let mut phases: Vec<WorkflowScriptPhase> = Vec::new();
+    for line in front_matter(source)? {
+        let (key, value) = line
+            .split_once(':')
+            .with_context(|| format!("front matter line is not `key: value`: {line}"))?;
+        let (key, value) = (key.trim(), value.trim());
+        ensure!(!value.is_empty(), "front matter `{key}` is empty");
+        ensure!(
+            value.len() <= MAX_TEXT,
+            "front matter `{key}` is longer than {MAX_TEXT} bytes"
+        );
+        let slot = match key {
+            "name" => &mut name,
+            "description" => &mut description,
+            "when_to_use" => &mut when_to_use,
+            "phase" => {
+                let (title, detail) = match value.split_once("--") {
+                    Some((title, detail)) => (title.trim(), Some(detail.trim().to_string())),
+                    None => (value, None),
+                };
+                ensure!(!title.is_empty(), "a phase needs a title");
+                ensure!(
+                    !phases.iter().any(|phase| phase.title == title),
+                    "phase `{title}` is listed twice"
+                );
+                ensure!(phases.len() < MAX_PHASES, "too many phases");
+                phases.push(WorkflowScriptPhase {
+                    title: title.to_string(),
+                    detail: detail.filter(|detail| !detail.is_empty()),
+                });
+                continue;
+            }
+            _ => bail!("unknown front-matter key: {key}"),
+        };
+        ensure!(slot.is_none(), "front matter `{key}` is given twice");
+        *slot = Some(value.to_string());
+    }
+    let name = name.context("front matter needs a `name`")?;
+    validate_name(&name)?;
+    let hash = crate::hex(&Sha256::digest(source.as_bytes()));
+    Ok(WorkflowScript {
+        script_id: format!("{name}-{}", &hash[..12]),
+        name,
+        description: description.context("front matter needs a `description`")?,
+        when_to_use,
+        phases,
+        source: WorkflowScriptSource { kind, path },
+        hash,
+        body: Some(source.to_string()),
+    })
 }
 
-pub(crate) fn preflight_script(source: &str) -> WorkflowRuntimeResult<()> {
-    for (pattern, message) in DENIED_AMBIENT_PATTERNS {
-        if source.contains(pattern) {
-            return Err(WorkflowRuntimeError::new(
-                WorkflowRuntimeErrorKind::DeniedAmbientApi,
-                *message,
-            ));
-        }
-    }
+pub(crate) fn validate_name(name: &str) -> anyhow::Result<()> {
+    let valid = name.len() <= MAX_NAME
+        && name.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        });
+    ensure!(
+        valid,
+        "workflow name `{name}` must be lowercase letters and digits joined by single hyphens, \
+         at most {MAX_NAME} characters"
+    );
     Ok(())
 }
 
-pub(crate) fn new_context(options: &WorkflowRuntimeOptions) -> Context {
-    let mut context = Context::default();
-    context
-        .runtime_limits_mut()
-        .set_loop_iteration_limit(options.max_loop_iterations);
-    context.runtime_limits_mut().set_recursion_limit(128);
-    context
-}
-
-pub(crate) fn install_definition_prelude(context: &mut Context) -> WorkflowRuntimeResult<()> {
-    eval_js(
-        context,
-        r#"
-Object.defineProperty(globalThis, "workflow", {
-  value: Object.freeze({
-    define(metadata, handler) {
-      if (typeof handler !== "function") {
-        throw new Error("workflow.define requires a function handler");
-      }
-      globalThis.__roderWorkflowMetadataJson = JSON.stringify(metadata || {});
-      globalThis.__roderWorkflowHandler = handler;
+fn front_matter(source: &str) -> anyhow::Result<Vec<&str>> {
+    const SHAPE: &str = "a workflow file must open with a /** ... */ comment holding its front \
+                         matter between two `---` lines";
+    let mut rest = source.trim_start_matches('\u{feff}').trim_start();
+    if rest.starts_with("#!") {
+        rest = rest
+            .split_once('\n')
+            .map_or("", |(_, rest)| rest)
+            .trim_start();
     }
-  }),
-  writable: false,
-  configurable: false
-});
-"#,
-        WorkflowRuntimeErrorKind::ScriptExecution,
-    )
-}
-
-pub(crate) fn eval_js(
-    context: &mut Context,
-    source: &str,
-    kind: WorkflowRuntimeErrorKind,
-) -> WorkflowRuntimeResult<()> {
-    context
-        .eval(Source::from_bytes(source))
-        .map(|_| ())
-        .map_err(|err| classify_js_error(err.to_string(), kind))
-}
-
-pub(crate) fn read_global_string(
-    context: &mut Context,
-    expression: &str,
-) -> WorkflowRuntimeResult<Option<String>> {
-    let value = context
-        .eval(Source::from_bytes(expression))
-        .map_err(|err| {
-            classify_js_error(err.to_string(), WorkflowRuntimeErrorKind::ScriptExecution)
-        })?;
-    if value.is_null_or_undefined() {
-        return Ok(None);
+    let comment = rest
+        .strip_prefix("/**")
+        .and_then(|rest| rest.split_once("*/"))
+        .map(|(comment, _)| comment)
+        .context(SHAPE)?;
+    let mut lines = comment
+        .lines()
+        .map(|line| line.trim())
+        .map(|line| line.strip_prefix('*').unwrap_or(line).trim())
+        .filter(|line| !line.is_empty());
+    ensure!(lines.next() == Some("---"), SHAPE);
+    let mut matter = Vec::new();
+    for line in lines {
+        if line == "---" {
+            return Ok(matter);
+        }
+        matter.push(line);
     }
-    let text = value
-        .to_string(context)
-        .map_err(|err| {
-            classify_js_error(err.to_string(), WorkflowRuntimeErrorKind::ScriptExecution)
-        })?
-        .to_std_string_escaped();
-    Ok(Some(text))
+    bail!(SHAPE)
 }
 
-pub(crate) fn parse_definition_json(
-    metadata: &str,
-    options: &WorkflowRuntimeOptions,
-) -> WorkflowRuntimeResult<WorkflowDefinition> {
-    let raw: RawWorkflowDefinition = serde_json::from_str(metadata).map_err(|err| {
-        WorkflowRuntimeError::new(
-            WorkflowRuntimeErrorKind::InvalidMetadata,
-            format!("invalid workflow metadata: {err}"),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(matter: &str) -> anyhow::Result<WorkflowScript> {
+        let source = format!("#!/usr/bin/env roder\n\n/**\n * ---\n{matter} * ---\n */\n");
+        parse_workflow_script(&source, WorkflowScriptSourceKind::Workspace, None)
+    }
+
+    #[test]
+    fn reads_every_key() {
+        let script = parse(
+            " * name: survey-2\n * description: Survey: a topic\n * when_to_use: Often\n\
+             \x20* phase: Explore -- Two agents -- one angle each\n * phase: Report\n",
         )
-    })?;
-    raw.into_definition(&options.limits)
-}
+        .unwrap();
+        assert_eq!(script.name, "survey-2");
+        assert_eq!(script.description, "Survey: a topic");
+        assert_eq!(script.when_to_use.as_deref(), Some("Often"));
+        assert_eq!(script.phases[0].title, "Explore");
+        assert_eq!(
+            script.phases[0].detail.as_deref(),
+            Some("Two agents -- one angle each")
+        );
+        assert_eq!(script.phases[1].detail, None);
+    }
 
-pub(crate) fn classify_js_error(
-    message: String,
-    default_kind: WorkflowRuntimeErrorKind,
-) -> WorkflowRuntimeError {
-    if message.contains("loop iteration limit")
-        || message.contains("limit:")
-        || message.contains("Maximum call stack")
-    {
-        return WorkflowRuntimeError::new(WorkflowRuntimeErrorKind::LimitExceeded, message);
+    #[test]
+    fn explains_what_is_wrong() {
+        for (matter, problem) in [
+            (" * name: a\n", "needs a `description`"),
+            (" * description: a\n", "needs a `name`"),
+            (
+                " * name: a\n * model: b\n",
+                "unknown front-matter key: model",
+            ),
+            (" * name: a\n * name: b\n", "given twice"),
+            (" * name: A_b\n * description: c\n", "lowercase"),
+            (" * name: ../x\n * description: c\n", "lowercase"),
+            (" * phase: a\n * phase: a\n", "listed twice"),
+        ] {
+            let error = parse(matter).unwrap_err().to_string();
+            assert!(error.contains(problem), "{matter}: {error}");
+        }
+        let bare = "export default async function x() {}";
+        let error = parse_workflow_script(bare, WorkflowScriptSourceKind::User, None);
+        assert!(error.unwrap_err().to_string().contains("must open with"));
     }
-    if message.contains("abort:") {
-        return WorkflowRuntimeError::new(WorkflowRuntimeErrorKind::Aborted, message);
-    }
-    WorkflowRuntimeError::new(default_kind, message)
 }

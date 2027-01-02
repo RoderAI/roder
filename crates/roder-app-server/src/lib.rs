@@ -45,7 +45,6 @@ mod thread_history;
 mod vcs;
 #[cfg(feature = "webwright")]
 mod webwright;
-mod workflows;
 mod workspace_files;
 mod workspaces;
 

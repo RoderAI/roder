@@ -6,7 +6,7 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap},
 };
-use roder_api::dynamic_workflows::{WorkflowCostEstimate, WorkflowRunStatus, WorkflowRunSummary};
+use roder_api::dynamic_workflows::{WorkflowRunStatus, WorkflowRunSummary};
 
 use super::super::mouse_layer::{Dismiss, MenuList, MouseAction, MouseLayer};
 use super::super::{Theme, centered_rect, short_id, truncate};
@@ -88,10 +88,7 @@ fn approval_lines(approval: &WorkflowApprovalView, theme: Theme) -> Text<'static
             Span::styled(run.script.name.clone(), theme.strong()),
             Span::styled(format!("  {}", short_id(&run.run_id)), theme.muted()),
         ]),
-        Line::from(Span::styled(
-            run.script.description.clone().unwrap_or_default(),
-            theme.muted(),
-        )),
+        Line::from(Span::styled(run.script.description.clone(), theme.muted())),
         Line::from(""),
         Line::from(vec![
             Span::styled("Phases ", theme.accent_soft()),
@@ -107,19 +104,26 @@ fn approval_lines(approval: &WorkflowApprovalView, theme: Theme) -> Text<'static
         Line::from(vec![
             Span::styled("Scope ", theme.accent_soft()),
             Span::styled(
-                "child agents only; normal policy and lane limits apply",
+                "starts agents that use your model and permissions",
                 theme.text(),
             ),
         ]),
         Line::from(vec![
-            Span::styled("Scale ", theme.accent_soft()),
-            Span::styled(cost_label(run.cost_estimate.as_ref()), theme.text()),
+            Span::styled("File ", theme.accent_soft()),
+            Span::styled(
+                run.script
+                    .source
+                    .path
+                    .clone()
+                    .unwrap_or_else(|| "not saved".to_string()),
+                theme.text(),
+            ),
         ]),
         Line::from(vec![
             Span::styled("Limits ", theme.accent_soft()),
             Span::styled(
                 format!(
-                    "{} concurrent, {} agents max",
+                    "{} agents at a time, pauses after {}",
                     run.limits.max_concurrent_agents, run.limits.max_agents_per_run
                 ),
                 theme.text(),
@@ -267,7 +271,6 @@ pub(super) fn footer_buttons(f: &mut Frame<'_>, dialog_area: Rect, mouse: &mut M
         footer,
         &[
             ("Enter detail", KeyCode::Enter),
-            ("x restart agent", KeyCode::Char('x')),
             ("b back", KeyCode::Char('b')),
             ("p pause", KeyCode::Char('p')),
             ("u resume", KeyCode::Char('u')),
@@ -283,26 +286,12 @@ fn key_span(label: &str, theme: Theme) -> Span<'static> {
     Span::styled(format!(" {label} "), theme.dialog_key())
 }
 
-fn cost_label(cost: Option<&WorkflowCostEstimate>) -> String {
-    match cost {
-        Some(cost) => format!(
-            "{}-{} child agents, ~{} prompt tokens",
-            cost.min_child_agents,
-            cost.max_child_agents,
-            cost.estimated_prompt_tokens.unwrap_or_default()
-        ),
-        None => "unknown child-agent estimate".to_string(),
-    }
-}
-
 pub(super) fn status_label(status: WorkflowRunStatus) -> &'static str {
     match status {
-        WorkflowRunStatus::Drafted => "drafted",
         WorkflowRunStatus::AwaitingApproval => "approval",
-        WorkflowRunStatus::Queued => "queued",
         WorkflowRunStatus::Running => "running",
         WorkflowRunStatus::Paused => "paused",
-        WorkflowRunStatus::ApprovalWait => "waiting",
+        WorkflowRunStatus::Interrupted => "interrupt",
         WorkflowRunStatus::Completed => "complete",
         WorkflowRunStatus::Failed => "failed",
         WorkflowRunStatus::Stopped => "stopped",
@@ -311,10 +300,10 @@ pub(super) fn status_label(status: WorkflowRunStatus) -> &'static str {
 
 pub(super) fn status_style(status: WorkflowRunStatus, theme: Theme) -> Style {
     match status {
-        WorkflowRunStatus::Running | WorkflowRunStatus::Queued => theme.running(),
+        WorkflowRunStatus::Running => theme.running(),
         WorkflowRunStatus::Completed => theme.accent_soft(),
         WorkflowRunStatus::Failed | WorkflowRunStatus::Stopped => theme.error(),
-        WorkflowRunStatus::Paused | WorkflowRunStatus::ApprovalWait => theme.shell(),
-        WorkflowRunStatus::Drafted | WorkflowRunStatus::AwaitingApproval => theme.muted(),
+        WorkflowRunStatus::Paused | WorkflowRunStatus::Interrupted => theme.shell(),
+        WorkflowRunStatus::AwaitingApproval => theme.muted(),
     }
 }

@@ -4,7 +4,7 @@
 
 ## What It Does
 
-It lets Roder scan, plan, approve, and run model-assisted workflows and workflow scripts.
+It runs JavaScript modules that coordinate agents and use their real answers. It covers the script engine, sample-answer checks, agent budgets, structured answers, saved runs that resume after a crash, and the library of saved and built-in workflows. The host supplies the agents.
 
 ## How It Fits Into Roder
 

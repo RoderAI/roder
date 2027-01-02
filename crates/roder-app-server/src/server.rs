@@ -30,7 +30,6 @@ pub struct AppServer {
     pub(crate) runtime_owner_release: tokio::sync::Mutex<()>,
     pub(crate) external_tool_executors: Arc<crate::hosted::external_tools::ExecutorBindings>,
     pub(crate) agent_backend: Option<crate::backend::AgentBackendBridge>,
-    pub(crate) workflows: crate::workflows::AppWorkflowService,
     pub(crate) tasks: BackgroundRunner,
     pub(crate) persist_user_config: bool,
     pub(crate) automatic_thread_titles: bool,

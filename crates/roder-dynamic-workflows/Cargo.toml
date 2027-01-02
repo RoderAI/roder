@@ -12,9 +12,15 @@ readme = "README.md"
 anyhow.workspace = true
 async-trait.workspace = true
 boa_engine.workspace = true
+jsonschema.workspace = true
 roder-api.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 time = { workspace = true, features = ["serde", "serde-well-known"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

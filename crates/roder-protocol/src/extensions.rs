@@ -345,6 +345,9 @@ pub struct CommandDescriptor {
     pub agent: Option<String>,
     pub has_shell_includes: bool,
     pub has_url_includes: bool,
+    /// The command runs a saved workflow; start it with `workflows/start`.
+    #[serde(default)]
+    pub workflow: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

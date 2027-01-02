@@ -6,7 +6,6 @@ use std::{
 
 use roder_commands::{
     CommandDirectory, CommandSource, CommandSpec, CommandsRegistry, CommandsRegistryOptions,
-    WorkflowCommandDirectory,
 };
 
 pub(super) fn run_commands_cli(args: &[String], cfg: &roder_config::Config) -> anyhow::Result<()> {
@@ -38,18 +37,16 @@ fn load_registry(cfg: &roder_config::Config) -> anyhow::Result<CommandsRegistry>
     let user_dir = resolve_user_command_dir(&command_cfg);
     let workspace_dir = resolve_workspace_command_dir(&command_cfg)?;
     let workflow_workspace = std::env::current_dir().ok();
-    let workflow_dirs_config = roder_config::dynamic_workflows::resolve_workflow_directories(
+    let workflow_dirs = roder_config::dynamic_workflows::resolve_workflow_directories(
         cfg.dynamic_workflows.as_ref(),
         workflow_workspace.as_deref(),
     );
-    let user_workflows_dir = Some(workflow_dirs_config.user);
-    let workspace_workflows_dir = Some(workflow_dirs_config.workspace);
     if command_cfg.live_reload {
         let roots = [
             user_dir.clone(),
             workspace_dir.clone(),
-            user_workflows_dir.clone(),
-            workspace_workflows_dir.clone(),
+            Some(workflow_dirs.user.clone()),
+            Some(workflow_dirs.workspace.clone()),
         ]
         .into_iter()
         .flatten()
@@ -71,15 +68,18 @@ fn load_registry(cfg: &roder_config::Config) -> anyhow::Result<CommandsRegistry>
             })
             .collect();
     command_dirs.extend(command_directories(user_dir, workspace_dir));
-    let workflow_dirs = workflow_command_directories(user_workflows_dir, workspace_workflows_dir);
-    CommandsRegistry::from_directories_with_workflows(
+    let registry = CommandsRegistry::from_directories_with_options(
         command_dirs,
-        workflow_dirs,
         CommandsRegistryOptions {
             include_builtins: true,
             allow_builtin_override: false,
         },
-    )
+    )?;
+    let workflows = roder_dynamic_workflows::WorkflowLibrary {
+        workspace_dir: workflow_dirs.workspace,
+        user_dir: workflow_dirs.user,
+    };
+    Ok(registry.with_workflows(workflows.list().scripts))
 }
 
 fn print_commands_list(registry: &CommandsRegistry) {
@@ -116,10 +116,8 @@ fn print_command_show(spec: &CommandSpec) {
     if let Some(path) = &spec.path {
         println!("path: {}", path.display());
     }
-    if let Some(workflow) = &spec.workflow {
+    if spec.workflow.is_some() {
         println!("workflow: true");
-        println!("workflow-script-id: {}", workflow.script_id);
-        println!("workflow-script-hash: {}", workflow.script_hash);
     }
     println!("---");
     println!("{}", spec.body);
@@ -138,26 +136,6 @@ fn command_directories(
     }
     if let Some(root) = workspace_dir {
         directories.push(CommandDirectory {
-            root,
-            source: CommandSource::Workspace,
-        });
-    }
-    directories
-}
-
-fn workflow_command_directories(
-    user_dir: Option<PathBuf>,
-    workspace_dir: Option<PathBuf>,
-) -> Vec<WorkflowCommandDirectory> {
-    let mut directories = Vec::new();
-    if let Some(root) = user_dir {
-        directories.push(WorkflowCommandDirectory {
-            root,
-            source: CommandSource::User,
-        });
-    }
-    if let Some(root) = workspace_dir {
-        directories.push(WorkflowCommandDirectory {
             root,
             source: CommandSource::Workspace,
         });

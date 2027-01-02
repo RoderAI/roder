@@ -89,7 +89,7 @@ fn builtin_registry_available_without_command_directories() {
         registry
             .get("deep-research")
             .and_then(|spec| spec.argument_hint.as_deref()),
-        Some("<question>")
+        Some("[text or JSON]")
     );
 }
 

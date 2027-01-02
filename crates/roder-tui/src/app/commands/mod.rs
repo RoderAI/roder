@@ -33,6 +33,7 @@ pub(super) fn add_terminal_commands(commands: &mut Vec<CommandDescriptor>) {
             agent: None,
             has_shell_includes: false,
             has_url_includes: false,
+            workflow: false,
         });
     }
     commands.sort_by(|a, b| a.name.cmp(&b.name));
@@ -101,8 +102,8 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
             "Toggle ultra mode (proactive multi-agent) for any model.",
         ),
         ("deep-research", "Run a multi-agent deep research workflow."),
-        ("workflow", "Plan a dynamic workflow for a task."),
-        ("workflows", "Open dynamic workflow runs and controls."),
+        ("workflow", "Run a saved workflow, or have one written for a task."),
+        ("workflows", "Open workflow runs and controls."),
         ("webwright", "Inspect Webwright workspace progress."),
         ("webwright:run", "Run a one-shot Webwright browser task."),
         ("webwright:craft", "Craft a reusable Webwright CLI script."),
@@ -138,9 +139,9 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
             "agent-swarm" | "swarm" => Some("[on|off|status|<prompt>]".to_string()),
             "ultra" => Some("[on|off|status|<prompt>]".to_string()),
             "deep-research" => Some("<question>".to_string()),
-            "workflow" => Some("<task>".to_string()),
+            "workflow" => Some("<name> [arguments] | <task>".to_string()),
             "workflows" => {
-                Some("[list|<run-id>|pause|resume|stop|save|restart-agent|scripts]".to_string())
+                Some("[list|<run-id>|pause|resume|stop|save|scripts]".to_string())
             }
             "webwright" => Some("[inspect|tail] <workspace>".to_string()),
             "webwright:run" => Some("<natural-language web task>".to_string()),
@@ -158,6 +159,7 @@ pub(super) fn built_in_command_catalog() -> Vec<CommandDescriptor> {
             agent: None,
             has_shell_includes: false,
             has_url_includes: false,
+            workflow: false,
         }
     })
     .collect()
@@ -246,6 +248,7 @@ pub(super) fn add_pi_commands(commands: &mut Vec<CommandDescriptor>) {
             agent: None,
             has_shell_includes: false,
             has_url_includes: false,
+            workflow: false,
         }),
     );
     commands.sort_by(|a, b| a.name.cmp(&b.name));
@@ -339,7 +342,7 @@ pub(super) fn help_text(commands: &[CommandDescriptor], claude_mode: bool) -> St
         "/agent-swarm [on|off|status|<prompt>] - Toggle agent-swarm mode or run one swarm task (alias: /swarm).".to_string(),
         "/ultra [on|off|status|<prompt>] - Toggle ultra mode (proactive multi-agent) for any model.".to_string(),
         "/deep-research <question> - Run a multi-agent deep research workflow.".to_string(),
-        "/workflow <task> - Plan a dynamic workflow for a task.".to_string(),
+        "/workflow <name> [arguments] | <task> - Run a saved workflow, or have one written for a task.".to_string(),
         "/webwright [inspect|tail] <workspace> - Inspect Webwright progress and artifacts."
             .to_string(),
         "/webwright:run <task> - Run a one-shot Webwright browser task.".to_string(),
@@ -349,7 +352,7 @@ pub(super) fn help_text(commands: &[CommandDescriptor], claude_mode: bool) -> St
         lines.extend([
             "/agents - List configured subagents.".to_string(),
             "/tasks - Open the background task monitor.".to_string(),
-            "/workflows [list|<run-id>|pause|resume|stop|save|restart-agent|scripts] - Open workflow runs and controls.".to_string(),
+            "/workflows [list|<run-id>|pause|resume|stop|save|scripts] - Open workflow runs and controls.".to_string(),
         ]);
     }
     for command in commands {

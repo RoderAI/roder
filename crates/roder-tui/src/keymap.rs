@@ -27,7 +27,6 @@ pub enum Action {
     PauseWorkflow,
     StopWorkflow,
     SaveWorkflow,
-    RestartWorkflowAgent,
 }
 
 impl Action {
@@ -56,7 +55,6 @@ impl Action {
             Self::PauseWorkflow => "workflow/pause",
             Self::StopWorkflow => "workflow/stop",
             Self::SaveWorkflow => "workflow/save",
-            Self::RestartWorkflowAgent => "workflow/restart_agent",
         }
     }
 
@@ -85,7 +83,6 @@ impl Action {
             Self::PauseWorkflow,
             Self::StopWorkflow,
             Self::SaveWorkflow,
-            Self::RestartWorkflowAgent,
         ]
     }
 
@@ -251,7 +248,6 @@ impl Keymap {
             (Action::PauseWorkflow, &["p"][..]),
             (Action::StopWorkflow, &["s"][..]),
             (Action::SaveWorkflow, &["v"][..]),
-            (Action::RestartWorkflowAgent, &["x"][..]),
         ] {
             bindings.insert(
                 action,
@@ -362,7 +358,6 @@ mod tests {
             "workflow/open",
             "workflow/approve",
             "workflow/deny",
-            "workflow/restart_agent",
         ] {
             assert!(ids.contains(required), "missing action id {required}");
         }

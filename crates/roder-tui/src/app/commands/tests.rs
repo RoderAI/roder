@@ -179,7 +179,7 @@ fn built_in_catalog_contains_expected_slash_commands() {
             .iter()
             .find(|command| command.name == "workflows")
             .and_then(|command| command.argument_hint.as_deref()),
-        Some("[list|<run-id>|pause|resume|stop|save|restart-agent|scripts]")
+        Some("[list|<run-id>|pause|resume|stop|save|scripts]")
     );
     assert_eq!(
         commands
@@ -208,6 +208,7 @@ fn local_commands_are_merged_into_server_catalog() {
         agent: None,
         has_shell_includes: false,
         has_url_includes: false,
+        workflow: false,
     }]);
 
     assert!(merged.iter().any(|command| command.name == "webwright"));
@@ -271,6 +272,7 @@ fn extension_commands_show_warning() {
         agent: None,
         has_shell_includes: false,
         has_url_includes: false,
+        workflow: false,
     })
     .unwrap();
     assert!(warning.contains("extension:lint"));
@@ -287,6 +289,7 @@ fn gated_commands_show_warning() {
         agent: None,
         has_shell_includes: true,
         has_url_includes: false,
+        workflow: false,
     })
     .unwrap();
     assert_eq!(warning, "shell gated");
@@ -303,6 +306,7 @@ fn sample_commands() -> Vec<CommandDescriptor> {
             agent: None,
             has_shell_includes: false,
             has_url_includes: false,
+            workflow: false,
         },
         CommandDescriptor {
             name: "refactor".to_string(),
@@ -313,6 +317,7 @@ fn sample_commands() -> Vec<CommandDescriptor> {
             agent: None,
             has_shell_includes: false,
             has_url_includes: false,
+            workflow: false,
         },
         CommandDescriptor {
             name: "help".to_string(),
@@ -323,6 +328,7 @@ fn sample_commands() -> Vec<CommandDescriptor> {
             agent: None,
             has_shell_includes: false,
             has_url_includes: false,
+            workflow: false,
         },
     ]
 }

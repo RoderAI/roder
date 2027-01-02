@@ -156,6 +156,14 @@ impl Runtime {
         } else if crate::agent_control_tools::is_agent_control_tool(&tool_call.name) {
             self.execute_agent_control_tool(thread_id, turn_id, &call, tool_call.arguments.clone())
                 .await
+        } else if crate::workflows::is_workflow_tool(&tool_call.name) {
+            self.execute_workflow_control_tool(
+                thread_id,
+                turn_id,
+                &call,
+                tool_call.arguments.clone(),
+            )
+            .await
         } else {
             let execution = executor.execute(ctx, tool_call.clone());
             tokio::pin!(execution);

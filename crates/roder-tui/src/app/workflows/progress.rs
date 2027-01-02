@@ -92,11 +92,8 @@ pub(super) fn progress_panel_lines(
     theme: Theme,
 ) -> Text<'static> {
     let inner_width = usize::from(width.saturating_sub(2)).max(1);
-    let phase_count = run.phases.len();
-    let completed_phase_count = completed_phase_count(run);
-    let completed_agent_count = completed_agent_count(run);
-    let agent_count = agent_count(run);
-    let elapsed = elapsed_label_for_run(run).unwrap_or_else(|| "elapsed pending".to_string());
+    let summary = run.summary();
+    let elapsed = summary.elapsed_ms.map(elapsed_label).unwrap_or_default();
     let mut lines = vec![
         Line::from(vec![
             Span::styled(run.script.name.clone(), theme.accent()),
@@ -104,19 +101,17 @@ pub(super) fn progress_panel_lines(
             Span::styled(status_label(run.status), status_style(run.status, theme)),
             Span::styled(
                 format!(
-                    "  {} phases  {} agents  {}",
-                    phase_progress_label(completed_phase_count, phase_count),
-                    agent_progress_label(completed_agent_count, agent_count),
-                    elapsed
+                    "  {}/{} phases  {}/{} agents  {elapsed}",
+                    summary.completed_phase_count,
+                    summary.phase_count,
+                    summary.completed_agent_count,
+                    summary.agent_count,
                 ),
                 theme.muted(),
             ),
         ]),
         Line::from(Span::styled(
-            truncate(
-                &run.script.description.clone().unwrap_or_default(),
-                inner_width,
-            ),
+            truncate(&run.script.description, inner_width),
             theme.muted(),
         )),
         Line::from(""),
@@ -336,68 +331,6 @@ fn phase_agent_total(phase: &WorkflowPhase, run: &WorkflowRun) -> u32 {
     actual
         .max(phase.queued_agents)
         .max(phase.completed_agents.saturating_add(phase.failed_agents))
-}
-
-fn completed_phase_count(run: &WorkflowRun) -> usize {
-    run.summary
-        .as_ref()
-        .map(|summary| summary.completed_phase_count as usize)
-        .unwrap_or_else(|| {
-            run.phases
-                .iter()
-                .filter(|phase| phase.status == WorkflowPhaseStatus::Completed)
-                .count()
-        })
-}
-
-fn completed_agent_count(run: &WorkflowRun) -> usize {
-    run.summary
-        .as_ref()
-        .map(|summary| summary.completed_agent_count as usize)
-        .unwrap_or_else(|| {
-            run.agents
-                .iter()
-                .filter(|agent| agent.status == WorkflowAgentStatus::Completed)
-                .count()
-        })
-}
-
-fn agent_count(run: &WorkflowRun) -> usize {
-    run.summary
-        .as_ref()
-        .map(|summary| summary.agent_count as usize)
-        .filter(|count| *count > 0)
-        .unwrap_or_else(|| {
-            run.cost_estimate
-                .as_ref()
-                .map(|cost| cost.max_child_agents as usize)
-                .filter(|count| *count > 0)
-                .unwrap_or(run.agents.len())
-        })
-}
-
-fn phase_progress_label(completed: usize, total: usize) -> String {
-    if total == 0 {
-        "0 phases".to_string()
-    } else {
-        format!("{completed}/{total}")
-    }
-}
-
-fn agent_progress_label(completed: usize, total: usize) -> String {
-    if total == 0 {
-        "0 agents".to_string()
-    } else {
-        format!("{completed}/{total}")
-    }
-}
-
-fn elapsed_label_for_run(run: &WorkflowRun) -> Option<String> {
-    run.summary
-        .as_ref()
-        .and_then(|summary| summary.elapsed_ms)
-        .map(elapsed_label)
-        .or_else(|| elapsed_between(run.started_at, run.completed_at))
 }
 
 fn elapsed_label_for_agent(agent: &WorkflowAgentRun) -> Option<String> {

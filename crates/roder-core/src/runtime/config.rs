@@ -268,21 +268,4 @@ impl Runtime {
     pub fn effective_reasoning_for_config(cfg: &RuntimeConfig) -> String {
         effective_reasoning_for_model(cfg, &cfg.default_provider, &cfg.default_model)
     }
-
-    pub async fn set_dynamic_workflow_effort(
-        &self,
-        effort_profile: DynamicWorkflowEffortProfile,
-    ) -> RuntimeConfig {
-        let mut cfg = self.config.write().await;
-        cfg.dynamic_workflows.effort_profile = effort_profile;
-        cfg.clone()
-    }
-
-    pub async fn dynamic_workflow_trigger_decision(
-        &self,
-        message: &str,
-    ) -> WorkflowTriggerDecision {
-        let cfg = self.config.read().await;
-        classify_workflow_trigger(message, &cfg.dynamic_workflows)
-    }
 }
