@@ -18,7 +18,7 @@ pub(super) use deepseek_flash_1017::DEEPSEEK_DEEPSEEK_V4_1_FLASH_1017;
 
 use super::{
     EDIT_TOOL_EDIT, EDIT_TOOL_PATCH, ModelCatalogEntry, OPENROUTER_REASONING, PROVIDER_OPENROUTER,
-    REASONING_HIGH, REASONING_MEDIUM, ReasoningOption,
+    REASONING_HIGH, REASONING_MEDIUM, ReasoningOption, XAI_REASONING,
 };
 use crate::inference::{ModelInstructionOverlay, ModelSchemaPolicy};
 
@@ -59,10 +59,10 @@ const fn openrouter_model(
 pub(super) const X_AI_GROK_4_6: ModelCatalogEntry = openrouter_model(
     "x-ai/grok-4.6",
     "Grok 4.6",
-    "OpenRouter route for xAI's flagship model for coding and long-running agent workflows.",
+    "OpenRouter route for xAI's previous flagship model for coding and long-running agent workflows.",
     500_000,
     REASONING_HIGH,
-    OPENROUTER_REASONING,
+    XAI_REASONING,
     true,
     true,
     EDIT_TOOL_PATCH,
@@ -71,10 +71,10 @@ pub(super) const X_AI_GROK_4_6: ModelCatalogEntry = openrouter_model(
 pub(super) const X_AI_GROK_4_7: ModelCatalogEntry = openrouter_model(
     "x-ai/grok-4.7",
     "Grok 4.7",
-    "OpenRouter route for Grok 4.7 (x-ai): 500K-token context, up to 450K output tokens, tool use, image input, reasoning.",
+    "OpenRouter route for xAI's most capable model for coding and long-running agent workflows.",
     500_000,
-    REASONING_MEDIUM,
-    OPENROUTER_REASONING,
+    REASONING_HIGH,
+    XAI_REASONING,
     true,
     true,
     EDIT_TOOL_PATCH,

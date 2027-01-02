@@ -6,13 +6,13 @@ Roder exposes OpenRouter as a first-class provider id:
 openrouter
 ```
 
-The built-in default model is Grok 4.6 through OpenRouter:
+The built-in default model is Grok 4.7 through OpenRouter:
 
 ```text
-openrouter/x-ai/grok-4.6
+openrouter/x-ai/grok-4.7
 ```
 
-Direct xAI uses the model id `grok-4.6`; OpenRouter uses the provider-prefixed slug `x-ai/grok-4.6`. Roder preserves the OpenRouter slug exactly.
+Direct xAI uses the model id `grok-4.7`; OpenRouter uses the provider-prefixed slug `x-ai/grok-4.7`. Roder preserves the OpenRouter slug exactly.
 
 ## Built-in Models
 

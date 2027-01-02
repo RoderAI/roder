@@ -217,8 +217,8 @@ fn fallback_catalog_includes_latest_gemini_and_grok_models() {
 
     let grok = models
         .iter()
-        .find(|model| model.id == "grok-4.6")
-        .expect("Grok 4.6 in Cursor catalog");
+        .find(|model| model.id == "grok-4.7")
+        .expect("Grok 4.7 in Cursor catalog");
     assert_eq!(grok.context_window, Some(256_000));
     assert_eq!(grok.default_reasoning.as_deref(), Some("high"));
 }
