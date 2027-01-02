@@ -349,6 +349,34 @@ fn xai_mapping_uses_thread_cache_key_and_omits_encrypted_reasoning() {
 }
 
 #[test]
+fn xai_mapping_sends_effort_for_every_catalog_model_that_supports_it() {
+    for (provider, model, expected) in [
+        (PROVIDER_XAI, "grok-4.7", Some("xhigh")),
+        (PROVIDER_SUPERGROK, "grok-4.7", Some("xhigh")),
+        (PROVIDER_SUPERGROK, "grok-4.6", Some("xhigh")),
+        (PROVIDER_SUPERGROK, "grok-composer-2.5-fast", None),
+        (PROVIDER_XAI, "grok-4.20-0309-non-reasoning", None),
+    ] {
+        let mut request = super::request();
+        request.model.provider = provider.to_string();
+        request.model.model = model.to_string();
+        request.reasoning.level = Some("xhigh".to_string());
+        let (body, _) = map_request_with_options(
+            &request,
+            RequestMappingOptions {
+                dialect: &XaiDialect,
+                thread_id: None,
+            },
+        );
+        assert_eq!(
+            body["reasoning"]["effort"].as_str(),
+            expected,
+            "{provider}/{model}"
+        );
+    }
+}
+
+#[test]
 fn openrouter_mapping_pins_sessions_and_folds_instructions() {
     let mut request = super::request();
     request.model.provider = PROVIDER_OPENROUTER.to_string();

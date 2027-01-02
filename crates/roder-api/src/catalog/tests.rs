@@ -58,7 +58,7 @@ fn provider_model_lists_match_roder_catalog() {
     assert_eq!(models_for_provider(PROVIDER_OPENROUTER, false).len(), 29);
     assert_eq!(models_for_provider(PROVIDER_FIREWORKS, false).len(), 1);
     assert_eq!(models_for_provider(PROVIDER_RODER_CLOUD, false).len(), 0);
-    assert_eq!(models_for_provider(PROVIDER_CURSOR, false).len(), 9);
+    assert_eq!(models_for_provider(PROVIDER_CURSOR, false).len(), 10);
     assert_eq!(models_for_provider(PROVIDER_XIAOMI_MIMO, false).len(), 5);
     assert_eq!(
         models_for_provider(PROVIDER_XIAOMI_MIMO_TOKEN_PLAN, false).len(),

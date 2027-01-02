@@ -137,7 +137,7 @@ pub const BUILT_IN_PROVIDERS: &[ProviderCatalogEntry] = &[
         id: PROVIDER_OPENROUTER,
         name: "OpenRouter",
         kind: PROVIDER_KIND_OPENROUTER,
-        default_model: "x-ai/grok-4.6",
+        default_model: "x-ai/grok-4.7",
         base_url: Some("https://openrouter.ai/api/v1"),
         env_key: Some("OPENROUTER_API_KEY"),
         env_aliases: &["RODER_OPENROUTER_API_KEY"],

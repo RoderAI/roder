@@ -253,6 +253,16 @@ pub(super) const MODEL_30: ModelCatalogEntry = cursor_model(
     ],
 );
 
+pub(super) const CURSOR_GROK_4_7: ModelCatalogEntry = cursor_model(
+    "grok-4.7",
+    "Grok 4.7",
+    "xAI Grok 4.7 routed through Cursor's AgentService for long-running coding and knowledge-work agents.",
+    256_000,
+    230_400,
+    REASONING_HIGH,
+    XAI_REASONING,
+);
+
 pub(super) const MODEL_31: ModelCatalogEntry = cursor_model(
     "grok-4.6",
     "Grok 4.6",

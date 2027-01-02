@@ -296,7 +296,7 @@ impl ResponsesDialect for XaiDialect {
     }
 
     fn apply_reasoning(&self, request: &AgentInferenceRequest, body: &mut Value) {
-        if xai_supports_reasoning(&request.model.model)
+        if xai_supports_reasoning(&request.model.provider, &request.model.model)
             && let Some(level) = request
                 .reasoning
                 .level
@@ -509,9 +509,13 @@ fn openrouter_session_id(key: &str) -> &str {
     }
 }
 
-fn xai_supports_reasoning(model: &str) -> bool {
-    model == "grok-4.6"
-        || model == "grok-4.3"
-        || model == "grok-4.20-0309-reasoning"
-        || model.starts_with("grok-4.20-multi-agent-")
+/// xAI rejects `reasoning.effort` on models without configurable reasoning, so
+/// send it only when the catalog lists an effort other than `none`.
+fn xai_supports_reasoning(provider_id: &str, model: &str) -> bool {
+    lookup_provider_model(provider_id, model).is_some_and(|entry| {
+        entry
+            .supported_reasoning
+            .iter()
+            .any(|option| option.effort != "none")
+    })
 }

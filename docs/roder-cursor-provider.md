@@ -15,6 +15,7 @@ cursor/claude-opus-4-8
 cursor/claude-sonnet-4-6
 cursor/gemini-3.1-pro
 cursor/gemini-4-argon
+cursor/grok-4.7
 cursor/grok-4.6
 ```
 

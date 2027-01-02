@@ -9092,10 +9092,12 @@ version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
+ "futures",
  "roder-api",
  "roder-ext-openai-responses",
  "roder-supergrok-auth",
  "semver",
+ "serde_json",
  "tokio",
 ]
 
