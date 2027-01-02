@@ -35,6 +35,20 @@ pub(super) fn encode_requested_model(
             param("reasoning_effort", effort),
         ]);
     }
+    // Grok 4.7 is registry-backed too, and rejects `thinking` and `effort`.
+    if wire_model_id == "grok-4.7" {
+        let effort = if matches!(effort.as_str(), "low" | "medium" | "high" | "xhigh") {
+            effort.as_str()
+        } else {
+            "high"
+        };
+        return proto_message(vec![
+            proto_field_string(1, &wire_model_id),
+            param("context", "256k"),
+            param("reasoning_effort", effort),
+            param("fast", if fast { "true" } else { "false" }),
+        ]);
+    }
     proto_message(vec![
         proto_field_string(1, &wire_model_id),
         param("thinking", if thinking { "true" } else { "false" }),
@@ -68,27 +82,47 @@ fn cursor_effort_level(reasoning: Option<&ReasoningConfig>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn params(model: &str, level: &str) -> Vec<(String, String)> {
+        let model = encode_requested_model(
+            model,
+            Some(&ReasoningConfig {
+                enabled: true,
+                level: Some(level.into()),
+            }),
+        );
+        decode_fields_safe(&model)
+            .into_iter()
+            .filter_map(|field| match (field.no, field.value) {
+                (3, ProtoValue::Bytes(value)) => Some((
+                    scalar_string(&value, 1).unwrap(),
+                    scalar_string(&value, 2).unwrap(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn gemini4_uses_only_registry_supported_parameters() {
         for level in ["low", "medium", "high"] {
-            let model = encode_requested_model(
-                "gemini-4-argon",
-                Some(&ReasoningConfig {
-                    enabled: true,
-                    level: Some(level.into()),
-                }),
+            assert_eq!(
+                params("gemini-4-argon", level),
+                vec![("reasoning_effort".into(), level.into())]
             );
-            let params = decode_fields_safe(&model)
-                .into_iter()
-                .filter_map(|field| match (field.no, field.value) {
-                    (3, ProtoValue::Bytes(value)) => Some((
-                        scalar_string(&value, 1).unwrap(),
-                        scalar_string(&value, 2).unwrap(),
-                    )),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(params, vec![("reasoning_effort".into(), level.into())]);
+        }
+    }
+
+    #[test]
+    fn grok47_uses_only_registry_supported_parameters() {
+        for level in ["low", "medium", "high", "xhigh"] {
+            assert_eq!(
+                params("grok-4.7", level),
+                vec![
+                    ("context".into(), "256k".into()),
+                    ("reasoning_effort".into(), level.into()),
+                    ("fast".into(), "false".into()),
+                ]
+            );
         }
     }
 }
