@@ -406,6 +406,27 @@ async fn stopping_a_run_interrupts_its_agents() {
 }
 
 #[tokio::test]
+async fn shutting_down_leaves_a_run_to_resume_instead_of_recording_cancelled_answers() {
+    let harness = Harness::new(PolicyMode::Bypass, |_| {});
+    harness.save_script("data/workflows");
+    let path = harness.dir.path().join("data/workflows/sum.js");
+    std::fs::write(path, SCRIPT.replace("AGENT use", "AGENT hang")).unwrap();
+    let run = harness.runtime.start_workflow(named("sum")).await.unwrap();
+    eventually(|| harness.asked("AGENT hang").pop()).await;
+    harness
+        .runtime
+        .drain_active_turns(Duration::from_secs(5))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let run = harness.runtime.workflows.get(&run.run_id).unwrap();
+    assert_eq!(run.status, WorkflowRunStatus::Running);
+    let journal = harness.dir.path().join("data/dynamic-workflows/runs");
+    let journal = std::fs::read_to_string(journal.join(&run.run_id).join("journal.jsonl")).unwrap();
+    assert_eq!(journal.lines().count(), 1, "{journal}");
+}
+
+#[tokio::test]
 async fn turning_workflows_off_removes_the_tool() {
     let harness = Harness::new(PolicyMode::Bypass, |config| config.enabled = false);
     assert!(

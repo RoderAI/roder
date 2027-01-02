@@ -24,7 +24,6 @@
     "verificationRequired": true
   },
   "constraints": [
-    "offline fake provider fixture",
-    "live web search remains gated by RODER_DEEP_RESEARCH_LIVE=1"
+    "offline fake provider fixture"
   ]
 }

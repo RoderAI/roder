@@ -97,17 +97,20 @@ impl WorkflowAgent for ThreadAgent {
         let mut events = self.runtime.subscribe_events();
         let mut turn = self.turn.clone();
         turn.message = message.to_string();
-        let turn_id = self
-            .runtime
-            .start_turn(turn)
-            .await
-            .map_err(|error| AgentError::Failed(format!("{error:#}")))?;
+        let turn_id = self.runtime.start_turn(turn).await;
+        if turn_id.is_err() {
+            self.runtime.outlast_shutdown().await;
+        }
+        let turn_id = turn_id.map_err(|error| AgentError::Failed(format!("{error:#}")))?;
         self.running = Some(turn_id.clone());
         let answer = self
             .runtime
             .turn_answer(&mut events, &self.thread_id, &turn_id)
             .await;
         self.running = None;
+        if answer.is_err() {
+            self.runtime.outlast_shutdown().await;
+        }
         match answer {
             Ok(answer) => Ok(AgentReply {
                 text: answer.text,
@@ -134,6 +137,15 @@ impl Drop for ThreadAgent {
 }
 
 impl Runtime {
+    /// Shutting down interrupts every turn. That is not an agent's answer, and
+    /// reporting it as one would let the script carry on and save it. Waiting
+    /// here leaves the run unfinished, so it can be resumed later.
+    async fn outlast_shutdown(&self) {
+        while !self.accepting_thread_events() {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
+
     async fn start_workflow_agent(
         self: &Arc<Self>,
         run: &WorkflowRun,
