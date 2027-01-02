@@ -5,6 +5,7 @@ use roder_api::inference::{
     InferenceProviderContext, InferenceProviderMetadata, InferenceTurnContext, ModelDescriptor,
     ProviderAuthType,
 };
+use roder_api::provider_error::ProviderFailure;
 use roder_ext_openai_responses::{OpenAiResponsesEngine, forwards_tool_result_images};
 
 const DEFAULT_XAI_BASE_URL: &str = "https://api.x.ai/v1";
@@ -38,10 +39,12 @@ impl InferenceEngine for SuperGrokEngine {
 
     fn metadata(&self) -> InferenceProviderMetadata {
         InferenceProviderMetadata {
-            name: "SuperGrok".to_string(),
-            description: Some("SuperGrok OAuth provider for xAI Grok models".to_string()),
+            name: "Grok Build".to_string(),
+            description: Some(
+                "Grok models with your xAI account (SuperGrok or X Premium+)".to_string(),
+            ),
             auth_type: ProviderAuthType::OAuth,
-            auth_label: Some("SuperGrok subscription".to_string()),
+            auth_label: Some("xAI account".to_string()),
             auth_configured: None,
             recommended: false,
             sort_order: 55,
@@ -62,25 +65,51 @@ impl InferenceEngine for SuperGrokEngine {
         ctx: InferenceTurnContext<'_>,
         request: AgentInferenceRequest,
     ) -> anyhow::Result<InferenceEventStream> {
-        let Some(access_token) = roder_supergrok_auth::access_token().await? else {
-            anyhow::bail!(
-                "supergrok auth is missing; run `{}`",
-                roder_api::cli_identity::auth_login_command("supergrok")
-            )
+        let token = roder_supergrok_auth::access_token().await?;
+        let retry_ctx = InferenceTurnContext {
+            tool_executor: ctx.tool_executor.clone(),
+            ..ctx
         };
-        OpenAiResponsesEngine::new_with_config(
-            Some(access_token),
-            PROVIDER_SUPERGROK,
-            DEFAULT_XAI_BASE_URL,
-            Vec::new(),
-        )
-        .stream_turn(ctx, request)
-        .await
+        let error = match responses(&token).stream_turn(ctx, request.clone()).await {
+            Err(error) if token_rejected(&error) => error,
+            result => return result,
+        };
+        // xAI can end a session before the expiry it gave us.
+        match roder_supergrok_auth::replace_rejected(&token).await? {
+            Some(token) => responses(&token).stream_turn(retry_ctx, request).await,
+            None => Err(error.context(format!(
+                "xAI rejected the Grok Build sign-in; run `{}`",
+                roder_api::cli_identity::auth_login_command(PROVIDER_SUPERGROK)
+            ))),
+        }
     }
+}
+
+fn responses(access_token: &str) -> OpenAiResponsesEngine {
+    OpenAiResponsesEngine::new_with_config(
+        Some(access_token.to_string()),
+        PROVIDER_SUPERGROK,
+        DEFAULT_XAI_BASE_URL,
+        Vec::new(),
+    )
+}
+
+/// xAI answers a bad token with 403 and this code. Its other 403s are about
+/// the plan, which a new token does not change.
+fn token_rejected(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<ProviderFailure>()
+        .is_some_and(|failure| match failure.status {
+            Some(401) => true,
+            Some(403) => failure.message.contains("unauthenticated:bad-credentials"),
+            _ => false,
+        })
 }
 
 #[cfg(test)]
 mod tests {
+    use roder_api::provider_error::ProviderFailureKind;
+
     use super::*;
 
     #[tokio::test]
@@ -110,6 +139,22 @@ mod tests {
             .unwrap();
         assert_eq!(composer.name, "Grok Composer 2.5 Fast");
         assert_eq!(composer.context_window, Some(200_000));
+    }
+
+    #[test]
+    fn only_rejected_tokens_are_replaced() {
+        let rejected = |status, body: &str| {
+            let mut failure = ProviderFailure::new(ProviderFailureKind::Authentication, body);
+            failure.status = Some(status);
+            token_rejected(&anyhow::Error::new(failure).context("xAI Responses error"))
+        };
+        assert!(rejected(401, "expired"));
+        assert!(rejected(
+            403,
+            r#"{"code":"unauthenticated:bad-credentials"}"#
+        ));
+        assert!(!rejected(403, "your plan does not include this model"));
+        assert!(!token_rejected(&anyhow::anyhow!("offline")));
     }
 
     #[test]

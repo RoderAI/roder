@@ -102,7 +102,7 @@ pub const BUILT_IN_PROVIDERS: &[ProviderCatalogEntry] = &[
     },
     ProviderCatalogEntry {
         id: PROVIDER_SUPERGROK,
-        name: "SuperGrok",
+        name: "Grok Build",
         kind: PROVIDER_KIND_XAI,
         default_model: "grok-4.7",
         base_url: Some("https://api.x.ai/v1"),

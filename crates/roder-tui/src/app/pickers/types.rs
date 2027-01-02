@@ -63,7 +63,7 @@ impl ProviderAuthFlow {
             }),
             "supergrok" => Some(Self {
                 provider_id: "supergrok",
-                display_name: "SuperGrok",
+                display_name: "Grok Build",
                 login_method: "auth/supergrok/login",
                 logout_method: "auth/supergrok/logout",
             }),

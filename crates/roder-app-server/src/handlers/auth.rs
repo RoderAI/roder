@@ -111,7 +111,7 @@ impl AppServer {
             .map_err(internal_error)?;
         Ok(serde_json::to_value(ProviderAuthResult {
             signed_in: signed_in.is_some(),
-            account_id: signed_in.and_then(|tokens| non_empty(tokens.email)),
+            account_id: signed_in.and_then(|account| non_empty(account.email)),
         })
         .unwrap())
     }
@@ -122,12 +122,11 @@ impl AppServer {
                 "supergrok auth persistence is disabled for this app-server",
             ));
         }
-        roder_supergrok_auth::logout().map_err(internal_error)?;
-        Ok(serde_json::to_value(ProviderAuthResult {
-            signed_in: false,
-            account_id: None,
-        })
-        .unwrap())
+        roder_supergrok_auth::logout()
+            .await
+            .map_err(internal_error)?;
+        // Grok Build's own xAI sign-in may still be in use.
+        self.handle_supergrok_auth_status().await
     }
 
     #[cfg(feature = "kimi-code")]
@@ -224,7 +223,7 @@ pub(crate) async fn provider_auth_status(
         }
         ProviderAuthType::OAuth if provider_id == roder_api::catalog::PROVIDER_SUPERGROK => {
             match roder_supergrok_auth::status().await {
-                Ok(Some(tokens)) if !tokens.email.is_empty() => (true, Some(tokens.email)),
+                Ok(Some(account)) if !account.email.is_empty() => (true, Some(account.email)),
                 Ok(Some(_)) => (true, None),
                 Ok(None) | Err(_) => (false, None),
             }

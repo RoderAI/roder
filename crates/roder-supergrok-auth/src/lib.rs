@@ -1,31 +1,36 @@
-use std::fs;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+//! Sign-in for Grok models on an xAI account.
+//!
+//! Roder's own sign-in comes first. Without one, an xAI session that the Grok
+//! Build CLI keeps on this machine is used read-only.
+
+use std::future::Future;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
-use rand::RngExt;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 mod browser;
+mod grok_build;
+mod store;
+#[cfg(test)]
+mod tests;
 
 use browser::open_browser;
+use grok_build::Session;
+pub use store::Store;
 
 const ISSUER: &str = "https://auth.x.ai";
 const DISCOVERY_URL: &str = "https://auth.x.ai/.well-known/openid-configuration";
 const CLIENT_ID: &str = "b1a00492-073a-47ea-816f-4c329264a828";
 const SCOPE: &str = "openid profile email offline_access grok-cli:access api:access";
-const CALLBACK_PORT: u16 = 56121;
-const CALLBACK_HOST: &str = "127.0.0.1";
-const CALLBACK_PATH: &str = "/callback";
 const REFRESH_EXPIRY_SKEW_MILLIS: i64 = 3 * 60 * 1000;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn auth_client() -> Client {
     Client::builder()
         .user_agent("Roder/1.0 (+https://roder.sh)")
+        .timeout(REQUEST_TIMEOUT)
         .build()
         .expect("failed to construct reqwest client for xAI SuperGrok auth")
 }
@@ -49,7 +54,6 @@ pub struct Tokens {
 #[derive(Debug, Clone, Deserialize)]
 struct DiscoveryDocument {
     issuer: String,
-    authorization_endpoint: String,
     token_endpoint: String,
     device_authorization_endpoint: Option<String>,
 }
@@ -90,69 +94,91 @@ struct Claims {
     email: String,
 }
 
-pub struct Store {
-    /// The folder the token files live in.
-    auth_dir: PathBuf,
+/// Who Grok requests run as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    /// Empty when the sign-in does not say.
+    pub email: String,
+    pub source: AccountSource,
 }
 
-impl Default for Store {
-    fn default() -> Self {
-        Self::new()
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountSource {
+    /// `roder auth login supergrok`.
+    Roder,
+    /// The Grok Build CLI's own xAI sign-in.
+    GrokBuild,
 }
 
-impl Store {
-    /// The embedding program's sign-in folder, else `auth/` under Roder's
-    /// data folder.
-    pub fn new() -> Self {
-        Self {
-            auth_dir: roder_api::cli_identity::auth_dir_or(roder_data_dir().join("auth")),
-        }
-    }
-
-    pub fn load(&self) -> anyhow::Result<Tokens> {
-        load_tokens_from(&self.path())
-    }
-
-    pub fn save(&self, mut tokens: Tokens) -> anyhow::Result<()> {
-        normalize(&mut tokens);
-        let path = self.path();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let data = serde_json::to_vec_pretty(&tokens)?;
-        fs::write(path, [data, b"\n".to_vec()].concat())?;
-        Ok(())
-    }
-
-    pub fn delete(&self) -> anyhow::Result<()> {
-        let path = self.path();
-        match fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(err.into()),
-        }
-    }
-
-    fn path(&self) -> PathBuf {
-        self.auth_dir.join("supergrok.json")
-    }
-}
-
-pub async fn access_token() -> anyhow::Result<Option<String>> {
+/// A bearer token for the xAI API, refreshed first when it is about to expire.
+pub async fn access_token() -> anyhow::Result<String> {
     let store = Store::new();
     let tokens = store.load()?;
-    if tokens.refresh.trim().is_empty() && tokens.access.trim().is_empty() {
-        return Ok(None);
+    if is_current(&tokens) {
+        return Ok(tokens.access);
     }
-    let now = now_millis();
-    if !tokens.access.trim().is_empty() && tokens.expires > now + REFRESH_EXPIRY_SKEW_MILLIS {
-        return Ok(Some(tokens.access));
+    if !tokens.refresh.is_empty() {
+        return renew_detached(store, is_current).await;
     }
-    if tokens.refresh.trim().is_empty() {
-        return Ok(None);
+    let problem = match grok_build::session() {
+        Session::Ready { access, .. } => return Ok(access),
+        Session::Expired => "the Grok Build sign-in has expired; open `grok` to renew it, or run",
+        Session::NotXai => {
+            "Grok Build is signed in without an xAI account, which the xAI API does not accept; run"
+        }
+        Session::Missing => "not signed in to Grok; run",
+    };
+    anyhow::bail!("{problem} `{}`", login_command())
+}
+
+/// A different token to retry with after xAI refused `rejected`, or `None`
+/// when there is no other.
+pub async fn replace_rejected(rejected: &str) -> anyhow::Result<Option<String>> {
+    let store = Store::new();
+    if !store.load()?.refresh.is_empty() {
+        let rejected = rejected.to_string();
+        // Another process may have replaced the token already.
+        return renew_detached(store, move |tokens| {
+            is_current(tokens) && tokens.access != rejected
+        })
+        .await
+        .map(Some);
     }
-    let mut refreshed = refresh(&tokens.refresh).await?;
+    Ok(match grok_build::session() {
+        Session::Ready { access, .. } if access != rejected => Some(access),
+        _ => None,
+    })
+}
+
+/// Runs the refresh to completion even if the turn that needed it is
+/// cancelled: xAI has already retired the old refresh token by the time it
+/// answers, so dropping the answer would sign the user out.
+async fn renew_detached(
+    store: Store,
+    usable: impl Fn(&Tokens) -> bool + Send + 'static,
+) -> anyhow::Result<String> {
+    tokio::spawn(async move { renew(&store, usable, refresh).await }).await?
+}
+
+/// Refreshes the stored sign-in under its lock, unless it became `usable`
+/// while waiting.
+async fn renew<F>(
+    store: &Store,
+    usable: impl Fn(&Tokens) -> bool,
+    refresh: impl FnOnce(String) -> F,
+) -> anyhow::Result<String>
+where
+    F: Future<Output = anyhow::Result<Tokens>>,
+{
+    let _lock = store.lock().await?;
+    let tokens = store.load()?;
+    if usable(&tokens) {
+        return Ok(tokens.access);
+    }
+    if tokens.refresh.is_empty() {
+        anyhow::bail!("signed out of Grok; run `{}`", login_command());
+    }
+    let mut refreshed = refresh(tokens.refresh.clone()).await?;
     if refreshed.refresh.is_empty() {
         refreshed.refresh = tokens.refresh;
     }
@@ -161,55 +187,15 @@ pub async fn access_token() -> anyhow::Result<Option<String>> {
     }
     let access = refreshed.access.clone();
     store.save(refreshed)?;
-    Ok(Some(access))
+    Ok(access)
 }
 
-pub async fn login() -> anyhow::Result<Tokens> {
-    let discovery = discover().await?;
-    let pkce_verifier = random_string(64);
-    let pkce_challenge = code_challenge(&pkce_verifier);
-    let state = random_string(43);
-    let nonce = random_string(43);
-    let listener = match TcpListener::bind((CALLBACK_HOST, CALLBACK_PORT)) {
-        Ok(l) => l,
-        Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
-            anyhow::bail!(
-                "Port {CALLBACK_PORT} is already in use by another process.\n\
-                 This usually happens if another roder instance, background app-server, or a previous login process is still running.\n\n\
-                 Please close or kill that process to free the port. You can run the following command to force-kill it:\n\
-                 lsof -t -i :{CALLBACK_PORT} | xargs kill -9\n"
-            );
-        }
-        Err(err) => return Err(err.into()),
-    };
-    let redirect_uri = format!("http://{CALLBACK_HOST}:{CALLBACK_PORT}{CALLBACK_PATH}");
-    let auth_url = authorize_url(
-        &discovery.authorization_endpoint,
-        &redirect_uri,
-        &pkce_challenge,
-        &state,
-        &nonce,
-    );
+fn is_current(tokens: &Tokens) -> bool {
+    !tokens.access.is_empty() && tokens.expires > now_millis() + REFRESH_EXPIRY_SKEW_MILLIS
+}
 
-    eprintln!("SuperGrok sign-in URL: {auth_url}");
-    open_browser(&auth_url).or_else(|err| {
-        eprintln!("Could not open browser automatically: {err}");
-        Ok::<(), anyhow::Error>(())
-    })?;
-
-    let (code, returned_state) = wait_for_callback(listener)?;
-    if returned_state != state {
-        anyhow::bail!("invalid supergrok oauth state");
-    }
-    let tokens = exchange_code(
-        &discovery.token_endpoint,
-        &code,
-        &redirect_uri,
-        &pkce_verifier,
-    )
-    .await?;
-    Store::new().save(tokens.clone())?;
-    Ok(tokens)
+fn login_command() -> String {
+    roder_api::cli_identity::auth_login_command("supergrok")
 }
 
 pub async fn device_flow() -> anyhow::Result<(Tokens, Option<String>)> {
@@ -234,17 +220,14 @@ pub async fn device_flow() -> anyhow::Result<(Tokens, Option<String>)> {
         );
     }
     let device_auth: DeviceAuthorizationResponse = serde_json::from_str(&text).map_err(|e| {
-        anyhow::anyhow!(
-            "supergrok device authorization response was not valid JSON: {e}
-{text}"
-        )
+        anyhow::anyhow!("supergrok device authorization response was not valid JSON: {e}")
     })?;
 
     let verification_uri = device_auth
         .verification_uri_complete
         .as_ref()
         .unwrap_or(&device_auth.verification_uri);
-    eprintln!("SuperGrok device sign-in");
+    eprintln!("Grok Build sign-in");
     eprintln!("User code: {}", device_auth.user_code);
     eprintln!("Open: {verification_uri}");
     open_browser(verification_uri).or_else(|err| {
@@ -259,7 +242,11 @@ pub async fn device_flow() -> anyhow::Result<(Tokens, Option<String>)> {
         device_auth.expires_in,
     )
     .await?;
-    Store::new().save(token.clone())?;
+    let store = Store::new();
+    {
+        let _lock = store.lock().await?;
+        store.save(token.clone())?;
+    }
     let email = if token.email.trim().is_empty() {
         None
     } else {
@@ -289,9 +276,16 @@ async fn poll_device_token(
             ("device_code", device_code),
             ("client_id", CLIENT_ID),
         ];
-        let response = client.post(token_endpoint).form(&params).send().await?;
-        let status = response.status();
-        let text = response.text().await?;
+        let answer = async {
+            let response = client.post(token_endpoint).form(&params).send().await?;
+            Ok::<_, reqwest::Error>((response.status(), response.text().await?))
+        }
+        .await;
+        // A dropped connection or timeout says nothing about the sign-in.
+        let Ok((status, text)) = answer else {
+            tokio::time::sleep(Duration::from_secs(interval)).await;
+            continue;
+        };
         if status.is_success() {
             let token_response = parse_token_response(&text)?;
             return tokens_from_response(token_response);
@@ -324,13 +318,29 @@ async fn poll_device_token(
     }
 }
 
-pub async fn status() -> anyhow::Result<Option<Tokens>> {
+/// The account Grok requests would use, without contacting xAI.
+pub async fn status() -> anyhow::Result<Option<Account>> {
     let tokens = Store::new().load()?;
-    Ok((!tokens.refresh.trim().is_empty()).then_some(tokens))
+    if !tokens.refresh.is_empty() || is_current(&tokens) {
+        return Ok(Some(Account {
+            email: tokens.email,
+            source: AccountSource::Roder,
+        }));
+    }
+    Ok(match grok_build::session() {
+        Session::Ready { email, .. } => Some(Account {
+            email,
+            source: AccountSource::GrokBuild,
+        }),
+        _ => None,
+    })
 }
 
-pub fn logout() -> anyhow::Result<()> {
-    Store::new().delete()
+/// Forgets Roder's own sign-in. Grok Build's is left alone.
+pub async fn logout() -> anyhow::Result<()> {
+    let store = Store::new();
+    let _lock = store.lock().await?;
+    store.delete()
 }
 
 async fn discover() -> anyhow::Result<DiscoveryDocument> {
@@ -349,7 +359,6 @@ fn validate_discovery(discovery: &DiscoveryDocument) -> anyhow::Result<()> {
     if discovery.issuer != ISSUER {
         anyhow::bail!("supergrok discovery issuer mismatch");
     }
-    validate_xai_https_endpoint(&discovery.authorization_endpoint)?;
     validate_xai_https_endpoint(&discovery.token_endpoint)?;
     if let Some(ref device_ep) = discovery.device_authorization_endpoint {
         validate_xai_https_endpoint(device_ep)?;
@@ -369,43 +378,14 @@ fn validate_xai_https_endpoint(endpoint: &str) -> anyhow::Result<()> {
     anyhow::bail!("supergrok oauth endpoint must be hosted on x.ai");
 }
 
-fn load_tokens_from(path: &PathBuf) -> anyhow::Result<Tokens> {
-    match fs::read_to_string(path) {
-        Ok(contents) if contents.trim().is_empty() => Ok(Tokens::default()),
-        Ok(contents) => {
-            let mut tokens: Tokens = serde_json::from_str(&contents)?;
-            normalize(&mut tokens);
-            Ok(tokens)
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Tokens::default()),
-        Err(err) => Err(err.into()),
-    }
-}
-
-async fn refresh(refresh_token: &str) -> anyhow::Result<Tokens> {
+async fn refresh(refresh_token: String) -> anyhow::Result<Tokens> {
     let discovery = discover().await?;
     let params = [
         ("grant_type", "refresh_token"),
-        ("refresh_token", refresh_token),
+        ("refresh_token", refresh_token.as_str()),
         ("client_id", CLIENT_ID),
     ];
     token_request(&discovery.token_endpoint, &params).await
-}
-
-async fn exchange_code(
-    token_endpoint: &str,
-    code: &str,
-    redirect_uri: &str,
-    verifier: &str,
-) -> anyhow::Result<Tokens> {
-    let params = [
-        ("grant_type", "authorization_code"),
-        ("code", code),
-        ("redirect_uri", redirect_uri),
-        ("client_id", CLIENT_ID),
-        ("code_verifier", verifier),
-    ];
-    token_request(token_endpoint, &params).await
 }
 
 async fn token_request(token_endpoint: &str, params: &[(&str, &str)]) -> anyhow::Result<Tokens> {
@@ -418,6 +398,11 @@ async fn token_request(token_endpoint: &str, params: &[(&str, &str)]) -> anyhow:
     let status = response.status();
     let text = response.text().await?;
     if !status.is_success() {
+        if serde_json::from_str::<DeviceTokenErrorResponse>(&text)
+            .is_ok_and(|body| body.error == "invalid_grant")
+        {
+            anyhow::bail!("the Grok sign-in has ended; run `{}`", login_command());
+        }
         anyhow::bail!(
             "supergrok token request failed: {status} {}",
             redacted_body_excerpt(&text)
@@ -461,70 +446,6 @@ fn tokens_from_response(response: TokenResponse) -> anyhow::Result<Tokens> {
     Ok(tokens)
 }
 
-fn wait_for_callback(listener: TcpListener) -> anyhow::Result<(String, String)> {
-    let (mut stream, _) = listener.accept()?;
-    let mut buffer = [0_u8; 4096];
-    let read = stream.read(&mut buffer)?;
-    let request = String::from_utf8_lossy(&buffer[..read]);
-    let target = request
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap_or_default();
-    let query = target.split_once('?').map(|(_, query)| query).unwrap_or("");
-    let code = query_param(query, "code").unwrap_or_default();
-    let state = query_param(query, "state").unwrap_or_default();
-    if code.is_empty() {
-        send_callback_html(&mut stream, false)?;
-        anyhow::bail!("missing authorization code");
-    }
-    send_callback_html(&mut stream, true)?;
-    Ok((code, state))
-}
-
-fn send_callback_html(stream: &mut TcpStream, ok: bool) -> anyhow::Result<()> {
-    let body = if ok {
-        "Connected to SuperGrok. You can close this tab."
-    } else {
-        "SuperGrok sign-in failed."
-    };
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    stream.write_all(response.as_bytes())?;
-    Ok(())
-}
-
-fn authorize_url(
-    authorization_endpoint: &str,
-    redirect_uri: &str,
-    challenge: &str,
-    state: &str,
-    nonce: &str,
-) -> String {
-    format!(
-        "{authorization_endpoint}?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge={}&code_challenge_method=S256&state={}&nonce={}&plan=premium&referrer=roder",
-        urlencoding::encode(CLIENT_ID),
-        urlencoding::encode(redirect_uri),
-        urlencoding::encode(SCOPE),
-        urlencoding::encode(challenge),
-        urlencoding::encode(state),
-        urlencoding::encode(nonce),
-    )
-}
-
-fn query_param(query: &str, key: &str) -> Option<String> {
-    for pair in query.split('&') {
-        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-        if k == key {
-            return urlencoding::decode(v).ok().map(|v| v.into_owned());
-        }
-    }
-    None
-}
-
 fn parse_email_claim(token: &str) -> Option<String> {
     let payload = token.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -532,19 +453,6 @@ fn parse_email_claim(token: &str) -> Option<String> {
         .ok()?;
     let claims: Claims = serde_json::from_slice(&bytes).ok()?;
     (!claims.email.trim().is_empty()).then_some(claims.email)
-}
-
-fn code_challenge(verifier: &str) -> String {
-    let digest = Sha256::digest(verifier.as_bytes());
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest)
-}
-
-fn random_string(len: usize) -> String {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
-    let mut rng = rand::rng();
-    (0..len)
-        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
-        .collect()
 }
 
 fn redacted_body_excerpt(body: &str) -> String {
@@ -599,17 +507,6 @@ fn redact_json_string_field(body: &mut String, field: &str) {
     }
 }
 
-fn roder_data_dir() -> PathBuf {
-    std::env::var_os("RODER_DATA_DIR")
-        .or_else(|| std::env::var_os("RODER_CONFIG_DIR"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(".roder")
-        })
-}
-
 fn normalize(tokens: &mut Tokens) {
     if tokens.token_type.is_empty() {
         tokens.token_type = default_token_type();
@@ -628,89 +525,4 @@ fn now_millis() -> i64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_else(|_| Duration::from_secs(0))
         .as_millis() as i64
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn authorization_url_matches_supergrok_oauth_shape() {
-        let url = authorize_url(
-            "https://auth.x.ai/oauth/authorize",
-            "http://127.0.0.1:56121/callback",
-            "challenge",
-            "state",
-            "nonce",
-        );
-
-        assert!(url.contains("client_id=b1a00492-073a-47ea-816f-4c329264a828"));
-        assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A56121%2Fcallback"));
-        assert!(url.contains("scope=openid%20profile%20email%20offline_access"));
-        assert!(url.contains("grok-cli%3Aaccess"));
-        assert!(url.contains("api%3Aaccess"));
-        assert!(url.contains("plan=premium"));
-        assert!(url.contains("referrer=roder"));
-        assert!(url.contains("nonce=nonce"));
-        assert!(url.contains("code_challenge_method=S256"));
-    }
-
-    #[test]
-    fn discovery_validation_rejects_stale_or_non_xai_endpoints() {
-        validate_discovery(&DiscoveryDocument {
-            issuer: ISSUER.to_string(),
-            authorization_endpoint: "https://auth.x.ai/oauth/authorize".to_string(),
-            token_endpoint: "https://auth.x.ai/oauth/token".to_string(),
-            device_authorization_endpoint: None,
-        })
-        .unwrap();
-
-        let stale = validate_discovery(&DiscoveryDocument {
-            issuer: ISSUER.to_string(),
-            authorization_endpoint: "https://example.com/oauth/authorize".to_string(),
-            token_endpoint: "https://auth.x.ai/oauth/token".to_string(),
-            device_authorization_endpoint: None,
-        })
-        .unwrap_err()
-        .to_string();
-        assert!(stale.contains("x.ai"));
-
-        let insecure = validate_xai_https_endpoint("http://auth.x.ai/oauth/token")
-            .unwrap_err()
-            .to_string();
-        assert!(insecure.contains("https"));
-    }
-
-    #[test]
-    fn token_response_parses_and_extracts_email_claim() {
-        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(r#"{"email":"pz@example.com"}"#);
-        let id_token = format!("header.{payload}.sig");
-        let tokens = tokens_from_response(TokenResponse {
-            id_token: id_token.clone(),
-            access_token: "access".to_string(),
-            refresh_token: "refresh".to_string(),
-            expires_in: 60,
-            token_type: "Bearer".to_string(),
-        })
-        .unwrap();
-
-        assert_eq!(tokens.access, "access");
-        assert_eq!(tokens.refresh, "refresh");
-        assert_eq!(tokens.id_token, id_token);
-        assert_eq!(tokens.email, "pz@example.com");
-        assert!(tokens.expires > now_millis());
-    }
-
-    #[test]
-    fn token_response_parse_error_redacts_secret_material() {
-        let raw =
-            r#"{"access_token":"secret-access","refresh_token":"secret-refresh"}{"extra":true}"#;
-        let err = parse_token_response(raw).unwrap_err().to_string();
-
-        assert!(err.contains("supergrok token response was not valid JSON"));
-        assert!(err.contains("[redacted]"));
-        assert!(!err.contains("secret-access"));
-        assert!(!err.contains("secret-refresh"));
-    }
 }

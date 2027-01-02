@@ -150,7 +150,7 @@ pub fn model_supports_reasoning_effort(model_ref: &ModelRef, effort: &str) -> bo
 pub fn normalize_provider_id(provider: &str) -> String {
     match provider.trim().to_ascii_lowercase().as_str() {
         "grok" | "x-ai" | "x.ai" => PROVIDER_XAI.to_string(),
-        "grok-oauth" | "xai-oauth" | "x-ai-oauth" | "xai-grok-oauth" => {
+        "grok-build" | "grok-oauth" | "xai-oauth" | "x-ai-oauth" | "xai-grok-oauth" => {
             PROVIDER_SUPERGROK.to_string()
         }
         "opencode" => PROVIDER_OPENCODE.to_string(),

@@ -192,7 +192,7 @@ mod tests {
             )
         };
         let rows = [
-            entry("Grok 4.7", "SuperGrok · grok-4.7"),
+            entry("Grok 4.7", "Grok Build · grok-4.7"),
             entry("Astra", "Codex · gpt-6.3-astra"),
             entry("Astra", "OpenRouter · openai/gpt-6.3-astra"),
         ];

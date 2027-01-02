@@ -292,12 +292,12 @@ fn provider_auth_messages_reflect_status() {
     };
     assert_eq!(
         provider_auth_message(
-            "SuperGrok",
+            "Grok Build",
             "auth/supergrok/logout",
             "auth/supergrok/status",
             &signed_out
         ),
-        "system: signed out of SuperGrok."
+        "system: signed out of Grok Build."
     );
     assert_eq!(
         provider_auth_message(

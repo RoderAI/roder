@@ -336,6 +336,7 @@ fn provider_aliases_normalize_xai_and_supergrok() {
     assert_eq!(normalize_provider_id("xai-oauth"), PROVIDER_SUPERGROK);
     assert_eq!(normalize_provider_id("grok-oauth"), PROVIDER_SUPERGROK);
     assert_eq!(normalize_provider_id("supergrok"), PROVIDER_SUPERGROK);
+    assert_eq!(normalize_provider_id("grok-build"), PROVIDER_SUPERGROK);
     assert_eq!(normalize_provider_id("composer"), PROVIDER_CURSOR);
 }
 
