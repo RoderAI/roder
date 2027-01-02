@@ -4,7 +4,7 @@ roder-api: patch
 roder-app-server: patch
 roder-ext-xai: patch
 roder-gpui: patch
-roder-supergrok-auth: minor
+roder-supergrok-auth: major
 roder-tui: patch
 ---
 

@@ -1321,6 +1321,11 @@ Behavior:
 
 Purpose: Manage provider OAuth credentials for Codex and Grok Build.
 
+For `auth/supergrok/*`, an xAI sign-in kept by the Grok Build CLI counts when
+Roder has none of its own. `status` then reports `signed_in: true` with that
+account's email, if known. `logout` clears only Roder's sign-in and returns the
+resulting status, so `signed_in` can still be `true`.
+
 Request:
 
 ```json

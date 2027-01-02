@@ -108,6 +108,12 @@ fn grok_build_sessions_are_used_only_when_xai_issued_and_current() {
         grok_build_session(serde_json::json!({"cursor::session": cursor})),
         Session::NotXai
     );
+    let mut older = entry(ISSUER, "2998-01-01T00:00:00Z");
+    older["key"] = "older".into();
+    assert!(matches!(
+        grok_build_session(serde_json::json!({"a": older, "b": xai, "c": older})),
+        Session::Ready { access, .. } if access == "session-token"
+    ));
     let expired = entry(ISSUER, "2020-01-01T00:00:00Z");
     assert_eq!(
         grok_build_session(serde_json::json!({"cursor::session": cursor, "xai": expired})),

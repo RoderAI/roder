@@ -61,6 +61,7 @@ pub(crate) fn read(path: &Path) -> Session {
         return Session::Missing;
     };
     let mut found = Session::Missing;
+    let mut latest = None;
     for entry in entries
         .into_values()
         .filter_map(|value| serde_json::from_value::<Entry>(value).ok())
@@ -70,21 +71,24 @@ pub(crate) fn read(path: &Path) -> Session {
             if found == Session::Missing {
                 found = Session::NotXai;
             }
-        } else if is_current(entry.expires_at.as_deref()) {
-            return Session::Ready {
+            continue;
+        }
+        // A session without a readable expiry is tried; xAI decides.
+        let expires = entry
+            .expires_at
+            .and_then(|at| OffsetDateTime::parse(&at, &Rfc3339).ok())
+            .map_or(i64::MAX, |at| at.unix_timestamp().saturating_mul(1000));
+        if expires <= now_millis() + REFRESH_EXPIRY_SKEW_MILLIS {
+            if latest.is_none() {
+                found = Session::Expired;
+            }
+        } else if latest.is_none_or(|latest| expires > latest) {
+            latest = Some(expires);
+            found = Session::Ready {
                 access: entry.key.trim().to_string(),
                 email: entry.email.unwrap_or_default(),
             };
-        } else {
-            found = Session::Expired;
         }
     }
     found
-}
-
-/// A session without a readable expiry is tried; xAI decides.
-fn is_current(expires_at: Option<&str>) -> bool {
-    expires_at
-        .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok())
-        .is_none_or(|at| at.unix_timestamp() * 1000 > now_millis() + REFRESH_EXPIRY_SKEW_MILLIS)
 }
