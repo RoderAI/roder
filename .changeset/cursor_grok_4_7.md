@@ -1,5 +1,4 @@
 ---
-roder: patch
 roder-ext-cursor: patch
 ---
 
